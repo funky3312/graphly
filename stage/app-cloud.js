@@ -23828,7 +23828,24 @@
           e.preventDefault();
           if (btnZoomOut) btnZoomOut.click();
         } else if (e.key === 'Escape') {
+          if (e.defaultPrevented) return;
+          if (document.querySelector('.cloud-dup-modal-backdrop')) return;
+          if (gridPopover && gridPopover.style.display !== 'none') {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            gridPopover.style.display = 'none';
+            this._refreshSmartViewerAutoHideIfVisible(3000);
+            return;
+          }
+          if (!overlay.classList.contains('viewer-entry-gate-active') && this._isSmartViewerLocalPreviewPkg(this._viewerPkg)) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            this.exitSmartNoteViewerToEditMode();
+            return;
+          }
           if (overlay.classList.contains('viewer-immersive-fullscreen')) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
             this.toggleSmartViewerImmersiveMode(false, false);
           }
         } else if (e.key === '0') {
@@ -27530,6 +27547,30 @@
       });
     }
 
+    _isSmartViewerLocalPreviewPkg(pkg = this._viewerPkg) {
+      return Boolean(
+        pkg && (
+          pkg._isLocalPreview ||
+          pkg._isLocalDirectWorkspacePreview ||
+          pkg._isLocalFilteredPreview ||
+          pkg._isPromoBannerDraftPreview
+        ) && !pkg._viewerShareUrl && !pkg._fromVaultPointer
+      );
+    }
+
+    _syncSmartViewerEditOrCloseButtonUI(pkg = this._viewerPkg) {
+      const btnEdit = (typeof document !== 'undefined') ? document.getElementById('btnViewerEnterEdit') : null;
+      if (!btnEdit) return;
+      const isLocalPreview = this._isSmartViewerLocalPreviewPkg(pkg);
+      const iconPencil = btnEdit.querySelector('.viewer-edit-icon-pencil');
+      const iconClose = btnEdit.querySelector('.viewer-edit-icon-close');
+      const lblEl = document.getElementById('lblViewerEnterEdit') || btnEdit.querySelector('span');
+      if (iconPencil) iconPencil.style.display = isLocalPreview ? 'none' : '';
+      if (iconClose) iconClose.style.display = isLocalPreview ? '' : 'none';
+      if (lblEl) lblEl.textContent = isLocalPreview ? '닫기' : '편집';
+      btnEdit.title = isLocalPreview ? '미리보기 닫기 (ESC)' : '현재 노트를 편집합니다';
+    }
+
     _syncSmartViewerHeaderControls(idx, total, slide, didChangeSlide = false) {
       const btnWatchVideo = document.getElementById('btnViewerWatchVideo');
       const bottomFabWrap = document.getElementById('viewerBottomWatchVideoWrap');
@@ -27550,6 +27591,7 @@
         const canShareLink = Boolean(this._getSmartViewerShareableUrl(this._viewerPkg));
         btnShareLink.style.display = canShareLink ? 'inline-flex' : 'none';
       }
+      this._syncSmartViewerEditOrCloseButtonUI(this._viewerPkg);
 
       const navGroup = document.getElementById('viewerSlideNavGroup');
       const btnCounter = document.getElementById('btnViewerSlideCounter');
@@ -27750,6 +27792,7 @@
           this._resetViewerShareBtnFeedback(btnShareInit, '공유');
           btnShareInit.style.display = this._getSmartViewerShareableUrl(pkg) ? 'inline-flex' : 'none';
         }
+        this._syncSmartViewerEditOrCloseButtonUI(pkg);
         this.syncSmartViewerPromoBannerUI(pkg);
         const startIdx = Math.max(0, Math.min(pkg.playlistSlides.length - 1, pkg.currentIndex || 0));
         const startSlide = pkg.playlistSlides[startIdx] || null;
