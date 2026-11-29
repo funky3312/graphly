@@ -9359,16 +9359,15 @@
         const allKnownStrokes = hasSlideCtx
           ? [...slideBoardStrokes, ...(out.erasedStrokes || [])]
           : [...(out.erasedStrokes || [])];
-        const liveDataUrls = new Set();
+        const liveProbUids = new Set();
         if (hasSlideCtx) {
           const pc = ownerSlide.primaryProblemCard;
-          if (pc && typeof pc === 'object') {
-            const pcUrl = pc.imgSrc || (pc.problemCardData && pc.problemCardData.imgUrl) || '';
-            if (pcUrl) liveDataUrls.add(pcUrl);
+          if (pc && typeof pc === 'object' && pc.cardUid) {
+            liveProbUids.add(String(pc.cardUid));
           }
           if (Array.isArray(ownerSlide.extraProblems)) {
             ownerSlide.extraProblems.forEach(ep => {
-              if (ep && ep.dataUrl) liveDataUrls.add(ep.dataUrl);
+              if (ep && ep.cardUid) liveProbUids.add(String(ep.cardUid));
             });
           }
         }
@@ -9378,15 +9377,18 @@
           if (Array.isArray(entry.cardStrokes)) {
             entry.cardStrokes = this._compactStrokesArray(entry.cardStrokes);
           }
+          if (entry.kind === 'prob' && liveProbUids.has(String(uid))) {
+            // 현재 슬라이드에 동일 cardUid로 살아 있는 문제 카드는 slide.primaryProblemCard / extraProblems에서 자동 공급되므로 중복 제거!
+            delete out.cardAssetPool[uid];
+            return;
+          }
           if (entry.kind === 'prob' && entry.dataUrl) {
-            if (liveDataUrls.has(entry.dataUrl)) {
-              // 현재 슬라이드에 살아 있는 문제 카드는 slide.primaryProblemCard / extraProblems에서 자동 공급되므로 중복 제거!
-              delete out.cardAssetPool[uid];
-              return;
-            }
-            const matchedStamp = allKnownStrokes.find(
-              s => s && s.id && s.isProblemStamp && s.graphStamp && s.graphStamp.dataUrl === entry.dataUrl
-            );
+            const isRealRasterUrl = (typeof entry.dataUrl === 'string' && entry.dataUrl.startsWith('data:image/') && entry.dataUrl.length > 256);
+            const matchedStamp = isRealRasterUrl
+              ? allKnownStrokes.find(
+                s => s && s.id && s.isProblemStamp && s.graphStamp && s.graphStamp.dataUrl === entry.dataUrl
+              )
+              : null;
             if (matchedStamp) {
               entry.stampRefId = matchedStamp.id;
               delete entry.dataUrl;
@@ -11743,8 +11745,8 @@
       const kindPriority = (kind) => {
         if (kind === 'primary') return 1;
         if (kind === 'extra') return 2;
-        if (kind === 'audioPool') return 3;
-        if (kind === 'stamp') return 4;
+        if (kind === 'stamp') return 3;
+        if (kind === 'audioPool') return 4;
         return 5;
       };
       for (let i = 0; i < slides.length; i++) {

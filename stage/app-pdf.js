@@ -1518,6 +1518,7 @@
       const cropTargets = [];
       let carrierPbd = null;
       let carrierCropRef = null;
+      let fallbackAudioCropRef = null;
       for (let i = 0; i < slides.length; i++) {
         const s = slides[i];
         if (!s) continue;
@@ -1540,10 +1541,12 @@
           cropTargets.push({ ref, owner, kind });
           if (!carrierCropRef && (kind === 'primary' || kind === 'extra' || kind === 'stamp')) {
             carrierCropRef = ref;
+          } else if (!fallbackAudioCropRef) {
+            fallbackAudioCropRef = ref;
           }
         });
       }
-      const carrierTarget = carrierPbd || carrierCropRef;
+      const carrierTarget = carrierPbd || carrierCropRef || fallbackAudioCropRef;
       if ((!pbdTargets.length && !cropTargets.length) || !carrierTarget) return slides;
 
       try {
@@ -1631,7 +1634,7 @@
                 owner.problemCardData.pdfCropRef = { ...ref };
               }
               owner.imgSrc = '';
-            } else if (kind === 'extra' || kind === 'stamp' || kind === 'audioPool' || kind === 'audioStamp') {
+            } else if (kind === 'extra' || kind === 'stamp' || kind === 'audioPool' || kind === 'audioStamp' || kind === 'audioErasedStamp') {
               owner.dataUrl = '';
             }
           }
