@@ -3044,14 +3044,14 @@ class GraphApp {
     this.isTopSlideBarHidden = false;
     this.lessonTeachingMode = null;
     this._activeLoadedCloudLibraryMeta = null;
+    if (!this.isHistoryProcessing && typeof this._clearWorkspaceAutoBackup === 'function') {
+      this._clearWorkspaceAutoBackup().catch(() => { });
+    }
     if (typeof this._setSharedEditDerivedSessionState === 'function') {
       this._setSharedEditDerivedSessionState({ active: false });
     }
     if (typeof this._restoreUserPreferredThemeOnReset === 'function') {
       this._restoreUserPreferredThemeOnReset();
-    }
-    if (!this.isHistoryProcessing && typeof this._clearWorkspaceAutoBackup === 'function') {
-      this._clearWorkspaceAutoBackup().catch(() => { });
     }
     if (typeof this._resetActiveShareSessionCache === 'function') {
       this._resetActiveShareSessionCache();
@@ -6900,6 +6900,43 @@ class GraphApp {
     }
 
     this._inkBakeDirty = true;
+    if (
+      !this._isApplyingUserPrefs &&
+      !this._isRestoringWorkspaceAutoBackup &&
+      !this.isScreenAnnotateMode &&
+      !this._isCapturingExportSnapshots &&
+      !this._isAudioReplayActive &&
+      this.isLessonPlaylistActive &&
+      Array.isArray(this.lessonPlaylistSlides) &&
+      this.lessonPlaylistSlides.length > 0
+    ) {
+      this._slideDirty = true;
+      for (let i = 0; i < this.lessonPlaylistSlides.length; i++) {
+        const sl = this.lessonPlaylistSlides[i];
+        if (!sl || typeof sl !== 'object') continue;
+        if (
+          this.isAudioRecording &&
+          i !== this.lessonPlaylistIndex &&
+          typeof this._slideHasRecordedAudio === 'function' &&
+          this._slideHasRecordedAudio(sl)
+        ) {
+          continue;
+        }
+        sl.themeKey = themeKey;
+        sl.isMonochromeMode = false;
+        delete sl.viewerSnapshotDataUrl;
+        delete sl._viewerHiResRendered;
+        delete sl._viewerBlobUrl;
+        delete sl._viewerPaperBlobUrl;
+        delete sl._viewerPaperCanvas;
+      }
+      if (typeof this._clearAllSlideInkBakeLru === 'function') {
+        this._clearAllSlideInkBakeLru();
+      }
+      if (typeof this._invalidateShareModalLinkCache === 'function') {
+        this._invalidateShareModalLinkCache();
+      }
+    }
     this.requestRender();
     if (typeof this.scheduleSaveUserPreferences === 'function') {
       this.scheduleSaveUserPreferences();
@@ -8662,7 +8699,10 @@ class GraphApp {
         if (!ensureValidExportScopeBeforeAction()) return;
         const curSig = getShareFilterSig();
         if (cachedCloudShareUrl && cachedCloudShareSig === curSig) {
-          await copyTextToClipboard(cachedCloudShareUrl);
+          const copiedCached = await copyTextToClipboard(cachedCloudShareUrl);
+          if (copiedCached && typeof this._clearWorkspaceAutoBackup === 'function') {
+            this._clearWorkspaceAutoBackup().catch(() => { });
+          }
           return;
         }
         const deferredClip = (typeof this._beginDeferredGestureClipboardWrite === 'function')
@@ -8671,10 +8711,11 @@ class GraphApp {
         try {
           const finalUrl = await ensureCloudShareLinkOnDemand();
           if (!finalUrl) return;
-          if (deferredClip) {
-            await deferredClip.complete(finalUrl);
-          } else {
-            await copyTextToClipboard(finalUrl);
+          const copied = deferredClip
+            ? await deferredClip.complete(finalUrl)
+            : await copyTextToClipboard(finalUrl);
+          if (copied && typeof this._clearWorkspaceAutoBackup === 'function') {
+            this._clearWorkspaceAutoBackup().catch(() => { });
           }
         } finally {
           if (deferredClip) {

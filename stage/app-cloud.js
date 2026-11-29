@@ -11868,11 +11868,14 @@
             for (let i = 0; i < all.length; i++) {
               const entry = all[i];
               if (!entry || !entry.key) continue;
+              const kStr = String(entry.key);
+              if (kStr.startsWith('graphly_autosave_')) {
+                continue;
+              }
               if (entry.expiresAt && entry.expiresAt > 0 && nowMs > entry.expiresAt) {
                 try { store.delete(entry.key); } catch (_) { }
               } else {
-                const kStr = String(entry.key);
-                const isPinnedDraft = kStr.startsWith('graphly_autosave_') || kStr === 'graphly_pre_payment_workspace_v1';
+                const isPinnedDraft = (kStr === 'graphly_pre_payment_workspace_v1');
                 if (!isPinnedDraft) {
                   evictable.push(entry);
                 }
@@ -11888,6 +11891,9 @@
           tx.oncomplete = () => resolve();
           tx.onerror = () => resolve();
         });
+        if (typeof this._pruneAndSweepAutoBackupStore === 'function') {
+          await this._pruneAndSweepAutoBackupStore({ nowMs }).catch(() => { });
+        }
       } catch (e) { }
     }
 
@@ -14994,9 +15000,9 @@
       this._localPreviewOriginalBackup = null;
       this._activeLessonPdfDocUid = null;
       this._suppressStaleIdbPdfForImportedDeck = true;
+      this._clearWorkspaceAutoBackup().catch(() => { });
       this._setSharedEditDerivedSessionState({ active: false });
       this._enterImportedSlideThemeContext();
-      this._clearWorkspaceAutoBackup().catch(() => { });
       if (typeof this._resetActiveShareSessionCache === 'function') {
         this._resetActiveShareSessionCache();
       }
@@ -19120,21 +19126,207 @@
       return Array.from(uids);
     }
 
+    _getAutoBackupTtlMs() {
+      return 7 * 24 * 60 * 60 * 1000;
+    }
+
+    _getAutoBackupSlotInfo(explicitShortId = '') {
+      const cleanExplicit = String(explicitShortId || '').trim();
+      if (cleanExplicit) {
+        return {
+          slotKey: 'hw_' + cleanExplicit,
+          manifestKey: 'graphly_autosave_hw_' + cleanExplicit,
+          isHomeworkSlot: true,
+          shortId: cleanExplicit
+        };
+      }
+      if (this._isSharedEditDerivedSession && this._originSharedShortId) {
+        const cleanOrigin = String(this._originSharedShortId).trim();
+        if (cleanOrigin) {
+          return {
+            slotKey: 'hw_' + cleanOrigin,
+            manifestKey: 'graphly_autosave_hw_' + cleanOrigin,
+            isHomeworkSlot: true,
+            shortId: cleanOrigin
+          };
+        }
+      }
+      return {
+        slotKey: 'ws',
+        manifestKey: 'graphly_autosave_manifest_v1',
+        isHomeworkSlot: false,
+        shortId: ''
+      };
+    }
+
+    _buildAutoBackupSlideIdbKey(slotKey, slideUid) {
+      const sUid = String(slideUid || '').trim();
+      const sKey = String(slotKey || '').trim();
+      return sKey ? `graphly_autosave_slide_${sKey}_${sUid}` : `graphly_autosave_slide_${sUid}`;
+    }
+
+    _scheduleIdleAutoBackupPurgeOnce() {
+      if (this._scheduledBootAutoBackupSweep || this._isAutoBackupBypassedContext()) return;
+      this._scheduledBootAutoBackupSweep = true;
+      const runSweep = (attempt = 0) => {
+        if (this._isActivelyBusyForAutoBackup()) {
+          if (attempt < 3) {
+            setTimeout(() => runSweep(attempt + 1), 4000);
+          }
+          return;
+        }
+        if (typeof this._idbCachePurgeExpired === 'function') {
+          this._idbCachePurgeExpired(Date.now(), 80).catch(() => { });
+        } else if (typeof this._pruneAndSweepAutoBackupStore === 'function') {
+          this._pruneAndSweepAutoBackupStore({ nowMs: Date.now() }).catch(() => { });
+        }
+      };
+      setTimeout(() => runSweep(0), 4200);
+    }
+
+    async _pruneAndSweepAutoBackupStore({ deleteManifestKeys = null, maxHomeworkSlots = 10, nowMs = Date.now() } = {}) {
+      if (typeof this._openCloudCacheDB !== 'function') return;
+      try {
+        const db = await this._openCloudCacheDB();
+        if (!db) return;
+        const explicitDeleteSet = new Set(Array.isArray(deleteManifestKeys) ? deleteManifestKeys.filter(Boolean) : []);
+        const hwCap = Math.max(1, Number(maxHomeworkSlots) || 10);
+        await new Promise((resolve) => {
+          const tx = db.transaction('kv', 'readwrite');
+          const store = tx.objectStore('kv');
+          const req = store.getAll();
+          req.onsuccess = () => {
+            const all = Array.isArray(req.result) ? req.result : [];
+            const manifests = [];
+            const slideEntries = [];
+            const pdfEntries = [];
+            const unknownAutosaveKeys = [];
+
+            for (let i = 0; i < all.length; i++) {
+              const entry = all[i];
+              if (!entry || typeof entry.key !== 'string' || !entry.key.startsWith('graphly_autosave_')) continue;
+              const k = entry.key;
+              if (k === 'graphly_autosave_manifest_v1' || k.startsWith('graphly_autosave_hw_')) {
+                manifests.push(entry);
+              } else if (k.startsWith('graphly_autosave_slide_')) {
+                slideEntries.push(entry);
+              } else if (k.startsWith('graphly_autosave_pdf_')) {
+                pdfEntries.push(entry);
+              } else {
+                unknownAutosaveKeys.push(k);
+              }
+            }
+
+            const toDeleteManifestKeys = new Set();
+            const validHwManifests = [];
+            const validOtherManifests = [];
+
+            for (let i = 0; i < manifests.length; i++) {
+              const ent = manifests[i];
+              const m = ent.val;
+              const recExp = Number(ent.expiresAt) || 0;
+              const manExp = (m && Number(m.expiresAt)) || 0;
+              const isExpired = (recExp > 0 && nowMs > recExp) || (manExp > 0 && nowMs > manExp);
+              const isValidStruct = Boolean(m && typeof m === 'object' && Array.isArray(m.slideUids) && m.slideUids.length > 0);
+              if (explicitDeleteSet.has(ent.key) || isExpired || !isValidStruct) {
+                toDeleteManifestKeys.add(ent.key);
+                continue;
+              }
+              if (ent.key.startsWith('graphly_autosave_hw_')) {
+                validHwManifests.push(ent);
+              } else {
+                validOtherManifests.push(ent);
+              }
+            }
+
+            if (validHwManifests.length > hwCap) {
+              validHwManifests.sort((a, b) => {
+                const ta = Number((a.val && a.val.savedAt) || a.updatedAt || 0);
+                const tb = Number((b.val && b.val.savedAt) || b.updatedAt || 0);
+                return tb - ta;
+              });
+              for (let i = hwCap; i < validHwManifests.length; i++) {
+                toDeleteManifestKeys.add(validHwManifests[i].key);
+              }
+              validHwManifests.length = hwCap;
+            }
+
+            for (const delKey of toDeleteManifestKeys) {
+              try { store.delete(delKey); } catch (_) { }
+            }
+            for (let i = 0; i < unknownAutosaveKeys.length; i++) {
+              try { store.delete(unknownAutosaveKeys[i]); } catch (_) { }
+            }
+
+            const survivingManifests = validOtherManifests.concat(validHwManifests);
+            const keepSlideKeys = new Set();
+            const keepPdfKeys = new Set();
+
+            for (let i = 0; i < survivingManifests.length; i++) {
+              const ent = survivingManifests[i];
+              const m = ent.val;
+              if (!m) continue;
+              const mSlot = typeof m.slotKey === 'string' ? m.slotKey.trim() : '';
+              const sUids = Array.isArray(m.slideUids) ? m.slideUids : [];
+              for (let j = 0; j < sUids.length; j++) {
+                const sUid = String(sUids[j] || '').trim();
+                if (!sUid) continue;
+                if (mSlot) {
+                  keepSlideKeys.add(this._buildAutoBackupSlideIdbKey(mSlot, sUid));
+                } else {
+                  keepSlideKeys.add('graphly_autosave_slide_' + sUid);
+                  keepSlideKeys.add(this._buildAutoBackupSlideIdbKey('ws', sUid));
+                }
+              }
+              const pUids = Array.isArray(m.pdfDocUids) ? m.pdfDocUids : [];
+              for (let j = 0; j < pUids.length; j++) {
+                const pUid = String(pUids[j] || '').trim();
+                if (pUid) keepPdfKeys.add('graphly_autosave_pdf_' + pUid);
+              }
+            }
+
+            for (let i = 0; i < slideEntries.length; i++) {
+              const sEnt = slideEntries[i];
+              if (!keepSlideKeys.has(sEnt.key)) {
+                try { store.delete(sEnt.key); } catch (_) { }
+                if (this._autoSavedSlideSigMap) {
+                  this._autoSavedSlideSigMap.delete(sEnt.key);
+                }
+              }
+            }
+            for (let i = 0; i < pdfEntries.length; i++) {
+              const pEnt = pdfEntries[i];
+              if (!keepPdfKeys.has(pEnt.key)) {
+                try { store.delete(pEnt.key); } catch (_) { }
+                if (this._autoSavedPdfTouchMap) {
+                  const pUid = pEnt.key.slice('graphly_autosave_pdf_'.length);
+                  this._autoSavedPdfTouchMap.delete(pUid);
+                }
+              }
+            }
+          };
+          tx.oncomplete = tx.onerror = () => resolve();
+        });
+      } catch (_) { }
+    }
+
     async _persistAutoBackupPdfBytesForSlides(slides, expiresAt) {
       const pdfUids = this._collectReferencedPdfUidsFromSlides(slides);
       if (!pdfUids.length || !this._pdfBytesByDocUid || typeof this._idbCacheSet !== 'function') {
         return pdfUids;
       }
-      if (!this._autoSavedPdfUidSet) {
-        this._autoSavedPdfUidSet = new Set();
+      if (!this._autoSavedPdfTouchMap) {
+        this._autoSavedPdfTouchMap = new Map();
       }
+      const now = Date.now();
       for (let i = 0; i < pdfUids.length; i++) {
         const uid = pdfUids[i];
-        if (this._autoSavedPdfUidSet.has(uid)) continue;
+        const lastTouch = this._autoSavedPdfTouchMap.get(uid) || 0;
+        if (lastTouch > 0 && (now - lastTouch) < 600000) continue;
         const bytes = this._pdfBytesByDocUid.get(uid);
         if (bytes && bytes.byteLength > 64) {
           const ok = await this._idbCacheSet('graphly_autosave_pdf_' + uid, bytes, expiresAt);
-          if (ok) this._autoSavedPdfUidSet.add(uid);
+          if (ok) this._autoSavedPdfTouchMap.set(uid, now);
         }
       }
       return pdfUids;
@@ -19175,9 +19367,10 @@
       }
       if (!targetSlide) return false;
 
-      const TTL_MS = 24 * 60 * 60 * 1000;
+      const TTL_MS = this._getAutoBackupTtlMs();
       const now = Date.now();
       const expiresAt = now + TTL_MS;
+      const { slotKey, manifestKey } = this._getAutoBackupSlotInfo();
       this._ensurePlaylistSlideUids(slides, true);
       const targetUid = this._ensureSlideHasUid(targetSlide);
       if (!this._autoSavedSlideSigMap) this._autoSavedSlideSigMap = new Map();
@@ -19185,20 +19378,22 @@
       await this._persistAutoBackupPdfBytesForSlides([targetSlide], expiresAt);
       const cleanSlide = this._prepareCleanSlideCloneForAutoBackup(targetSlide);
       const packedSlide = await this._compressJsonStringGzipBase64(JSON.stringify(cleanSlide));
-      await this._idbCacheSet('graphly_autosave_slide_' + targetUid, packedSlide, expiresAt);
-      this._autoSavedSlideSigMap.set(targetUid, this._computeAutoBackupSlideSig(targetSlide));
+      const targetIdbKey = this._buildAutoBackupSlideIdbKey(slotKey, targetUid);
+      await this._idbCacheSet(targetIdbKey, packedSlide, expiresAt);
+      this._autoSavedSlideSigMap.set(targetIdbKey, this._computeAutoBackupSlideSig(targetSlide));
 
       // 아직 백업되지 않은 이전 비녹화 슬라이드가 있으면 가볍게 함께 보장
       for (let i = 0; i < slides.length; i++) {
         const sl = slides[i];
         if (!sl || sl === targetSlide) continue;
         const uid = this._ensureSlideHasUid(sl);
-        if (!this._autoSavedSlideSigMap.has(uid)) {
+        const slIdbKey = this._buildAutoBackupSlideIdbKey(slotKey, uid);
+        if (!this._autoSavedSlideSigMap.has(slIdbKey)) {
           await this._persistAutoBackupPdfBytesForSlides([sl], expiresAt);
           const cSl = this._prepareCleanSlideCloneForAutoBackup(sl);
           const pSl = await this._compressJsonStringGzipBase64(JSON.stringify(cSl));
-          await this._idbCacheSet('graphly_autosave_slide_' + uid, pSl, expiresAt);
-          this._autoSavedSlideSigMap.set(uid, this._computeAutoBackupSlideSig(sl));
+          await this._idbCacheSet(slIdbKey, pSl, expiresAt);
+          this._autoSavedSlideSigMap.set(slIdbKey, this._computeAutoBackupSlideSig(sl));
         }
       }
 
@@ -19206,7 +19401,8 @@
       const slideUids = slides.map(s => this._ensureSlideHasUid(s));
       const recCount = slides.filter(s => this._slideHasRecordedAudio(s)).length;
       const manifest = {
-        version: 1,
+        version: 2,
+        slotKey,
         savedAt: now,
         expiresAt,
         ownerUid: (this.cloudUser && this.cloudUser.uid) ? String(this.cloudUser.uid) : 'guest',
@@ -19225,7 +19421,7 @@
         hasImportedThemeCtx: Boolean(this._hasImportedSlideThemeContext),
         deckTitle: String((this._activeLoadedCloudLibraryMeta && this._activeLoadedCloudLibraryMeta.title) || this._lastShareModalDeckTitle || '').trim()
       };
-      await this._idbCacheSet('graphly_autosave_manifest_v1', manifest, expiresAt);
+      await this._idbCacheSet(manifestKey, manifest, expiresAt);
       return true;
     }
 
@@ -19248,9 +19444,10 @@
             clearTimeout(this._autoBackupIdleTimer);
             this._autoBackupIdleTimer = null;
           }
-          const TTL_MS = 24 * 60 * 60 * 1000;
+          const TTL_MS = this._getAutoBackupTtlMs();
           const now = Date.now();
           const expiresAt = now + TTL_MS;
+          const { slotKey, manifestKey } = this._getAutoBackupSlotInfo();
           let slides = [];
           let curIdx = 0;
           if (this.isLessonPlaylistActive && Array.isArray(this.lessonPlaylistSlides) && this.lessonPlaylistSlides.length > 0) {
@@ -19276,30 +19473,22 @@
             const uid = this._ensureSlideHasUid(sl);
             slideUids.push(uid);
             if (this._slideHasRecordedAudio(sl)) recCount++;
+            const slIdbKey = this._buildAutoBackupSlideIdbKey(slotKey, uid);
             const nextSig = this._computeAutoBackupSlideSig(sl);
-            if (this._autoSavedSlideSigMap.get(uid) === nextSig) {
+            if (this._autoSavedSlideSigMap.get(slIdbKey) === nextSig) {
               continue;
             }
             const cleanSl = this._prepareCleanSlideCloneForAutoBackup(sl);
             const packed = await this._compressJsonStringGzipBase64(JSON.stringify(cleanSl));
-            const savedOk = await this._idbCacheSet('graphly_autosave_slide_' + uid, packed, expiresAt);
+            const savedOk = await this._idbCacheSet(slIdbKey, packed, expiresAt);
             if (savedOk) {
-              this._autoSavedSlideSigMap.set(uid, nextSig);
-            }
-          }
-
-          const activeUidSet = new Set(slideUids);
-          for (const prevUid of Array.from(this._autoSavedSlideSigMap.keys())) {
-            if (!activeUidSet.has(prevUid)) {
-              this._autoSavedSlideSigMap.delete(prevUid);
-              if (typeof this._idbCacheDelete === 'function') {
-                this._idbCacheDelete('graphly_autosave_slide_' + prevUid).catch(() => { });
-              }
+              this._autoSavedSlideSigMap.set(slIdbKey, nextSig);
             }
           }
 
           const manifest = {
-            version: 1,
+            version: 2,
+            slotKey,
             savedAt: now,
             expiresAt,
             ownerUid: (this.cloudUser && this.cloudUser.uid) ? String(this.cloudUser.uid) : 'guest',
@@ -19318,7 +19507,8 @@
             hasImportedThemeCtx: Boolean(this._hasImportedSlideThemeContext),
             deckTitle: String((this._activeLoadedCloudLibraryMeta && this._activeLoadedCloudLibraryMeta.title) || this._lastShareModalDeckTitle || '').trim()
           };
-          await this._idbCacheSet('graphly_autosave_manifest_v1', manifest, expiresAt);
+          await this._idbCacheSet(manifestKey, manifest, expiresAt);
+          await this._pruneAndSweepAutoBackupStore({ nowMs: now });
           return true;
         } catch (_) {
           return false;
@@ -19335,57 +19525,102 @@
       }
     }
 
-    async _clearWorkspaceAutoBackup() {
+    async _clearWorkspaceAutoBackup(opts = null) {
       if (this._autoBackupIdleTimer) {
         clearTimeout(this._autoBackupIdleTimer);
         this._autoBackupIdleTimer = null;
       }
-      if (this._autoSavedSlideSigMap) {
-        this._autoSavedSlideSigMap.clear();
+      const targetKeys = [];
+      if (opts && typeof opts === 'object') {
+        if (opts.explicitManifestKey) {
+          targetKeys.push(String(opts.explicitManifestKey));
+        }
+        if (opts.shortId) {
+          targetKeys.push('graphly_autosave_hw_' + String(opts.shortId).trim());
+        }
       }
-      if (this._autoSavedPdfUidSet) {
-        this._autoSavedPdfUidSet.clear();
+      if (!targetKeys.length) {
+        const { manifestKey } = this._getAutoBackupSlotInfo();
+        targetKeys.push(manifestKey);
       }
       this._singleSlideAutoBackupUid = null;
-      if (typeof this._openCloudCacheDB !== 'function') return;
-      try {
-        const db = await this._openCloudCacheDB();
-        if (!db) return;
-        await new Promise((resolve) => {
-          const tx = db.transaction('kv', 'readwrite');
-          const st = tx.objectStore('kv');
-          const req = st.getAllKeys();
-          req.onsuccess = () => {
-            const keys = Array.isArray(req.result) ? req.result : [];
-            for (let i = 0; i < keys.length; i++) {
-              const k = keys[i];
-              if (typeof k === 'string' && k.startsWith('graphly_autosave_')) {
-                try { st.delete(k); } catch (_) { }
-              }
-            }
-          };
-          tx.oncomplete = tx.onerror = () => resolve();
-        });
-      } catch (_) { }
+      await this._pruneAndSweepAutoBackupStore({ deleteManifestKeys: targetKeys, nowMs: Date.now() });
     }
 
-    async _peekWorkspaceAutoBackupManifest() {
-      if (typeof this._idbCacheGet !== 'function') return null;
+    async _peekWorkspaceAutoBackupManifest(shortId = '') {
+      if (typeof this._openCloudCacheDB !== 'function') return null;
       try {
-        const manifest = await this._idbCacheGet('graphly_autosave_manifest_v1');
-        if (!manifest || typeof manifest !== 'object' || !Array.isArray(manifest.slideUids) || manifest.slideUids.length === 0) {
-          return null;
-        }
         const now = Date.now();
-        if (manifest.expiresAt && now > Number(manifest.expiresAt)) {
-          await this._clearWorkspaceAutoBackup();
-          return null;
-        }
         const curUid = (this.cloudUser && this.cloudUser.uid) ? String(this.cloudUser.uid) : 'guest';
-        if (manifest.ownerUid && manifest.ownerUid !== 'guest' && curUid !== 'guest' && manifest.ownerUid !== curUid) {
+        const cleanShortId = String(shortId || '').trim();
+        const isManifestAcceptable = (m) => {
+          if (!m || typeof m !== 'object' || !Array.isArray(m.slideUids) || m.slideUids.length === 0) return false;
+          if (m.expiresAt && now > Number(m.expiresAt)) return false;
+          if (m.ownerUid && m.ownerUid !== 'guest' && curUid !== 'guest' && m.ownerUid !== curUid) return false;
+          return true;
+        };
+
+        if (cleanShortId) {
+          const hwKey = 'graphly_autosave_hw_' + cleanShortId;
+          const hwManifest = await this._idbCacheGet(hwKey);
+          if (hwManifest) {
+            if (isManifestAcceptable(hwManifest)) {
+              hwManifest._manifestIdbKey = hwKey;
+              return hwManifest;
+            }
+            if (hwManifest.expiresAt && now > Number(hwManifest.expiresAt)) {
+              await this._pruneAndSweepAutoBackupStore({ deleteManifestKeys: [hwKey], nowMs: now });
+            }
+          }
+          // 기존 단일 슬롯(v1) 포맷으로 저장되어 있던 숙제 백업과의 무손실 하위호환
+          const legacyM = await this._idbCacheGet('graphly_autosave_manifest_v1');
+          if (legacyM && legacyM.isSharedDerived && legacyM.originShortId === cleanShortId) {
+            if (isManifestAcceptable(legacyM)) {
+              legacyM._manifestIdbKey = 'graphly_autosave_manifest_v1';
+              return legacyM;
+            }
+            if (legacyM.expiresAt && now > Number(legacyM.expiresAt)) {
+              await this._pruneAndSweepAutoBackupStore({ deleteManifestKeys: ['graphly_autosave_manifest_v1'], nowMs: now });
+            }
+          }
           return null;
         }
-        return manifest;
+
+        const db = await this._openCloudCacheDB();
+        if (!db) return null;
+        const entries = await new Promise((resolve) => {
+          const tx = db.transaction('kv', 'readonly');
+          const req = tx.objectStore('kv').getAll();
+          req.onsuccess = () => resolve(Array.isArray(req.result) ? req.result : []);
+          req.onerror = () => resolve([]);
+        });
+
+        let bestManifest = null;
+        let bestSavedAt = -1;
+        let hasExpired = false;
+        for (let i = 0; i < entries.length; i++) {
+          const ent = entries[i];
+          if (!ent || typeof ent.key !== 'string') continue;
+          if (ent.key !== 'graphly_autosave_manifest_v1' && !ent.key.startsWith('graphly_autosave_hw_')) continue;
+          const m = ent.val;
+          const recExp = Number(ent.expiresAt) || 0;
+          const manExp = (m && Number(m.expiresAt)) || 0;
+          if ((recExp > 0 && now > recExp) || (manExp > 0 && now > manExp)) {
+            hasExpired = true;
+            continue;
+          }
+          if (!isManifestAcceptable(m)) continue;
+          const savedAt = Number(m.savedAt) || Number(ent.updatedAt) || 0;
+          if (savedAt >= bestSavedAt) {
+            bestSavedAt = savedAt;
+            bestManifest = m;
+            bestManifest._manifestIdbKey = ent.key;
+          }
+        }
+        if (hasExpired) {
+          this._pruneAndSweepAutoBackupStore({ nowMs: now }).catch(() => { });
+        }
+        return bestManifest;
       } catch (_) {
         return null;
       }
@@ -19397,7 +19632,8 @@
       const diffMin = Math.floor(diffSec / 60);
       if (diffMin < 60) return `${diffMin}분 전`;
       const diffHr = Math.floor(diffMin / 60);
-      return `${diffHr}시간 전`;
+      if (diffHr < 24) return `${diffHr}시간 전`;
+      return `${Math.floor(diffHr / 24)}일 전`;
     }
 
     promptAutoBackupRecoveryModal({ isHomework = false, slideCount = 1, recordedSlideCount = 0, savedAt = 0, isReopeningSameShare = false } = {}) {
@@ -19507,10 +19743,7 @@
       this._isRestoringWorkspaceAutoBackup = true;
       try {
         if (!this._pdfBytesByDocUid) this._pdfBytesByDocUid = new Map();
-        if (!this._autoSavedPdfUidSet) this._autoSavedPdfUidSet = new Set();
         const pdfUids = Array.isArray(manifest.pdfDocUids) ? manifest.pdfDocUids : [];
-        let firstPdfBytes = null;
-        let firstPdfUid = '';
         for (let i = 0; i < pdfUids.length; i++) {
           const pUid = String(pdfUids[i] || '');
           if (!pUid) continue;
@@ -19521,21 +19754,25 @@
               : (rawBytes instanceof ArrayBuffer ? new Uint8Array(rawBytes) : null);
             if (u8 && u8.byteLength > 64) {
               this._pdfBytesByDocUid.set(pUid, u8);
-              this._autoSavedPdfUidSet.add(pUid);
-              if (!firstPdfBytes) {
-                firstPdfBytes = u8;
-                firstPdfUid = pUid;
-              }
             }
           }
         }
 
         const slides = [];
+        const effSlotKey = (typeof manifest.slotKey === 'string' && manifest.slotKey.trim())
+          ? manifest.slotKey.trim()
+          : (manifest.isSharedDerived && manifest.originShortId ? ('hw_' + String(manifest.originShortId).trim()) : 'ws');
         if (!this._autoSavedSlideSigMap) this._autoSavedSlideSigMap = new Map();
         for (let i = 0; i < manifest.slideUids.length; i++) {
           const sUid = String(manifest.slideUids[i] || '');
           if (!sUid) continue;
-          const packed = await this._idbCacheGet('graphly_autosave_slide_' + sUid);
+          const scopedSlideKey = this._buildAutoBackupSlideIdbKey(effSlotKey, sUid);
+          let packed = (typeof manifest.slotKey === 'string' && manifest.slotKey.trim())
+            ? await this._idbCacheGet(scopedSlideKey)
+            : null;
+          if (!packed) {
+            packed = await this._idbCacheGet('graphly_autosave_slide_' + sUid);
+          }
           if (!packed) continue;
           const uncomp = typeof packed === 'string'
             ? await this._decompressJsonStringGzipBase64(packed)
@@ -19544,11 +19781,16 @@
           if (slObj && typeof slObj === 'object') {
             slObj.slideUid = sUid;
             slides.push(slObj);
-            this._autoSavedSlideSigMap.set(sUid, this._computeAutoBackupSlideSig(slObj));
+            if (typeof manifest.slotKey === 'string' && manifest.slotKey.trim()) {
+              this._autoSavedSlideSigMap.set(scopedSlideKey, this._computeAutoBackupSlideSig(slObj));
+            }
           }
         }
         if (!slides.length) {
-          await this._clearWorkspaceAutoBackup();
+          await this._clearWorkspaceAutoBackup({
+            explicitManifestKey: manifest._manifestIdbKey || '',
+            shortId: manifest.isSharedDerived ? (manifest.originShortId || '') : ''
+          });
           return false;
         }
 
@@ -19627,6 +19869,7 @@
     async _maybePromptWorkspaceAutoBackupOnBoot() {
       if (this._checkedBootAutoBackupOnce || this._isAutoBackupBypassedContext()) return;
       this._checkedBootAutoBackupOnce = true;
+      this._scheduleIdleAutoBackupPurgeOnce();
       const hash = (typeof window !== 'undefined' && window.location) ? String(window.location.hash || '') : '';
       const search = (typeof window !== 'undefined' && window.location) ? String(window.location.search || '') : '';
       if (/(?:#|&)(?:cloud|share|student)=/i.test(hash)) return;
@@ -19649,13 +19892,17 @@
       if (choice === 'restore') {
         await this._restoreWorkspaceFromAutoBackup(manifest);
       } else {
-        await this._clearWorkspaceAutoBackup();
+        await this._clearWorkspaceAutoBackup({
+          explicitManifestKey: manifest._manifestIdbKey || '',
+          shortId: manifest.isSharedDerived ? (manifest.originShortId || '') : ''
+        });
       }
     }
 
     async _maybeOfferSharedHomeworkAutoBackupRestore(shortId) {
       if (!shortId || this._isAutoBackupBypassedContext()) return false;
-      const manifest = await this._peekWorkspaceAutoBackupManifest();
+      this._scheduleIdleAutoBackupPurgeOnce();
+      const manifest = await this._peekWorkspaceAutoBackupManifest(shortId);
       if (!manifest || !manifest.isSharedDerived || manifest.originShortId !== shortId) {
         return false;
       }
@@ -19673,7 +19920,10 @@
         const restored = await this._restoreWorkspaceFromAutoBackup(manifest);
         if (restored) return true;
       } else {
-        await this._clearWorkspaceAutoBackup();
+        await this._clearWorkspaceAutoBackup({
+          explicitManifestKey: manifest._manifestIdbKey || '',
+          shortId
+        });
       }
       return false;
     }
@@ -31772,6 +32022,14 @@
         this.lessonPlaylistSlides = bk.slides;
         this.isLessonPlaylistActive = true;
         this.lessonPlaylistIndex = safeIdx;
+        if (typeof this._applyReplayVisualThemeAndPaper === 'function') {
+          const destSl = this.lessonPlaylistSlides[safeIdx];
+          this._applyReplayVisualThemeAndPaper(
+            (destSl && destSl.themeKey) || bk.themeKey || 'white_paper',
+            (destSl && destSl.boardPaperType) || bk.boardPaperType || 'blank',
+            Boolean(destSl && destSl.isMonochromeMode !== undefined ? destSl.isMonochromeMode : bk.isMonochromeMode)
+          );
+        }
         this.deserializeFullSlideState(this.lessonPlaylistSlides[safeIdx]);
         if (safeIdx === bk.index) {
           this.undoStack = Array.isArray(bk.liveUndoStack) ? [...bk.liveUndoStack] : [];

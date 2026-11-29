@@ -6146,7 +6146,7 @@ body.theme-light .pip-pop-btn:hover {
   max-height: calc(100% - 28px);
   overflow: visible !important;
   padding: 4px;
-  pointer-events: auto;
+  pointer-events: none !important;
 }
 
 .canvas-quick-toolbar::-webkit-scrollbar {
@@ -6176,12 +6176,18 @@ button,
 .transform-btn,
 .ink-tool-btn,
 .rail-zoom-action-btn,
-.canvas-quick-toolbar,
 .sidebar-rail,
 .curve-context-bar {
   pointer-events: auto !important;
   touch-action: none !important;
   cursor: pointer;
+}
+
+.canvas-quick-toolbar > button,
+.canvas-quick-toolbar .quick-fab-btn,
+.canvas-quick-toolbar .quick-flyout-panel.show,
+.canvas-quick-toolbar .audio-rec-side-menu {
+  pointer-events: auto !important;
 }
 
 .drawer-panel,
@@ -11749,7 +11755,7 @@ body:not(.theme-light) .mode-card-desc {
   right: 64px !important;
   left: auto !important;
   transform: none !important;
-  z-index: 220 !important;
+  z-index: 445 !important;
 }
 
 .slide-counter-pill {
