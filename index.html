@@ -37,7 +37,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=STIX+Two+Text:ital,wght@0,400..700;1,400..700&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261130_284">
+  <link rel="stylesheet" href="style.css?v=20261130_285">
   <script>
     (function () {
       try {
@@ -492,10 +492,10 @@
 
             <!-- 5. 패널: 환경 설정 (Settings) -->
             <div class="drawer-panel" id="panelSettings" style="display: none;">
-              <!-- 상단 2탭 전환 바: [ 기본 설정 | PC · Mac ] -->
+              <!-- 상단 2탭 전환 바: [ 기본 설정 | PC 버전 ] -->
               <div class="style-panel-tabs settings-panel-tabs">
                 <button type="button" id="btnSettingsTabGeneral" class="style-tab-btn active" data-settings-tab="general">기본 설정</button>
-                <button type="button" id="btnSettingsTabPc" class="style-tab-btn" data-settings-tab="pc">PC · Mac</button>
+                <button type="button" id="btnSettingsTabPc" class="style-tab-btn" data-settings-tab="pc">PC 버전</button>
               </div>
 
               <!-- 탭 1: 기본 설정 -->
@@ -516,11 +516,6 @@
                         </svg>
                         <span>Windows</span>
                       </a>
-                      <button type="button" id="btnSettingsTopMacDownload" class="settings-top-dl-btn is-mac-soon"
-                        title="macOS 설치형 앱은 현재 출시 준비 중입니다">
-                        <span>Mac</span>
-                        <span class="settings-top-dl-soon-tag">준비중</span>
-                      </button>
                     </div>
                   </div>
                   <div class="settings-top-dl-sub">
@@ -795,9 +790,9 @@
                 </div>
               </div>
 
-              <!-- 탭 2: PC · Mac (스크린 판서 · 외부 화면 빠른 캡처 통합 설정 & OS별 다운로드 안내) -->
+              <!-- 탭 2: PC 버전 (스크린 판서 · 외부 화면 빠른 캡처 통합 설정 & Windows 다운로드 안내) -->
               <div id="settingsTabContentPc" class="style-tab-pane settings-pcmac-pane" style="display: none;">
-                <!-- [상단/Windows 블록] -->
+                <!-- [Windows 블록] -->
                 <div id="settingsWinPlatformBlock" class="settings-platform-block">
                   <!-- 웹 브라우저 / 아이패드 접속 시 노출되는 Windows PC 버전 안내 및 다운로드 카드 -->
                   <div id="settingsPcPromoCard" class="settings-pc-promo-card" style="display: none;">
@@ -871,17 +866,6 @@
                         </span>
                       </button>
                     </div>
-                  </div>
-                </div>
-
-                <!-- [하단/Mac 블록: Mac 접속 시 자동으로 상단 우선 배치 / Windows 설치 앱에서는 숨김] -->
-                <div id="settingsMacPlatformBlock" class="settings-platform-block settings-mac-platform-card">
-                  <div class="settings-pc-promo-head">
-                    <span class="settings-pc-promo-title">Mac 버전</span>
-                    <span class="settings-mac-soon-pill">출시 예정</span>
-                  </div>
-                  <div id="lblSettingsMacPromoText" class="settings-pc-sec-desc" style="margin-top: 2px;">
-                    macOS 전용 설치형 앱(스크린 판서 · 빠른 캡처)은 현재 준비 중입니다. 출시 전까지 웹 버전을 이용해 주세요.
                   </div>
                 </div>
               </div>
@@ -4490,15 +4474,15 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js" defer></script>
-  <script src="engine.js?v=20261130_284"></script>
-  <script src="app-core.js?v=20261130_284"></script>
-  <script src="app-ink.js?v=20261130_284"></script>
-  <script src="app-pdf.js?v=20261130_284"></script>
-  <script src="app-cards.js?v=20261130_284"></script>
-  <script src="app-cloud.js?v=20261130_284"></script>
-  <script src="app-canvas.js?v=20261130_284"></script>
-  <script src="app-toolkit.js?v=20261130_284"></script>
-  <script src="app.js?v=20261130_284"></script>
+  <script src="engine.js?v=20261130_285"></script>
+  <script src="app-core.js?v=20261130_285"></script>
+  <script src="app-ink.js?v=20261130_285"></script>
+  <script src="app-pdf.js?v=20261130_285"></script>
+  <script src="app-cards.js?v=20261130_285"></script>
+  <script src="app-cloud.js?v=20261130_285"></script>
+  <script src="app-canvas.js?v=20261130_285"></script>
+  <script src="app-toolkit.js?v=20261130_285"></script>
+  <script src="app.js?v=20261130_285"></script>
 
   <!-- [📐 수학 시각화 도구 선택 모달 (하위 호환 숨김 유지용 DOM — 좌측 서랍 #panelToolkit으로 일원화됨)] -->
   <div id="modalMathToolkitLauncher" class="n-axis-studio-backdrop math-toolkit-backdrop" style="display: none;">
@@ -4742,7 +4726,7 @@
       </div>
     </div>
   </div>
-  <script src="app-intro.js?v=20261130_284"></script>
+  <script src="app-intro.js?v=20261130_285"></script>
 
   <script>
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {

@@ -1160,8 +1160,8 @@
           id: '20261123_desktop_v120',
           pinned: true,
           defaultOpen: true,
-          tag: 'PC · Mac',
-          title: 'Graphly 설치형 프로그램 안내 (Windows · Mac)',
+          tag: 'PC 버전',
+          title: 'Graphly PC 설치형 프로그램 안내 (Windows)',
           date: '2026. 11',
           descHtml: '브라우저 주소창과 전체화면 안내 배너 없이 칠판 화면을 넓게 사용할 수 있는 데스크톱 전용 설치 프로그램입니다.',
           bulletsHtml: [
@@ -1284,10 +1284,6 @@
                     </svg>
                     <span>Windows 버전 다운로드</span>
                   </a>
-                  <button type="button" class="guide-notice-mac-soon-btn js-notice-mac-soon">
-                    <span>Mac 버전</span>
-                    <span class="guide-notice-mac-soon-tag">출시 예정</span>
-                  </button>
                 </div>
                 <div class="guide-notice-subnote-list">
                   <p class="guide-notice-subnote">· Edge에서는 다운로드가 차단될 수 있어 <strong class="guide-em">Chrome에서 다운로드</strong>하시는 것을 권장합니다.</p>
@@ -1306,15 +1302,6 @@
                 this.showToast('Edge 다운로드 차단 시 우측 상단 [⋯ → 유지]를 누르거나 Chrome에서 받아주세요.');
               }
             });
-          }
-          const macSoonBtn = bodyEl.querySelector('.js-notice-mac-soon');
-          if (macSoonBtn) {
-            macSoonBtn.onclick = (e) => {
-              e.stopPropagation();
-              if (typeof this.showToast === 'function') {
-                this.showToast('Mac 전용 버전은 현재 출시 준비 중입니다.', { important: true });
-              }
-            };
           }
 
           headBtn.onclick = () => {

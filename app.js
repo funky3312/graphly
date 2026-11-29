@@ -12814,16 +12814,6 @@ registerProcessor('graphly-voice-expander', GraphlyVoiceExpanderProcessor);
         };
       }
 
-      const btnTopMacDl = document.getElementById('btnSettingsTopMacDownload');
-      if (btnTopMacDl) {
-        btnTopMacDl.onclick = (e) => {
-          e.stopPropagation();
-          if (typeof this.showToast === 'function') {
-            this.showToast('Mac 전용 버전은 현재 출시 준비 중입니다.', { important: true });
-          }
-        };
-      }
-
       const bindEdgeDownloadHint = (anchorEl) => {
         if (!anchorEl) return;
         anchorEl.addEventListener('click', () => {
@@ -12961,8 +12951,6 @@ registerProcessor('graphly-voice-expander', GraphlyVoiceExpanderProcessor);
         && (typeof navigator === 'undefined' || Number(navigator.maxTouchPoints || 0) <= 1);
 
       const topDlBar = document.getElementById('settingsTopDesktopDownloadBar');
-      const pcMacPane = document.getElementById('settingsTabContentPc');
-      const macBlock = document.getElementById('settingsMacPlatformBlock');
       const promoCard = document.getElementById('settingsPcPromoCard');
       const promoText = document.getElementById('lblSettingsPcPromoText');
       const promoSubHint = document.getElementById('lblSettingsPcPromoSubHint');
@@ -12971,13 +12959,7 @@ registerProcessor('graphly-voice-expander', GraphlyVoiceExpanderProcessor);
       const capSec = document.getElementById('settingsPcQuickCaptureSection');
 
       if (topDlBar) {
-        topDlBar.style.display = (envMode === 'web-desktop') ? 'flex' : 'none';
-      }
-      if (pcMacPane) {
-        pcMacPane.classList.toggle('is-mac-host', !isDesktopWin && isMacHost);
-      }
-      if (macBlock) {
-        macBlock.style.display = isDesktopApp ? 'none' : 'flex';
+        topDlBar.style.display = (envMode === 'web-desktop' && !isMacHost) ? 'flex' : 'none';
       }
 
       if (promoCard) {
@@ -12985,7 +12967,7 @@ registerProcessor('graphly-voice-expander', GraphlyVoiceExpanderProcessor);
           promoCard.style.display = 'none';
         } else {
           promoCard.style.display = 'flex';
-          if (envMode === 'mobile-tablet') {
+          if (envMode === 'mobile-tablet' || isMacHost) {
             if (promoText) {
               promoText.textContent = 'Windows PC에서 graphly.net에 접속해 설치하시면 아래 기능을 모두 사용할 수 있습니다.';
             }
@@ -13981,13 +13963,17 @@ registerProcessor('graphly-voice-expander', GraphlyVoiceExpanderProcessor);
 
       // 웹 브라우저 또는 아이패드/모바일 접속 시 상단 안내/다운로드 바 표시
       if (!isDesktopApp) {
+        const ua = (typeof navigator !== 'undefined' && navigator.userAgent) ? navigator.userAgent : '';
+        const isMacHost = /Macintosh|Mac OS X/i.test(ua)
+          && (typeof navigator === 'undefined' || Number(navigator.maxTouchPoints || 0) <= 1);
+
         const promoBar = document.createElement('div');
         promoBar.className = 'shortcut-pc-promo-bar';
 
         const promoText = document.createElement('div');
         promoText.className = 'shortcut-pc-promo-text';
 
-        if (envMode === 'mobile-tablet') {
+        if (envMode === 'mobile-tablet' || isMacHost) {
           promoText.textContent = 'Windows PC에서 graphly.net에 접속해 Graphly PC 버전을 설치하시면 아래 단축키 기능을 모두 사용할 수 있습니다.';
           promoBar.appendChild(promoText);
         } else {
