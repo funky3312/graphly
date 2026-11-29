@@ -2521,9 +2521,21 @@
         </div>
       `;
 
-        const cleanupAndResolve = () => {
+        if (this._postUiRecTimer0) {
+          clearTimeout(this._postUiRecTimer0);
+          this._postUiRecTimer0 = null;
+        }
+        if (this._postUiRecTimer35) {
+          clearTimeout(this._postUiRecTimer35);
+          this._postUiRecTimer35 = null;
+        }
+
+        const cleanupAndResolve = (srcEv = null) => {
           window.removeEventListener('keydown', onKeyDown, true);
           if (backdrop.parentNode) backdrop.parentNode.removeChild(backdrop);
+          if (typeof this._onConfirmModalDismissedForAudio === 'function') {
+            this._onConfirmModalDismissedForAudio(srcEv);
+          }
           resolve(true);
         };
 
@@ -2531,19 +2543,19 @@
           if (e.key === 'Escape' || e.key === 'Enter') {
             e.preventDefault();
             e.stopPropagation();
-            cleanupAndResolve();
+            cleanupAndResolve(null);
           }
         };
 
         window.addEventListener('keydown', onKeyDown, true);
         backdrop.addEventListener('click', (e) => {
-          if (e.target === backdrop) cleanupAndResolve();
+          if (e.target === backdrop) cleanupAndResolve(e);
         });
         const okBtn = backdrop.querySelector('[data-alert-act="ok"]');
         if (okBtn) {
           okBtn.onclick = (e) => {
             e.stopPropagation();
-            cleanupAndResolve();
+            cleanupAndResolve(e && e.detail > 0 ? e : null);
           };
         }
         document.body.appendChild(backdrop);
@@ -2592,9 +2604,21 @@
         </div>
       `;
 
-        const cleanupAndResolve = (ok) => {
+        if (this._postUiRecTimer0) {
+          clearTimeout(this._postUiRecTimer0);
+          this._postUiRecTimer0 = null;
+        }
+        if (this._postUiRecTimer35) {
+          clearTimeout(this._postUiRecTimer35);
+          this._postUiRecTimer35 = null;
+        }
+
+        const cleanupAndResolve = (ok, srcEv = null) => {
           window.removeEventListener('keydown', onKeyDown, true);
           if (backdrop.parentNode) backdrop.parentNode.removeChild(backdrop);
+          if (typeof this._onConfirmModalDismissedForAudio === 'function') {
+            this._onConfirmModalDismissedForAudio(srcEv);
+          }
           resolve(Boolean(ok));
         };
 
@@ -2605,18 +2629,18 @@
             if (typeof e.stopImmediatePropagation === 'function') {
               e.stopImmediatePropagation();
             }
-            cleanupAndResolve(false);
+            cleanupAndResolve(false, null);
           }
         };
 
         window.addEventListener('keydown', onKeyDown, true);
         backdrop.addEventListener('click', (e) => {
-          if (e.target === backdrop) cleanupAndResolve(false);
+          if (e.target === backdrop) cleanupAndResolve(false, e);
         });
         backdrop.querySelectorAll('[data-confirm-act]').forEach((btn) => {
           btn.onclick = (e) => {
             e.stopPropagation();
-            cleanupAndResolve(btn.getAttribute('data-confirm-act') === 'confirm');
+            cleanupAndResolve(btn.getAttribute('data-confirm-act') === 'confirm', e && e.detail > 0 ? e : null);
           };
         });
 
@@ -5264,6 +5288,12 @@
             window.__GRAPHLY_DESKTOP__.setScreenToggleInkHotkey(this.pcScreenToggleInkHotkey).catch(() => { });
           }
         }
+        const isDesktopWinEnv = Boolean(
+          typeof window !== 'undefined' &&
+          window.__GRAPHLY_DESKTOP__ &&
+          window.__GRAPHLY_DESKTOP__.isDesktopApp &&
+          (!this._pcCaptureState || this._pcCaptureState.supported !== false)
+        );
         let pcCapPatch = null;
         if (typeof prefs.pcCaptureHotkey === 'string') {
           this.pcCaptureHotkey = prefs.pcCaptureHotkey.trim();
@@ -5272,12 +5302,13 @@
           if (this._pcCaptureState) this._pcCaptureState.hotkey = this.pcCaptureHotkey;
           pcCapPatch = Object.assign(pcCapPatch || {}, { hotkey: this.pcCaptureHotkey });
         }
-        if (typeof prefs.pcCaptureAutoStamp === 'boolean') {
+        // Windows PC 데스크톱 앱에서는 로컬 네이티브 settings.ini(AutoPinToCanvas)가 유일한 원본이므로
+        // 클라우드 프로필 동기화(창 포커스 복귀 등)가 해제해 둔 자동 고정 옵션을 다시 켜지 않도록 보호
+        if (!isDesktopWinEnv && typeof prefs.pcCaptureAutoStamp === 'boolean') {
           this.pcCaptureAutoStamp = prefs.pcCaptureAutoStamp;
           this._hasSavedPcCapturePrefLocal = true;
           try { localStorage.setItem('graphly_pc_capture_autostamp_v1', String(this.pcCaptureAutoStamp)); } catch (_) { }
           if (this._pcCaptureState) this._pcCaptureState.autoStamp = this.pcCaptureAutoStamp;
-          pcCapPatch = Object.assign(pcCapPatch || {}, { autoStamp: this.pcCaptureAutoStamp });
         }
         if (
           pcCapPatch &&
@@ -5288,11 +5319,14 @@
         ) {
           window.__GRAPHLY_DESKTOP__.setCaptureConfig(pcCapPatch).then((res) => {
             if (res && res.ok && this._pcCaptureState) {
+              const nativeAutoStamp = Boolean(res.autoStamp);
+              this.pcCaptureAutoStamp = nativeAutoStamp;
+              try { localStorage.setItem('graphly_pc_capture_autostamp_v1', String(nativeAutoStamp)); } catch (_) { }
               this._pcCaptureState = {
                 supported: res.supported !== false,
                 hotkey: String(res.hotkey == null ? '' : res.hotkey).trim(),
                 hotkeyRegistered: res.hotkeyRegistered !== false,
-                autoStamp: Boolean(res.autoStamp),
+                autoStamp: nativeAutoStamp,
                 autoStart: Boolean(res.autoStart)
               };
               if (typeof this.syncPcExclusiveSettingsPanelUI === 'function') {
@@ -18657,6 +18691,15 @@
       const promptSessionId = this._currentAudioRecordingSessionId || null;
       const wasAlreadyPaused = Boolean(this.isAudioRecordPaused);
       let tempPauseStartedAt = 0;
+
+      if (this._postUiRecTimer0) {
+        clearTimeout(this._postUiRecTimer0);
+        this._postUiRecTimer0 = null;
+      }
+      if (this._postUiRecTimer35) {
+        clearTimeout(this._postUiRecTimer35);
+        this._postUiRecTimer35 = null;
+      }
 
       if (!wasAlreadyPaused) {
         if (typeof this._flushRecorderBootHoldIfActive === 'function') {

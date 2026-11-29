@@ -20,6 +20,7 @@
       this._hadActiveMicInSession = false;
       this._confirmedSilentRecordInSession = false;
       this._isPromptingSlideAudioOverwrite = false;
+      this._modalDismissCursorMask = null;
       this._micTrackLostInSession = false;
       this._notifiedMicLostInSession = false;
       this._audioReplayBlobUrlMap = new Map();
@@ -126,7 +127,7 @@
           if (!t || typeof t.closest !== 'function') return;
           if (t.closest(
             '#wrapAudioRecordToggle, #wrapStealthRecordDot, button, a, input, select, textarea, label, ' +
-            '.modal-backdrop, .cloud-modal-backdrop, .n-axis-studio-backdrop, #sidebarRail, #railDrawer, ' +
+            '.modal-backdrop, .cloud-modal-backdrop, .cloud-dup-modal-backdrop, #gdeskExitConfirmOverlay, .n-axis-studio-backdrop, #sidebarRail, #railDrawer, ' +
             '#inkFloatingToolbar, #inkShapesPopover, #inkClipsPopover, #rightActionToolbar, #quickPillRemote, .problem-card-header, .card-btn'
           )) {
             return;
@@ -602,6 +603,7 @@
           if (sampleMode !== 'move' && e.clientX === 0 && e.clientY === 0) return;
           if (!isPointerUp && (this.isDrawingInk || this._isDrawingCardInk || this.isStylusDrawing || this.isDrawingLaser)) {
             this._lastAudioInkActivePerfMs = performance.now();
+            this._modalDismissCursorMask = null;
           }
           // 필기 또는 레이저 드로잉 중(move)에는 스트로크 자체 점 배열(pt.t)이 정밀 기록되므로 중복 호버 샘플링을 건너뛰어 녹화 중 필기 렉 0% 달성!
           // 단, 펜을 떼는 순간(up)에는 마지막 펜 끝 좌표를 1점 정확히 기록하여 다음 UI 터치/다음 필기로의 비행 시작점을 고정!
@@ -619,10 +621,22 @@
             return;
           }
           const tEl = e.target;
-          // PDF 모달이나 녹화 컨트롤 버튼 자체 위에서는 포인터 숨김
-          if (tEl && tEl.closest && (
+          const hasOpenConfirmBackdrop = Boolean(
+            typeof document !== 'undefined' && (
+              document.getElementById('modalCloudDupResolve') ||
+              document.querySelector('.cloud-dup-modal-backdrop') ||
+              document.querySelector('#gdeskExitConfirmOverlay.is-open')
+            )
+          );
+          // PDF 모달·확인 경고창·PC 타이틀바이나 녹화 컨트롤 버튼 자체 위에서는 포인터 숨김
+          if (hasOpenConfirmBackdrop || (tEl && tEl.closest && (
             tEl.closest('.pdf-modal-backdrop') ||
             tEl.closest('#modalPdfViewer') ||
+            tEl.closest('.cloud-dup-modal-backdrop') ||
+            tEl.closest('#modalCloudDupResolve') ||
+            tEl.closest('#gdeskExitConfirmOverlay') ||
+            tEl.closest('#gdeskUpdatePopover') ||
+            tEl.closest('#graphlyDesktopTitlebar') ||
             tEl.closest('.audio-sync-floating-bar') ||
             tEl.closest('#audioSyncFloatingBar') ||
             tEl.closest('#wrapAudioRecordToggle') ||
@@ -631,7 +645,7 @@
             tEl.closest('#wrapStealthRecordDot') ||
             tEl.closest('#btnStealthRecordDot') ||
             tEl.closest('#panelStealthRecordActions')
-          )) {
+          ))) {
             if (this._lastRecordedCursorKind !== 'hidden' && Array.isArray(this.audioTimeline)) {
               this._lastRecordedCursorKind = 'hidden';
               this.audioTimeline.push({
@@ -641,6 +655,41 @@
               });
             }
             return;
+          }
+          if (this._modalDismissCursorMask) {
+            const mask = this._modalDismissCursorMask;
+            const elapsedMaskMs = performance.now() - (mask.at || 0);
+            if (isPointerUp && elapsedMaskMs <= 240) {
+              if (this._lastRecordedCursorKind !== 'hidden' && Array.isArray(this.audioTimeline)) {
+                this._lastRecordedCursorKind = 'hidden';
+                this.audioTimeline.push({
+                  t: this.getAudioRecordElapsedMs(),
+                  type: 'cursor',
+                  hidden: true
+                });
+              }
+              return;
+            }
+            if (typeof mask.x === 'number' && typeof mask.y === 'number') {
+              const distFromModalClick = Math.hypot(e.clientX - mask.x, e.clientY - mask.y);
+              const stillHoldingClick = Boolean(!forceClickDown && typeof e.buttons === 'number' && e.buttons > 0 && elapsedMaskMs <= 600);
+              const inInitialLeaveGrace = (!forceClickDown && elapsedMaskMs <= 220 && distFromModalClick < 140);
+              if ((forceClickDown && elapsedMaskMs > 110) || (!stillHoldingClick && !inInitialLeaveGrace && distFromModalClick >= 36)) {
+                this._modalDismissCursorMask = null;
+              } else {
+                if (this._lastRecordedCursorKind !== 'hidden' && Array.isArray(this.audioTimeline)) {
+                  this._lastRecordedCursorKind = 'hidden';
+                  this.audioTimeline.push({
+                    t: this.getAudioRecordElapsedMs(),
+                    type: 'cursor',
+                    hidden: true
+                  });
+                }
+                return;
+              }
+            } else {
+              this._modalDismissCursorMask = null;
+            }
           }
           const rawPointerType = (e && typeof e.pointerType === 'string' && e.pointerType) ? e.pointerType : 'mouse';
           // 🌟 [창(카드) 드래그·리사이즈 중 최우선 포인터 잠금]:
@@ -920,11 +969,23 @@
         }, { passive: true, capture: true });
         const recordAfterUiInteraction = (e) => {
           if (!this.isAudioRecording || this.isAudioRecordPaused || this.isPdfModalOpen) return;
+          if (typeof document !== 'undefined' && (
+            document.getElementById('modalCloudDupResolve') ||
+            document.querySelector('.cloud-dup-modal-backdrop') ||
+            document.querySelector('#gdeskExitConfirmOverlay.is-open')
+          )) {
+            return;
+          }
           if (this.isDrawingInk || this._isDrawingCardInk || this.isStylusDrawing || this.isDrawingLaser) {
             this._lastAudioInkActivePerfMs = performance.now();
             return;
           }
           const tEl = e && e.target;
+          if (tEl && typeof tEl.closest === 'function' && tEl.closest(
+            '.cloud-dup-modal-backdrop, #modalCloudDupResolve, #gdeskExitConfirmOverlay, #gdeskUpdatePopover, #graphlyDesktopTitlebar'
+          )) {
+            return;
+          }
           const isUiControlHit = Boolean(tEl && typeof tEl.closest === 'function' && tEl.closest(
             'button, a, label, input, select, summary, [role="button"], .func-btn, .preset-card, .rail-btn, .ink-tool-btn, .ink-color-dot, .quick-fab-btn, .slide-num-chip, .cat-tab-btn, .card-btn, .pip-pop-btn, .ctx-btn, .lasso-action-btn, .pw-popover-item, .custom-preset-chip, .export-preset-btn'
           ));
@@ -944,6 +1005,38 @@
         };
         window.addEventListener('pointerup', recordAfterUiInteraction, { passive: true, capture: true });
         window.addEventListener('click', recordAfterUiInteraction, { passive: true, capture: true });
+      }
+    }
+
+    _onConfirmModalDismissedForAudio(ev = null) {
+      if (this._postUiRecTimer0) {
+        clearTimeout(this._postUiRecTimer0);
+        this._postUiRecTimer0 = null;
+      }
+      if (this._postUiRecTimer35) {
+        clearTimeout(this._postUiRecTimer35);
+        this._postUiRecTimer35 = null;
+      }
+      const hasPointerCoords = Boolean(
+        ev &&
+        typeof ev.clientX === 'number' &&
+        typeof ev.clientY === 'number' &&
+        Number.isFinite(ev.clientX) &&
+        Number.isFinite(ev.clientY) &&
+        (typeof ev.detail !== 'number' || ev.detail > 0 || (typeof ev.pointerType === 'string' && ev.pointerType))
+      );
+      if (hasPointerCoords && (ev.clientX !== 0 || ev.clientY !== 0)) {
+        this._modalDismissCursorMask = {
+          x: ev.clientX,
+          y: ev.clientY,
+          at: performance.now()
+        };
+      } else {
+        this._modalDismissCursorMask = {
+          x: null,
+          y: null,
+          at: performance.now()
+        };
       }
     }
 
@@ -2694,6 +2787,8 @@
         this._lastAudioCursorRecordMs = -100;
         this._lastAudioStateRecordMs = -100;
         this._lastAudioStateCheckMs = -100;
+        this._lastRecordedCursorKind = '';
+        this._lastRecordedCursorPos = null;
         this._wasActivelyDraggingGraph = false;
         this._lastRecordedStateHash = '';
         this.audioInitialState = this._captureAudioWorkspaceKeyframe();
@@ -6060,6 +6155,7 @@
           return;
         }
 
+        this._modalDismissCursorMask = null;
         // 이미 녹화된 영상이 있는 캔버스에서 녹화 시작 클릭 시 덮어쓰기 의사 사전 확인
         const hasExistingSlideVideo = Boolean(this.audioSyncData && Number(this.audioSyncData.durationMs) > 0);
         if (hasExistingSlideVideo && !(options && options.skipOverwriteConfirm) && typeof this.promptCloudConfirmDialog === 'function') {
@@ -6194,6 +6290,8 @@
         this._lastAudioCursorRecordMs = -100;
         this._lastAudioStateRecordMs = -100;
         this._lastAudioStateCheckMs = -100;
+        this._lastRecordedCursorKind = '';
+        this._lastRecordedCursorPos = null;
         this._wasActivelyDraggingGraph = false;
         this._lastRecordedStateHash = '';
         this.audioInitialState = this._captureAudioWorkspaceKeyframe();
@@ -6362,6 +6460,7 @@
       this._hadActiveMicInSession = false;
       this._confirmedSilentRecordInSession = false;
       this._isPromptingSlideAudioOverwrite = false;
+      this._modalDismissCursorMask = null;
       this._micTrackLostInSession = false;
       this._notifiedMicLostInSession = false;
       this._releaseAudioRecordWakeLock();
@@ -12465,13 +12564,11 @@
         }
       }, true);
 
-      // 트레이 메뉴에서 설정을 바꾼 뒤 Graphly 창으로 돌아왔을 때 실시간 동기화
+      // 트레이 메뉴에서 설정을 바꾼 뒤 Graphly 창으로 돌아왔을 때 서랍 열림 여부와 무관하게 실시간 동기화
       window.addEventListener('graphly-desktop-focus', () => {
-        if (this.isShortcutSettingsModalOpen() && !this._pcCaptureDirty && !this._recordingShortcutActionId) {
-          this.refreshDesktopCaptureConfigState(true);
-        } else if (!this.isDrawerCollapsed && this.activeDrawerPanel === 'panelSettings' && this._activeSettingsSubTab === 'pc') {
-          this.syncPcExclusiveSettingsPanelUI(true);
-        }
+        if (this._recordingShortcutActionId) return;
+        const reRenderModal = Boolean(this.isShortcutSettingsModalOpen() && !this._pcCaptureDirty);
+        this.refreshDesktopCaptureConfigState(reRenderModal);
       });
 
       // 모달·입력창·뷰어 열림 상태에서도 습관적인 Ctrl+S(Cmd+S) 입력 시 브라우저 기본 웹페이지(.html) 저장창 팝업 원천 차단
@@ -12751,6 +12848,9 @@
         if (!chkEl) return;
         chkEl.onchange = (e) => {
           e.stopPropagation();
+          if (typeof chkEl.blur === 'function') {
+            try { chkEl.blur(); } catch (_) { }
+          }
           const envMode = this._getPcShortcutSectionEnvMode();
           if (envMode !== 'desktop-win') {
             chkEl.checked = Boolean(this._pcCaptureState && this._pcCaptureState[fieldKey]);
@@ -12777,11 +12877,16 @@
             payload[fieldKey] = nextVal;
             dBridge.setCaptureConfig(payload).then((res) => {
               if (res && res.ok) {
+                const nativeAutoStamp = Boolean(res.autoStamp);
+                this.pcCaptureAutoStamp = nativeAutoStamp;
+                try {
+                  localStorage.setItem('graphly_pc_capture_autostamp_v1', String(nativeAutoStamp));
+                } catch (_) { }
                 this._pcCaptureState = {
                   supported: res.supported !== false,
                   hotkey: String(res.hotkey == null ? '' : res.hotkey).trim(),
                   hotkeyRegistered: res.hotkeyRegistered !== false,
-                  autoStamp: Boolean(res.autoStamp),
+                  autoStamp: nativeAutoStamp,
                   autoStart: Boolean(res.autoStart)
                 };
                 this.syncPcExclusiveSettingsPanelUI(false);
@@ -13300,9 +13405,14 @@
         if (cfg && cfg.ok) {
           const nativeHk = String(cfg.hotkey == null ? 'F8' : cfg.hotkey).trim();
           const nativeAutoStamp = Boolean(cfg.autoStamp);
-          if (!this._hydratedRemotePrefsUid && !this._hasSavedPcCapturePrefLocal) {
-            this.pcCaptureHotkey = nativeHk;
+          if (cfg.supported !== false) {
             this.pcCaptureAutoStamp = nativeAutoStamp;
+            try {
+              localStorage.setItem('graphly_pc_capture_autostamp_v1', String(nativeAutoStamp));
+            } catch (_) { }
+            if (!this._hydratedRemotePrefsUid && !this._hasSavedPcCapturePrefLocal) {
+              this.pcCaptureHotkey = nativeHk;
+            }
           }
           this._pcCaptureState = {
             supported: cfg.supported !== false,
@@ -13731,11 +13841,16 @@
           hotkey: pendingPcCfg.hotkey
         }).then((res) => {
           if (res && res.ok) {
+            const nativeAutoStamp = Boolean(res.autoStamp);
+            this.pcCaptureAutoStamp = nativeAutoStamp;
+            try {
+              localStorage.setItem('graphly_pc_capture_autostamp_v1', String(nativeAutoStamp));
+            } catch (_) { }
             this._pcCaptureState = {
               supported: res.supported !== false,
               hotkey: String(res.hotkey == null ? '' : res.hotkey).trim(),
               hotkeyRegistered: res.hotkeyRegistered !== false,
-              autoStamp: Boolean(res.autoStamp),
+              autoStamp: nativeAutoStamp,
               autoStart: Boolean(res.autoStart)
             };
             this.syncPcExclusiveSettingsPanelUI(false);
