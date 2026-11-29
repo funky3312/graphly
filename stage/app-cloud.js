@@ -18949,21 +18949,69 @@
       });
 
       // 2차 방어: 브라우저 새로고침 버튼 클릭, 탭 닫기(Ctrl+W / ✕), 뒤로가기 시 브라우저 확인 팝업 표출!
+      const clearWsBeforeUnloadPrompted = () => {
+        if (this._wsBeforeUnloadPrompted) {
+          this._wsBeforeUnloadPrompted = false;
+        }
+      };
+      ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart'].forEach((evName) => {
+        window.addEventListener(evName, clearWsBeforeUnloadPrompted, { capture: true, passive: true });
+      });
+      window.addEventListener('pageshow', () => {
+        this._wsBeforeUnloadPrompted = false;
+        this._wsDiscardedOnUnload = false;
+      });
+      if (typeof document !== 'undefined') {
+        document.addEventListener('click', (e) => {
+          const t = e && e.target;
+          if (t && t.closest && t.closest('#gdeskBtnExitConfirm') && !this._isSharedEditDerivedSession) {
+            this._wsDiscardedUntilMs = Date.now() + 4000;
+            if (this._autoBackupIdleTimer) {
+              clearTimeout(this._autoBackupIdleTimer);
+              this._autoBackupIdleTimer = null;
+            }
+            try {
+              localStorage.setItem('graphly_ws_autosave_discarded_at_v1', String(Date.now()));
+            } catch (_) { }
+            this._clearWorkspaceAutoBackup({ explicitManifestKey: 'graphly_autosave_manifest_v1' }).catch(() => { });
+          }
+        }, true);
+      }
+
       window.addEventListener('beforeunload', (e) => {
         if (this._isNavigatingForTossPayment) return;
         if (!this.hasUnsavedWorkToProtect()) return;
+        if (!this._isSharedEditDerivedSession) {
+          this._wsBeforeUnloadPrompted = true;
+        }
         e.preventDefault();
         e.returnValue = '';
         return '';
       });
 
       // 3차 방어: 아이패드 Safari · 모바일 카톡 인앱 웹뷰 백그라운드 전환/종료 시 무렉 증분 백업 플러시!
+      // (단, 일반 홈페이지 칠판에서 사용자가 닫기 경고창의 [나가기]를 직접 선택한 경우에는 의사를 존중하여 일반 칠판 백업만 폐기하고,
+      //  학생 숙제 세션(_isSharedEditDerivedSession)은 [나가기]를 눌러 닫아도 100% 그대로 백업 보존!)
       const flushOnHiddenOrHide = () => {
         if (this._isAutoBackupBypassedContext()) return;
         if (this.isAudioRecording || this._isStartingAudioRecording) return;
         this._flushWorkspaceAutoBackupNow({ reason: 'pagehide' }).catch(() => { });
       };
-      window.addEventListener('pagehide', flushOnHiddenOrHide);
+      window.addEventListener('pagehide', () => {
+        if (!this._isSharedEditDerivedSession && this._wsBeforeUnloadPrompted) {
+          this._wsBeforeUnloadPrompted = false;
+          this._wsDiscardedOnUnload = true;
+          if (this._autoBackupIdleTimer) {
+            clearTimeout(this._autoBackupIdleTimer);
+            this._autoBackupIdleTimer = null;
+          }
+          try {
+            localStorage.setItem('graphly_ws_autosave_discarded_at_v1', String(Date.now()));
+          } catch (_) { }
+          return;
+        }
+        flushOnHiddenOrHide();
+      });
       if (typeof document !== 'undefined') {
         document.addEventListener('visibilitychange', () => {
           if (document.hidden) flushOnHiddenOrHide();
@@ -19043,6 +19091,9 @@
         return true;
       }
       if (this._restoringAuthRedirectWorkspace || this._isNavigatingForTossPayment || this._isRestoringWorkspaceAutoBackup) {
+        return true;
+      }
+      if (this._wsDiscardedOnUnload || (this._wsDiscardedUntilMs && Date.now() < this._wsDiscardedUntilMs)) {
         return true;
       }
       return false;
@@ -19422,6 +19473,9 @@
         deckTitle: String((this._activeLoadedCloudLibraryMeta && this._activeLoadedCloudLibraryMeta.title) || this._lastShareModalDeckTitle || '').trim()
       };
       await this._idbCacheSet(manifestKey, manifest, expiresAt);
+      if (slotKey === 'ws') {
+        try { localStorage.removeItem('graphly_ws_autosave_discarded_at_v1'); } catch (_) { }
+      }
       return true;
     }
 
@@ -19508,6 +19562,9 @@
             deckTitle: String((this._activeLoadedCloudLibraryMeta && this._activeLoadedCloudLibraryMeta.title) || this._lastShareModalDeckTitle || '').trim()
           };
           await this._idbCacheSet(manifestKey, manifest, expiresAt);
+          if (slotKey === 'ws') {
+            try { localStorage.removeItem('graphly_ws_autosave_discarded_at_v1'); } catch (_) { }
+          }
           await this._pruneAndSweepAutoBackupStore({ nowMs: now });
           return true;
         } catch (_) {
@@ -19595,9 +19652,15 @@
           req.onerror = () => resolve([]);
         });
 
+        let wsDiscardedAt = 0;
+        try {
+          wsDiscardedAt = Number(localStorage.getItem('graphly_ws_autosave_discarded_at_v1')) || 0;
+        } catch (_) { }
+
         let bestManifest = null;
         let bestSavedAt = -1;
         let hasExpired = false;
+        let shouldPurgeDiscardedWs = false;
         for (let i = 0; i < entries.length; i++) {
           const ent = entries[i];
           if (!ent || typeof ent.key !== 'string') continue;
@@ -19609,16 +19672,33 @@
             hasExpired = true;
             continue;
           }
+          // 일반 홈페이지(graphly.net) 접속 시에는 숙제 백업(hw_* 및 파생 세션)은 뒤에 그대로 보존하고 조회 대상에서 제외
+          // (숙제 백업은 해당 숙제 공유 링크를 클릭했을 때만 이어서 풀기로 복구됨)
+          if (ent.key.startsWith('graphly_autosave_hw_') || (m && m.isSharedDerived)) {
+            continue;
+          }
           if (!isManifestAcceptable(m)) continue;
           const savedAt = Number(m.savedAt) || Number(ent.updatedAt) || 0;
+          if (wsDiscardedAt > 0 && savedAt <= wsDiscardedAt) {
+            shouldPurgeDiscardedWs = true;
+            continue;
+          }
           if (savedAt >= bestSavedAt) {
             bestSavedAt = savedAt;
             bestManifest = m;
             bestManifest._manifestIdbKey = ent.key;
           }
         }
-        if (hasExpired) {
-          this._pruneAndSweepAutoBackupStore({ nowMs: now }).catch(() => { });
+        if (shouldPurgeDiscardedWs) {
+          try { localStorage.removeItem('graphly_ws_autosave_discarded_at_v1'); } catch (_) { }
+          this._pruneAndSweepAutoBackupStore({ deleteManifestKeys: ['graphly_autosave_manifest_v1'], nowMs: now }).catch(() => { });
+        } else {
+          if (!bestManifest && wsDiscardedAt > 0) {
+            try { localStorage.removeItem('graphly_ws_autosave_discarded_at_v1'); } catch (_) { }
+          }
+          if (hasExpired) {
+            this._pruneAndSweepAutoBackupStore({ nowMs: now }).catch(() => { });
+          }
         }
         return bestManifest;
       } catch (_) {
