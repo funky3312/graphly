@@ -17111,8 +17111,8 @@
       const stageToastPrefix = (stageInfo.summaryLabel !== '전체 포함') ? `[${stageInfo.summaryLabel}] ` : '';
 
       const filterSig = this._getExportFilterSignatureKey(effFilter);
-      const base = (typeof window !== 'undefined' && window.location && /^https?:$/i.test(window.location.protocol))
-        ? `${window.location.origin}${window.location.pathname}`
+      const base = (typeof this.getPublicShareBaseUrl === 'function')
+        ? this.getPublicShareBaseUrl()
         : 'https://graphly.net/';
 
       let cacheTarget = (this.myLibraryCache || []).find(x => x && x.id === item.id) || item;
@@ -24211,13 +24211,16 @@
 
     _getSmartViewerShareableUrl(pkg = this._viewerPkg) {
       if (!pkg || pkg._isLocalPreview || pkg._isPromoBannerDraftPreview || pkg._isOriginSolutionOverlay) return '';
+      const norm = (u) => (typeof this.normalizePublicShareUrl === 'function')
+        ? this.normalizePublicShareUrl(u)
+        : String(u || '').trim();
       if (typeof pkg._viewerShareUrl === 'string' && pkg._viewerShareUrl.trim()) {
-        return pkg._viewerShareUrl.trim();
+        return norm(pkg._viewerShareUrl);
       }
       if (typeof window !== 'undefined' && window.location) {
         const hashAndSearch = String(window.location.hash || '') + String(window.location.search || '');
         if (/(?:^|[#?&])(?:cloud|share|student)=[^&]+/i.test(hashAndSearch)) {
-          return String(window.location.href || '').trim();
+          return norm(String(window.location.href || ''));
         }
       }
       return '';
@@ -26129,7 +26132,9 @@
 
         delete pkg._isLocalPreview;
         delete pkg._isPromoBannerDraftPreview;
-        pkg._viewerShareUrl = window.location.href;
+        pkg._viewerShareUrl = (typeof this.normalizePublicShareUrl === 'function')
+          ? this.normalizePublicShareUrl(window.location.href)
+          : window.location.href;
         this._initialSharedCloudPkg = this._fastCloneSlideValue(pkg);
         this._isPureSharedViewerSession = true;
         this._sharedEnteredEditCleanState = null;
@@ -26411,7 +26416,12 @@
         btnGateOpenSafari.onclick = async (e) => {
           e.preventDefault();
           e.stopPropagation();
-          const curUrl = this._getSmartViewerShareableUrl(this._viewerPkg) || ((typeof window !== 'undefined' && window.location) ? window.location.href : 'https://graphly.net');
+          const fallbackHref = (typeof window !== 'undefined' && window.location)
+            ? ((typeof this.normalizePublicShareUrl === 'function')
+              ? this.normalizePublicShareUrl(window.location.href)
+              : window.location.href)
+            : 'https://graphly.net/';
+          const curUrl = this._getSmartViewerShareableUrl(this._viewerPkg) || fallbackHref;
           const inApp = (typeof this._detectInAppBrowserInfo === 'function')
             ? this._detectInAppBrowserInfo()
             : { isInApp: false, isIOS: false, isAndroid: false, isKakao: false };

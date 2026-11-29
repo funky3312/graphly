@@ -8057,6 +8057,67 @@ class GraphApp {
     computeCriticalSnapPoints();
   }
 
+  // 🔗 [공개 공유·QR·뷰어 전용 베이스 URL 정화 헬퍼]
+  // - PC 데스크톱 루프백(localhost / 127.0.0.1 / [::1] / 0.0.0.0) 및 file:// 환경에서는 항상 'https://graphly.net/' 반환
+  // - 격리 스튜디오(/pro, /pro/) 및 '/index.html' 접미사는 '/'로 정화 (테스트 서버 '/stage/' 경로는 그대로 보존)
+  getPublicShareBaseUrl() {
+    const FALLBACK = 'https://graphly.net/';
+    try {
+      if (typeof window === 'undefined' || !window.location) return FALLBACK;
+      const proto = String(window.location.protocol || '');
+      if (!/^https?:$/i.test(proto)) return FALLBACK;
+      const host = String(window.location.hostname || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
+      if (!host || host === 'localhost' || host === '127.0.0.1' || host === '0.0.0.0' || host === '::1') {
+        return FALLBACK;
+      }
+      let path = String(window.location.pathname || '/');
+      path = path.replace(/\/index\.html$/i, '/');
+      path = path.replace(/\/pro(?:\/)?$/i, '/');
+      if (!path.startsWith('/')) path = '/' + path;
+      if (!path.endsWith('/')) path += '/';
+      path = path.replace(/\/{2,}/g, '/');
+      return `${window.location.origin}${path}`;
+    } catch (_) {
+      return FALLBACK;
+    }
+  }
+
+  normalizePublicShareUrl(rawUrl) {
+    if (typeof rawUrl !== 'string') return '';
+    const trimmed = rawUrl.trim();
+    if (!trimmed) return '';
+    try {
+      const u = new URL(trimmed, 'https://graphly.net/');
+      if (!/^https?:$/i.test(u.protocol)) {
+        const hashIdx = trimmed.indexOf('#');
+        return hashIdx >= 0 ? `https://graphly.net/${trimmed.slice(hashIdx)}` : 'https://graphly.net/';
+      }
+      const host = String(u.hostname || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
+      const isLoopback = (!host || host === 'localhost' || host === '127.0.0.1' || host === '0.0.0.0' || host === '::1');
+      const origin = isLoopback ? 'https://graphly.net' : u.origin;
+      let path = isLoopback ? '/' : String(u.pathname || '/');
+      path = path.replace(/\/index\.html$/i, '/');
+      path = path.replace(/\/pro(?:\/)?$/i, '/');
+      if (!path.startsWith('/')) path = '/' + path;
+      if (!path.endsWith('/')) path += '/';
+      path = path.replace(/\/{2,}/g, '/');
+      let keptSearch = '';
+      if (u.search && /(?:^|[?&])(?:cloud|share|student)=/i.test(u.search)) {
+        const kept = new URLSearchParams();
+        ['cloud', 'share', 'student'].forEach((k) => {
+          if (u.searchParams.has(k)) kept.set(k, u.searchParams.get(k));
+        });
+        const qs = kept.toString();
+        if (qs) keptSearch = `?${qs}`;
+      }
+      return `${origin}${path}${keptSearch}${u.hash || ''}`;
+    } catch (_) {
+      return trimmed
+        .replace(/^https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(?::\d+)?(?:\/[^#\s]*)?/i, 'https://graphly.net/')
+        .replace(/(\/pro\/?)(?=(?:\?[^#\s]*)?#(cloud|share|student)=)/gi, '/');
+    }
+  }
+
   initShareModal() {
     this.exportScope = 'current';
     this.exportRangeSpec = '';
@@ -8357,7 +8418,7 @@ class GraphApp {
         }
       }
       syncFilterUI();
-      const baseUrl = window.location.href.split('#')[0];
+      const baseUrl = this.getPublicShareBaseUrl();
       const codeNormal = window.GraphStateSerializer ? window.GraphStateSerializer.serialize(this, false) : '';
       const fallbackNormalUrl = `${baseUrl}#share=${codeNormal}`;
       if (inputShare) inputShare.value = fallbackNormalUrl;
@@ -8375,7 +8436,7 @@ class GraphApp {
         return await shareLinkGenerationPromise;
       }
       cachedCloudShareSig = curSig;
-      const baseUrl = window.location.href.split('#')[0];
+      const baseUrl = this.getPublicShareBaseUrl();
 
       const genTask = (async () => {
         try {
@@ -8984,7 +9045,7 @@ class GraphApp {
           includeGraph: true,
           includeInk: true
         });
-        pkg._viewerShareUrl = window.location.href;
+        pkg._viewerShareUrl = this.normalizePublicShareUrl(window.location.href);
         this._initialSharedCloudPkg = typeof this._fastCloneSlideValue === 'function'
           ? this._fastCloneSlideValue(pkg)
           : JSON.parse(JSON.stringify(pkg));
