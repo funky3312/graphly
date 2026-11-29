@@ -1679,175 +1679,50 @@
       return 36000;
     }
 
-    async _ensureVoiceExpanderWorkletLoaded(ctx) {
-      if (!ctx || !ctx.audioWorklet || typeof ctx.audioWorklet.addModule !== 'function' || typeof window.AudioWorkletNode !== 'function') {
-        return false;
-      }
-      if (!this._voiceExpanderWorkletBlobUrl) {
-        const workletCode = `
-class GraphlyVoiceExpanderProcessor extends AudioWorkletProcessor {
-  static get parameterDescriptors() {
-    return [
-      { name: 'thresholdDb', defaultValue: -43, minValue: -65, maxValue: -20, automationRate: 'k-rate' },
-      { name: 'floorDb', defaultValue: -10.5, minValue: -24, maxValue: 0, automationRate: 'k-rate' }
-    ];
-  }
-  constructor() {
-    super();
-    this._envLin = 0;
-    this._gainLin = 1;
-    this._holdSamples = 0;
-    this._cachedSr = 0;
-    this._envAtk = 0;
-    this._envRel = 0;
-    this._gainOpenCoeff = 0;
-    this._gainCloseCoeff = 0;
-    this._holdMax = 0;
-  }
-  _syncCoeffs(sr) {
-    if (this._cachedSr === sr) return;
-    this._cachedSr = sr;
-    this._envAtk = Math.exp(-1 / (sr * 0.010));
-    this._envRel = Math.exp(-1 / (sr * 0.025));
-    this._gainOpenCoeff = Math.exp(-1 / (sr * 0.002));
-    this._gainCloseCoeff = Math.exp(-1 / (sr * 0.115));
-    this._holdMax = Math.round(sr * 0.040);
-  }
-  process(inputs, outputs, parameters) {
-    const input = inputs[0];
-    const output = outputs[0];
-    if (!input || !output || input.length === 0 || output.length === 0) return true;
-    const inChCount = input.length;
-    const outChCount = output.length;
-    const inCh0 = input[0];
-    const frames = inCh0 ? inCh0.length : 0;
-    if (frames === 0) return true;
-
-    const sr = sampleRate || 48000;
-    this._syncCoeffs(sr);
-
-    const threshDb = parameters.thresholdDb[0];
-    const floorDb = parameters.floorDb[0];
-    const floorLin = Math.pow(10, floorDb / 20);
-
-    const envAtk = this._envAtk;
-    const envRel = this._envRel;
-    const gainOpenCoeff = this._gainOpenCoeff;
-    const gainCloseCoeff = this._gainCloseCoeff;
-    const holdMax = this._holdMax;
-    const ratio = 2.0;
-    const kneeWidthDb = 8.0;
-    const halfKnee = 4.0;
-    const downmixToMono = (outChCount === 1 && inChCount > 1);
-    const invInCh = downmixToMono ? (1 / inChCount) : 1;
-    const copyChCount = Math.min(inChCount, outChCount);
-
-    let env = this._envLin;
-    let curGain = this._gainLin;
-    let hold = this._holdSamples;
-
-    for (let i = 0; i < frames; i++) {
-      let absVal = 0;
-      let monoSample = 0;
-      if (downmixToMono) {
-        let sum = 0;
-        for (let c = 0; c < inChCount; c++) {
-          sum += input[c][i];
-        }
-        monoSample = sum * invInCh;
-        absVal = monoSample < 0 ? -monoSample : monoSample;
-      } else {
-        for (let c = 0; c < inChCount; c++) {
-          const s = input[c][i];
-          const a = s < 0 ? -s : s;
-          if (a > absVal) absVal = a;
-        }
-      }
-
-      if (absVal > env) {
-        env = envAtk * env + (1 - envAtk) * absVal;
-      } else {
-        env = envRel * env + (1 - envRel) * absVal;
-      }
-
-      const levelDb = env > 1e-7 ? (20 * Math.log10(env)) : -140;
-      let targetGain = 1.0;
-
-      if (levelDb >= threshDb + halfKnee) {
-        hold = holdMax;
-        targetGain = 1.0;
-      } else if (hold > 0) {
-        hold--;
-        targetGain = 1.0;
-      } else {
-        let attenDb = 0;
-        if (levelDb > threshDb - halfKnee) {
-          const diff = (threshDb + halfKnee) - levelDb;
-          attenDb = -((ratio - 1) * diff * diff) / (2 * kneeWidthDb);
-        } else {
-          attenDb = -((ratio - 1) * (threshDb - levelDb));
-        }
-        if (attenDb < floorDb) attenDb = floorDb;
-        targetGain = Math.pow(10, attenDb / 20);
-        if (targetGain < floorLin) targetGain = floorLin;
-      }
-
-      if (targetGain > curGain) {
-        curGain = gainOpenCoeff * curGain + (1 - gainOpenCoeff) * targetGain;
-      } else {
-        curGain = gainCloseCoeff * curGain + (1 - gainCloseCoeff) * targetGain;
-      }
-
-      if (downmixToMono) {
-        output[0][i] = monoSample * curGain;
-      } else {
-        for (let c = 0; c < copyChCount; c++) {
-          output[c][i] = input[c][i] * curGain;
-        }
-      }
-    }
-
-    this._envLin = env;
-    this._gainLin = curGain;
-    this._holdSamples = hold;
-    return true;
-  }
-}
-registerProcessor('graphly-voice-expander', GraphlyVoiceExpanderProcessor);
-`;
-        try {
-          const blob = new Blob([workletCode], { type: 'application/javascript' });
-          this._voiceExpanderWorkletBlobUrl = URL.createObjectURL(blob);
-        } catch (e) {
-          return false;
-        }
-      }
-      try {
-        const loadPromise = ctx.audioWorklet.addModule(this._voiceExpanderWorkletBlobUrl).then(() => true).catch(() => false);
-        const timeoutPromise = new Promise(resolve => setTimeout(() => resolve(false), 220));
-        return await Promise.race([loadPromise, timeoutPromise]);
-      } catch (e) {
-        return false;
-      }
-    }
-
-    // 🎙️✨ [대표님 기획: 표준 인강 스튜디오급 실시간 음성 자동 보정 파이프라인 (Web Audio API v2 — 원노브 스마트 오토 스튜디오)]
-    // 손 안 대고 녹음만 눌러도 '저음 컷 + 무음 구간 소프트 잡음 게이트 + 방울림·펜 타격 클릭음 완화 + 발음 명료도 EQ + 컴프레서 + 브릭월 리미터' 자동 적용!
+    // 🎙️✨ [표준 강의 레코딩 무변조 투명 음성 파이프라인 (Transparent Voice Capture)]
+    // - 기본(소음 억제 OFF): 에코제거·자동증폭·노캔 전면 해제 + 80Hz 바닥 진동 컷 + 정직한 원음 볼륨(100%=0dB) + -1.5dB 피크 보호 리미터
+    // - 소음 억제 ON 시에만 브라우저 단일 noiseSuppression 필터 1겹 활성화 (과보정·이중 필터 변조 원천 차단)
     async _acquireProcessedAudioStream() {
       this._cleanupProcessedAudioStream();
       if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
         return null;
       }
       this._setIosAudioSessionMode('play-and-record');
-      const rawStream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-          channelCount: 1,
-          sampleRate: 48000
+      const wantNs = Boolean(this.audioNoiseSuppression);
+      let rawStream = null;
+      try {
+        rawStream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: { ideal: false },
+            noiseSuppression: { ideal: wantNs },
+            autoGainControl: { ideal: false },
+            channelCount: { ideal: 1 },
+            sampleRate: { ideal: 48000 }
+          }
+        });
+      } catch (firstErr) {
+        const errName = (firstErr && firstErr.name) ? String(firstErr.name) : '';
+        if (
+          errName === 'NotAllowedError' ||
+          errName === 'PermissionDeniedError' ||
+          errName === 'SecurityError' ||
+          errName === 'NotFoundError' ||
+          errName === 'DevicesNotFoundError'
+        ) {
+          throw firstErr;
         }
-      });
+        try {
+          rawStream = await navigator.mediaDevices.getUserMedia({
+            audio: {
+              echoCancellation: false,
+              noiseSuppression: wantNs,
+              autoGainControl: false
+            }
+          });
+        } catch (_) {
+          rawStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        }
+      }
       this.audioRawStream = rawStream;
       this._micTrackLostInSession = false;
       this._notifiedMicLostInSession = false;
@@ -1872,88 +1747,39 @@ registerProcessor('graphly-voice-expander', GraphlyVoiceExpanderProcessor);
           const source = ctx.createMediaStreamSource(rawStream);
           const gainPair = this._getAudioRecordGainPair();
 
-          // 1. Low-Cut (High-Pass @ 95Hz): 에어컨·팬 소음 및 책상 진동·펜촉 둔탁한 '쿵/툭' 저음 제거
+          const applyMonoNodeConfig = (node) => {
+            if (!node) return;
+            try {
+              node.channelCount = 1;
+              node.channelCountMode = 'explicit';
+              node.channelInterpretation = 'speakers';
+            } catch (_) { }
+          };
+
+          // 1. Low-Cut (High-Pass @ 80Hz): 사람 목소리 주파수(85Hz~) 변형 없이 책상 진동·마이크 '쿵' 초저역만 제거
           const hpFilter = ctx.createBiquadFilter();
           hpFilter.type = 'highpass';
-          hpFilter.frequency.value = 95;
+          hpFilter.frequency.value = 80;
           hpFilter.Q.value = 0.707;
+          applyMonoNodeConfig(hpFilter);
 
-          // 2. Soft Downward Expander (무음·판서 구간 바닥 잔소음·숨소리·AGC 펌핑 억제, 첫 자음 지연 0ms)
-          let expanderNode = null;
-          const workletReady = await this._ensureVoiceExpanderWorkletLoaded(ctx);
-          if (workletReady) {
-            try {
-              expanderNode = new AudioWorkletNode(ctx, 'graphly-voice-expander', {
-                numberOfInputs: 1,
-                numberOfOutputs: 1,
-                channelCount: 1,
-                channelCountMode: 'explicit',
-                channelInterpretation: 'speakers',
-                outputChannelCount: [1]
-              });
-              const thParam = expanderNode.parameters.get('thresholdDb');
-              const flParam = expanderNode.parameters.get('floorDb');
-              if (thParam) thParam.value = gainPair.expanderThresholdDb;
-              if (flParam) flParam.value = gainPair.expanderFloorDb;
-            } catch (_) {
-              expanderNode = null;
-            }
-          }
-
-          // 3. Anti-Boxiness & Warmth: 내장 마이크 특유의 먹먹한 방울림(265Hz) 억제 및 목소리 중심 톤(150Hz) 보강
-          const mudFilter = ctx.createBiquadFilter();
-          mudFilter.type = 'peaking';
-          mudFilter.frequency.value = 265;
-          mudFilter.Q.value = 1.15;
-          mudFilter.gain.value = -2.2;
-
-          const warmthFilter = ctx.createBiquadFilter();
-          warmthFilter.type = 'peaking';
-          warmthFilter.frequency.value = 150;
-          warmthFilter.Q.value = 0.85;
-          warmthFilter.gain.value = 1.3;
-
-          // 4. Vocal Presence & Pen-Click Tamer: 한국어 자음 명료도(2.9kHz +1.8dB)는 살리고 강화유리 펜촉 클릭 대역(4.3kHz -1.8dB)은 부드럽게 정돈
-          const presenceFilter = ctx.createBiquadFilter();
-          presenceFilter.type = 'peaking';
-          presenceFilter.frequency.value = 2900;
-          presenceFilter.Q.value = 0.9;
-          presenceFilter.gain.value = 1.8;
-
-          const penClickTamer = ctx.createBiquadFilter();
-          penClickTamer.type = 'peaking';
-          penClickTamer.frequency.value = 4300;
-          penClickTamer.Q.value = 1.6;
-          penClickTamer.gain.value = -1.8;
-
-          // 5. De-Harshness Low-Pass (11.2kHz): 귀 피로한 고주파 화이트노이즈 및 날카로운 치찰음 정돈
-          const lpFilter = ctx.createBiquadFilter();
-          lpFilter.type = 'lowpass';
-          lpFilter.frequency.value = 11200;
-          lpFilter.Q.value = 0.707;
-
-          // 6. Smart Asymmetric Gain Staging + Broadcast Soft-Knee Compressor + Brickwall Limiter
+          // 2. 정직한 사용자 볼륨 게인 (100% = 0dB 원음 기준, 인간 청각 데시벨 커브)
           const preGain = ctx.createGain();
           preGain.gain.value = gainPair.preGain;
+          applyMonoNodeConfig(preGain);
 
-          const compressor = ctx.createDynamicsCompressor();
-          compressor.threshold.value = -22;
-          compressor.knee.value = 14;
-          compressor.ratio.value = 3.2;
-          compressor.attack.value = 0.003;
-          compressor.release.value = 0.20;
-
-          const makeupGain = ctx.createGain();
-          makeupGain.gain.value = gainPair.makeupGain;
-
+          // 3. 투명 피크 보호 리미터 (-1.5dB 천장): 평상시 음색·음량 무개입, 큰 소리 강조 시 디지털 클리핑만 차단
           const limiter = ctx.createDynamicsCompressor();
-          limiter.threshold.value = -1.0;
+          limiter.threshold.value = -1.5;
           limiter.knee.value = 0;
           limiter.ratio.value = 20.0;
           limiter.attack.value = 0.001;
-          limiter.release.value = 0.07;
+          limiter.release.value = 0.06;
+          applyMonoNodeConfig(limiter);
 
           const dest = ctx.createMediaStreamDestination();
+          applyMonoNodeConfig(dest);
+
           let silenceAnalyser = null;
           try {
             silenceAnalyser = ctx.createAnalyser();
@@ -1963,28 +1789,17 @@ registerProcessor('graphly-voice-expander', GraphlyVoiceExpanderProcessor);
           } catch (_) {
             silenceAnalyser = null;
           }
+
           source.connect(hpFilter);
-          if (expanderNode) {
-            hpFilter.connect(expanderNode);
-            expanderNode.connect(mudFilter);
-          } else {
-            hpFilter.connect(mudFilter);
-          }
-          mudFilter.connect(warmthFilter);
-          warmthFilter.connect(presenceFilter);
-          presenceFilter.connect(penClickTamer);
-          penClickTamer.connect(lpFilter);
-          lpFilter.connect(preGain);
-          preGain.connect(compressor);
-          compressor.connect(makeupGain);
-          makeupGain.connect(limiter);
+          hpFilter.connect(preGain);
+          preGain.connect(limiter);
           limiter.connect(dest);
 
           if (dest.stream && dest.stream.getAudioTracks().length > 0) {
             this._audioVoiceContext = ctx;
-            this._audioExpanderNode = expanderNode;
+            this._audioExpanderNode = null;
             this._audioPreGainNode = preGain;
-            this._audioMakeupGainNode = makeupGain;
+            this._audioMakeupGainNode = null;
             this._audioSilenceAnalyser = silenceAnalyser;
             this._audioSilenceSampleBuf = (silenceAnalyser && typeof silenceAnalyser.getFloatTimeDomainData === 'function')
               ? new Float32Array(silenceAnalyser.fftSize)
@@ -2014,41 +1829,11 @@ registerProcessor('graphly-voice-expander', GraphlyVoiceExpanderProcessor);
       const num = Number(this.audioRecordVolume);
       const volPct = Math.max(10, Math.min(150, Number.isFinite(num) ? num : 100));
       const ratio = volPct / 100;
-      const baseMakeup = 1.0;
-
-      if (ratio < 1.0) {
-        // [100% 미만 — 예: PC 마이크 95% + Graphly 70% / 50%]:
-        // 컴프레서 앞단(preGain=1.0)은 표준 스튜디오 기준점 그대로 유지하여 컴프레서가 감소분을 도로 복구하는 현상을 원천 차단하고,
-        // 컴프레서 뒷단(makeupGain)에서 인간 청각 데시벨 커브(ratio^1.66: 70%=-5.1dB, 50%=-10.0dB 절반 체감)로 정직하게 감쇠!
-        // 동시에 주변 소음 과민 수음을 막기 위해 소프트 익스팬더 문턱을 부드럽게 상향(-43 -> -40dB)해 정숙도를 강화합니다.
-        const attenCurve = Math.pow(ratio, 1.66);
-        const normDown = (1.0 - ratio) / 0.9; // 0 (100%) ~ 1 (10%)
-        return {
-          preGain: 1.0,
-          makeupGain: baseMakeup * attenCurve,
-          expanderThresholdDb: -43 + (3.0 * normDown),
-          expanderFloorDb: -10.5 - (2.0 * normDown)
-        };
-      }
-
-      if (ratio > 1.0) {
-        // [100% 초과 — 예: PC 마이크 60% + Graphly 140%]:
-        // W3C DynamicsCompressorNode 내장 자동 게인(+6.19dB)을 감안해 과증폭·교실 소음 폭주·리미터 찌그러짐 없이
-        // 전·후단 적정 분할 증폭(preGain=ratio^0.75, makeupGain=1.0*ratio^0.85, 150% 최대 +5.6dB) + 문턱 절제 하향(-43 -> -45dB) 적용!
-        const normUp = (ratio - 1.0) / 0.5; // 0 (100%) ~ 1 (150%)
-        return {
-          preGain: Math.pow(ratio, 0.75),
-          makeupGain: baseMakeup * Math.pow(ratio, 0.85),
-          expanderThresholdDb: -43 - (2.0 * normUp),
-          expanderFloorDb: -10.5
-        };
-      }
-
+      // -1.5dB 리미터(DynamicsCompressorNode)의 W3C 정적 내부 게인(+0.85dB)을 영점 상쇄하여 100% = 정확히 0.0dB 원음 음량 달성
+      const unityBaseGain = 0.90;
       return {
-        preGain: 1.0,
-        makeupGain: baseMakeup,
-        expanderThresholdDb: -43,
-        expanderFloorDb: -10.5
+        preGain: unityBaseGain * Math.pow(ratio, 1.66),
+        makeupGain: 1.0
       };
     }
 
@@ -2066,32 +1851,25 @@ registerProcessor('graphly-voice-expander', GraphlyVoiceExpanderProcessor);
             this._audioPreGainNode.gain.value = pair.preGain;
           }
         }
-        if (this._audioMakeupGainNode && this._audioMakeupGainNode.gain) {
-          if (canSmooth && typeof this._audioMakeupGainNode.gain.setTargetAtTime === 'function') {
-            this._audioMakeupGainNode.gain.setTargetAtTime(pair.makeupGain, nowT, 0.018);
-          } else {
-            this._audioMakeupGainNode.gain.value = pair.makeupGain;
-          }
-        }
-        if (this._audioExpanderNode && this._audioExpanderNode.parameters) {
-          const thParam = this._audioExpanderNode.parameters.get('thresholdDb');
-          const flParam = this._audioExpanderNode.parameters.get('floorDb');
-          if (thParam) {
-            if (canSmooth && typeof thParam.setTargetAtTime === 'function') {
-              thParam.setTargetAtTime(pair.expanderThresholdDb, nowT, 0.025);
-            } else {
-              thParam.value = pair.expanderThresholdDb;
-            }
-          }
-          if (flParam) {
-            if (canSmooth && typeof flParam.setTargetAtTime === 'function') {
-              flParam.setTargetAtTime(pair.expanderFloorDb, nowT, 0.025);
-            } else {
-              flParam.value = pair.expanderFloorDb;
-            }
-          }
-        }
       } catch (e) { }
+    }
+
+    _applyLiveAudioNoiseSuppression() {
+      if (!this.audioRawStream || typeof this.audioRawStream.getAudioTracks !== 'function') return;
+      const wantNs = Boolean(this.audioNoiseSuppression);
+      try {
+        this.audioRawStream.getAudioTracks().forEach(tr => {
+          if (tr && tr.readyState === 'live' && typeof tr.applyConstraints === 'function') {
+            tr.applyConstraints({
+              echoCancellation: { ideal: false },
+              noiseSuppression: { ideal: wantNs },
+              autoGainControl: { ideal: false },
+              channelCount: { ideal: 1 },
+              sampleRate: { ideal: 48000 }
+            }).catch(() => { });
+          }
+        });
+      } catch (_) { }
     }
 
     _detachAudioSilenceMonitor() {
