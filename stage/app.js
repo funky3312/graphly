@@ -1302,7 +1302,7 @@
       if (!this.audioMediaStream || typeof this.audioMediaStream.getAudioTracks !== 'function') return false;
       const mediaTracks = this.audioMediaStream.getAudioTracks();
       if (!mediaTracks.length || !mediaTracks.some(tr => tr && tr.readyState === 'live')) return false;
-      if (this.audioRawStream && typeof this.audioRawStream.getAudioTracks === 'function') {
+      if (!this._isSwappingNoiseSuppression && this.audioRawStream && typeof this.audioRawStream.getAudioTracks === 'function') {
         const rawTracks = this.audioRawStream.getAudioTracks();
         if (!rawTracks.length || !rawTracks.some(tr => tr && tr.readyState === 'live')) return false;
         if (this._hadBackgroundInterruptDuringPause && rawTracks.every(tr => tr && tr.muted)) return false;
@@ -1580,6 +1580,9 @@
       let resumePromise = null;
       resumePromise = (async () => {
         try {
+          if (this._nsSwapPromise) {
+            try { await this._nsSwapPromise; } catch (_) { }
+          }
           if (ctxNeedsAsyncResume && this._audioVoiceContext === ctx) {
             try { await ctx.resume(); } catch (_) { }
           }
@@ -1679,27 +1682,35 @@
       return 36000;
     }
 
-    // 🎙️✨ [표준 강의 레코딩 무변조 투명 음성 파이프라인 (Transparent Voice Capture)]
-    // - 기본(소음 억제 OFF): 에코제거·자동증폭·노캔 전면 해제 + 80Hz 바닥 진동 컷 + 정직한 원음 볼륨(100%=0dB) + -1.5dB 피크 보호 리미터
-    // - 소음 억제 ON 시에만 브라우저 단일 noiseSuppression 필터 1겹 활성화 (과보정·이중 필터 변조 원천 차단)
-    async _acquireProcessedAudioStream() {
-      this._cleanupProcessedAudioStream();
-      if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
-        return null;
-      }
-      this._setIosAudioSessionMode('play-and-record');
-      const wantNs = Boolean(this.audioNoiseSuppression);
-      let rawStream = null;
-      try {
-        rawStream = await navigator.mediaDevices.getUserMedia({
-          audio: {
+    // 🎙️✨ [표준 강의 레코딩 무변조 다기종 자동 평준화 음성 파이프라인 (PC · 갤럭시탭 · 아이패드 공통)]
+    // - Chromium(PC·안드로이드): echoCancellation:false(OS AI 변조 차단) + autoGainControl:true(WebRTC AGC2 레벨 평준화) + noiseSuppression:스위치 연동(기본 OFF)
+    // - Safari/WebKit(아이패드·맥): 기본 OFF 시 무변조 수음(+선형 게인 보정), ON 시에만 Apple VPIO 하드웨어 소음 억제 활성화
+    // - 자체 DSP: 80Hz 저음 진동 컷 ➔ 기기 영점 정합 사용자 볼륨 게인 ➔ -1.0dB 투명 피크 리미터
+    async _requestMicRawStream(wantNs, preferredDeviceId = '') {
+      const supported = (navigator.mediaDevices && typeof navigator.mediaDevices.getSupportedConstraints === 'function')
+        ? (navigator.mediaDevices.getSupportedConstraints() || {})
+        : {};
+      const hasIndependentNs = Boolean(supported.noiseSuppression);
+      const buildPrimaryAudio = () => {
+        const audio = hasIndependentNs
+          ? {
             echoCancellation: { ideal: false },
-            noiseSuppression: { ideal: wantNs },
-            autoGainControl: { ideal: false },
-            channelCount: { ideal: 1 },
-            sampleRate: { ideal: 48000 }
+            autoGainControl: { ideal: true },
+            noiseSuppression: { ideal: Boolean(wantNs) },
+            channelCount: { ideal: 1 }
           }
-        });
+          : {
+            echoCancellation: { ideal: Boolean(wantNs) },
+            channelCount: { ideal: 1 }
+          };
+        if (preferredDeviceId) {
+          audio.deviceId = { ideal: preferredDeviceId };
+        }
+        return audio;
+      };
+
+      try {
+        return await navigator.mediaDevices.getUserMedia({ audio: buildPrimaryAudio() });
       } catch (firstErr) {
         const errName = (firstErr && firstErr.name) ? String(firstErr.name) : '';
         if (
@@ -1711,31 +1722,89 @@
         ) {
           throw firstErr;
         }
+        if (errName === 'NotReadableError' || errName === 'AbortError') {
+          await new Promise(r => setTimeout(r, 70));
+          try {
+            return await navigator.mediaDevices.getUserMedia({ audio: buildPrimaryAudio() });
+          } catch (_) { }
+        }
         try {
-          rawStream = await navigator.mediaDevices.getUserMedia({
-            audio: {
+          const fallbackAudio = hasIndependentNs
+            ? {
               echoCancellation: false,
-              noiseSuppression: wantNs,
-              autoGainControl: false
+              autoGainControl: true,
+              noiseSuppression: Boolean(wantNs)
             }
-          });
+            : {
+              echoCancellation: Boolean(wantNs)
+            };
+          return await navigator.mediaDevices.getUserMedia({ audio: fallbackAudio });
         } catch (_) {
-          rawStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          if (preferredDeviceId) {
+            try {
+              return await navigator.mediaDevices.getUserMedia({
+                audio: { deviceId: { ideal: preferredDeviceId } }
+              });
+            } catch (_2) { }
+          }
+          return await navigator.mediaDevices.getUserMedia({ audio: true });
         }
       }
-      this.audioRawStream = rawStream;
-      this._micTrackLostInSession = false;
-      this._notifiedMicLostInSession = false;
+    }
+
+    _syncActiveTrackAgcFlag(rawStream) {
+      let hasNativeAgc = true;
+      try {
+        const supported = (navigator.mediaDevices && typeof navigator.mediaDevices.getSupportedConstraints === 'function')
+          ? (navigator.mediaDevices.getSupportedConstraints() || {})
+          : {};
+        const tr = (rawStream && typeof rawStream.getAudioTracks === 'function')
+          ? rawStream.getAudioTracks()[0]
+          : null;
+        const settings = (tr && typeof tr.getSettings === 'function') ? (tr.getSettings() || {}) : {};
+        if (settings.deviceId) {
+          this._lastKnownMicDeviceId = String(settings.deviceId);
+        }
+        if (typeof settings.autoGainControl === 'boolean') {
+          hasNativeAgc = settings.autoGainControl;
+        } else if (!supported.noiseSuppression) {
+          hasNativeAgc = (settings.echoCancellation !== false);
+        }
+      } catch (_) {
+        hasNativeAgc = true;
+      }
+      this._activeTrackHasNativeAgc = hasNativeAgc;
+      return hasNativeAgc;
+    }
+
+    _bindRawStreamTracks(rawStream) {
+      if (!rawStream || typeof rawStream.getAudioTracks !== 'function') return;
       try {
         rawStream.getAudioTracks().forEach(tr => {
           tr.enabled = !this.isAudioMicMuted;
           tr.onended = () => {
+            if (this._isSwappingNoiseSuppression) return;
             if (this.isAudioRecording && !this.isAudioRecordPaused && this.audioRawStream === rawStream) {
               this._notifyAudioRecordTrackLost('⚠️ 마이크 연결이 끊어져 음성이 녹음되지 않습니다. 녹화를 멈추고 마이크를 확인해 주세요.');
             }
           };
         });
       } catch (e) { }
+    }
+
+    async _acquireProcessedAudioStream() {
+      this._cleanupProcessedAudioStream();
+      if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+        return null;
+      }
+      this._setIosAudioSessionMode('play-and-record');
+      const wantNs = Boolean(this.audioNoiseSuppression);
+      const rawStream = await this._requestMicRawStream(wantNs);
+      this.audioRawStream = rawStream;
+      this._micTrackLostInSession = false;
+      this._notifiedMicLostInSession = false;
+      this._syncActiveTrackAgcFlag(rawStream);
+      this._bindRawStreamTracks(rawStream);
 
       try {
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -1763,7 +1832,7 @@
           hpFilter.Q.value = 0.707;
           applyMonoNodeConfig(hpFilter);
 
-          // 2. 정직한 사용자 볼륨 게인 (100% = 0dB 원음 기준, 인간 청각 데시벨 커브)
+          // 2. 기기 영점 정합 사용자 볼륨 게인 (100% = 유튜브 인강 표준 음압, 인간 청각 데시벨 커브)
           const preGain = ctx.createGain();
           preGain.gain.value = gainPair.preGain;
           applyMonoNodeConfig(preGain);
@@ -1797,6 +1866,8 @@
 
           if (dest.stream && dest.stream.getAudioTracks().length > 0) {
             this._audioVoiceContext = ctx;
+            this._audioSourceNode = source;
+            this._audioHpFilterNode = hpFilter;
             this._audioExpanderNode = null;
             this._audioPreGainNode = preGain;
             this._audioMakeupGainNode = null;
@@ -1829,9 +1900,9 @@
       const num = Number(this.audioRecordVolume);
       const volPct = Math.max(10, Math.min(150, Number.isFinite(num) ? num : 100));
       const ratio = volPct / 100;
-      // 크롬/WebView2에서 echoCancellation:false(무보정 Raw 수음) 시 윈도우 기본 프리앰프 우회로 낮아지는 레벨(-8.5dB)을
-      // 변조 없는 순수 선형 게인(unityBaseGain = 2.40, 리미터 포함 +8.5dB ≈ 2.67배)으로 복원하여 일반 PC 녹화기 100%와 동일 음량 달성
-      const unityBaseGain = 2.40;
+      // 네이티브 AGC 활성 트랙(PC·안드로이드 Chromium 및 WebKit VPIO ON)은 0.80(-1.94dB)으로 유튜브 표준(-15~-14 LUFS)에 영점 매칭하고,
+      // VPIO 우회로 하드웨어 AGC가 꺼진 무보정 생신호 트랙(아이패드·맥 Safari 기본 모드 등)은 1.90(+5.6dB) 선형 게인으로 음량을 균일하게 보정
+      const unityBaseGain = (this._activeTrackHasNativeAgc === false) ? 1.90 : 0.80;
       return {
         preGain: unityBaseGain * Math.pow(ratio, 1.66),
         makeupGain: 1.0
@@ -1856,21 +1927,149 @@
     }
 
     _applyLiveAudioNoiseSuppression() {
-      if (!this.audioRawStream || typeof this.audioRawStream.getAudioTracks !== 'function') return;
-      const wantNs = Boolean(this.audioNoiseSuppression);
-      try {
-        this.audioRawStream.getAudioTracks().forEach(tr => {
-          if (tr && tr.readyState === 'live' && typeof tr.applyConstraints === 'function') {
-            tr.applyConstraints({
-              echoCancellation: { ideal: false },
-              noiseSuppression: { ideal: wantNs },
-              autoGainControl: { ideal: false },
-              channelCount: { ideal: 1 },
-              sampleRate: { ideal: 48000 }
-            }).catch(() => { });
+      if (
+        !this.isAudioRecording ||
+        !this._audioVoiceContext ||
+        this._audioVoiceContext.state === 'closed' ||
+        !this._audioHpFilterNode ||
+        !this.audioMediaStream ||
+        this.audioMediaStream === this.audioRawStream ||
+        !navigator.mediaDevices ||
+        typeof navigator.mediaDevices.getUserMedia !== 'function'
+      ) {
+        return null;
+      }
+      if (this._nsSwapPromise) {
+        return this._nsSwapPromise;
+      }
+
+      const targetCtx = this._audioVoiceContext;
+      const abortToken = (this._nsSwapAbortToken = (this._nsSwapAbortToken || 0) + 1);
+      this._isSwappingNoiseSuppression = true;
+
+      let swapPromise = null;
+      swapPromise = (async () => {
+        try {
+          let appliedWantNs = null;
+          while (
+            appliedWantNs !== Boolean(this.audioNoiseSuppression) &&
+            abortToken === this._nsSwapAbortToken &&
+            this.isAudioRecording &&
+            this._audioVoiceContext === targetCtx &&
+            targetCtx.state !== 'closed' &&
+            this._audioHpFilterNode
+          ) {
+            let preferredDeviceId = this._lastKnownMicDeviceId || '';
+            try {
+              const curTrack = (this.audioRawStream && typeof this.audioRawStream.getAudioTracks === 'function')
+                ? this.audioRawStream.getAudioTracks()[0]
+                : null;
+              const curSettings = (curTrack && typeof curTrack.getSettings === 'function')
+                ? (curTrack.getSettings() || {})
+                : {};
+              if (curSettings.deviceId) {
+                preferredDeviceId = String(curSettings.deviceId);
+                this._lastKnownMicDeviceId = preferredDeviceId;
+              }
+            } catch (_) { }
+
+            if (
+              this._audioPreGainNode &&
+              this._audioPreGainNode.gain &&
+              targetCtx.state === 'running' &&
+              Number.isFinite(targetCtx.currentTime) &&
+              typeof this._audioPreGainNode.gain.setTargetAtTime === 'function'
+            ) {
+              try {
+                this._audioPreGainNode.gain.setTargetAtTime(0.0001, targetCtx.currentTime, 0.004);
+              } catch (_) { }
+              await new Promise(r => setTimeout(r, 15));
+              if (
+                abortToken !== this._nsSwapAbortToken ||
+                !this.isAudioRecording ||
+                this._audioVoiceContext !== targetCtx ||
+                targetCtx.state === 'closed'
+              ) {
+                break;
+              }
+            }
+
+            if (this._audioSourceNode) {
+              try { this._audioSourceNode.disconnect(); } catch (_) { }
+              this._audioSourceNode = null;
+            }
+            if (this.audioRawStream) {
+              try {
+                this.audioRawStream.getTracks().forEach(tr => {
+                  tr.onended = null;
+                  tr.stop();
+                });
+              } catch (_) { }
+              this.audioRawStream = null;
+            }
+
+            const targetWantNs = Boolean(this.audioNoiseSuppression);
+            let newStream = null;
+            try {
+              newStream = await this._requestMicRawStream(targetWantNs, preferredDeviceId);
+            } catch (_) {
+              newStream = null;
+            }
+
+            if (
+              !newStream ||
+              abortToken !== this._nsSwapAbortToken ||
+              !this.isAudioRecording ||
+              this._audioVoiceContext !== targetCtx ||
+              targetCtx.state === 'closed' ||
+              !this._audioHpFilterNode
+            ) {
+              if (newStream) {
+                try { newStream.getTracks().forEach(tr => tr.stop()); } catch (_) { }
+              }
+              if (
+                !newStream &&
+                abortToken === this._nsSwapAbortToken &&
+                this.isAudioRecording &&
+                this._audioVoiceContext === targetCtx
+              ) {
+                this._applyLiveAudioRecordVolume();
+                this._notifyAudioRecordTrackLost('⚠️ 소음 억제 전환 중 마이크 재연결에 실패하여 음성이 기록되지 않습니다. 녹화를 멈추고 마이크를 확인해 주세요.');
+              }
+              break;
+            }
+
+            if (targetCtx.state === 'suspended' && typeof targetCtx.resume === 'function') {
+              try { await targetCtx.resume(); } catch (_) { }
+            }
+
+            try {
+              const newSource = targetCtx.createMediaStreamSource(newStream);
+              newSource.connect(this._audioHpFilterNode);
+              this.audioRawStream = newStream;
+              this._audioSourceNode = newSource;
+              this._micTrackLostInSession = false;
+              this._syncActiveTrackAgcFlag(newStream);
+              this._bindRawStreamTracks(newStream);
+              this._applyLiveAudioRecordVolume();
+              appliedWantNs = targetWantNs;
+            } catch (_) {
+              try { newStream.getTracks().forEach(tr => tr.stop()); } catch (_2) { }
+              this._applyLiveAudioRecordVolume();
+              this._notifyAudioRecordTrackLost('⚠️ 소음 억제 전환 중 오디오 연결에 실패하여 음성이 기록되지 않습니다. 녹화를 다시 시작해 주세요.');
+              break;
+            }
           }
-        });
-      } catch (_) { }
+        } finally {
+          if (this._nsSwapPromise === swapPromise) {
+            this._isSwappingNoiseSuppression = false;
+            this._nsSwapPromise = null;
+          }
+        }
+      })();
+
+      this._nsSwapPromise = swapPromise;
+      return swapPromise;
     }
 
     _detachAudioSilenceMonitor() {
@@ -1892,6 +2091,7 @@
       if (
         this.isAudioRecordPaused ||
         this.isAudioMicMuted ||
+        this._isSwappingNoiseSuppression ||
         this._isAudioWaitingForNextSlideSetup ||
         this._recorderBootHoldStartMs > 0 ||
         (typeof document !== 'undefined' && document.hidden)
@@ -1958,7 +2158,19 @@
     }
 
     _cleanupProcessedAudioStream() {
+      this._nsSwapAbortToken = (this._nsSwapAbortToken || 0) + 1;
+      this._isSwappingNoiseSuppression = false;
+      this._nsSwapPromise = null;
+      this._activeTrackHasNativeAgc = true;
       this._detachAudioSilenceMonitor();
+      if (this._audioSourceNode) {
+        try { this._audioSourceNode.disconnect(); } catch (e) { }
+        this._audioSourceNode = null;
+      }
+      if (this._audioHpFilterNode) {
+        try { this._audioHpFilterNode.disconnect(); } catch (e) { }
+        this._audioHpFilterNode = null;
+      }
       if (this._audioExpanderNode) {
         try { this._audioExpanderNode.disconnect(); } catch (e) { }
         this._audioExpanderNode = null;
@@ -2496,6 +2708,10 @@
           }
           if (!this.isAudioRecording || this._audioSegmentToken !== segToken) return;
           try {
+            if (this._nsSwapPromise) {
+              try { await this._nsSwapPromise; } catch (_) { }
+            }
+            if (!this.isAudioRecording || this._audioSegmentToken !== segToken) return;
             const hasLiveRawTrack = !this.audioRawStream || (
               typeof this.audioRawStream.getAudioTracks === 'function' &&
               this.audioRawStream.getAudioTracks().some(tr => tr.readyState === 'live') &&
