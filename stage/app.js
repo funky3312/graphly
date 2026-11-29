@@ -1900,9 +1900,9 @@
       const num = Number(this.audioRecordVolume);
       const volPct = Math.max(10, Math.min(150, Number.isFinite(num) ? num : 100));
       const ratio = volPct / 100;
-      // 네이티브 AGC 활성 트랙(PC·안드로이드 Chromium 및 WebKit VPIO ON)은 0.80(-1.94dB)으로 유튜브 표준(-15~-14 LUFS)에 영점 매칭하고,
-      // VPIO 우회로 하드웨어 AGC가 꺼진 무보정 생신호 트랙(아이패드·맥 Safari 기본 모드 등)은 1.90(+5.6dB) 선형 게인으로 음량을 균일하게 보정
-      const unityBaseGain = (this._activeTrackHasNativeAgc === false) ? 1.90 : 0.80;
+      // 네이티브 AGC 활성 트랙(PC·안드로이드 Chromium 및 WebKit VPIO ON)은 1.00(브라우저 신호 1:1 그대로 통과)을 기준점으로 삼고,
+      // VPIO 우회로 하드웨어 AGC가 꺼진 무보정 생신호 트랙(아이패드·맥 Safari 기본 모드 등)은 2.20 선형 게인으로 음량을 균일하게 보정
+      const unityBaseGain = (this._activeTrackHasNativeAgc === false) ? 2.20 : 1.00;
       return {
         preGain: unityBaseGain * Math.pow(ratio, 1.66),
         makeupGain: 1.0
