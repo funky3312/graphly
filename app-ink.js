@@ -16101,7 +16101,7 @@
             return;
           }
           if (typeof this.promptCloudLoginForLibrary === 'function') {
-            this.promptCloudLoginForLibrary('🔑 로그인 후 [내 클립] 스탬프 보관함을 이용해 보세요!', { returnModal: 'inkClips' });
+            this.promptCloudLoginForLibrary('🔑 내 클립은 로그인 후 이용할 수 있습니다.', { returnModal: 'inkClips' });
           }
         };
         grid.appendChild(guestEl);
@@ -16254,10 +16254,10 @@
 
           if (isLocked) {
             if (quota.tier === 'pro') {
-              this.showToast(`🔒 Pro 플랜은 ${quota.maxLimit}개까지 사용 가능합니다. Premium 업그레이드 시 보관된 클립이 즉시 해제됩니다!`);
+              this.showToast(`🔒 Pro 플랜은 ${quota.maxLimit}개까지 사용 가능합니다. Premium 업그레이드 시 보관된 클립이 해제됩니다.`);
               if (!this.isScreenAnnotateMode && typeof this.openProPricingModal === 'function') this.openProPricingModal('premium');
             } else {
-              this.showToast(`🔒 무료 버전은 ${quota.maxLimit}개까지 사용 가능합니다. 업그레이드 시 보관된 클립이 즉시 해제됩니다!`);
+              this.showToast(`🔒 무료 플랜은 ${quota.maxLimit}개까지 사용 가능합니다. 이용권 업그레이드 시 보관된 클립이 해제됩니다.`);
               if (!this.isScreenAnnotateMode && typeof this.openProPricingModal === 'function') this.openProPricingModal('pro');
             }
             return;
@@ -16301,7 +16301,7 @@
       if (this.isScreenAnnotateMode) return;
       if (!this.cloudUser || !this.cloudUser.uid) {
         if (typeof this.promptCloudLoginForLibrary === 'function') {
-          this.promptCloudLoginForLibrary('🔒 [내 클립] 보관함은 무료 로그인 후 이용할 수 있습니다.', { returnModal: 'inkClips' });
+          this.promptCloudLoginForLibrary('🔒 내 클립은 로그인 후 이용할 수 있습니다.', { returnModal: 'inkClips' });
         }
         return;
       }
@@ -16311,12 +16311,12 @@
         : { isReached: false, maxLimit: 100, tier: 'premium' };
       if (quota.isReached) {
         if (quota.tier === 'premium') {
-          this.showToast(`⚠️ [내 클립]은 최대 ${quota.maxLimit}개까지 저장할 수 있습니다. 안 쓰는 클립을 정리한 뒤 등록해 주세요!`);
+          this.showToast(`⚠️ 내 클립은 최대 ${quota.maxLimit}개까지 저장할 수 있습니다. 기존 클립을 정리한 뒤 등록해 주세요.`);
         } else if (quota.tier === 'pro') {
-          this.showToast(`💎 Pro 플랜은 [내 클립]을 최대 ${quota.maxLimit}개까지 등록할 수 있습니다. Premium 업그레이드 시 ${quota.premiumLimit}개까지 확장됩니다!`, { important: true });
+          this.showToast(`💎 Pro 플랜은 내 클립을 최대 ${quota.maxLimit}개까지 등록할 수 있습니다. (Premium 최대 ${quota.premiumLimit}개)`, { important: true });
           if (typeof this.openProPricingModal === 'function') this.openProPricingModal('premium');
         } else {
-          this.showToast(`👑 무료 버전은 [내 클립]을 최대 ${quota.maxLimit}개까지 등록할 수 있습니다. Pro 업그레이드 시 ${quota.proLimit}개까지 등록됩니다!`, { important: true });
+          this.showToast(`👑 무료 플랜은 내 클립을 최대 ${quota.maxLimit}개까지 등록할 수 있습니다. (Pro ${quota.proLimit}개 · Premium ${quota.premiumLimit}개)`, { important: true });
           if (typeof this.openProPricingModal === 'function') this.openProPricingModal('pro');
         }
         return;
@@ -16524,7 +16524,7 @@
       if (metaLbl) {
         metaLbl.textContent = hadExcludedNonInk
           ? `🛡️ 사진·텍스트 라벨은 제외하고 필기·도형 ${normalizedStrokes.length}획만 저장됩니다.`
-          : `총 ${normalizedStrokes.length}획 선택됨 · 모든 모드에서 비율 유지 소환`;
+          : `총 ${normalizedStrokes.length}획 선택됨 · 모든 화면에서 원본 비율로 삽입`;
       }
 
       modal.style.display = 'flex';

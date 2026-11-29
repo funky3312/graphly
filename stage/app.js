@@ -1372,7 +1372,7 @@
             isDanger: true
           });
         } else {
-          this.showToast(reasonMsg || '⚠️ 마이크 연결이 끊어져 음성이 녹음되지 않고 있습니다! 녹화를 멈추고 마이크를 확인해 주세요.');
+          this.showToast(reasonMsg || '⚠️ 마이크 연결이 끊어져 음성이 녹음되지 않습니다. 녹화를 멈추고 마이크를 확인해 주세요.');
         }
       }
     }
@@ -1856,7 +1856,7 @@ registerProcessor('graphly-voice-expander', GraphlyVoiceExpanderProcessor);
           tr.enabled = !this.isAudioMicMuted;
           tr.onended = () => {
             if (this.isAudioRecording && !this.isAudioRecordPaused && this.audioRawStream === rawStream) {
-              this._notifyAudioRecordTrackLost('⚠️ 마이크 연결이 끊어져 음성이 녹음되지 않고 있습니다! 녹화를 멈추고 마이크를 확인해 주세요.');
+              this._notifyAudioRecordTrackLost('⚠️ 마이크 연결이 끊어져 음성이 녹음되지 않습니다. 녹화를 멈추고 마이크를 확인해 주세요.');
             }
           };
         });
@@ -11521,7 +11521,7 @@ registerProcessor('graphly-voice-expander', GraphlyVoiceExpanderProcessor);
             category: 'ink',
             categoryLabel: '필기 · 펜 도구',
             name: '직선 그리기',
-            desc: '즉시 직선 연속 작도 (Shift: 15° 스냅 · Ctrl: 중심 양방향 · P/ESC: 펜 복귀)',
+            desc: '직선 연속 작도 (Shift: 15° 스냅 · Ctrl: 중심 대칭)',
             defaultKey: 'Q',
             buttonIds: ['btnShapePopLine', 'btnPillShapeLine'],
             baseTitle: '직선'
@@ -11531,7 +11531,7 @@ registerProcessor('graphly-voice-expander', GraphlyVoiceExpanderProcessor);
             category: 'ink',
             categoryLabel: '필기 · 펜 도구',
             name: '호 / 곡선 그리기',
-            desc: '직선 작도 후 가운데 핸들 드래그로 원호 · 사분원 · 반원 · 타원호 생성 (P/ESC: 펜 복귀)',
+            desc: '직선 작도 후 중앙 핸들 드래그로 원호 · 반원 생성',
             defaultKey: 'B',
             buttonIds: ['btnShapePopArc', 'btnPillShapeArc'],
             baseTitle: '호 · 반원'
@@ -11541,7 +11541,7 @@ registerProcessor('graphly-voice-expander', GraphlyVoiceExpanderProcessor);
             category: 'ink',
             categoryLabel: '필기 · 펜 도구',
             name: '사각형 그리기',
-            desc: '즉시 사각형 연속 작도 (Shift: 정사각형 · Ctrl: 중심 고정 · P/ESC: 펜 복귀)',
+            desc: '사각형 연속 작도 (Shift: 정사각형 · Ctrl: 중심 고정)',
             defaultKey: 'F',
             buttonIds: ['btnShapePopRect', 'btnPillShapeRect'],
             baseTitle: '사각형'
@@ -11551,7 +11551,7 @@ registerProcessor('graphly-voice-expander', GraphlyVoiceExpanderProcessor);
             category: 'ink',
             categoryLabel: '필기 · 펜 도구',
             name: '원 그리기',
-            desc: '즉시 원/타원 연속 작도 (Shift: 정원 · Ctrl: 중심 정원 · P/ESC: 펜 복귀)',
+            desc: '원 · 타원 연속 작도 (Shift: 정원 · Ctrl: 중심 고정)',
             defaultKey: 'W',
             buttonIds: ['btnShapePopCircle', 'btnPillShapeCircle'],
             baseTitle: '원'
@@ -11561,7 +11561,7 @@ registerProcessor('graphly-voice-expander', GraphlyVoiceExpanderProcessor);
             category: 'ink',
             categoryLabel: '필기 · 펜 도구',
             name: '삼각형 그리기',
-            desc: '즉시 삼각형 연속 작도 (Shift: 정삼각형 · Ctrl: 직각삼각형 · P/ESC: 펜 복귀)',
+            desc: '삼각형 연속 작도 (Shift: 정삼각형 · Ctrl: 직각삼각형)',
             defaultKey: 'R',
             buttonIds: ['btnShapePopTriangle', 'btnPillShapeTriangle'],
             baseTitle: '삼각형'
@@ -11777,16 +11777,6 @@ registerProcessor('graphly-voice-expander', GraphlyVoiceExpanderProcessor);
             defaultKey: '',
             buttonIds: ['btnRailPiecewise'],
             baseTitle: '구간 분할'
-          },
-          {
-            id: 'graph_capture_card',
-            category: 'graph',
-            categoryLabel: '그래프 · 수학 도구',
-            name: '그래프 카드 추가',
-            desc: '현재 그래프 영역을 캡처하여 카드로 추가',
-            defaultKey: '',
-            buttonIds: ['btnTriggerGraphSnap'],
-            baseTitle: '카드 추가'
           },
           {
             id: 'card_stamp_active',
@@ -13910,7 +13900,7 @@ registerProcessor('graphly-voice-expander', GraphlyVoiceExpanderProcessor);
         {
           id: 'pc_quick_capture',
           name: '외부 화면 빠른 캡처',
-          desc: '한글(HWP)·웹 등 외부 화면을 드래그해 칠판에 즉시 삽입 · (기본값: F8)',
+          desc: '외부 화면을 드래그해 캔버스에 즉시 삽입 · (기본값: F8)',
           defaultKey: 'F8',
           curKey: curCapHotkey,
           curDisp: curCapDisp,
@@ -13921,7 +13911,7 @@ registerProcessor('graphly-voice-expander', GraphlyVoiceExpanderProcessor);
         {
           id: 'pc_screen_annotate',
           name: '스크린 판서 시작 / 종료',
-          desc: '바탕화면·한글·PPT 위에 바로 판서하고 그래프 창 표시 · 종료는 ESC도 가능 · (기본값: F9)',
+          desc: '바탕화면·문서·영상 위에 투명 판서 · ESC로도 종료 · (기본값: F9)',
           defaultKey: 'F9',
           curKey: curSaHotkey,
           curDisp: curSaDisp,
@@ -13932,7 +13922,7 @@ registerProcessor('graphly-voice-expander', GraphlyVoiceExpanderProcessor);
         {
           id: 'pc_screen_toggle_ink',
           name: '스크린 판서: 필기 ⇄ 배경 조작',
-          desc: '스크린 판서 중 필기 모드와 뒷배경(웹·문서) 조작 모드를 즉시 전환 · (기본값: F10)',
+          desc: '스크린 판서 중 필기 모드와 배경 조작 모드 전환 · (기본값: F10)',
           defaultKey: 'F10',
           curKey: curToggleHotkey,
           curDisp: curToggleDisp,
@@ -14318,10 +14308,9 @@ registerProcessor('graphly-voice-expander', GraphlyVoiceExpanderProcessor);
         const dashKeyRaw = String(eff.ink_tool_dashed_pen || '').trim();
         const penKeyDisp = penKeyRaw ? this.formatShortcutKeyForDisplay(penKeyRaw) : '';
         const dashKeyDisp = dashKeyRaw ? this.formatShortcutKeyForDisplay(dashKeyRaw) : '';
-        const penHintParts = [];
-        if (penKeyDisp) penHintParts.push(penKeyDisp);
-        penHintParts.push(dashKeyDisp ? `점선 ${dashKeyDisp} · 길게 누름` : '길게 눌러 점선');
-        const penFullTitle = `펜 (${penHintParts.join(' / ')})`;
+        const penFullTitle = (penKeyDisp && dashKeyDisp)
+          ? `펜 (${penKeyDisp}) · 점선 (${dashKeyDisp})`
+          : (penKeyDisp ? `펜 (${penKeyDisp})` : (dashKeyDisp ? `펜 · 점선 (${dashKeyDisp})` : '펜 (길게 눌러 점선)'));
         ['btnInkPen', 'btnPillPen'].forEach(btnId => {
           const el = document.getElementById(btnId);
           if (el) el.title = penFullTitle;
@@ -14929,7 +14918,7 @@ registerProcessor('graphly-voice-expander', GraphlyVoiceExpanderProcessor);
       const isExplicitImportant = Boolean(options && typeof options === 'object' && options.important);
       const isImportantAlert = isExplicitImportant ||
         /^(?:⚠️|❌|🛡️)/u.test(text) ||
-        /^🔒\s*(?:암호|다른 기기|Pro 플랜|무료 버전|오늘 비로그인)/u.test(text) ||
+        /^🔒\s*(?:암호|다른 기기|Pro 플랜|무료 플랜|무료 버전|오늘 비로그인)/u.test(text) ||
         /^📄\s*마지막 페이지/u.test(text) ||
         /(?:티켓 발급|서버 업로드|서버 저장|파싱하는 데)에?\s*실패했습니다/u.test(text);
       if (!isImportantAlert) return;

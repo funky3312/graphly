@@ -13390,7 +13390,9 @@
           const highDpiBlob = await this.injectDpiToBlob(rawBlob, exp.dpi);
           const url = URL.createObjectURL(highDpiBlob);
           const link = document.createElement('a');
-          link.download = customFileName || `Graphly_스캔_${Date.now()}.png`;
+          const _d = new Date();
+          const _ts = `${String(_d.getFullYear()).slice(-2)}${String(_d.getMonth() + 1).padStart(2, '0')}${String(_d.getDate()).padStart(2, '0')}_${String(_d.getHours()).padStart(2, '0')}${String(_d.getMinutes()).padStart(2, '0')}`;
+          link.download = customFileName || `Graphly_${_ts}.png`;
           link.href = url;
           link.click();
           setTimeout(() => URL.revokeObjectURL(url), 1000);
@@ -14937,7 +14939,7 @@
       }
     }
     await this._waitForSlideImagesReady();
-    await this.downloadPNG(effFilter, `Graphly_스캔_${Date.now()}.png`);
+    await this.downloadPNG(effFilter);
     return null;
   }
   }.prototype);

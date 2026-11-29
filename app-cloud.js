@@ -1161,12 +1161,12 @@
           pinned: true,
           defaultOpen: true,
           tag: 'PC 버전',
-          title: 'Graphly PC 설치형 프로그램 안내 (Windows · v1.2.8)',
+          title: 'Graphly Windows 설치형 안내 (v1.2.8)',
           date: '2026. 11',
-          descHtml: '브라우저 주소창과 전체화면 안내 배너 없이 칠판 화면을 넓게 사용할 수 있는 데스크톱 전용 설치 프로그램입니다.',
+          descHtml: '주소창 없이 넓은 화면으로 판서하고, 외부 문서 위 투명 판서와 빠른 캡처를 사용할 수 있습니다.',
           bulletsHtml: [
-            '<strong class="guide-em">스크린 판서 내장 (F9 · Graphly Screen 단독 아이콘):</strong> 한글(HWP)·PDF·웹·영상 등 모니터 화면 위에 그대로 판서하고 그래프 창을 띄울 수 있으며, 바탕화면 <strong class="guide-em">Graphly Screen</strong> 아이콘으로 칠판 없이 투명 판서만 즉시 실행할 수 있습니다.',
-            '<strong class="guide-em">빠른 캡처 내장 (F8):</strong> 외부 화면에서 문제를 드래그하면 즉시 Graphly 칠판으로 가져옵니다.'
+            '<strong class="guide-em">투명 스크린 판서 (F9):</strong> 한글·PDF·영상 위에 바로 필기하며, 바탕화면 <strong class="guide-em">Graphly Screen</strong> 아이콘으로 단독 실행할 수 있습니다.',
+            '<strong class="guide-em">빠른 영역 캡처 (F8):</strong> 외부 화면의 문제를 드래그해 즉시 캔버스로 가져옵니다.'
           ],
           hasDesktopDownload: true
         },
@@ -1175,13 +1175,13 @@
           pinned: false,
           defaultOpen: false,
           tag: '업데이트',
-          title: '클라우드 보관함 개편 · 대용량 PDF 최적화 · 숙제 이어풀기 고도화 & PC v1.2.8',
+          title: '클라우드 보관함 개편 · PDF 최적화 · 숙제 자동 보관',
           date: '2026. 11. 30',
           bulletsHtml: [
-            '<strong class="guide-em">클라우드 보관함 탐색기 개편:</strong> 폴더 생성·이동·일괄 삭제, 독립 사본 복사, 최신순·이름순 정렬 및 탐색기 키보드 단축키를 지원합니다.',
-            '<strong class="guide-em">대용량 PDF 고속화 & 메모리 다이어트:</strong> 50~100페이지 교재 PDF 즉시 삽입 및 아이패드·태블릿 캔버스 메모리 안정성을 대폭 강화했습니다.',
-            '<strong class="guide-em">내보내기 단축키 (Ctrl+S) & 숙제 자동 복구:</strong> 습관적 Ctrl+S 입력 시 내보내기·공유 창이 즉시 열리며, 학생 공유 링크별로 풀이 중인 필기가 7일간 안전하게 자동 보존됩니다.',
-            '<strong class="guide-em">PC 버전 v1.2.8:</strong> 본체 없이 투명 스크린 판서만 바로 켜는 <strong class="guide-em">Graphly Screen</strong> 단독 바로가기 분리, 멀티모니터 마지막 위치 기억, 초슬림 미니 리모컨 커서 개편이 반영되었습니다.'
+            '<strong class="guide-em">클라우드 탐색기:</strong> 폴더 생성·이동·사본 복사 및 최신순·이름순 정렬을 지원합니다.',
+            '<strong class="guide-em">대용량 PDF · 메모리 최적화:</strong> 다중 페이지 즉시 삽입 및 태블릿 메모리 안정성을 개선했습니다.',
+            '<strong class="guide-em">내보내기(Ctrl+S) · 숙제 보관:</strong> Ctrl+S로 내보내기 창이 열리며, 공유 링크별 학생 풀이가 7일간 자동 유지됩니다.',
+            '<strong class="guide-em">PC 버전 v1.2.8:</strong> <strong class="guide-em">Graphly Screen</strong> 단독 바로가기 분리 및 멀티모니터 위치 기억을 지원합니다.'
           ]
         },
         {
@@ -1189,26 +1189,13 @@
           pinned: false,
           defaultOpen: false,
           tag: '업데이트',
-          title: '도형 5종(필기바·미니리모컨 5탭) · 내 클립 보관함 · PDF 연속 캡처 · 녹화 강화 & PC v1.2.5',
+          title: '도형 5종 · 내 클립 보관함 · PDF 연속 캡처 추가',
           date: '2026. 11. 24',
           bulletsHtml: [
-            '<strong class="guide-em">즉시 도형 5종 & 미니 리모컨 5탭:</strong> 필기바 [도형] 팝오버, 미니 리모컨 [도형] 탭, 단축키(Q·B·W·F·R)로 직선·호/반원·원·사각형·삼각형을 즉시 작도합니다.',
-            '<strong class="guide-em">내 클립 보관함 (K):</strong> 자주 쓰는 입체도형·표·기호를 올가미 [클립]으로 저장하고, 초성 검색·내부 드래그 스크롤·삭제 취소(Ctrl+Z)를 지원합니다.',
-            '<strong class="guide-em">PDF 영역 연속 캡처:</strong> PDF 창을 닫지 않고 여러 문항을 연속 드래그 발췌(X · Ctrl+Z 취소 · Enter 캔버스 이동)하여 슬라이드에 배치합니다.',
-            '<strong class="guide-em">녹화 보호 가드 & PC v1.2.5:</strong> 기녹화 덮어쓰기·마이크 확인 모달과 슬라이드 재생 안정성을 강화하고, PC 스크린 판서 리모컨도 동일한 5탭(도형·내 클립)으로 통합했습니다.'
-          ]
-        },
-        {
-          id: '20261123_update_v214',
-          pinned: false,
-          defaultOpen: false,
-          tag: '업데이트',
-          title: 'PC 버전 v1.2.1 업데이트 · 타블렛 필기감 개선 · 환경설정 개편',
-          date: '2026. 11. 23',
-          bulletsHtml: [
-            'PC 버전(v1.2.1) 작업 중 실수로 창을 닫을 때 종료 확인 모달 및 녹화 보호 기능이 추가되었습니다.',
-            'PC 버전 스크린 판서 진입 시 뒷배경 위치를 먼저 맞출 수 있도록 기본 [이동] 모드로 시작합니다.',
-            'PC 액정타블렛 볼펜 필압·획 끝 마감을 개선하고, 13인치 화면에 맞춰 환경 설정을 컴팩트하게 개편했습니다.'
+            '<strong class="guide-em">도형 5종 작도:</strong> 필기바·리모컨 및 단축키(Q·B·W·F·R)로 직선·호·원·사각형·삼각형을 그립니다.',
+            '<strong class="guide-em">내 클립 (K):</strong> 자주 쓰는 도형·표를 올가미로 저장해 두고 초성 검색으로 바로 불러옵니다.',
+            '<strong class="guide-em">PDF 연속 캡처 (X):</strong> PDF 창에서 여러 문항을 연속 드래그해 슬라이드로 한 번에 추가합니다.',
+            '<strong class="guide-em">녹화 안정성 강화:</strong> 기존 녹화 덮어쓰기 확인 및 마이크 상태 안내 모달이 추가되었습니다.'
           ]
         },
         {
@@ -1216,9 +1203,9 @@
           pinned: false,
           defaultOpen: false,
           tag: '권장 환경',
-          title: '웹 버전 PC 펜 타블렛 브라우저 안내',
+          title: '웹 버전 펜 타블렛 권장 브라우저 안내',
           date: '2026. 11. 20',
-          descHtml: '설치 없이 웹에서 펜 타블렛(와콤 등)으로 판서할 때는 <strong class="guide-em">Microsoft Edge</strong> 브라우저 사용을 권장합니다. 펜 반응 속도가 가장 빠르며 필기 중에도 펜 포인터가 사라지지 않습니다. (설치형 PC 버전 파일 다운로드는 Chrome을 권장합니다.)'
+          descHtml: '웹에서 펜 타블렛(와콤 등) 사용 시 펜 반응이 빠르고 포인터가 유지되는 <strong class="guide-em">Microsoft Edge</strong>를 권장합니다. (PC 설치 파일 다운로드는 Chrome 권장)'
         },
         {
           id: '20261101_grand_open',
@@ -1227,7 +1214,7 @@
           tag: '안내',
           title: 'Graphly 정식 서비스 오픈 안내',
           date: '2026. 11',
-          descHtml: '실시간 함수 개형 시각화·전자칠판 판서·PDF 교재·음성 해설 녹화 올인원 스튜디오 Graphly 정식 서비스가 시작되었습니다. 주요 기능 업데이트와 패치 내역은 이곳에서 계속 안내해 드립니다.'
+          descHtml: '그래프 시각화 · 전자칠판 필기 · PDF 교재 · 해설 녹화 올인원 스튜디오 Graphly 정식 서비스가 시작되었습니다.'
         }
       ];
 
@@ -6707,7 +6694,7 @@
             this.showTossPaymentResultModal({
               status: 'success',
               tier: activatedTier,
-              title: `Graphly ${activatedTier === 'premium' ? 'Premium' : 'Pro'} 결제가 완료되었습니다!`,
+              title: `Graphly ${activatedTier === 'premium' ? 'Premium' : 'Pro'} 결제가 완료되었습니다`,
               message: `결제가 최종 승인되어 모든 ${activatedTier === 'premium' ? 'Premium' : 'Pro'} 기능이 즉시 활성화되었습니다.`,
               planName: (data && data.planName) || planName || `Graphly ${activatedTier === 'premium' ? 'Premium' : 'Pro'} 이용권`,
               amount: (data && data.amount) || numAmount,
@@ -8142,7 +8129,7 @@
 
     saveCurrentGraphToCustomPresets(customName = '') {
       if (!this.cloudUser || !this.cloudUser.uid) {
-        this.promptCloudLoginForLibrary('🔒 [⭐ 내 그래프] 프리셋 등록은 무료 로그인 후 이용할 수 있습니다.');
+        this.promptCloudLoginForLibrary('🔒 내 그래프 등록은 로그인 후 이용할 수 있습니다.');
         return null;
       }
 
@@ -8164,14 +8151,14 @@
       const quota = this.getCustomGraphQuotaStatus();
       if (quota.isReached) {
         if (quota.tier === 'premium') {
-          this.showToast(`⚠️ [⭐ 내 그래프]는 최대 ${quota.maxLimit}개까지 저장할 수 있습니다. 안 쓰는 프리셋을 정리한 뒤 등록해 주세요!`);
+          this.showToast(`⚠️ 내 그래프는 최대 ${quota.maxLimit}개까지 저장할 수 있습니다. 기존 항목을 정리한 뒤 등록해 주세요.`);
         } else if (quota.tier === 'pro') {
-          this.showToast(`💎 Pro 플랜은 [⭐ 내 그래프]를 최대 ${quota.maxLimit}개까지 등록할 수 있습니다. Premium 업그레이드 시 최대 ${quota.premiumLimit}개까지 등록됩니다!`);
+          this.showToast(`💎 Pro 플랜은 내 그래프를 최대 ${quota.maxLimit}개까지 등록할 수 있습니다. (Premium 최대 ${quota.premiumLimit}개)`);
           if (typeof this.openProPricingModal === 'function') {
             this.openProPricingModal('premium');
           }
         } else {
-          this.showToast(`👑 무료 버전은 [⭐ 내 그래프]를 최대 ${quota.maxLimit}개까지 등록할 수 있습니다. Pro 업그레이드 시 최대 ${quota.proLimit}개(Premium ${quota.premiumLimit}개)까지 등록됩니다!`);
+          this.showToast(`👑 무료 플랜은 내 그래프를 최대 ${quota.maxLimit}개까지 등록할 수 있습니다. (Pro ${quota.proLimit}개 · Premium ${quota.premiumLimit}개)`);
           if (typeof this.openProPricingModal === 'function') {
             this.openProPricingModal('pro');
           }
@@ -8237,7 +8224,7 @@
 
     loadCustomGraphPreset(presetId) {
       if (!this.cloudUser || !this.cloudUser.uid) {
-        this.promptCloudLoginForLibrary('🔒 [⭐ 내 그래프] 프리셋은 무료 로그인 후 이용할 수 있습니다.');
+        this.promptCloudLoginForLibrary('🔒 내 그래프는 로그인 후 이용할 수 있습니다.');
         return false;
       }
       if (!Array.isArray(this.customGraphPresets)) return false;
@@ -8250,12 +8237,12 @@
       const quota = this.getCustomGraphQuotaStatus();
       if (cfg.enforceCustomGraphLimit && idx >= quota.maxLimit) {
         if (quota.tier === 'pro') {
-          this.showToast(`🔒 Pro 플랜은 기본 ${quota.maxLimit}개까지 사용할 수 있습니다. Premium 업그레이드 시 보관된 ${this.customGraphPresets.length}개 프리셋이 즉시 잠금 해제됩니다!`);
+          this.showToast(`🔒 Pro 플랜은 기본 ${quota.maxLimit}개까지 사용할 수 있습니다. Premium 업그레이드 시 보관된 프리셋이 해제됩니다.`);
           if (typeof this.openProPricingModal === 'function') {
             this.openProPricingModal('premium');
           }
         } else {
-          this.showToast(`🔒 무료 버전은 기본 ${quota.maxLimit}개까지 사용할 수 있습니다. 이용권 업그레이드 시 보관된 ${this.customGraphPresets.length}개 프리셋이 잠금 해제됩니다!`);
+          this.showToast(`🔒 무료 플랜은 기본 ${quota.maxLimit}개까지 사용할 수 있습니다. 이용권 업그레이드 시 보관된 프리셋이 해제됩니다.`);
           if (typeof this.openProPricingModal === 'function') {
             this.openProPricingModal('pro');
           }
@@ -8303,7 +8290,7 @@
       }
 
       this.render();
-      this.showToast(`⭐ [${item.name}] 그래프를 소환했습니다! 핸들을 드래그해 조절하세요.`);
+      this.showToast(`⭐ [${item.name}] 그래프를 불러왔습니다.`);
       return true;
     }
 
@@ -8369,7 +8356,7 @@
       `;
         guestCard.onclick = (ev) => {
           ev.stopPropagation();
-          this.promptCloudLoginForLibrary('🔑 로그인 후 [⭐ 내 그래프] 프리셋을 등록해 보세요!');
+          this.promptCloudLoginForLibrary('🔑 내 그래프는 로그인 후 이용할 수 있습니다.');
         };
         scrollList.appendChild(guestCard);
         return;
@@ -14673,7 +14660,7 @@
     // 1. 내 보관함에 현재 칠판/그래프 또는 N문항 통째 수업 슬라이드 저장 (로그인 회원 전용 & 본인 계정 귀속)
     async saveCurrentToMyLibrary(customTitle = null, customTags = null, customSlidesArray = null, customFolder = null) {
       if (!this.cloudUser || !this.cloudUser.uid) {
-        this.promptCloudLoginForLibrary('🔒 클라우드 보관함에 업로드하려면 먼저 로그인(구글 또는 일반 ID)해 주세요.');
+        this.promptCloudLoginForLibrary('🔒 클라우드 저장은 로그인 후 이용할 수 있습니다.');
         return null;
       }
       const btnSave = document.getElementById('btnSaveToMyLibrary');
@@ -15596,7 +15583,7 @@
         this.isLessonPlaylistActive = true;
         this.deserializeFullSlideState(slides[0]);
         this.syncLessonPlaylistNavBarUI();
-        this.showToast(`⚡ [${resolved.title}] 세팅을 내 캔버스으로 가져왔습니다!`);
+        this.showToast(`⚡ [${resolved.title}] 세팅을 내 캔버스로 가져왔습니다.`);
       }
 
       if (closeModal) {
@@ -17665,7 +17652,7 @@
           const btnGoLogin = document.getElementById('btnCloudEmptyGoLogin');
           if (btnGoLogin) {
             btnGoLogin.onclick = () => {
-              this.promptCloudLoginForLibrary('좌측 설정창의 [내 계정 & 클라우드]에서 로그인해 주세요.');
+              this.promptCloudLoginForLibrary('계정에 로그인해 주세요.');
             };
           }
         }
@@ -24954,13 +24941,13 @@
       const lim = (cfg && Number(cfg.freeShareDailyLimit) > 0) ? Number(cfg.freeShareDailyLimit) : 5;
       if (isGuest || !this.cloudUser || !this.cloudUser.uid) {
         if (typeof this.promptCloudLoginForLibrary === 'function') {
-          this.promptCloudLoginForLibrary(`🔒 오늘 비로그인 공유 한도(1일 ${lim}개)를 모두 사용했습니다. 무료 로그인 시 계정당 1일 ${lim}개가 추가 제공됩니다!`);
+          this.promptCloudLoginForLibrary(`🔒 오늘 비로그인 공유 한도(1일 ${lim}개)를 모두 사용했습니다. 로그인 시 1일 ${lim}개가 추가 제공됩니다.`);
         } else {
-          this.showToast(`🔒 오늘 비로그인 공유 한도(1일 ${lim}개)를 모두 사용했습니다. 무료 로그인 후 이용해 주세요!`);
+          this.showToast(`🔒 오늘 비로그인 공유 한도(1일 ${lim}개)를 모두 사용했습니다. 로그인 후 이용해 주세요.`);
         }
         return;
       }
-      this.showToast(`👑 오늘 무료 공유 링크 한도(1일 ${lim}개)를 모두 사용했습니다. Pro 업그레이드 시 무제한으로 공유됩니다!`, { important: true });
+      this.showToast(`👑 오늘 무료 플랜 공유 한도(1일 ${lim}개)를 모두 사용했습니다. Pro 업그레이드 시 무제한으로 공유할 수 있습니다.`, { important: true });
       if (typeof this.openProPricingModal === 'function') {
         this.openProPricingModal('pro');
       }
@@ -25370,7 +25357,7 @@
             this.showToast('⚠️ 비정상 자동화 방지를 위한 일일 공정 사용 상한에 도달했습니다. 자정 이후 초기화됩니다.');
           }
         } else if (ticketRes && ticketRes.code === 'IP_EMERGENCY_RATE_LIMIT') {
-          this.promptCloudLoginForLibrary('⚠️ 현재 네트워크의 비로그인 일일 비상 한도에 도달했습니다. 무료 로그인 후 즉시 공유할 수 있습니다!');
+          this.promptCloudLoginForLibrary('⚠️ 현재 네트워크의 비로그인 일일 공유 한도에 도달했습니다. 로그인 후 이용해 주세요.');
         } else {
           if (typeof this.showImportantAlertModal === 'function') {
             this.showImportantAlertModal({
@@ -30295,7 +30282,7 @@
       if (iconPencil) iconPencil.style.display = isLocalPreview ? 'none' : '';
       if (iconClose) iconClose.style.display = isLocalPreview ? '' : 'none';
       if (lblEl) lblEl.textContent = isLocalPreview ? '닫기' : '편집';
-      btnEdit.title = isLocalPreview ? '미리보기 닫기 (ESC)' : '현재 노트를 편집합니다';
+      btnEdit.title = isLocalPreview ? '미리보기 닫기 (ESC)' : '노트 편집';
     }
 
     _syncSmartViewerHeaderControls(idx, total, slide, didChangeSlide = false) {

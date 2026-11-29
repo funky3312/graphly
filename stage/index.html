@@ -38,7 +38,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=STIX+Two+Text:ital,wght@0,400..700;1,400..700&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261130_286">
+  <link rel="stylesheet" href="style.css?v=20261130_287">
   <script>
     (function () {
       try {
@@ -1843,7 +1843,7 @@
               </svg>
             </span>
           </button>
-          <button id="btnInkShapes" type="button" class="ink-tool-btn ink-shapes-btn" title="도형 (직선·호/반원·사각형·원·삼각형)">
+          <button id="btnInkShapes" type="button" class="ink-tool-btn ink-shapes-btn" title="도형">
             <span id="inkShapesBtnIconSlot" class="ink-btn-icon">
               <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
                 stroke-linecap="round" stroke-linejoin="round">
@@ -2821,7 +2821,7 @@
           </svg>
           <span class="viewer-share-btn-label">공유</span>
         </button>
-        <button type="button" id="btnViewerEnterEdit" class="viewer-top-btn viewer-top-btn-edit" title="현재 노트를 편집합니다">
+        <button type="button" id="btnViewerEnterEdit" class="viewer-top-btn viewer-top-btn-edit" title="노트 편집">
           <svg class="viewer-edit-icon-pencil" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M12 20h9" />
@@ -3266,13 +3266,13 @@
           <span class="cloud-count-sub" id="badgeMyLibraryCount">0</span>
         </div>
         <div class="cloud-auth-area" style="display:flex; align-items:center; gap:10px; min-width:0;">
-          <span class="cloud-hub-safety-notice" title="클라우드 원본은 덮어쓰기 전까지 안전하게 유지됩니다">
+          <span class="cloud-hub-safety-notice">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95"
               stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
               <polyline points="9 12 11 14 15 10" />
             </svg>
-            <span class="cloud-hub-safety-notice-text">클라우드 원본은 덮어쓰기 전까지 안전하게 유지됩니다</span>
+            <span class="cloud-hub-safety-notice-text">덮어쓰기 전까지 원본 유지</span>
           </span>
           <!-- 호환용 숨김 요소 -->
           <div style="display: none !important;">
@@ -3854,7 +3854,7 @@
                     stroke-linecap="round" stroke-linejoin="round">
                     <polyline points="20 6 9 17 4 12"></polyline>
                   </svg>
-                  <span>뷰어 시작, 종료 시 홍보배너</span>
+                  <span>뷰어 시작 · 종료 홍보배너</span>
                 </div>
               </div>
             </div>
@@ -4101,7 +4101,7 @@
           <div class="pdf-divider"></div>
 
           <!-- ✂️ 문제 영역 캡처 온/오프 토글 스위치 (단건 즉시 이동) -->
-          <button type="button" id="btnPdfCropToggle" class="pdf-crop-toggle-btn" title="영역 캡처 (C) — 1개 드래그 즉시 캔버스로 이동">
+          <button type="button" id="btnPdfCropToggle" class="pdf-crop-toggle-btn" title="영역 캡처 (C)">
             <span class="crop-btn-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none"
                 stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
                 <circle cx="6" cy="6" r="3" />
@@ -4116,7 +4116,7 @@
           <!-- 📑 연속 영역 캡처 컨트롤 그룹 ([영역 캡처] 클릭 시 [페이지 삽입] 자리와 교대 노출) -->
           <div id="pdfBatchCropGroup" class="pdf-batch-crop-group" style="display: none;">
             <button type="button" id="btnPdfBatchCropToggle" class="pdf-crop-toggle-btn pdf-batch-crop-btn"
-              title="연속 캡처 (X) — 드래그마다 슬라이드로 자동 추가되고 이동 상태로 전환됩니다">
+              title="연속 캡처 (X)">
               <span class="crop-btn-icon"><svg width="14.5" height="14.5" viewBox="0 0 24 24" fill="none"
                   stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
                   <rect x="8" y="8" width="13" height="13" rx="2" />
@@ -4135,7 +4135,7 @@
               </svg>
             </button>
             <button type="button" id="btnPdfBatchGoBoard" class="pdf-batch-go-board-btn" style="display: none;"
-              title="캡처한 슬라이드의 캔버스로 이동 (Enter)">
+              title="캔버스로 이동 (Enter)">
               <span id="lblPdfBatchGoBoard">캔버스로 (1)</span>
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.35"
                 stroke-linecap="round" stroke-linejoin="round">
@@ -4151,7 +4151,7 @@
               placeholder="예: 1-5, 8" autocomplete="off" autocorrect="off" autocapitalize="off"
               spellcheck="false" aria-label="삽입할 페이지 번호 또는 구간 (예: 1-5, 8)">
             <button id="btnPdfOpenFullPage" class="pdf-open-page-btn"
-              title="비워두면 현재 페이지 1장, 번호(예: 1-5, 8)를 입력하면 선택 페이지를 일괄 삽입합니다">
+              title="페이지 삽입 (범위 지정 가능)">
               <span class="open-page-btn-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none"
                   stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
@@ -4251,40 +4251,43 @@
             <li class="guide-tip-multiline">
               <strong>앱으로 실행 <span class="guide-title-sub">(주소창 숨김)</span></strong>
               <div class="guide-sub-lines">
-                <div class="guide-sub-line"><span class="guide-device-label">PC</span><span>주소창 우측 <strong
-                      class="guide-em">앱 설치</strong> 아이콘 클릭 <span class="guide-muted-note">(또는 <strong
+                <div class="guide-sub-line"><span class="guide-device-label">PC</span><span>환경 설정에서 <strong
+                      class="guide-em">Windows 버전</strong> 설치 <span class="guide-muted-note">(웹은 <strong
                         class="guide-em">F11</strong> 전체화면)</span></span></div>
                 <div class="guide-sub-line"><span class="guide-device-label">아이패드</span><span>Safari <strong
                       class="guide-em">공유</strong> → <strong class="guide-em">홈 화면에 추가</strong></span></div>
               </div>
             </li>
-            <li><strong>화면 이동:</strong> <strong class="guide-em">Space</strong> + 드래그 (태블릿은 두 손가락 터치)</li>
-            <li><strong>직선 · 점선:</strong> <strong class="guide-em">Shift</strong> + 드래그로 직선, 필기바 <strong class="guide-em">펜</strong> 길게 누르기로 점선</li>
-            <li><strong>캔버스에 고정:</strong> 문제·그래프 배치 후 <strong id="guideKbdStampCard" class="guide-em">S</strong> 키(스탬프)로 배경에 고정</li>
-            <li><strong>스티커:</strong> 조건·정답을 가려두면 공유받은 학생도 직접 눌러 확인 가능</li>
-            <li><strong>전체 메뉴 숨김:</strong> <strong id="guideKbdHideUI" class="guide-em">H</strong> 키로 모든 메뉴를 숨기고 캔버스만 표시</li>
+            <li><strong>화면 이동:</strong> <strong class="guide-em">Space</strong> + 드래그 (태블릿은 두 손가락)</li>
+            <li><strong>직선 · 점선:</strong> 선 긋고 멈추면 직선 보정, <strong class="guide-em">펜</strong> 길게 눌러 점선 전환</li>
+            <li><strong>도형 · 클립:</strong> 필기바 <strong class="guide-em">도형</strong> 작도, 올가미 선택 후 <strong class="guide-em">내 클립(K)</strong> 저장</li>
+            <li><strong>캡처 · 고정:</strong> PDF <strong class="guide-em">연속 캡처(X)</strong>로 문항 추가, <strong id="guideKbdStampCard" class="guide-em">S</strong> 키로 배경 고정</li>
+            <li><strong>스티커 · 숨김:</strong> <strong class="guide-em">스티커</strong>로 정답 가림(터치 확인), <strong id="guideKbdHideUI" class="guide-em">H</strong> 키로 메뉴 숨김</li>
           </ul>
         </div>
 
         <!-- 탭 2: 녹화 -->
         <div id="guidePanelRecording" class="guide-section-card guide-tab-panel" style="display: none;">
           <ul class="guide-bullet-list">
-            <li><strong>녹화 시작 · 정지:</strong> 우측 <strong class="guide-em">녹화</strong> 아이콘으로 시작, 녹화 중 다시 눌러 <strong
+            <li><strong>녹화 · 정지:</strong> 우측 <strong class="guide-em">녹화</strong> 버튼으로 시작, 다시 눌러 <strong
                 class="guide-em">일시정지</strong> · <strong class="guide-em">종료</strong></li>
-            <li><strong>슬라이드별 자동 구분:</strong> 영상은 슬라이드마다 나뉘어 저장되며, 녹화를 켠 채 페이지를 넘겨 연속 촬영해도 슬라이드별로 자동 분할</li>
-            <li><strong>재녹화 덮어쓰기:</strong> 슬라이드당 영상 1개만 유지되므로, 같은 페이지에서 다시 녹화하면 기존 영상 위에 덮어쓰기</li>
-            <li><strong>공백 자동 방지:</strong> 녹화 중 PDF 창을 열어 다음 문제를 고르거나 다른 창으로 이동하면 자동 일시정지되어 빈 시간이 녹화되지 않음</li>
+            <li><strong>슬라이드별 저장:</strong> 녹화 중 페이지를 넘겨도 슬라이드마다 영상이 자동 분할 저장</li>
+            <li><strong>재녹화 덮어쓰기:</strong> 같은 페이지에서 다시 녹화하면 기존 영상 위에 자동 덮어쓰기</li>
+            <li><strong>공백 자동 방지:</strong> 녹화 중 PDF 창이나 다른 창으로 이동하면 자동 일시정지</li>
+            <li><strong>사전 미리보기:</strong> 공유 전 우측 <strong class="guide-em">뷰어 미리보기</strong>에서 실제 재생 화면 확인</li>
           </ul>
         </div>
 
         <!-- 탭 3: 공유 -->
         <div id="guidePanelShortcuts" class="guide-section-card guide-tab-panel" style="display: none;">
           <ul class="guide-bullet-list">
-            <li><strong>용도별 골라 공유:</strong> 내보내기 체크박스로 수업 전엔 <strong class="guide-em">문제만</strong>, 수업 후엔 <strong
+            <li><strong>빠른 내보내기:</strong> <strong class="guide-em">Ctrl + S</strong> 또는 우측 <strong class="guide-em">공유</strong> 버튼으로 저장·공유 창 열기</li>
+            <li><strong>용도별 공유:</strong> 체크박스로 수업 전엔 <strong class="guide-em">문제만</strong>, 수업 후엔 <strong
                 class="guide-em">필기 + 음성</strong> 배포</li>
-            <li><strong>링크 · QR 자동 반영:</strong> 보관함 원본 수정·저장 시 기존 공유 링크·영구 QR에 자동 업데이트</li>
-            <li><strong>순수 그래프 복사:</strong> 그래프 조작 후 <strong id="guideKbdCopyGraph" class="guide-em">Ctrl + C</strong> → 필기 제외 고화질 그래프만 복사 (한글·PPT용)</li>
-            <li><strong>기기 간 동기화:</strong> 로그인 시 모든 기기에 보관함 · 내 그래프 · 내 클립 · 단축키 자동 연동</li>
+            <li><strong>숙제 이어풀기:</strong> 공유 링크에서 학생이 작성 중인 풀이는 7일간 자동 유지</li>
+            <li><strong>링크 자동 반영:</strong> 보관함 파일 수정·저장 시 연결된 공유 링크·QR에 자동 반영</li>
+            <li><strong>순수 그래프 복사:</strong> 그래프 선택 후 <strong id="guideKbdCopyGraph" class="guide-em">Ctrl + C</strong>로 필기 제외 그래프만 복사</li>
+            <li><strong>기기 간 동기화:</strong> 로그인 시 보관함 · 내 그래프 · 내 클립 · 단축키 자동 연동</li>
           </ul>
         </div>
 
@@ -4475,15 +4478,15 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js" defer></script>
-  <script src="engine.js?v=20261130_286"></script>
-  <script src="app-core.js?v=20261130_286"></script>
-  <script src="app-ink.js?v=20261130_286"></script>
-  <script src="app-pdf.js?v=20261130_286"></script>
-  <script src="app-cards.js?v=20261130_286"></script>
-  <script src="app-cloud.js?v=20261130_286"></script>
-  <script src="app-canvas.js?v=20261130_286"></script>
-  <script src="app-toolkit.js?v=20261130_286"></script>
-  <script src="app.js?v=20261130_286"></script>
+  <script src="engine.js?v=20261130_287"></script>
+  <script src="app-core.js?v=20261130_287"></script>
+  <script src="app-ink.js?v=20261130_287"></script>
+  <script src="app-pdf.js?v=20261130_287"></script>
+  <script src="app-cards.js?v=20261130_287"></script>
+  <script src="app-cloud.js?v=20261130_287"></script>
+  <script src="app-canvas.js?v=20261130_287"></script>
+  <script src="app-toolkit.js?v=20261130_287"></script>
+  <script src="app.js?v=20261130_287"></script>
 
   <!-- [📐 수학 시각화 도구 선택 모달 (하위 호환 숨김 유지용 DOM — 좌측 서랍 #panelToolkit으로 일원화됨)] -->
   <div id="modalMathToolkitLauncher" class="n-axis-studio-backdrop math-toolkit-backdrop" style="display: none;">
@@ -4727,7 +4730,7 @@
       </div>
     </div>
   </div>
-  <script src="app-intro.js?v=20261130_286"></script>
+  <script src="app-intro.js?v=20261130_287"></script>
 
   <script>
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
