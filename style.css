@@ -21674,17 +21674,13 @@ body.theme-light .n-axis-notice-btn.primary:hover {
   border-color: #0f172a;
 }
 
-/* 🎙️ 환경설정(#panelSettings) > 녹음 볼륨 한 줄 슬라이더 레이아웃 정렬 */
-#panelSettings #rowAudioRecVol .single-line-slider-label {
-  width: auto !important;
-  min-width: 48px !important;
-  white-space: nowrap !important;
-  flex-shrink: 0 !important;
-}
-
+/* 🎙️ 환경설정(#panelSettings) > 녹음 볼륨 스테퍼 & 소음 억제 1줄 2열 레이아웃 정렬 */
 #panelSettings #lblAudioRecVol {
-  min-width: 32px !important;
-  text-align: right !important;
+  min-width: 28px !important;
+  text-align: center !important;
+  font-size: 10.6px !important;
+  font-weight: 700 !important;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap !important;
   flex-shrink: 0 !important;
 }
@@ -32760,10 +32756,36 @@ body:not(.theme-light) #panelSettings .settings-top-dl-sub strong {
   border-radius: 4.5px !important;
 }
 
-/* 볼륨 · 공통 버튼 · 구분선 여백 타이트닝 */
-#panelSettings #rowAudioRecVol {
-  padding: 3.5px 7px !important;
+/* 볼륨 · 소음 억제 2열 행 & 공통 버튼 · 구분선 여백 타이트닝 */
+#panelSettings .settings-audio-grid-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.30fr) minmax(0, 0.90fr);
+  gap: 4px;
+}
+
+#panelSettings #rowAudioRecVol,
+#panelSettings .setting-noise-supp-cell {
+  padding: 3.5px 6px !important;
   min-height: 28px !important;
+  gap: 3px !important;
+}
+
+#panelSettings #rowAudioRecVol {
+  cursor: default !important;
+}
+
+#panelSettings #rowAudioRecVol .setting-rec-vol-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+#panelSettings #rowAudioRecVol .single-line-step-btn {
+  width: 19px !important;
+  height: 19px !important;
+  padding: 0 !important;
+  flex-shrink: 0 !important;
 }
 
 #panelSettings .settings-clean-btn {

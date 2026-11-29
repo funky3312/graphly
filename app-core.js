@@ -304,12 +304,19 @@ class GraphApp {
       }
     } catch (err) { }
 
-    // 🎙️ 녹음 볼륨 (스마트 원노브 마이크 감도 & 출력 음량: 10% ~ 150%, 기본 100%)
+    // 🎙️ 녹음 볼륨 (마이크 출력 음량: 10% ~ 150%, 기본 100%) & 소음 억제 (기기별 영구 로컬 설정, 기본 OFF)
     this.audioRecordVolume = 100;
+    this.audioNoiseSuppression = false;
     try {
       const savedRecVol = parseInt(localStorage.getItem('graphly_audio_record_volume_v1'), 10);
       if (Number.isFinite(savedRecVol) && savedRecVol >= 10 && savedRecVol <= 150) {
         this.audioRecordVolume = Math.round(savedRecVol / 5) * 5;
+      }
+      const savedNoiseSupp = localStorage.getItem('graphly_audio_noise_suppression_v1');
+      if (savedNoiseSupp === 'true' || savedNoiseSupp === '1') {
+        this.audioNoiseSuppression = true;
+      } else if (savedNoiseSupp === 'false' || savedNoiseSupp === '0') {
+        this.audioNoiseSuppression = false;
       }
     } catch (err) { }
 
@@ -4112,11 +4119,12 @@ class GraphApp {
     }
     this.syncHideUiKeepUI();
 
-    // 🎙️ 환경설정 > 녹음 볼륨 슬라이더 & ◀ ▶ 스테퍼 (10% ~ 150%, 기본 100%)
+    // 🎙️ 환경설정 > 녹음 볼륨 ◀ ▶ 스테퍼 (10% ~ 150%, 기본 100%, 이중 클릭 방어) & 소음 억제 ON/OFF (기본 OFF)
     const sliderAudioRecVol = document.getElementById('sliderAudioRecVol');
     const lblAudioRecVol = document.getElementById('lblAudioRecVol');
     const btnAudioRecVolDown = document.getElementById('btnAudioRecVolDown');
     const btnAudioRecVolUp = document.getElementById('btnAudioRecVolUp');
+    const chkAudioNoiseSuppression = document.getElementById('chkAudioNoiseSuppression');
     this.setAudioRecordVolume = (rawVal) => {
       const num = Number(rawVal);
       const clamped = Number.isFinite(num)
@@ -4138,16 +4146,85 @@ class GraphApp {
         this.setAudioRecordVolume(parseFloat(e.target.value));
       };
     }
-    if (btnAudioRecVolDown) {
-      btnAudioRecVolDown.onclick = (e) => {
+
+    const bindRecVolStepBtn = (btnEl, deltaPct) => {
+      if (!btnEl) return;
+      const MIN_STEP_INTERVAL_MS = 145;
+      let hasSeenPointerDown = false;
+      let armedByPointerDown = false;
+      let lastPointerDownAt = 0;
+      let lastExecAt = 0;
+      let lastExecEventTs = 0;
+
+      btnEl.addEventListener('pointerdown', (e) => {
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        this._activeGestureStartedOnUI = true;
         e.stopPropagation();
-        this.setAudioRecordVolume((this.audioRecordVolume || 100) - 5);
+        const now = performance.now();
+        const evTs = (e && typeof e.timeStamp === 'number' && e.timeStamp > 0) ? e.timeStamp : 0;
+        hasSeenPointerDown = true;
+        if (
+          (lastExecAt > 0 && (now - lastExecAt) < MIN_STEP_INTERVAL_MS) ||
+          (lastExecEventTs > 0 && evTs > 0 && (evTs - lastExecEventTs) >= 0 && (evTs - lastExecEventTs) < MIN_STEP_INTERVAL_MS)
+        ) {
+          armedByPointerDown = false;
+          return;
+        }
+        if (lastPointerDownAt > 0 && (now - lastPointerDownAt) < 65) {
+          return;
+        }
+        lastPointerDownAt = now;
+        armedByPointerDown = true;
+      });
+
+      btnEl.addEventListener('pointercancel', () => {
+        armedByPointerDown = false;
+      });
+
+      btnEl.onclick = (e) => {
+        if (e && e.stopPropagation) e.stopPropagation();
+        this._activeGestureStartedOnUI = true;
+        const isKeyboardTrigger = !e || e.detail === 0;
+        if (isKeyboardTrigger) {
+          this.setAudioRecordVolume((this.audioRecordVolume || 100) + deltaPct);
+          return;
+        }
+        const now = performance.now();
+        const evTs = (e && typeof e.timeStamp === 'number' && e.timeStamp > 0) ? e.timeStamp : 0;
+        if (
+          (lastExecAt > 0 && (now - lastExecAt) < MIN_STEP_INTERVAL_MS) ||
+          (lastExecEventTs > 0 && evTs > 0 && (evTs - lastExecEventTs) >= 0 && (evTs - lastExecEventTs) < MIN_STEP_INTERVAL_MS)
+        ) {
+          armedByPointerDown = false;
+          return;
+        }
+        if (hasSeenPointerDown) {
+          if (!armedByPointerDown) return;
+          armedByPointerDown = false;
+        }
+        lastExecAt = now;
+        lastExecEventTs = evTs;
+        this.setAudioRecordVolume((this.audioRecordVolume || 100) + deltaPct);
       };
-    }
-    if (btnAudioRecVolUp) {
-      btnAudioRecVolUp.onclick = (e) => {
-        e.stopPropagation();
-        this.setAudioRecordVolume((this.audioRecordVolume || 100) + 5);
+    };
+    bindRecVolStepBtn(btnAudioRecVolDown, -5);
+    bindRecVolStepBtn(btnAudioRecVolUp, 5);
+
+    this.setAudioNoiseSuppression = (enabled) => {
+      const nextVal = Boolean(enabled);
+      this.audioNoiseSuppression = nextVal;
+      if (chkAudioNoiseSuppression) chkAudioNoiseSuppression.checked = nextVal;
+      try {
+        localStorage.setItem('graphly_audio_noise_suppression_v1', nextVal ? 'true' : 'false');
+      } catch (err) { }
+      if (typeof this._applyLiveAudioNoiseSuppression === 'function') {
+        this._applyLiveAudioNoiseSuppression();
+      }
+    };
+    this.setAudioNoiseSuppression(Boolean(this.audioNoiseSuppression));
+    if (chkAudioNoiseSuppression) {
+      chkAudioNoiseSuppression.onchange = (e) => {
+        this.setAudioNoiseSuppression(Boolean(e.target.checked));
       };
     }
 
