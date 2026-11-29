@@ -18408,16 +18408,66 @@
       this._slideOvThumbWorkerRunning = false;
     }
 
+    _stopSlideOverviewScrollInertia() {
+      const wasFast = Math.abs(this._slideOvScrollInertiaVel || 0) > 2.2;
+      if (this._slideOvScrollInertiaRaf) {
+        cancelAnimationFrame(this._slideOvScrollInertiaRaf);
+        this._slideOvScrollInertiaRaf = null;
+      }
+      this._slideOvScrollInertiaVel = 0;
+      return wasFast;
+    }
+
+    _startSlideOverviewScrollInertia(bodyEl, initialStepPx) {
+      this._stopSlideOverviewScrollInertia();
+      if (!bodyEl || !Number.isFinite(initialStepPx) || Math.abs(initialStepPx) < 0.6) return;
+      let vel = Math.max(-52, Math.min(52, initialStepPx));
+      this._slideOvScrollInertiaVel = vel;
+      const tick = () => {
+        if (!this.isSlideOverviewModalOpen() || !bodyEl.isConnected) {
+          this._stopSlideOverviewScrollInertia();
+          return;
+        }
+        const prev = bodyEl.scrollTop;
+        bodyEl.scrollTop = prev + vel;
+        const moved = bodyEl.scrollTop - prev;
+        vel *= 0.93;
+        this._slideOvScrollInertiaVel = vel;
+        if (Math.abs(moved) < 0.2 || Math.abs(vel) < 0.45) {
+          this._stopSlideOverviewScrollInertia();
+          return;
+        }
+        this._slideOvScrollInertiaRaf = requestAnimationFrame(tick);
+      };
+      this._slideOvScrollInertiaRaf = requestAnimationFrame(tick);
+    }
+
     _cancelSlideOverviewActiveDrag() {
+      this._stopSlideOverviewScrollInertia();
       const st = this._slideOvDragState;
       if (!st) return;
+      if (typeof st.cleanupListeners === 'function') {
+        try { st.cleanupListeners(); } catch (_) { }
+        st.cleanupListeners = null;
+      }
       if (st.longPressTimer) {
         clearTimeout(st.longPressTimer);
         st.longPressTimer = null;
       }
+      if (st.penCancelGraceTimer) {
+        clearTimeout(st.penCancelGraceTimer);
+        st.penCancelGraceTimer = null;
+      }
       if (st.autoScrollRaf) {
         cancelAnimationFrame(st.autoScrollRaf);
         st.autoScrollRaf = null;
+      }
+      if (st.sourceCardEl && st.pointerId !== undefined && typeof st.sourceCardEl.releasePointerCapture === 'function') {
+        try {
+          if (st.sourceCardEl.hasPointerCapture && st.sourceCardEl.hasPointerCapture(st.pointerId)) {
+            st.sourceCardEl.releasePointerCapture(st.pointerId);
+          }
+        } catch (_) { }
       }
       if (st.ghostEl && st.ghostEl.parentNode) {
         st.ghostEl.parentNode.removeChild(st.ghostEl);
@@ -19181,6 +19231,7 @@
         });
 
         if (canDragReorder) {
+          card.classList.add('is-draggable-card');
           this._bindSlideOverviewCardDragGesture(card, idx, gridEl, bodyEl);
         }
 
@@ -19204,23 +19255,43 @@
 
     _bindSlideOverviewCardDragGesture(cardEl, fromIdx, gridEl, bodyEl) {
       cardEl.addEventListener('pointerdown', (downEv) => {
+        const prevSt = this._slideOvDragState;
+        if (prevSt && prevSt.dragging && prevSt.pointerType === 'pen' && prevSt.penCancelGraceTimer && downEv.pointerType === 'pen') {
+          clearTimeout(prevSt.penCancelGraceTimer);
+          prevSt.penCancelGraceTimer = null;
+          prevSt.pointerId = downEv.pointerId;
+          try {
+            if (prevSt.sourceCardEl && typeof prevSt.sourceCardEl.setPointerCapture === 'function') {
+              prevSt.sourceCardEl.setPointerCapture(downEv.pointerId);
+            }
+          } catch (_) { }
+          return;
+        }
+
         if (downEv.button !== undefined && downEv.button !== 0) return;
         if (this._isSlideOvSelectMode || this.isAudioRecording || !this.isSlideOverviewModalOpen()) return;
 
+        const wasFastInertia = this._stopSlideOverviewScrollInertia();
         this._cancelSlideOverviewActiveDrag();
-        const isMouse = (downEv.pointerType === 'mouse');
-        const pointerId = downEv.pointerId;
+        const pointerType = downEv.pointerType || 'mouse';
+        const isMouse = (pointerType === 'mouse');
         const startX = downEv.clientX;
         const startY = downEv.clientY;
+        const nowInit = (typeof performance !== 'undefined' && typeof performance.now === 'function') ? performance.now() : Date.now();
 
         const state = {
-          pointerId,
+          pointerId: downEv.pointerId,
+          pointerType,
           fromIdx,
           startX,
           startY,
           lastX: startX,
           lastY: startY,
+          prevY: startY,
           dragging: false,
+          scrolling: false,
+          wasFastInertia,
+          scrollSamples: [{ y: startY, t: nowInit }],
           targetIdx: fromIdx,
           insertBeforeIdx: null,
           sourceCardEl: cardEl,
@@ -19230,7 +19301,9 @@
           slots: null,
           rows: null,
           longPressTimer: null,
-          autoScrollRaf: null
+          penCancelGraceTimer: null,
+          autoScrollRaf: null,
+          cleanupListeners: null
         };
         this._slideOvDragState = state;
 
@@ -19343,12 +19416,17 @@
         };
 
         const enterDragging = () => {
-          if (this._slideOvDragState !== state || state.dragging) return;
+          if (this._slideOvDragState !== state || state.dragging || state.scrolling) return;
           captureSlotLayout();
           if (!state.slots || !state.slots[fromIdx]) return;
           state.dragging = true;
           this._suppressNextOverviewCardClick = true;
           gridEl.classList.add('is-reordering');
+          try {
+            if (typeof cardEl.setPointerCapture === 'function') {
+              cardEl.setPointerCapture(state.pointerId);
+            }
+          } catch (_) { }
 
           const srcSlot = state.slots[fromIdx];
           const dropSlot = document.createElement('div');
@@ -19361,7 +19439,7 @@
           state.dropSlotEl = dropSlot;
 
           const ghost = cardEl.cloneNode(true);
-          ghost.classList.remove('is-reorder-source', 'is-current');
+          ghost.classList.remove('is-reorder-source', 'is-current', 'is-draggable-card');
           ghost.classList.add('slide-overview-drag-ghost');
           ghost.style.width = `${Math.round(srcSlot.width)}px`;
           ghost.style.left = `${state.lastX}px`;
@@ -19417,23 +19495,72 @@
           }, 220);
         }
 
+        const onTouchMoveGuard = (tmEv) => {
+          if (this._slideOvDragState !== state) return;
+          if ((state.dragging || state.scrolling) && tmEv.cancelable) {
+            tmEv.preventDefault();
+          }
+        };
+
         const onMove = (mvEv) => {
-          if (mvEv.pointerId !== pointerId || this._slideOvDragState !== state) return;
+          if (this._slideOvDragState !== state) return;
+          // Windows Ink 펜 홀드 우클릭 판정 직후 pointercancel 유예 중 동일/신규 펜 스트림이 계속 닿아 움직이면 드래그 즉시 복구
+          if (state.dragging && state.pointerType === 'pen' && state.penCancelGraceTimer && mvEv.pointerType === 'pen') {
+            const stillContact = (mvEv.buttons > 0) || (typeof mvEv.pressure === 'number' && mvEv.pressure > 0.005);
+            if (stillContact) {
+              clearTimeout(state.penCancelGraceTimer);
+              state.penCancelGraceTimer = null;
+              state.pointerId = mvEv.pointerId;
+              try {
+                if (typeof cardEl.setPointerCapture === 'function') {
+                  cardEl.setPointerCapture(state.pointerId);
+                }
+              } catch (_) { }
+            }
+          }
+          if (mvEv.pointerId !== state.pointerId) return;
+
+          const prevMoveY = state.prevY;
+          state.prevY = mvEv.clientY;
           state.lastX = mvEv.clientX;
           state.lastY = mvEv.clientY;
           const dist = Math.hypot(mvEv.clientX - startX, mvEv.clientY - startY);
 
-          if (!state.dragging) {
+          if (!state.dragging && !state.scrolling) {
             if (isMouse) {
               if (dist >= 6) {
                 enterDragging();
               }
-            } else if (dist >= 8) {
-              // 220ms 이전 이동은 모달 상하 터치 스크롤에 100% 양보
-              cleanupListeners();
-              this._cancelSlideOverviewActiveDrag();
-              return;
+            } else if (dist >= 10) {
+              // 220ms 이전 이동: 카드 부양을 즉시 취소하고 모달 본문 상하 스크롤 모드로 전환 (카드 섞임 0%)
+              if (state.longPressTimer) {
+                clearTimeout(state.longPressTimer);
+                state.longPressTimer = null;
+              }
+              state.scrolling = true;
+              this._suppressNextOverviewCardClick = true;
+              try {
+                if (typeof cardEl.setPointerCapture === 'function') {
+                  cardEl.setPointerCapture(state.pointerId);
+                }
+              } catch (_) { }
             }
+          }
+
+          if (state.scrolling) {
+            if (mvEv.cancelable) mvEv.preventDefault();
+            if (bodyEl) {
+              const dy = mvEv.clientY - prevMoveY;
+              if (dy !== 0) {
+                bodyEl.scrollTop -= dy;
+              }
+              const nowT = (typeof performance !== 'undefined' && typeof performance.now === 'function') ? performance.now() : Date.now();
+              state.scrollSamples.push({ y: mvEv.clientY, t: nowT });
+              while (state.scrollSamples.length > 6 || (state.scrollSamples.length > 2 && nowT - state.scrollSamples[0].t > 100)) {
+                state.scrollSamples.shift();
+              }
+            }
+            return;
           }
 
           if (state.dragging) {
@@ -19448,12 +19575,13 @@
           }
         };
 
-        const onUpOrCancel = (upEv) => {
-          if (upEv.pointerId !== pointerId) return;
-          cleanupListeners();
+        const finishGesture = (isCancel) => {
           const wasDragging = Boolean(state.dragging && this._slideOvDragState === state);
-          const isCancel = Boolean(upEv.type === 'pointercancel');
+          const wasScrolling = Boolean(state.scrolling && this._slideOvDragState === state);
           const dropIdx = isCancel ? null : state.insertBeforeIdx;
+          const samples = state.scrollSamples ? state.scrollSamples.slice() : [];
+          const hadFastInertia = Boolean(state.wasFastInertia);
+
           this._cancelSlideOverviewActiveDrag();
 
           if (wasDragging) {
@@ -19461,18 +19589,85 @@
             if (typeof dropIdx === 'number' && dropIdx !== fromIdx && dropIdx !== fromIdx + 1) {
               this.movePlaylistSlide(fromIdx, dropIdx);
             }
+            return;
           }
+
+          if (wasScrolling) {
+            setTimeout(() => { this._suppressNextOverviewCardClick = false; }, 80);
+            if (!isCancel && bodyEl && samples.length >= 2) {
+              const lastS = samples[samples.length - 1];
+              const nowEnd = (typeof performance !== 'undefined' && typeof performance.now === 'function') ? performance.now() : Date.now();
+              if (nowEnd - lastS.t < 90) {
+                let baseS = samples[0];
+                for (let i = samples.length - 2; i >= 0; i--) {
+                  if (lastS.t - samples[i].t >= 28) {
+                    baseS = samples[i];
+                    break;
+                  }
+                }
+                const dt = Math.max(8, lastS.t - baseS.t);
+                const vyPerMs = -(lastS.y - baseS.y) / dt;
+                if (Math.abs(vyPerMs) >= 0.14) {
+                  this._startSlideOverviewScrollInertia(bodyEl, vyPerMs * 16.67);
+                }
+              }
+            }
+            return;
+          }
+
+          if (hadFastInertia) {
+            this._suppressNextOverviewCardClick = true;
+            setTimeout(() => { this._suppressNextOverviewCardClick = false; }, 80);
+          }
+        };
+
+        const onUpOrCancel = (upEv) => {
+          if (this._slideOvDragState !== state) return;
+          const isCancel = Boolean(upEv.type === 'pointercancel');
+          if (upEv.pointerId !== state.pointerId) {
+            // 펜 홀드 유예 도중 새 pointerId로 pointerup이 들어온 경우 정상 착지로 수용
+            if (!isCancel && state.dragging && state.pointerType === 'pen' && state.penCancelGraceTimer && upEv.pointerType === 'pen') {
+              clearTimeout(state.penCancelGraceTimer);
+              state.penCancelGraceTimer = null;
+              state.pointerId = upEv.pointerId;
+            } else {
+              return;
+            }
+          }
+
+          // Windows 스타일러스 Press & Hold(우클릭 홀드) 시 드라이버가 순간 발화하는 가짜 pointercancel 유예 방어
+          if (
+            isCancel &&
+            state.dragging &&
+            state.pointerType === 'pen' &&
+            !state.penCancelGraceTimer &&
+            this.isSlideOverviewModalOpen() &&
+            (typeof document === 'undefined' || !document.hidden)
+          ) {
+            state.penCancelGraceTimer = setTimeout(() => {
+              state.penCancelGraceTimer = null;
+              if (this._slideOvDragState === state) {
+                finishGesture(true);
+              }
+            }, 220);
+            return;
+          }
+
+          finishGesture(isCancel);
         };
 
         const cleanupListeners = () => {
           window.removeEventListener('pointermove', onMove, { capture: true });
           window.removeEventListener('pointerup', onUpOrCancel, { capture: true });
           window.removeEventListener('pointercancel', onUpOrCancel, { capture: true });
+          window.removeEventListener('touchmove', onTouchMoveGuard, { capture: true });
         };
+        state.cleanupListeners = cleanupListeners;
 
         window.addEventListener('pointermove', onMove, { capture: true, passive: false });
         window.addEventListener('pointerup', onUpOrCancel, { capture: true });
         window.addEventListener('pointercancel', onUpOrCancel, { capture: true });
+        window.addEventListener('touchmove', onTouchMoveGuard, { capture: true, passive: false });
       });
     }
 

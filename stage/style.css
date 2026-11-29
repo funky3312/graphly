@@ -12228,8 +12228,14 @@ body.theme-light .slide-ov-danger-btn:not(:disabled) {
   cursor: pointer;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-user-drag: none;
   touch-action: pan-y;
   transition: transform 180ms cubic-bezier(0.2, 0, 0, 1), border-color 0.14s ease, box-shadow 0.14s ease, opacity 0.14s ease;
+}
+
+.slide-overview-card.is-draggable-card {
+  touch-action: none;
 }
 
 .slide-overview-grid.is-reordering .slide-overview-card {
@@ -12453,7 +12459,6 @@ body.theme-light .slide-ov-ink-dot {
 /* 드래그 순서 변경 시각 피드백 (실시간 슬롯 밀림 + 점선 착지 슬롯) */
 .slide-overview-card.is-reorder-source {
   opacity: 0 !important;
-  pointer-events: none !important;
   transition: opacity 0.1s ease !important;
 }
 
