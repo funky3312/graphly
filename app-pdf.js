@@ -201,6 +201,9 @@
 
           // 1) 이미지 파일(1개 또는 N개 선택) 불러오기 -> 슬라이드당 1문제씩 펼쳐진 상태(▾)로 즉시 배치!
           if (imageFiles.length >= 1) {
+            if (this.lessonTeachingMode !== 'page' && typeof this._preparePdfModalCloseBeforeImageImport === 'function') {
+              this._preparePdfModalCloseBeforeImageImport();
+            }
             await this.loadImagesOnePerSlide(imageFiles);
             return;
           }
@@ -448,13 +451,26 @@
 
     loadPdfFromFile(file) {
       if (!file) return;
+      if (
+        !this._isReplacingViaNextCrop &&
+        !this._appendToCurrentSlideOnNextCrop &&
+        !this.isLessonPlaylistActive &&
+        (typeof this.hasAnyWorkspaceContent !== 'function' || !this.hasAnyWorkspaceContent())
+      ) {
+        if (typeof this._resetActiveShareSessionCache === 'function') {
+          this._resetActiveShareSessionCache();
+        }
+        if (typeof this._invalidateShareModalLinkCache === 'function') {
+          this._invalidateShareModalLinkCache();
+        }
+      }
       this.pdfFileName = file.name;
       const titleEl = document.getElementById('pdfFileName');
       if (titleEl) { titleEl.textContent = file.name; titleEl.title = file.name; }
 
       const reader = new FileReader();
       reader.onload = () => {
-        this.loadPdfFromArrayBuffer(reader.result, file.name);
+        this.loadPdfFromArrayBuffer(reader.result, file.name, { ownBuffer: true });
       };
       reader.readAsArrayBuffer(file);
     }
@@ -721,8 +737,9 @@
       }
 
       // PDF.js Worker가 ArrayBuffer를 transfer(detach)해도 원본이 손실되지 않도록 안전 복제본 보관
+      // (FileReader.result 등 일회성 소유 버퍼 ownBuffer=true 전달 시 불필요한 2중 slice 복제 생략)
       const srcView = arrayBuffer instanceof Uint8Array ? arrayBuffer : new Uint8Array(arrayBuffer);
-      const clonedBytes = srcView.slice();
+      const clonedBytes = (options && options.ownBuffer === true) ? srcView : srcView.slice();
       this._cachedPdfBytes = clonedBytes;
       this.pdfFileName = fileName;
       const preserveScroll = Boolean(options && options.preserveScroll);
@@ -755,12 +772,12 @@
         if (pdf && !pdf._graphlyDocUid) {
           pdf._graphlyDocUid = `pdfdoc_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
         }
-        if (pdf && pdf._graphlyDocUid) {
-          this._registerPdfBytesForDocUid(pdf._graphlyDocUid, clonedBytes, pdf);
-        }
         this._invalidatePdfBoardHiResTile(true);
         this.pdfDoc = pdf;
         this._activeLessonPdfDocUid = (pdf && pdf._graphlyDocUid) || 'active_pdf';
+        if (pdf && pdf._graphlyDocUid) {
+          this._registerPdfBytesForDocUid(pdf._graphlyDocUid, clonedBytes, pdf);
+        }
         this._suppressStaleIdbPdfForImportedDeck = false;
         this.pdfTotalPages = pdf.numPages;
         if (!preserveScroll) {
@@ -1020,12 +1037,23 @@
           Math.max(h.pxW || 0, h.pxH || 0) >= (checkSideCap - 4) ||
           ((h.pxW || 0) * (h.pxH || 0)) >= (checkAreaCap * 0.95))
       );
+      const trimOldCropDecodedImages = () => {
+        if (!this._cropBlobUrlCache || this._cropBlobUrlCache.size <= 12) return;
+        const staleCount = this._cropBlobUrlCache.size - 12;
+        let idx = 0;
+        for (const val of this._cropBlobUrlCache.values()) {
+          if (idx >= staleCount) break;
+          if (val && val.img) val.img = null;
+          idx++;
+        }
+      };
       const cacheKey = this._getCropRefCacheKey(norm);
       if (cacheKey && this._cropBlobUrlCache.has(cacheKey)) {
         const hit = this._cropBlobUrlCache.get(cacheKey);
         if (isHitSufficient(hit)) {
           this._cropBlobUrlCache.delete(cacheKey);
           this._cropBlobUrlCache.set(cacheKey, hit);
+          trimOldCropDecodedImages();
           return hit;
         }
       }
@@ -1133,16 +1161,18 @@
             }
           }
         }
-        while (this._cropBlobUrlCache.size >= 80) {
+        while (this._cropBlobUrlCache.size >= 60) {
           const oldestK = this._cropBlobUrlCache.keys().next().value;
           if (oldestK === undefined) break;
           const oldVal = this._cropBlobUrlCache.get(oldestK);
           this._cropBlobUrlCache.delete(oldestK);
+          if (oldVal) oldVal.img = null;
           if (oldVal && typeof oldVal.blobUrl === 'string' && oldVal.blobUrl.startsWith('blob:')) {
             try { URL.revokeObjectURL(oldVal.blobUrl); } catch (_) { }
           }
         }
         this._cropBlobUrlCache.set(cacheKey, entry);
+        trimOldCropDecodedImages();
         return entry;
       })().catch(() => null).finally(() => {
         if (cacheKey) this._cropBlobInFlightMap.delete(cacheKey);
@@ -1167,6 +1197,15 @@
             const liveImg = (typeof document !== 'undefined') ? document.getElementById('problemCardImg') : null;
             if (liveImg && liveImg.src !== res.blobUrl) liveImg.src = res.blobUrl;
             this.problemCardImage = res.img || liveImg || null;
+            if (!res.img && liveImg && !liveImg.complete) {
+              liveImg.onload = () => {
+                if (this.problemCardData === capturedData) {
+                  this.syncProblemCardRectFromWidget();
+                  this.renderProblemCardCanvas();
+                  this.requestRender();
+                }
+              };
+            }
             this.syncProblemCardRectFromWidget();
             this.renderProblemCardCanvas();
             this.requestRender();
@@ -1261,6 +1300,111 @@
 
     _collectProtectedPdfDocUids() {
       const keep = new Set();
+      const visitedSlideArrays = new Set();
+      const visitedUndoStacks = new Set();
+
+      const scanAudioSyncObj = (aud) => {
+        if (!aud || typeof aud !== 'object') return;
+        if (aud.archivedPdfBoards && typeof aud.archivedPdfBoards === 'object') {
+          Object.values(aud.archivedPdfBoards).forEach((ap) => {
+            if (ap && ap.pdfDocUid) keep.add(ap.pdfDocUid);
+          });
+        }
+        if (aud.cardAssetPool && typeof aud.cardAssetPool === 'object') {
+          Object.values(aud.cardAssetPool).forEach((item) => {
+            if (item && item.pdfCropRef && item.pdfCropRef.pdfDocUid) keep.add(item.pdfCropRef.pdfDocUid);
+          });
+        }
+        for (const strokeArr of [aud.strokes, aud.erasedStrokes]) {
+          if (!Array.isArray(strokeArr)) continue;
+          for (let i = 0; i < strokeArr.length; i++) {
+            const st = strokeArr[i];
+            if (st && st.isProblemStamp && st.graphStamp && st.graphStamp.pdfCropRef && st.graphStamp.pdfCropRef.pdfDocUid) {
+              keep.add(st.graphStamp.pdfCropRef.pdfDocUid);
+            }
+          }
+        }
+      };
+
+      const scanStrokeList = (arr) => {
+        if (!Array.isArray(arr)) return;
+        for (let i = 0; i < arr.length; i++) {
+          const st = arr[i];
+          const sObj = (st && st.stroke) ? st.stroke : st;
+          if (sObj && sObj.isProblemStamp && sObj.graphStamp && sObj.graphStamp.pdfCropRef && sObj.graphStamp.pdfCropRef.pdfDocUid) {
+            keep.add(sObj.graphStamp.pdfCropRef.pdfDocUid);
+          }
+        }
+      };
+
+      const scanSlides = (arr) => {
+        if (!Array.isArray(arr) || visitedSlideArrays.has(arr)) return;
+        visitedSlideArrays.add(arr);
+        for (let i = 0; i < arr.length; i++) {
+          const s = arr[i];
+          if (!s) continue;
+          if (s.pdfPageBoardData && s.pdfPageBoardData.pdfDocUid) keep.add(s.pdfPageBoardData.pdfDocUid);
+          if (s.suspendedPdfBoardState && s.suspendedPdfBoardState.pdfPageBoardData && s.suspendedPdfBoardState.pdfPageBoardData.pdfDocUid) {
+            keep.add(s.suspendedPdfBoardState.pdfPageBoardData.pdfDocUid);
+          }
+          if (s.audioSyncData && s.audioSyncData.archivedPdfBoards && typeof s.audioSyncData.archivedPdfBoards === 'object') {
+            Object.values(s.audioSyncData.archivedPdfBoards).forEach((ap) => {
+              if (ap && ap.pdfDocUid) keep.add(ap.pdfDocUid);
+            });
+          }
+          this._forEachPdfCropRefInSlide(s, (ref) => {
+            if (ref && ref.pdfDocUid) keep.add(ref.pdfDocUid);
+          });
+          if (Array.isArray(s._runtimeUndoStack)) scanHistoryStack(s._runtimeUndoStack);
+          if (Array.isArray(s._runtimeRedoStack)) scanHistoryStack(s._runtimeRedoStack);
+        }
+      };
+
+      const scanHistoryStack = (stack) => {
+        if (!Array.isArray(stack) || visitedUndoStacks.has(stack)) return;
+        visitedUndoStacks.add(stack);
+        for (let i = 0; i < stack.length; i++) {
+          const entry = stack[i];
+          if (!entry) continue;
+          if (typeof entry === 'string') {
+            if (entry.indexOf('pdfDocUid') !== -1) {
+              const re = /"pdfDocUid"\s*:\s*"([^"]+)"/g;
+              let m;
+              while ((m = re.exec(entry)) !== null) {
+                if (m[1]) keep.add(m[1]);
+              }
+            }
+            continue;
+          }
+          if (typeof entry !== 'object') continue;
+          if (Array.isArray(entry.items)) scanStrokeList(entry.items);
+          if (Array.isArray(entry.removed)) scanStrokeList(entry.removed);
+          if (entry.stampedStroke) scanStrokeList([entry.stampedStroke]);
+          if (entry.type === 'workspace_snapshot' && entry.snapshot && typeof entry.snapshot === 'object') {
+            const ws = entry.snapshot;
+            if (ws.pdfPageBoardData && ws.pdfPageBoardData.pdfDocUid) keep.add(ws.pdfPageBoardData.pdfDocUid);
+            if (ws.suspendedPdfBoardState && ws.suspendedPdfBoardState.pdfPageBoardData && ws.suspendedPdfBoardState.pdfPageBoardData.pdfDocUid) {
+              keep.add(ws.suspendedPdfBoardState.pdfPageBoardData.pdfDocUid);
+            }
+            if (ws.problemCardData && ws.problemCardData.pdfCropRef && ws.problemCardData.pdfCropRef.pdfDocUid) {
+              keep.add(ws.problemCardData.pdfCropRef.pdfDocUid);
+            }
+            if (Array.isArray(ws.extraProblemCards)) {
+              for (let j = 0; j < ws.extraProblemCards.length; j++) {
+                const ep = ws.extraProblemCards[j];
+                if (ep && ep.pdfCropRef && ep.pdfCropRef.pdfDocUid) keep.add(ep.pdfCropRef.pdfDocUid);
+              }
+            }
+            scanStrokeList(ws.inkStrokes);
+            scanAudioSyncObj(ws.savedAudioSyncData);
+            if (Array.isArray(ws.lessonPlaylistSlides)) scanSlides(ws.lessonPlaylistSlides);
+            if (ws.sharedDerivedState && ws.sharedDerivedState.originViewerPkg && Array.isArray(ws.sharedDerivedState.originViewerPkg.playlistSlides)) {
+              scanSlides(ws.sharedDerivedState.originViewerPkg.playlistSlides);
+            }
+          }
+        }
+      };
+
       if (this.pdfDoc && this.pdfDoc._graphlyDocUid) keep.add(this.pdfDoc._graphlyDocUid);
       if (this.pdfPageBoardData && this.pdfPageBoardData.pdfDocUid) keep.add(this.pdfPageBoardData.pdfDocUid);
       if (this._suspendedPdfBoardState && this._suspendedPdfBoardState.pdfPageBoardData && this._suspendedPdfBoardState.pdfPageBoardData.pdfDocUid) {
@@ -1276,39 +1420,72 @@
           if (ref && ref.pdfDocUid) keep.add(ref.pdfDocUid);
         }
       }
-      if (Array.isArray(this.inkStrokes)) {
-        for (let i = 0; i < this.inkStrokes.length; i++) {
-          const st = this.inkStrokes[i];
-          if (st && st.isProblemStamp && st.graphStamp && st.graphStamp.pdfCropRef && st.graphStamp.pdfCropRef.pdfDocUid) {
-            keep.add(st.graphStamp.pdfCropRef.pdfDocUid);
-          }
-        }
+      scanStrokeList(this.inkStrokes);
+      scanAudioSyncObj(this.audioSyncData);
+      if (this.audioArchivedPdfBoards && typeof this.audioArchivedPdfBoards === 'object') {
+        Object.values(this.audioArchivedPdfBoards).forEach((ap) => {
+          if (ap && ap.pdfDocUid) keep.add(ap.pdfDocUid);
+        });
       }
-      const scanSlides = (arr) => {
-        if (!Array.isArray(arr)) return;
-        for (let i = 0; i < arr.length; i++) {
-          const s = arr[i];
-          if (!s) continue;
-          if (s.pdfPageBoardData && s.pdfPageBoardData.pdfDocUid) keep.add(s.pdfPageBoardData.pdfDocUid);
-          if (s.suspendedPdfBoardState && s.suspendedPdfBoardState.pdfPageBoardData && s.suspendedPdfBoardState.pdfPageBoardData.pdfDocUid) {
-            keep.add(s.suspendedPdfBoardState.pdfPageBoardData.pdfDocUid);
-          }
-          this._forEachPdfCropRefInSlide(s, (ref) => {
-            if (ref && ref.pdfDocUid) keep.add(ref.pdfDocUid);
-          });
-        }
-      };
       scanSlides(this.lessonPlaylistSlides);
       if (this._viewerPkg && Array.isArray(this._viewerPkg.playlistSlides)) {
         scanSlides(this._viewerPkg.playlistSlides);
       }
+      if (this._originSharedViewerPkg && Array.isArray(this._originSharedViewerPkg.playlistSlides)) {
+        scanSlides(this._originSharedViewerPkg.playlistSlides);
+      }
+      if (this._initialSharedCloudPkg && Array.isArray(this._initialSharedCloudPkg.playlistSlides)) {
+        scanSlides(this._initialSharedCloudPkg.playlistSlides);
+      }
+      scanHistoryStack(this.undoStack);
+      scanHistoryStack(this.redoStack);
+      if (this._tempPinnedPdfDocUids instanceof Set) {
+        this._tempPinnedPdfDocUids.forEach((uid) => {
+          if (uid) keep.add(uid);
+        });
+      }
       return keep;
+    }
+
+    _pinSlidePdfDocUidsToBatchSet(slides) {
+      if (!Array.isArray(slides) || !slides.length) return;
+      if (!this._tempPinnedPdfDocUids) this._tempPinnedPdfDocUids = new Set();
+      for (let i = 0; i < slides.length; i++) {
+        const s = slides[i];
+        if (!s) continue;
+        if (s.pdfPageBoardData && s.pdfPageBoardData.pdfDocUid) {
+          this._tempPinnedPdfDocUids.add(s.pdfPageBoardData.pdfDocUid);
+        }
+        if (s.suspendedPdfBoardState && s.suspendedPdfBoardState.pdfPageBoardData && s.suspendedPdfBoardState.pdfPageBoardData.pdfDocUid) {
+          this._tempPinnedPdfDocUids.add(s.suspendedPdfBoardState.pdfPageBoardData.pdfDocUid);
+        }
+        this._forEachPdfCropRefInSlide(s, (ref) => {
+          if (ref && ref.pdfDocUid) this._tempPinnedPdfDocUids.add(ref.pdfDocUid);
+        });
+      }
+    }
+
+    async _withBatchPinnedPdfDocUids(asyncFn) {
+      if (!this._tempPinnedPdfDocUids) this._tempPinnedPdfDocUids = new Set();
+      this._batchPdfPinDepth = (this._batchPdfPinDepth || 0) + 1;
+      try {
+        return await asyncFn();
+      } finally {
+        this._batchPdfPinDepth = Math.max(0, (this._batchPdfPinDepth || 1) - 1);
+        if (this._batchPdfPinDepth === 0 && this._tempPinnedPdfDocUids) {
+          this._tempPinnedPdfDocUids.clear();
+        }
+      }
     }
 
     _registerPdfBytesForDocUid(docUid, bytes, pdfDocProxy = null) {
       if (!docUid || !bytes) return;
       if (!this._pdfBytesByDocUid) this._pdfBytesByDocUid = new Map();
       if (!this._embeddedPdfDocs) this._embeddedPdfDocs = new Map();
+      if ((this._batchPdfPinDepth || 0) > 0) {
+        if (!this._tempPinnedPdfDocUids) this._tempPinnedPdfDocUids = new Set();
+        this._tempPinnedPdfDocUids.add(docUid);
+      }
       const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
       this._pdfBytesByDocUid.delete(docUid);
       this._pdfBytesByDocUid.set(docUid, u8);
@@ -1317,11 +1494,10 @@
         this._embeddedPdfDocs.delete(docUid);
         this._embeddedPdfDocs.set(docUid, pdfDocProxy);
       }
-      if (this._pdfBytesByDocUid.size > 10) {
+      if (this._pdfBytesByDocUid.size > 1) {
         const keep = this._collectProtectedPdfDocUids();
         keep.add(docUid);
         for (const k of Array.from(this._pdfBytesByDocUid.keys())) {
-          if (this._pdfBytesByDocUid.size <= 8) break;
           if (keep.has(k)) continue;
           this._pdfBytesByDocUid.delete(k);
           const oldDoc = this._embeddedPdfDocs.get(k);
@@ -1407,6 +1583,10 @@
       if (!Array.isArray(slides) || !slides.length) return;
       const inspectCarrier = (carrier) => {
         if (!carrier || typeof carrier !== 'object') return;
+        if ((this._batchPdfPinDepth || 0) > 0 && carrier.pdfDocUid) {
+          if (!this._tempPinnedPdfDocUids) this._tempPinnedPdfDocUids = new Set();
+          this._tempPinnedPdfDocUids.add(carrier.pdfDocUid);
+        }
         if (typeof carrier._embeddedPdfBase64 === 'string' && carrier._embeddedPdfBase64.length > 32 && carrier.pdfDocUid) {
           try {
             if (!this._pdfBytesByDocUid || !this._pdfBytesByDocUid.has(carrier.pdfDocUid)) {
@@ -1483,14 +1663,19 @@
       return this._pdfLibLoadPromise;
     }
 
-    async _renderPdfDocPageToCanvas(pdfDocProxy, srcPageNum, targetMinPxW = 2800) {
+    async _renderPdfDocPageToCanvas(pdfDocProxy, srcPageNum, targetMinPxW = 2400, opts = null) {
       if (!pdfDocProxy || typeof pdfDocProxy.getPage !== 'function') return null;
       const safePage = Math.max(1, Math.min(pdfDocProxy.numPages || 1, Number(srcPageNum) || 1));
       const page = await pdfDocProxy.getPage(safePage);
       const baseVp = page.getViewport({ scale: 1.0 });
-      const maxSidePx = 4032;
-      const maxAreaPx = 15500000;
-      const rawScale = Math.max(2.0, Math.min(4.7, targetMinPxW / Math.max(1, baseVp.width)));
+      const forExport = Boolean(opts && opts.forExport === true);
+      const isIOS = (typeof this.isIOSOrIPad === 'function') && this.isIOSOrIPad();
+      const effMinPxW = forExport
+        ? Math.max(2800, Number(targetMinPxW) || 2800)
+        : Math.min(2400, Math.max(1600, Number(targetMinPxW) || 2400));
+      const maxSidePx = forExport ? 4032 : (isIOS ? 2688 : 3200);
+      const maxAreaPx = forExport ? 15500000 : (isIOS ? 5800000 : 7200000);
+      const rawScale = Math.max(2.0, Math.min(4.7, effMinPxW / Math.max(1, baseVp.width)));
       const maxSideScale = maxSidePx / Math.max(1, baseVp.width, baseVp.height);
       const maxAreaScale = Math.sqrt(maxAreaPx / Math.max(1, baseVp.width * baseVp.height));
       const renderScale = Math.max(1.0, Math.min(rawScale, maxSideScale, maxAreaScale));
@@ -1518,6 +1703,7 @@
       const cropTargets = [];
       let carrierPbd = null;
       let carrierCropRef = null;
+      let fallbackAudioCropRef = null;
       for (let i = 0; i < slides.length; i++) {
         const s = slides[i];
         if (!s) continue;
@@ -1540,10 +1726,12 @@
           cropTargets.push({ ref, owner, kind });
           if (!carrierCropRef && (kind === 'primary' || kind === 'extra' || kind === 'stamp')) {
             carrierCropRef = ref;
+          } else if (!fallbackAudioCropRef) {
+            fallbackAudioCropRef = ref;
           }
         });
       }
-      const carrierTarget = carrierPbd || carrierCropRef;
+      const carrierTarget = carrierPbd || carrierCropRef || fallbackAudioCropRef;
       if ((!pbdTargets.length && !cropTargets.length) || !carrierTarget) return slides;
 
       try {
@@ -1631,7 +1819,7 @@
                 owner.problemCardData.pdfCropRef = { ...ref };
               }
               owner.imgSrc = '';
-            } else if (kind === 'extra' || kind === 'stamp' || kind === 'audioPool' || kind === 'audioStamp') {
+            } else if (kind === 'extra' || kind === 'stamp' || kind === 'audioPool' || kind === 'audioStamp' || kind === 'audioErasedStamp') {
               owner.dataUrl = '';
             }
           }
@@ -1645,7 +1833,7 @@
           if (pbd.dataUrl && !String(pbd.dataUrl).startsWith('blob:')) continue;
           const liveDoc = await this._getOrWaitLivePdfDocForUid(pbd.pdfDocUid);
           if (liveDoc) {
-            const cv = await this._renderPdfDocPageToCanvas(liveDoc, pbd.pdfSourcePageNum || pbd.pageNum || 1, 2800);
+            const cv = await this._renderPdfDocPageToCanvas(liveDoc, pbd.pdfSourcePageNum || pbd.pageNum || 1, 2800, { forExport: true });
             if (cv) {
               pbd.dataUrl = this.encodeCanvasSmartWebP(cv, 0.88, true);
               try { cv.width = 1; cv.height = 1; } catch (_) { }
@@ -2112,6 +2300,33 @@
       }
     }
 
+    _preparePdfModalCloseBeforeImageImport() {
+      if (this.lessonTeachingMode === 'page') return;
+      const hadBatchRecs = Array.isArray(this._pdfBatchSessionRecords) && this._pdfBatchSessionRecords.length > 0;
+      if (!this.isPdfModalOpen && !hadBatchRecs) return;
+      const savedAppend = Boolean(this._appendToCurrentSlideOnNextCrop);
+      const savedReplace = Boolean(this._isReplacingViaNextCrop);
+      const lastBatchRec = hadBatchRecs
+        ? this._pdfBatchSessionRecords[this._pdfBatchSessionRecords.length - 1]
+        : null;
+      if (hadBatchRecs) {
+        this.finishPdfBatchCropOrClose();
+        if (lastBatchRec && lastBatchRec.slideUid && Array.isArray(this.lessonPlaylistSlides)) {
+          const lastIdx = this.lessonPlaylistSlides.findIndex(s => s && s.slideUid === lastBatchRec.slideUid);
+          if (lastIdx >= 0) {
+            this.lessonPlaylistIndex = lastIdx;
+            if (this.lessonPlaylistSlides[lastIdx]) {
+              this.deserializeFullSlideState(this.lessonPlaylistSlides[lastIdx]);
+            }
+          }
+        }
+      } else if (this.isPdfModalOpen) {
+        this.closePdfModal();
+        this._appendToCurrentSlideOnNextCrop = savedAppend;
+        this._isReplacingViaNextCrop = savedReplace;
+      }
+    }
+
     handlePdfModalKeyDown(e) {
       if (!e || !this.isPdfModalOpen) return false;
       const batchAddedCount = Array.isArray(this._pdfBatchSessionRecords) ? this._pdfBatchSessionRecords.length : 0;
@@ -2272,49 +2487,67 @@
     }
 
     async appendNextPdfPageSlide() {
-      if (!this.pdfDoc && (!this._cachedPdfBytes || !this._cachedPdfBytes.byteLength)) {
-        const cachedRec = await this._loadLastPdfFromIndexedDB();
-        if (cachedRec && cachedRec.bytes) {
-          const rawBytes = cachedRec.bytes;
-          const normBytes = rawBytes instanceof Uint8Array
-            ? rawBytes
-            : (rawBytes instanceof ArrayBuffer ? new Uint8Array(rawBytes) : (rawBytes && rawBytes.buffer ? new Uint8Array(rawBytes.buffer) : null));
-          if (normBytes && normBytes.byteLength > 0) {
-            this._cachedPdfBytes = normBytes;
-            if (cachedRec.fileName && !this.pdfFileName) this.pdfFileName = cachedRec.fileName;
+      let refPdfBoard = this.pdfPageBoardData || (this._suspendedPdfBoardState && this._suspendedPdfBoardState.pdfPageBoardData) || null;
+      if (!refPdfBoard && Array.isArray(this.lessonPlaylistSlides) && this.lessonPlaylistSlides.length > 0) {
+        for (let i = Math.min(this.lessonPlaylistIndex || 0, this.lessonPlaylistSlides.length - 1); i >= 0; i--) {
+          const s = this.lessonPlaylistSlides[i];
+          const spbd = s && (s.pdfPageBoardData || (s.suspendedPdfBoardState && s.suspendedPdfBoardState.pdfPageBoardData));
+          if (spbd && typeof spbd.pageNum === 'number') {
+            refPdfBoard = spbd;
+            break;
+          }
+        }
+        if (!refPdfBoard) {
+          for (let i = this.lessonPlaylistSlides.length - 1; i >= 0; i--) {
+            const s = this.lessonPlaylistSlides[i];
+            const spbd = s && (s.pdfPageBoardData || (s.suspendedPdfBoardState && s.suspendedPdfBoardState.pdfPageBoardData));
+            if (spbd && typeof spbd.pageNum === 'number') {
+              refPdfBoard = spbd;
+              break;
+            }
           }
         }
       }
-      if (!this.pdfDoc && this._cachedPdfBytes && this._cachedPdfBytes.byteLength > 0) {
-        await this.loadPdfFromArrayBuffer(this._cachedPdfBytes, this.pdfFileName || '교재.pdf', { preserveScroll: true, skipIdbSave: true });
-        this.closePdfModal();
+      const expectedDocUid = (refPdfBoard && refPdfBoard.pdfDocUid) ? String(refPdfBoard.pdfDocUid) : '';
+      const blockStaleAutoPdf = Boolean(
+        this._suppressStaleIdbPdfForImportedDeck ||
+        this._activeLoadedCloudLibraryMeta
+      );
+
+      if (!blockStaleAutoPdf) {
+        if (!this.pdfDoc && (!this._cachedPdfBytes || !this._cachedPdfBytes.byteLength)) {
+          const cachedRec = await this._loadLastPdfFromIndexedDB();
+          if (cachedRec && cachedRec.bytes) {
+            const rawBytes = cachedRec.bytes;
+            const normBytes = rawBytes instanceof Uint8Array
+              ? rawBytes
+              : (rawBytes instanceof ArrayBuffer ? new Uint8Array(rawBytes) : (rawBytes && rawBytes.buffer ? new Uint8Array(rawBytes.buffer) : null));
+            if (normBytes && normBytes.byteLength > 0) {
+              this._cachedPdfBytes = normBytes;
+              if (cachedRec.fileName && !this.pdfFileName) this.pdfFileName = cachedRec.fileName;
+            }
+          }
+        }
+        if (!this.pdfDoc && this._cachedPdfBytes && this._cachedPdfBytes.byteLength > 0) {
+          await this.loadPdfFromArrayBuffer(this._cachedPdfBytes, this.pdfFileName || '교재.pdf', { preserveScroll: true, skipIdbSave: true });
+          this.closePdfModal();
+        }
       }
-      if (!this.pdfDoc) {
-        this.showToast('⚠️ 먼저 PDF 문서를 열어주세요.');
+
+      if (!this.pdfDoc || (expectedDocUid && String(this.pdfDoc._graphlyDocUid || '') !== expectedDocUid)) {
+        this.showToast('⚠️ 추가할 원본 PDF 파일을 먼저 선택해 주세요.');
+        if (typeof this.triggerLocalFileExplorer === 'function') {
+          this.triggerLocalFileExplorer(this.hasAnyWorkspaceContent());
+        }
         return;
       }
       this.setLessonTeachingMode('page');
       let basePage = 0;
       const activePdfBoard = this.pdfPageBoardData || (this._suspendedPdfBoardState && this._suspendedPdfBoardState.pdfPageBoardData) || null;
       if (activePdfBoard && typeof activePdfBoard.pageNum === 'number') {
-        basePage = activePdfBoard.pageNum;
-      } else if (Array.isArray(this.lessonPlaylistSlides) && this.lessonPlaylistSlides.length > 0) {
-        for (let i = Math.min(this.lessonPlaylistIndex, this.lessonPlaylistSlides.length - 1); i >= 0; i--) {
-          const s = this.lessonPlaylistSlides[i];
-          if (s && s.pdfPageBoardData && typeof s.pdfPageBoardData.pageNum === 'number') {
-            basePage = s.pdfPageBoardData.pageNum;
-            break;
-          }
-        }
-        if (!basePage) {
-          for (let i = this.lessonPlaylistSlides.length - 1; i >= 0; i--) {
-            const s = this.lessonPlaylistSlides[i];
-            if (s && s.pdfPageBoardData && typeof s.pdfPageBoardData.pageNum === 'number') {
-              basePage = s.pdfPageBoardData.pageNum;
-              break;
-            }
-          }
-        }
+        basePage = activePdfBoard.pdfSourcePageNum || activePdfBoard.pageNum;
+      } else if (refPdfBoard && typeof refPdfBoard.pageNum === 'number') {
+        basePage = refPdfBoard.pdfSourcePageNum || refPdfBoard.pageNum;
       }
       if (!basePage) {
         basePage = this.pdfCurrentPage || 1;
@@ -2399,6 +2632,13 @@
           cancelAnimationFrame(this._mainLaserRafId);
           this._mainLaserRafId = null;
         }
+        if (!this.isDrawingInk && !this.isStylusDrawing && this.sceneFreezeCanvas && (this.sceneFreezeCanvas.width > 1 || this.sceneFreezeCanvas.height > 1)) {
+          this._hasSceneFreeze = false;
+          try {
+            this.sceneFreezeCanvas.width = 1;
+            this.sceneFreezeCanvas.height = 1;
+          } catch (_) { }
+        }
 
         const allowCrop = (this.lessonTeachingMode !== 'page') && Boolean(autoCropMode);
         this.togglePdfCropMode(allowCrop, {
@@ -2418,14 +2658,21 @@
             const targetLeft = (typeof this.savedPdfScrollLeft === 'number') ? this.savedPdfScrollLeft : viewport.scrollLeft;
             viewport.scrollTop = targetTop;
             viewport.scrollLeft = targetLeft;
+            this._lastPdfScrollSampleTop = targetTop;
+            this._lastPdfScrollSampleLeft = targetLeft;
+            this._lastPdfScrollSampleT = performance.now();
+            this._isPdfModalFastScrolling = false;
             requestAnimationFrame(() => {
               viewport.scrollTop = targetTop;
               viewport.scrollLeft = targetLeft;
+              this._lastPdfScrollSampleTop = targetTop;
+              this._lastPdfScrollSampleLeft = targetLeft;
+              this._lastPdfScrollSampleT = performance.now();
               if (typeof this._schedulePdfModalHiResTile === 'function') {
                 this._schedulePdfModalHiResTile(90);
               }
             });
-            this.renderVisiblePdfWindow(this.pdfCurrentPage || 1, false);
+            this.renderVisiblePdfWindow(this.pdfCurrentPage || 1, !wasAlreadyOpen);
           }
         }
       }
@@ -2475,6 +2722,44 @@
       if (vp) vp.classList.remove('pinching-gpu');
     }
 
+    _canSafelyCleanupPdfPage(docUid, pageNum) {
+      const safePage = Number(pageNum) || 0;
+      if (!(safePage >= 1)) return false;
+      if (this._isCapturingExportSnapshots || this._activeExportFilter || this._pendingCropVectorUpgradePromise) {
+        return false;
+      }
+      if (typeof this._isSmartNoteViewerOverlayOpen === 'function' && this._isSmartNoteViewerOverlayOpen() && this._viewerPdfHiResRenderTask) {
+        return false;
+      }
+      const pbd = this.pdfPageBoardData;
+      if (pbd && (!docUid || !pbd.pdfDocUid || pbd.pdfDocUid === docUid) && (Number(pbd.pdfSourcePageNum || pbd.pageNum) || 1) === safePage) {
+        return false;
+      }
+      const spbd = this._suspendedPdfBoardState && this._suspendedPdfBoardState.pdfPageBoardData;
+      if (spbd && (!docUid || !spbd.pdfDocUid || spbd.pdfDocUid === docUid) && (Number(spbd.pdfSourcePageNum || spbd.pageNum) || 1) === safePage) {
+        return false;
+      }
+      if (this.isPdfModalOpen && this.pdfDoc && (!docUid || this.pdfDoc._graphlyDocUid === docUid)) {
+        const keepModalRadius = (this.pdfZoom || 1.75) < 1.15 ? 2 : 1;
+        if (Math.abs(safePage - (this.pdfCurrentPage || 1)) <= keepModalRadius) return false;
+        if (this._activePdfModalRenderJob && this._activePdfModalRenderJob.pageNum === safePage) return false;
+        if (this._pdfModalHiResTileRenderTask) return false;
+      }
+      if (this._pdfBoardHiResTileRenderTask) return false;
+      if (docUid && this._pdfPageInflightRenderMap instanceof Map && this._pdfPageInflightRenderMap.has(`uid_${docUid}_${safePage}`)) {
+        return false;
+      }
+      if (this._cropBlobInFlightMap instanceof Map && this._cropBlobInFlightMap.size > 0) {
+        const prefix = docUid ? `${docUid}|${safePage}|` : `|${safePage}|`;
+        for (const k of this._cropBlobInFlightMap.keys()) {
+          if (typeof k === 'string' && (docUid ? k.startsWith(prefix) : k.indexOf(prefix) !== -1)) {
+            return false;
+          }
+        }
+      }
+      return true;
+    }
+
     _cancelAndTrimHiddenPdfModalPages() {
       if (typeof this._cancelActivePdfModalRenderJob === 'function') {
         this._cancelActivePdfModalRenderJob(true);
@@ -2485,9 +2770,9 @@
       const container = (typeof document !== 'undefined') ? document.getElementById('pdfPagesContainer') : null;
       if (!container) return;
       const keepCenter = this.pdfCurrentPage || 1;
-      // 통PDF('page') 모드 진입 시에는 편집 화면 Safari VRAM 보호를 위해 전체 해제하고,
-      // 영역 캡처('crop'/미정) 동선에서는 현재 보던 페이지 딱 1장만 유지하여 재진입 백지 랙·깜빡임 차단!
-      const releaseAllHidden = Boolean(this.lessonTeachingMode === 'page');
+      const activeModalDocUid = (this.pdfDoc && this.pdfDoc._graphlyDocUid) || '';
+      // 모달이 닫혔을 때(!this.isPdfModalOpen)는 crop 모드 포함 모든 페이지 캔버스를 1×1로 즉시 반환해 VRAM 절감!
+      const releaseAllHidden = Boolean(!this.isPdfModalOpen || this.lessonTeachingMode === 'page');
       const canvases = container.querySelectorAll('.pdf-page-canvas');
       for (let i = 0; i < canvases.length; i++) {
         const cv = canvases[i];
@@ -2508,11 +2793,18 @@
 
         const pNum = parseInt((cv.id || '').replace('pdfPageCanvas_', ''), 10);
         const shouldTrim = releaseAllHidden ? Boolean(pNum) : Boolean(pNum && Math.abs(pNum - keepCenter) > 0);
-        if (shouldTrim && (cv.width > 4 || (this.pdfPageRenderStates && this.pdfPageRenderStates[pNum]))) {
+        if (shouldTrim && (cv.width > 4 || (this.pdfPageRenderStates && this.pdfPageRenderStates[pNum]) || cv._pdfPageRef)) {
           try {
             cv.width = 1;
             cv.height = 1;
           } catch (e) { }
+          if (cv._pdfPageRef) {
+            const pageRef = cv._pdfPageRef;
+            cv._pdfPageRef = null;
+            if (typeof pageRef.cleanup === 'function' && this._canSafelyCleanupPdfPage(activeModalDocUid, pNum)) {
+              try { pageRef.cleanup(); } catch (_) { }
+            }
+          }
           cv._renderedZoom = null;
           cv._renderedScale = null;
           cv._hitMaxCap = false;
@@ -2699,7 +2991,7 @@
       this._pdfPageCanvasCacheOrder.push(key);
 
       const isIOSDevice = (typeof this.isIOSOrIPad === 'function') && this.isIOSOrIPad();
-      const MAX_CACHED_PDF_CANVASES = isIOSDevice ? 2 : 5;
+      const MAX_CACHED_PDF_CANVASES = isIOSDevice ? 2 : 3;
       const activeCv = (this.pdfPageBoardData && this.pdfPageBoardData.canvas) || null;
       const suspendedCv = (this._suspendedPdfBoardState && this._suspendedPdfBoardState.pdfPageBoardData && this._suspendedPdfBoardState.pdfPageBoardData.canvas) || null;
       let guard = 0;
@@ -2740,9 +3032,28 @@
       }
     }
 
+    _syncPdfBoardResolvedAspectIfNeeded(pbd, resolvedCv) {
+      if (!pbd || !pbd._pendingAspectSync || !this._isValidPdfBoardCanvas(resolvedCv)) return false;
+      delete pbd._pendingAspectSync;
+      const realAspect = resolvedCv.height / Math.max(1, resolvedCv.width);
+      let changed = false;
+      if (realAspect > 0 && Math.abs(realAspect - (pbd.aspect || realAspect)) > 0.008 && pbd.mathW > 0) {
+        const prevTop = (pbd.centerY || 0) + (pbd.mathH || 0) / 2;
+        const nextMathH = pbd.mathW * realAspect;
+        pbd.aspect = realAspect;
+        pbd.mathH = nextMathH;
+        pbd.centerY = prevTop - nextMathH / 2;
+        changed = true;
+      }
+      pbd.pixelW = resolvedCv.width;
+      pbd.pixelH = resolvedCv.height;
+      return changed;
+    }
+
     _ensurePdfBoardCanvasFromDataUrl(pbd) {
       if (!pbd) return Promise.resolve(null);
       if (this._isValidPdfBoardCanvas(pbd.canvas)) {
+        this._syncPdfBoardResolvedAspectIfNeeded(pbd, pbd.canvas);
         return Promise.resolve(pbd.canvas);
       }
       pbd.canvas = null;
@@ -2750,6 +3061,7 @@
       const cached = this._getPdfPageCanvasFromCache(pbd.pageNum, pbd.dataUrl, pbd.pdfDocUid || '', srcPageNum);
       if (cached) {
         pbd.canvas = cached;
+        this._syncPdfBoardResolvedAspectIfNeeded(pbd, cached);
         return Promise.resolve(cached);
       }
       if (pbd._loadingPromise) return pbd._loadingPromise;
@@ -2766,21 +3078,9 @@
                 if (!liveDoc) return null;
                 const existingCv = this._getPdfPageCanvasFromCache(pbd.pageNum, pbd.dataUrl, pbd.pdfDocUid || '', srcPageNum);
                 if (existingCv) return existingCv;
-                const offC = await this._renderPdfDocPageToCanvas(liveDoc, srcPageNum, 2800);
+                const offC = await this._renderPdfDocPageToCanvas(liveDoc, srcPageNum, 2400);
                 if (offC) {
                   offC._cachedDataUrl = pbd.dataUrl || '';
-                  try {
-                    const mipC = document.createElement('canvas');
-                    mipC.width = Math.max(1, Math.round(offC.width * 0.5));
-                    mipC.height = Math.max(1, Math.round(offC.height * 0.5));
-                    const mipCtx = mipC.getContext('2d');
-                    if (mipCtx) {
-                      mipCtx.imageSmoothingEnabled = true;
-                      mipCtx.imageSmoothingQuality = 'high';
-                      mipCtx.drawImage(offC, 0, 0, mipC.width, mipC.height);
-                    }
-                    offC._mipCanvas = mipC;
-                  } catch (_) { }
                   this._putPdfPageCanvasInCache(pbd.pageNum, offC, pbd.dataUrl || '', pbd.pdfDocUid || '', srcPageNum);
                 }
                 return offC || null;
@@ -2794,6 +3094,7 @@
               pbd.canvas = resolvedCv;
               pbd.pixelW = resolvedCv.width;
               pbd.pixelH = resolvedCv.height;
+              this._syncPdfBoardResolvedAspectIfNeeded(pbd, resolvedCv);
             }
             this.requestRender();
             return pbd.canvas || null;
@@ -2820,21 +3121,10 @@
               offCtx.drawImage(imgObj, 0, 0);
             }
             offC._cachedDataUrl = pbd.dataUrl;
-            try {
-              const mipC = document.createElement('canvas');
-              mipC.width = Math.max(1, Math.round(offC.width * 0.5));
-              mipC.height = Math.max(1, Math.round(offC.height * 0.5));
-              const mipCtx = mipC.getContext('2d');
-              if (mipCtx) {
-                mipCtx.imageSmoothingEnabled = true;
-                mipCtx.imageSmoothingQuality = 'high';
-                mipCtx.drawImage(offC, 0, 0, mipC.width, mipC.height);
-              }
-              offC._mipCanvas = mipC;
-            } catch (e) { }
             pbd.canvas = offC;
             pbd.pixelW = offC.width;
             pbd.pixelH = offC.height;
+            this._syncPdfBoardResolvedAspectIfNeeded(pbd, offC);
             this._putPdfPageCanvasInCache(pbd.pageNum, offC, pbd.dataUrl, pbd.pdfDocUid || '', srcPageNum);
           }
           this.requestRender();
@@ -2969,8 +3259,8 @@
         srcPageNum = this.pdfPageBoardData.pdfSourcePageNum || pageNum;
         const liveVecDoc = docUid ? this._getLivePdfDocForUid(docUid) : null;
         const hasLiveVectorDoc = Boolean(liveVecDoc && typeof liveVecDoc.getPage === 'function');
-        const baseTexW = (pageCanvas && (pageCanvas.width || pageCanvas.naturalWidth)) || 2800;
-        needsHiResZoom = Boolean(hasLiveVectorDoc && (this.zoomLevel || 1.0) > 1.32 && (drawW * effDpr) > (baseTexW * 1.28));
+        const baseTexW = (pageCanvas && (pageCanvas.width || pageCanvas.naturalWidth)) || 2400;
+        needsHiResZoom = Boolean(hasLiveVectorDoc && (this.zoomLevel || 1.0) > 1.15 && (drawW * effDpr) > (baseTexW * 1.08));
         if (!needsHiResZoom) {
           if (this._pdfBoardHiResTile || this._pdfBoardHiResTileTimer || this._pdfBoardHiResTileRenderTask) {
             this._invalidatePdfBoardHiResTile(true);
@@ -3362,8 +3652,8 @@
       const isIOS = (typeof this.isIOSOrIPad === 'function') && this.isIOSOrIPad();
       const dir = (Number(direction) < 0) ? -1 : 1;
       const baseIdx = Math.max(0, Math.min(len - 1, this.lessonPlaylistIndex || 0));
-      // PC(5장 캐시): 진행 방향 +1 ➔ +2(다음·다음) + 역방향 -1 순차 준비 / iPad(2장 캐시): 진행 방향 +1 단 1장만 안전 준비
-      const candidateOffsets = isIOS ? [dir] : [dir, dir * 2, -dir];
+      // PC(3장 캐시): 현재 + 진행 방향 +1 ➔ +2(다음·다다음) 순차 준비 / iPad(2장 캐시): 현재 + 진행 방향 +1 단 1장만 안전 준비
+      const candidateOffsets = isIOS ? [dir] : [dir, dir * 2];
       const hasUncachedTarget = candidateOffsets.some((off) => {
         const idx = baseIdx + off;
         if (idx < 0 || idx >= len) return false;
@@ -3411,7 +3701,7 @@
           if (seq !== this._pdfPrefetchSeq || isModalBlocking() || isPointerBusy()) return;
         }
 
-        const offsets = isIOS ? [dir] : [dir, dir * 2, -dir];
+        const offsets = isIOS ? [dir] : [dir, dir * 2];
         for (let k = 0; k < offsets.length; k++) {
           if (seq !== this._pdfPrefetchSeq || isModalBlocking() || isPointerBusy()) break;
           if (!this.isLessonPlaylistActive || !Array.isArray(this.lessonPlaylistSlides)) break;
@@ -3421,10 +3711,17 @@
           const pbd = sl && (sl.pdfPageBoardData || (sl.suspendedPdfBoardState && sl.suspendedPdfBoardState.pdfPageBoardData));
           if (!pbd || (!pbd.pdfDocUid && !pbd.dataUrl)) continue;
           const srcPageNum = pbd.pdfSourcePageNum || pbd.pageNum || 1;
-          if (this._getPdfPageCanvasFromCache(pbd.pageNum, pbd.dataUrl || '', pbd.pdfDocUid || '', srcPageNum)) continue;
+          const preCached = this._getPdfPageCanvasFromCache(pbd.pageNum, pbd.dataUrl || '', pbd.pdfDocUid || '', srcPageNum);
+          if (preCached) {
+            this._syncPdfBoardResolvedAspectIfNeeded(pbd, preCached);
+            continue;
+          }
           if (typeof this._ensurePdfBoardCanvasFromDataUrl === 'function') {
             try {
-              await this._ensurePdfBoardCanvasFromDataUrl({ ...pbd, canvas: null });
+              const prefetchedCv = await this._ensurePdfBoardCanvasFromDataUrl({ ...pbd, canvas: null });
+              if (prefetchedCv) {
+                this._syncPdfBoardResolvedAspectIfNeeded(pbd, prefetchedCv);
+              }
             } catch (_) { }
             if (k + 1 < offsets.length) {
               await new Promise((r) => setTimeout(r, 16));
@@ -3500,6 +3797,15 @@
       }
       let insertStartIdx = 0;
       let preInsertPdfSnap = null;
+      const isEmptySlotInDeck = Boolean(
+        !replaceMode &&
+        this.isLessonPlaylistActive &&
+        Array.isArray(this.lessonPlaylistSlides) &&
+        this.lessonPlaylistSlides.length > 1
+      );
+      const existingEmptySlotUid = (isEmptySlotInDeck && this.lessonPlaylistSlides[this.lessonPlaylistIndex || 0])
+        ? String(this.lessonPlaylistSlides[this.lessonPlaylistIndex || 0].slideUid || '')
+        : '';
       if (replaceMode) {
         if (this.isAudioRecording) {
           this._isAudioWaitingForNextSlideSetup = true;
@@ -3531,8 +3837,24 @@
             : null;
           insertStartIdx = Math.min(this.lessonPlaylistSlides.length, (this.lessonPlaylistIndex || 0) + 1);
         }
-      } else if (this.isAudioRecording) {
-        this._isAudioWaitingForNextSlideSetup = true;
+      } else {
+        if (this.isAudioRecording) {
+          this._isAudioWaitingForNextSlideSetup = true;
+        } else if (isEmptySlotInDeck) {
+          if (this._isAudioReplayActive || this.isAudioPlaying) {
+            this.stopAudioPlayback(true);
+          }
+          if (typeof this._ensurePlaylistSlideUids === 'function') {
+            this._ensurePlaylistSlideUids(this.lessonPlaylistSlides, true);
+          }
+          if (typeof this._bindAudioNextSlideUidsBeforePlaylistMutate === 'function') {
+            this._bindAudioNextSlideUidsBeforePlaylistMutate(this.lessonPlaylistSlides);
+          }
+          this.saveCurrentSlideIntoPlaylist();
+          preInsertPdfSnap = (!this.isHistoryProcessing && typeof this._captureFullWorkspaceSnapshot === 'function')
+            ? this._captureFullWorkspaceSnapshot({ includePlaylist: true })
+            : null;
+        }
       }
 
       // 현재 캔버스의 이전 문제 카드·그래프 카드·필기·PDF 보드 데이터를 100% 깨끗하게 초기화하여 슬라이드 간 섞임 원천 차단!
@@ -3569,37 +3891,11 @@
       const targetPage = validPages[0];
       let pageCanvas = this._getPdfPageCanvasFromCache(targetPage, '', activeDocUid, targetPage);
       if (!pageCanvas) {
-        const page = await this.pdfDoc.getPage(targetPage);
-        const baseVp = page.getViewport({ scale: 1.0 });
-        const targetMinPxW = 2800;
-        const maxSidePx = 4032;
-        const maxAreaPx = 15500000;
-        const rawScale = Math.max(2.0, Math.min(4.7, targetMinPxW / Math.max(1, baseVp.width)));
-        const maxSideScale = maxSidePx / Math.max(1, baseVp.width, baseVp.height);
-        const maxAreaScale = Math.sqrt(maxAreaPx / Math.max(1, baseVp.width * baseVp.height));
-        const renderScale = Math.max(1.0, Math.min(rawScale, maxSideScale, maxAreaScale));
-        const vp = page.getViewport({ scale: renderScale });
-        pageCanvas = document.createElement('canvas');
-        pageCanvas.width = Math.round(vp.width);
-        pageCanvas.height = Math.round(vp.height);
-        const pCtx = pageCanvas.getContext('2d');
-        pCtx.imageSmoothingEnabled = true;
-        pCtx.imageSmoothingQuality = 'high';
-        pCtx.fillStyle = '#ffffff';
-        pCtx.fillRect(0, 0, pageCanvas.width, pageCanvas.height);
-        await page.render({ canvasContext: pCtx, viewport: vp }).promise;
-
-        try {
-          const mipCanvas = document.createElement('canvas');
-          mipCanvas.width = Math.max(1, Math.round(pageCanvas.width * 0.5));
-          mipCanvas.height = Math.max(1, Math.round(pageCanvas.height * 0.5));
-          const mipCtx = mipCanvas.getContext('2d');
-          mipCtx.imageSmoothingEnabled = true;
-          mipCtx.imageSmoothingQuality = 'high';
-          mipCtx.drawImage(pageCanvas, 0, 0, mipCanvas.width, mipCanvas.height);
-          pageCanvas._mipCanvas = mipCanvas;
-        } catch (e) { }
-
+        pageCanvas = await this._renderPdfDocPageToCanvas(this.pdfDoc, targetPage, 2400);
+        if (!pageCanvas) {
+          this.showToast('⚠️ 선택한 PDF 페이지를 렌더링하지 못했습니다.');
+          return false;
+        }
         pageCanvas._cachedDataUrl = hasBackedVecPdf ? '' : this.encodeCanvasSmartWebP(pageCanvas, 0.88);
         this._putPdfPageCanvasInCache(targetPage, pageCanvas, pageCanvas._cachedDataUrl, activeDocUid, targetPage);
       } else if (!pageCanvas._cachedDataUrl && !hasBackedVecPdf) {
@@ -3667,26 +3963,26 @@
         this.setActiveInkTool('pen');
       }
 
-      // 나머지 2..K번 슬라이드 경량 메타데이터 생성 (<canvas> 할당 및 page.render 0회!)
-      const buildRestSlides = async (templateSlide) => {
+      // 나머지 2..K번 슬라이드 경량 메타데이터 0ms 동기 생성 (<canvas> 할당 · getPage 워커 호출 · page.render 0회!)
+      const defaultAspect = (pageCanvas && pageCanvas.width > 0)
+        ? (pageCanvas.height / pageCanvas.width)
+        : ((this.pdfDefaultPageSize && this.pdfDefaultPageSize.width > 0)
+          ? (this.pdfDefaultPageSize.height / this.pdfDefaultPageSize.width)
+          : aspect);
+      const buildRestSlides = (templateSlide) => {
         if (validPages.length <= 1) return [];
         const restPages = validPages.slice(1);
-        const restVps = await Promise.all(restPages.map((pNum) =>
-          this.pdfDoc.getPage(pNum).then((pg) => pg.getViewport({ scale: 1.0 })).catch(() => null)
-        ));
+        const mathW_i = targetScreenW / unitScale;
+        const mathH_i = mathW_i * defaultAspect;
+        const centerY_i = yTopMath - mathH_i / 2;
         return restPages.map((pNum, idx) => {
-          const vp1 = restVps[idx];
-          const aspect_i = (vp1 && vp1.width > 0) ? (vp1.height / vp1.width) : aspect;
-          const mathW_i = targetScreenW / unitScale;
-          const mathH_i = mathW_i * aspect_i;
-          const centerY_i = yTopMath - mathH_i / 2;
           const cloned = this._fastCloneSlideValue(templateSlide);
           delete cloned._inkLruId;
           delete cloned._runtimeUndoStack;
           delete cloned._runtimeRedoStack;
           cloned.slideUid = (typeof this._allocateSlideUid === 'function') ? this._allocateSlideUid() : `sl_pdf_${Date.now()}_${idx}`;
           cloned.audioSyncData = null;
-          cloned.pdfPageBoardData = {
+          const nextPbd = {
             pageNum: pNum,
             pdfSourcePageNum: pNum,
             totalPages: total,
@@ -3695,13 +3991,24 @@
             dataUrl: '',
             pixelW: 0,
             pixelH: 0,
-            aspect: aspect_i,
+            aspect: defaultAspect,
             mathW: mathW_i,
             mathH: mathH_i,
             centerX: 0,
             centerY: centerY_i,
             baseYSpan
           };
+          try {
+            Object.defineProperty(nextPbd, '_pendingAspectSync', {
+              value: true,
+              writable: true,
+              configurable: true,
+              enumerable: false
+            });
+          } catch (_) {
+            nextPbd._pendingAspectSync = true;
+          }
+          cloned.pdfPageBoardData = nextPbd;
           this._setPdfBoardFittedStageMeta(cloned.pdfPageBoardData, sw, sh);
           return cloned;
         });
@@ -3774,16 +4081,30 @@
             this.updateUndoRedoUI();
           }
         }
-        const firstSlide = this.serializeFullSlideState('1');
-        if (!this.isAudioRecording && typeof this._saveLiveUndoStackToSlide === 'function') {
+        const firstSlide = this.serializeFullSlideState('1', existingEmptySlotUid || undefined);
+        if (!this.isAudioRecording && !isEmptySlotInDeck && typeof this._saveLiveUndoStackToSlide === 'function') {
           this._saveLiveUndoStackToSlide(firstSlide);
         }
         const restSlides = await buildRestSlides(firstSlide);
         if (this.isLessonPlaylistActive && Array.isArray(this.lessonPlaylistSlides) && this.lessonPlaylistSlides.length > 1) {
           const curIdx = Math.max(0, Math.min(this.lessonPlaylistSlides.length - 1, this.lessonPlaylistIndex || 0));
           this.lessonPlaylistSlides.splice(curIdx, 1, firstSlide, ...restSlides);
+          if (typeof this._remapPlaylistAudioNextSlideIndices === 'function') {
+            this._remapPlaylistAudioNextSlideIndices(this.lessonPlaylistSlides);
+          }
           this.lessonPlaylistIndex = curIdx;
           this._renumberDefaultPlaylistSlideTitles();
+          if (!this.isAudioRecording && preInsertPdfSnap && typeof this._injectPostSlideDeleteUndoEntry === 'function') {
+            this._injectPostSlideDeleteUndoEntry(
+              preInsertPdfSnap,
+              validPages.length > 1
+                ? `↺ 추가한 PDF ${validPages.length}페이지를 취소했습니다`
+                : `↺ 추가한 PDF 페이지(p.${targetPage})를 취소했습니다`,
+              validPages.length > 1
+                ? `↻ PDF ${validPages.length}페이지 다시 추가됨`
+                : `↻ PDF 페이지(p.${targetPage}) 다시 추가됨`
+            );
+          }
         } else {
           this.lessonPlaylistSlides = [firstSlide, ...restSlides];
           this.lessonPlaylistIndex = 0;
@@ -4296,9 +4617,9 @@
     _trimFarPdfModalCanvases() {
       if (!this.pdfPageRenderStates) return;
       const center = this.pdfCurrentPage || 1;
-      const isIOS = (typeof this.isIOSOrIPad === 'function') && this.isIOSOrIPad();
-      // 기본 페이지 해상도를 칠판급(3584px / 11.5MP)으로 복원하는 대신 아이패드 고배율 시 현재·앞·뒤(±1장, 최대 3장)만 유지해 VRAM 안전 확보
-      const keepRadius = isIOS ? ((this.pdfZoom || 1.75) < 1.15 ? 2 : 1) : 3;
+      const activeModalDocUid = (this.pdfDoc && this.pdfDoc._graphlyDocUid) || '';
+      // 일반 뷰는 ±1장(최대 3장), 축소 뷰(<1.15)는 ±2장(최대 5장)만 유지하고 멀어진 캔버스·워커 페이지 리소스를 즉시 회수
+      const keepRadius = (this.pdfZoom || 1.75) < 1.15 ? 2 : 1;
       const renderedKeys = Object.keys(this.pdfPageRenderStates);
       for (let i = 0; i < renderedKeys.length; i++) {
         const pNum = parseInt(renderedKeys[i], 10);
@@ -4328,6 +4649,13 @@
             cv.width = 1;
             cv.height = 1;
           } catch (e) { }
+          if (cv._pdfPageRef) {
+            const pageRef = cv._pdfPageRef;
+            cv._pdfPageRef = null;
+            if (typeof pageRef.cleanup === 'function' && this._canSafelyCleanupPdfPage(activeModalDocUid, pNum)) {
+              try { pageRef.cleanup(); } catch (_) { }
+            }
+          }
           cv._renderedZoom = null;
           cv._renderedScale = null;
           cv._hitMaxCap = false;
@@ -4607,7 +4935,7 @@
         }
       }, {
         root: viewport,
-        rootMargin: isIOS ? '50% 0px 50% 0px' : '85% 0px 85% 0px',
+        rootMargin: '50% 0px 50% 0px',
         threshold: 0.01
       });
 
@@ -4644,6 +4972,7 @@
             try { oldCv._pdfStagingCanvas.width = 0; oldCv._pdfStagingCanvas.height = 0; } catch (e) { }
             oldCv._pdfStagingCanvas = null;
           }
+          oldCv._pdfPageRef = null;
           try { oldCv.width = 0; oldCv.height = 0; } catch (e) { }
         });
         container.innerHTML = '';
@@ -4664,6 +4993,8 @@
           wrapper.appendChild(tag);
 
           const canvas = document.createElement('canvas');
+          canvas.width = 1;
+          canvas.height = 1;
           canvas.className = 'pdf-page-canvas';
           canvas.id = `pdfPageCanvas_${p}`;
           canvas.style.width = `${defW}px`;
@@ -4705,7 +5036,9 @@
       const total = this.pdfTotalPages || 1;
       centerPage = Math.max(1, Math.min(total, centerPage || 1));
 
-      const candidates = [centerPage, centerPage + 1, centerPage - 1];
+      const candidates = (this.pdfZoom || 1.75) < 1.15
+        ? [centerPage, centerPage + 1, centerPage - 1, centerPage + 2, centerPage - 2]
+        : [centerPage, centerPage + 1, centerPage - 1];
       for (const p of candidates) {
         if (p < 1 || p > total) continue;
         const wrapper = document.getElementById(`pdfPageWrapper_${p}`);
@@ -4774,7 +5107,7 @@
       const center = this.pdfCurrentPage || 1;
       const targetZoom = this.pdfZoom || 1.75;
       const isIOS = (typeof this.isIOSOrIPad === 'function') && this.isIOSOrIPad();
-      const maxDist = isIOS ? 1 : 3;
+      const maxDist = targetZoom < 1.15 ? 2 : 1;
 
       // 현재 보고 있는 중앙 페이지를 1순위로, 그다음 아래쪽(+1)·위쪽(-1) 순으로 정렬
       this._pdfModalRenderQueue.sort((a, b) => {
@@ -4872,11 +5205,11 @@
         const cssH = (baseVp.height * targetZoom).toFixed(2);
         this._cachedPdfPageCssH = Math.round(baseVp.height * targetZoom);
 
-        // 칠판급 선명도 복원(iPad 3584px / 11.5MP ≈ 46MB, ±1장 최대 3장 유지 ≈ 138MB) + 고배율 시 보이는 화면만 1:1 벡터 타일 보강
+        // 베이스 해상도 경량화(~7.2MP ≈ 28.8MB/장, ±1장 최대 3장 유지) + 고배율 시 보이는 화면만 1:1 벡터 타일 자동 보강
         const dpr = Math.min(2.0, Math.max(1.5, window.devicePixelRatio || 1.5));
         const desiredScale = targetZoom * dpr;
-        const maxSideScale = (isIOS ? 3584 : 4032) / Math.max(1, baseVp.width, baseVp.height);
-        const maxAreaScale = Math.sqrt((isIOS ? 11500000 : 15500000) / Math.max(1, baseVp.width * baseVp.height));
+        const maxSideScale = (isIOS ? 2688 : 2880) / Math.max(1, baseVp.width, baseVp.height);
+        const maxAreaScale = Math.sqrt((isIOS ? 6200000 : 7200000) / Math.max(1, baseVp.width * baseVp.height));
         const renderScale = Math.max(1.0, Math.min(desiredScale, maxSideScale, maxAreaScale));
         const hitMaxCap = renderScale < (desiredScale - 0.02);
         const viewport = page.getViewport({ scale: renderScale });
@@ -4950,6 +5283,7 @@
               job.stagingCanvas = null;
               nextCanvas._pdfStagingCanvas = null;
               nextCanvas._pdfRenderTask = null;
+              nextCanvas._pdfPageRef = null;
               nextCanvas._isRenderingPdfPage = false;
               nextCanvas._renderingZoom = null;
               try {
@@ -4960,6 +5294,7 @@
             } else {
               releaseUnusedStaging();
             }
+            activeDomCanvas._pdfPageRef = page;
             activeDomCanvas._pdfRenderTask = null;
             activeDomCanvas._isRenderingPdfPage = false;
             activeDomCanvas._renderingZoom = null;
@@ -5204,7 +5539,7 @@
           return;
         }
       }
-      if (!this._pdfPinchState && !this._isPdfModalFastScrolling && (this.pdfZoom || 1.75) > 1.6) {
+      if (!this._pdfPinchState && !this._isPdfModalFastScrolling && (this.pdfZoom || 1.75) > 1.35) {
         this._schedulePdfModalHiResTile(95);
       }
     }
@@ -6328,11 +6663,31 @@
               const existingFinalizedPre = (this._pdfBatchPreSessionState && this._pdfBatchPreSessionState.audioSegmentFinalized)
                 ? this._pdfBatchPreSessionState
                 : null;
+              const wasMultiDeckBeforeBatch = Boolean(
+                this.isLessonPlaylistActive &&
+                Array.isArray(this.lessonPlaylistSlides) &&
+                this.lessonPlaylistSlides.length > 1
+              );
+              const isEmptySlotInDeck = Boolean(
+                isFirstInBatch &&
+                !existingFinalizedPre &&
+                wasMultiDeckBeforeBatch &&
+                !this.hasAnyWorkspaceContent() &&
+                !this._isReplacingViaNextCrop
+              );
               const hadExistingBeforeBatch = isFirstInBatch
-                ? Boolean(existingFinalizedPre || this._isReplacingViaNextCrop || this.hasAnyWorkspaceContent())
+                ? Boolean(
+                  existingFinalizedPre ||
+                  this._isReplacingViaNextCrop ||
+                  this.hasAnyWorkspaceContent() ||
+                  (isEmptySlotInDeck && this.isAudioRecording)
+                )
+                : true;
+              const needsExtraQuotaSlot = isFirstInBatch
+                ? Boolean(hadExistingBeforeBatch)
                 : true;
 
-              if (hadExistingBeforeBatch && typeof this.canAddMoreSlidesWithQuota === 'function' && !this.canAddMoreSlidesWithQuota(1)) {
+              if (needsExtraQuotaSlot && typeof this.canAddMoreSlidesWithQuota === 'function' && !this.canAddMoreSlidesWithQuota(1)) {
                 cropCanvas._evicted = true;
                 try { cropCanvas.width = 1; cropCanvas.height = 1; } catch (_) { }
                 return;
@@ -6346,19 +6701,23 @@
                     this._pdfBatchInsertCursor = Array.isArray(this.lessonPlaylistSlides) ? this.lessonPlaylistSlides.length : 0;
                   }
                 } else {
-                  const batchPreFullSnap = (!this.isAudioRecording && hadExistingBeforeBatch && !this.isHistoryProcessing && typeof this._captureFullWorkspaceSnapshot === 'function')
-                    ? this._captureFullWorkspaceSnapshot({ includePlaylist: true })
-                    : null;
                   const wasPlaylistBefore = Boolean(this.isLessonPlaylistActive && Array.isArray(this.lessonPlaylistSlides) && this.lessonPlaylistSlides.length > 0);
                   const prevIdxBefore = this.lessonPlaylistIndex || 0;
                   const prevModeBefore = this.lessonTeachingMode;
                   const prevReplaceBefore = Boolean(this._isReplacingViaNextCrop);
                   if (wasPlaylistBefore && !this.isAudioRecording) {
+                    if (typeof this._ensurePlaylistSlideUids === 'function') {
+                      this._ensurePlaylistSlideUids(this.lessonPlaylistSlides, true);
+                    }
                     if (typeof this._bindAudioNextSlideUidsBeforePlaylistMutate === 'function') {
                       this._bindAudioNextSlideUidsBeforePlaylistMutate(this.lessonPlaylistSlides);
                     }
                     this.saveCurrentSlideIntoPlaylist();
                   }
+                  const shouldSnapBeforeBatch = Boolean(!this.isAudioRecording && (hadExistingBeforeBatch || isEmptySlotInDeck));
+                  const batchPreFullSnap = (shouldSnapBeforeBatch && !this.isHistoryProcessing && typeof this._captureFullWorkspaceSnapshot === 'function')
+                    ? this._captureFullWorkspaceSnapshot({ includePlaylist: true })
+                    : null;
                   const curExistingTitle = (wasPlaylistBefore && this.lessonPlaylistSlides[prevIdxBefore] && this.lessonPlaylistSlides[prevIdxBefore].slideTitle)
                     ? this.lessonPlaylistSlides[prevIdxBefore].slideTitle
                     : '1';
@@ -6371,7 +6730,7 @@
                     prevPlaylistIndex: prevIdxBefore,
                     prevTeachingMode: prevModeBefore,
                     prevReplacingFlag: prevReplaceBefore,
-                    hadExistingContent: hadExistingBeforeBatch,
+                    hadExistingContent: Boolean(hadExistingBeforeBatch || isEmptySlotInDeck),
                     audioSegmentFinalized: false,
                     initialWorkspaceSlide: preSnapSlide,
                     batchPreFullSnap
@@ -6395,6 +6754,14 @@
                         this._pdfBatchInsertCursor = Math.min(this.lessonPlaylistSlides.length, prevIdxBefore + 1);
                       }
                     }
+                  } else if (isEmptySlotInDeck) {
+                    if (this._isAudioReplayActive || this.isAudioPlaying) {
+                      this.stopAudioPlayback(true);
+                    }
+                    const replaceSlotIdx = Math.max(0, Math.min(this.lessonPlaylistSlides.length - 1, prevIdxBefore));
+                    this.lessonPlaylistSlides.splice(replaceSlotIdx, 1);
+                    this.isLessonPlaylistActive = true;
+                    this._pdfBatchInsertCursor = replaceSlotIdx;
                   } else {
                     if (this._isAudioReplayActive || this.isAudioPlaying) {
                       this.stopAudioPlayback(true);
@@ -6492,12 +6859,29 @@
               ? false
               : Boolean(this._isReplacingViaNextCrop || this.hasAnyWorkspaceContent());
             this._isReplacingViaNextCrop = false;
+            const isEmptySlotFill = Boolean(
+              !replaceMode &&
+              !appendToCurrent &&
+              this.isLessonPlaylistActive &&
+              Array.isArray(this.lessonPlaylistSlides) &&
+              this.lessonPlaylistSlides.length > 1
+            );
 
             if (replaceMode && typeof this.canAddMoreSlidesWithQuota === 'function' && !this.canAddMoreSlidesWithQuota(1)) {
               return;
             }
 
-            const preSingleCropSnap = (!this.isAudioRecording && (appendToCurrent || replaceMode) && !this.isHistoryProcessing && typeof this._captureFullWorkspaceSnapshot === 'function')
+            if (isEmptySlotFill && !this.isAudioRecording) {
+              if (typeof this._ensurePlaylistSlideUids === 'function') {
+                this._ensurePlaylistSlideUids(this.lessonPlaylistSlides, true);
+              }
+              if (typeof this._bindAudioNextSlideUidsBeforePlaylistMutate === 'function') {
+                this._bindAudioNextSlideUidsBeforePlaylistMutate(this.lessonPlaylistSlides);
+              }
+              this.saveCurrentSlideIntoPlaylist();
+            }
+
+            const preSingleCropSnap = (!this.isAudioRecording && (appendToCurrent || replaceMode || isEmptySlotFill) && !this.isHistoryProcessing && typeof this._captureFullWorkspaceSnapshot === 'function')
               ? this._captureFullWorkspaceSnapshot({ includePlaylist: true })
               : null;
 
@@ -6526,11 +6910,15 @@
               }
             } else if (this.isLessonPlaylistActive) {
               this.saveCurrentSlideIntoPlaylist();
-              if (appendToCurrent && preSingleCropSnap && typeof this._injectPostSlideDeleteUndoEntry === 'function') {
+              if ((appendToCurrent || isEmptySlotFill) && preSingleCropSnap && !this.isAudioRecording && typeof this._injectPostSlideDeleteUndoEntry === 'function') {
                 this._injectPostSlideDeleteUndoEntry(
                   preSingleCropSnap,
-                  '↺ 현재 캔버스에 추가한 문제를 취소했습니다',
-                  '↻ 현재 캔버스에 문제 다시 추가됨'
+                  appendToCurrent
+                    ? '↺ 현재 캔버스에 추가한 문제를 취소했습니다'
+                    : '↺ 추가한 캡처 문제를 취소했습니다',
+                  appendToCurrent
+                    ? '↻ 현재 캔버스에 문제 다시 추가됨'
+                    : '↻ 캡처 문제 다시 추가됨'
                 );
               }
               this.syncLessonPlaylistNavBarUI();

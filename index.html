@@ -37,7 +37,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=STIX+Two+Text:ital,wght@0,400..700;1,400..700&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261129_274">
+  <link rel="stylesheet" href="style.css?v=20261129_282">
   <script>
     (function () {
       try {
@@ -1514,6 +1514,18 @@
             </svg></span>
         </button>
 
+        <!-- 1-B. 원본 해설 다시 보기 ([문제만 가져오기] 복습 세션에서 원본에 필기·영상 해설이 있을 때만 조건부 표시) -->
+        <button id="btnQuickOriginSolution" class="quick-fab-btn quick-fab-pill-btn" title="선생님 원본 해설 · 영상 보기"
+          style="display: none;">
+          <span class="fab-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M9 18h6" />
+              <path d="M10 22h4" />
+              <path d="M12 2a7 7 0 0 0-4 12.7V17a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1v-2.3A7 7 0 0 0 12 2z" />
+            </svg></span>
+          <span class="quick-fab-sub-label">원본 해설</span>
+        </button>
+
         <!-- 2. 뷰어 미리보기 (대표님 핵심 기획: 작업 화면 ⇄ 표준 뷰어 원클릭 전환 — 펼친 책 벡터 아이콘) -->
         <button id="btnQuickOpenViewer" class="quick-fab-btn" title="뷰어 미리보기">
           <span class="fab-icon"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -1532,6 +1544,7 @@
                 <polyline points="17 8 12 3 7 8" />
                 <line x1="12" y1="3" x2="12" y2="15" />
               </svg></span>
+            <span class="quick-fab-sub-label">공유</span>
           </button>
           <div class="quick-flyout-panel export-flyout-panel" id="panelQuickExport">
             <div class="flyout-header">내보내기 & 공유</div>
@@ -3336,6 +3349,17 @@
           <span>업로드</span>
         </button>
         <input type="file" id="inputCloudUploadLocalFiles" accept=".graphly" multiple style="display: none;">
+        <button type="button" id="btnCloudSortToggle" class="win-explorer-cmd-btn win-explorer-sort-btn"
+          title="정렬 기준 전환 (최신순 ⇄ 이름순)">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85"
+            stroke-linecap="round" stroke-linejoin="round">
+            <path d="m3 16 4 4 4-4" />
+            <path d="M7 20V4" />
+            <path d="m21 8-4-4-4 4" />
+            <path d="M17 4v16" />
+          </svg>
+          <span id="lblCloudSortToggle">최신순</span>
+        </button>
         <div id="cloudLibrarySearchWrap" class="cloud-library-search-wrap">
           <svg class="cloud-library-search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none"
             stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
@@ -3438,6 +3462,9 @@
                 <span>다운로드</span>
               </button>
               <div class="win-explorer-move-wrap">
+                <button type="button" id="btnCloudActionCopy" class="win-explorer-cmd-btn" style="display: none;">
+                  <span>복사</span>
+                </button>
                 <button type="button" id="btnCloudActionMove" class="win-explorer-cmd-btn">
                   <span>이동</span>
                 </button>
@@ -4463,15 +4490,15 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js" defer></script>
-  <script src="engine.js?v=20261129_274"></script>
-  <script src="app-core.js?v=20261129_274"></script>
-  <script src="app-ink.js?v=20261129_274"></script>
-  <script src="app-pdf.js?v=20261129_274"></script>
-  <script src="app-cards.js?v=20261129_274"></script>
-  <script src="app-cloud.js?v=20261129_274"></script>
-  <script src="app-canvas.js?v=20261129_274"></script>
-  <script src="app-toolkit.js?v=20261129_274"></script>
-  <script src="app.js?v=20261129_274"></script>
+  <script src="engine.js?v=20261129_282"></script>
+  <script src="app-core.js?v=20261129_282"></script>
+  <script src="app-ink.js?v=20261129_282"></script>
+  <script src="app-pdf.js?v=20261129_282"></script>
+  <script src="app-cards.js?v=20261129_282"></script>
+  <script src="app-cloud.js?v=20261129_282"></script>
+  <script src="app-canvas.js?v=20261129_282"></script>
+  <script src="app-toolkit.js?v=20261129_282"></script>
+  <script src="app.js?v=20261129_282"></script>
 
   <!-- [📐 수학 시각화 도구 선택 모달 (하위 호환 숨김 유지용 DOM — 좌측 서랍 #panelToolkit으로 일원화됨)] -->
   <div id="modalMathToolkitLauncher" class="n-axis-studio-backdrop math-toolkit-backdrop" style="display: none;">
@@ -4715,7 +4742,7 @@
       </div>
     </div>
   </div>
-  <script src="app-intro.js?v=20261129_274"></script>
+  <script src="app-intro.js?v=20261129_282"></script>
 
   <script>
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
