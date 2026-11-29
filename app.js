@@ -11973,6 +11973,16 @@ registerProcessor('graphly-voice-expander', GraphlyVoiceExpanderProcessor);
             defaultKey: '',
             buttonIds: ['btnCloudHub'],
             baseTitle: '클라우드 보관함'
+          },
+          {
+            id: 'sys_open_export',
+            category: 'system',
+            categoryLabel: '편집 · 녹화 · 시스템',
+            name: '내보내기 · 공유 창 열기',
+            desc: '파일·클라우드 저장 및 공유 링크·QR 내보내기 창 열기',
+            defaultKey: 'Ctrl+S',
+            buttonIds: ['btnExport'],
+            baseTitle: '내보내기'
           }
         ];
       }
@@ -12474,6 +12484,22 @@ registerProcessor('graphly-voice-expander', GraphlyVoiceExpanderProcessor);
         }
       });
 
+      // 모달·입력창·뷰어 열림 상태에서도 습관적인 Ctrl+S(Cmd+S) 입력 시 브라우저 기본 웹페이지(.html) 저장창 팝업 원천 차단
+      // (생성자 내 this.bindEvents()의 메인 단축키 리스너보다 반드시 뒤에 실행되도록 마이크로태스크 시점에 말미 등록)
+      if (!this._boundBrowserSaveGuard) {
+        this._boundBrowserSaveGuard = true;
+        Promise.resolve().then(() => {
+          window.addEventListener('keydown', (e) => {
+            if (e.defaultPrevented) return;
+            if (this.isShortcutSettingsModalOpen && this.isShortcutSettingsModalOpen()) return;
+            const isCtrlOrCmdS = (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.code === 'KeyS' || e.key === 's' || e.key === 'S');
+            if (isCtrlOrCmdS) {
+              e.preventDefault();
+            }
+          });
+        });
+      }
+
       this.initPcExclusiveSettingsAndScreenAnnotate();
       this.syncShortcutTooltipsAndGuideUI();
     }
@@ -12634,6 +12660,13 @@ registerProcessor('graphly-voice-expander', GraphlyVoiceExpanderProcessor);
         const hasConflict = Object.keys(result).some(id => id !== sid && String(result[id] || '').trim().toUpperCase() === defVal);
         if (hasConflict) {
           result[sid] = '';
+        }
+      }
+      // [신규 내보내기 단축키 기본값('Ctrl+S') 기존 커스텀 계정 충돌 방지]: 이미 다른 기능에 'Ctrl+S'를 직접 지정해 둔 계정은 기존 설정을 100% 보존
+      if (!Object.prototype.hasOwnProperty.call(src, 'sys_open_export') && String(result.sys_open_export || '').toUpperCase() === 'CTRL+S') {
+        const hasOtherCustomCtrlS = Object.keys(result).some(id => id !== 'sys_open_export' && String(result[id] || '').trim().toUpperCase() === 'CTRL+S');
+        if (hasOtherCustomCtrlS) {
+          result.sys_open_export = '';
         }
       }
       return result;
@@ -14286,7 +14319,10 @@ registerProcessor('graphly-voice-expander', GraphlyVoiceExpanderProcessor);
         def.buttonIds.forEach(btnId => {
           const el = document.getElementById(btnId);
           if (el) {
-            el.title = `${def.baseTitle}${keyLabel}`;
+            const baseTitleText = (btnId === 'btnExport' && this._isSharedEditDerivedSession)
+              ? '공유 · 제출'
+              : def.baseTitle;
+            el.title = `${baseTitleText}${keyLabel}`;
           }
         });
       });
@@ -14654,7 +14690,15 @@ registerProcessor('graphly-voice-expander', GraphlyVoiceExpanderProcessor);
           return true;
         }
         case 'graph_capture_card': {
-          this.toggleGraphSnapMode();
+          if (e && e.repeat) return true;
+          if (this.isGraphSnapMode) {
+            this.toggleGraphSnapMode(false);
+            return true;
+          }
+          if (this.isGraphCovered || !Array.isArray(this.graphs) || this.graphs.length === 0) {
+            return false;
+          }
+          this.toggleGraphSnapMode(true);
           return true;
         }
         case 'card_stamp_active': {
@@ -14852,6 +14896,31 @@ registerProcessor('graphly-voice-expander', GraphlyVoiceExpanderProcessor);
         }
         case 'sys_open_cloud_hub': {
           const btn = document.getElementById('btnCloudHub');
+          if (btn) {
+            btn.click();
+            return true;
+          }
+          return false;
+        }
+        case 'sys_open_export': {
+          if (e && e.repeat) return true;
+          if (
+            this.isDrawingInk ||
+            this._isDrawingCardInk ||
+            this._isDraggingArcEditHandle ||
+            this.isDraggingHandle ||
+            this.isDraggingCurve
+          ) {
+            return true;
+          }
+          if (this.isScreenAnnotateMode && this._activeScreenAnnotateUiLayout === 'inkbar') {
+            return true;
+          }
+          const modalShare = document.getElementById('modalShare');
+          if (modalShare && modalShare.classList.contains('show')) {
+            return true;
+          }
+          const btn = document.getElementById('btnExport');
           if (btn) {
             btn.click();
             return true;
