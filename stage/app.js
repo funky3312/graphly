@@ -1768,9 +1768,9 @@
           preGain.gain.value = gainPair.preGain;
           applyMonoNodeConfig(preGain);
 
-          // 3. 투명 피크 보호 리미터 (-1.5dB 천장): 평상시 음색·음량 무개입, 큰 소리 강조 시 디지털 클리핑만 차단
+          // 3. 투명 피크 보호 리미터 (-1.0dB 천장): 평상시 음색·음량 무개입, 큰 소리 강조 시 디지털 클리핑만 차단
           const limiter = ctx.createDynamicsCompressor();
-          limiter.threshold.value = -1.5;
+          limiter.threshold.value = -1.0;
           limiter.knee.value = 0;
           limiter.ratio.value = 20.0;
           limiter.attack.value = 0.001;
@@ -1829,8 +1829,9 @@
       const num = Number(this.audioRecordVolume);
       const volPct = Math.max(10, Math.min(150, Number.isFinite(num) ? num : 100));
       const ratio = volPct / 100;
-      // -1.5dB 리미터(DynamicsCompressorNode)의 W3C 정적 내부 게인(+0.85dB)을 영점 상쇄하여 100% = 정확히 0.0dB 원음 음량 달성
-      const unityBaseGain = 0.90;
+      // 크롬/WebView2에서 echoCancellation:false(무보정 Raw 수음) 시 윈도우 기본 프리앰프 우회로 낮아지는 레벨(-8.5dB)을
+      // 변조 없는 순수 선형 게인(unityBaseGain = 2.40, 리미터 포함 +8.5dB ≈ 2.67배)으로 복원하여 일반 PC 녹화기 100%와 동일 음량 달성
+      const unityBaseGain = 2.40;
       return {
         preGain: unityBaseGain * Math.pow(ratio, 1.66),
         makeupGain: 1.0
