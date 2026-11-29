@@ -1954,6 +1954,15 @@ registerProcessor('graphly-voice-expander', GraphlyVoiceExpanderProcessor);
           limiter.release.value = 0.07;
 
           const dest = ctx.createMediaStreamDestination();
+          let silenceAnalyser = null;
+          try {
+            silenceAnalyser = ctx.createAnalyser();
+            silenceAnalyser.fftSize = 256;
+            silenceAnalyser.smoothingTimeConstant = 0;
+            hpFilter.connect(silenceAnalyser);
+          } catch (_) {
+            silenceAnalyser = null;
+          }
           source.connect(hpFilter);
           if (expanderNode) {
             hpFilter.connect(expanderNode);
@@ -1976,10 +1985,23 @@ registerProcessor('graphly-voice-expander', GraphlyVoiceExpanderProcessor);
             this._audioExpanderNode = expanderNode;
             this._audioPreGainNode = preGain;
             this._audioMakeupGainNode = makeupGain;
+            this._audioSilenceAnalyser = silenceAnalyser;
+            this._audioSilenceSampleBuf = (silenceAnalyser && typeof silenceAnalyser.getFloatTimeDomainData === 'function')
+              ? new Float32Array(silenceAnalyser.fftSize)
+              : null;
+            this._audioSilenceByteBuf = (silenceAnalyser && typeof silenceAnalyser.getFloatTimeDomainData !== 'function')
+              ? new Uint8Array(silenceAnalyser.fftSize)
+              : null;
+            this._micSilenceActiveElapsedMs = 0;
+            this._micSilenceMaxPeak = 0;
+            this._micSilenceCheckDone = false;
             dest.stream.getAudioTracks().forEach(tr => {
               tr.enabled = !this.isAudioMicMuted;
             });
             return dest.stream;
+          }
+          if (silenceAnalyser) {
+            try { silenceAnalyser.disconnect(); } catch (_) { }
           }
           try { ctx.close(); } catch (e) { }
         }
@@ -2072,7 +2094,92 @@ registerProcessor('graphly-voice-expander', GraphlyVoiceExpanderProcessor);
       } catch (e) { }
     }
 
+    _detachAudioSilenceMonitor() {
+      this._micSilenceCheckDone = true;
+      if (this._audioSilenceAnalyser) {
+        try { this._audioSilenceAnalyser.disconnect(); } catch (_) { }
+        this._audioSilenceAnalyser = null;
+      }
+      this._audioSilenceSampleBuf = null;
+      this._audioSilenceByteBuf = null;
+    }
+
+    _checkInitialMicDeadSilence(stepMs = 200) {
+      if (this._micSilenceCheckDone || !this.isAudioRecording || !this._audioSilenceAnalyser) return;
+      if (!this._hadActiveMicInSession || this._confirmedSilentRecordInSession || this._micTrackLostInSession) {
+        this._detachAudioSilenceMonitor();
+        return;
+      }
+      if (
+        this.isAudioRecordPaused ||
+        this.isAudioMicMuted ||
+        this._isAudioWaitingForNextSlideSetup ||
+        this._recorderBootHoldStartMs > 0 ||
+        (typeof document !== 'undefined' && document.hidden)
+      ) {
+        return;
+      }
+      if (this._audioVoiceContext && this._audioVoiceContext.state !== 'running') {
+        return;
+      }
+
+      let peak = 0;
+      try {
+        const analyser = this._audioSilenceAnalyser;
+        if (this._audioSilenceSampleBuf && typeof analyser.getFloatTimeDomainData === 'function') {
+          analyser.getFloatTimeDomainData(this._audioSilenceSampleBuf);
+          const buf = this._audioSilenceSampleBuf;
+          for (let i = 0; i < buf.length; i++) {
+            const v = Math.abs(buf[i]);
+            if (v > peak) peak = v;
+          }
+        } else if (this._audioSilenceByteBuf && typeof analyser.getByteTimeDomainData === 'function') {
+          analyser.getByteTimeDomainData(this._audioSilenceByteBuf);
+          const bBuf = this._audioSilenceByteBuf;
+          for (let i = 0; i < bBuf.length; i++) {
+            const v = Math.abs((bBuf[i] - 128) / 128);
+            if (v > peak) peak = v;
+          }
+        }
+      } catch (_) {
+        this._detachAudioSilenceMonitor();
+        return;
+      }
+
+      if (peak > (this._micSilenceMaxPeak || 0)) {
+        this._micSilenceMaxPeak = peak;
+      }
+      if ((this._micSilenceMaxPeak || 0) >= 0.0015) {
+        this._detachAudioSilenceMonitor();
+        return;
+      }
+
+      this._micSilenceActiveElapsedMs = (this._micSilenceActiveElapsedMs || 0) + Math.max(0, Number(stepMs) || 200);
+      if (this._micSilenceActiveElapsedMs < 7500) {
+        return;
+      }
+
+      if (typeof document !== 'undefined' && document.getElementById('modalCloudDupResolve')) {
+        return;
+      }
+
+      this._detachAudioSilenceMonitor();
+      if (!this.isAudioRecordPaused && typeof this.togglePauseAudioRecording === 'function') {
+        try { this.togglePauseAudioRecording(true); } catch (_) { }
+      }
+      if (typeof this.showImportantAlertModal === 'function') {
+        this.showImportantAlertModal({
+          title: '마이크 무음 감지 안내',
+          descHtml: '녹화 시작 후 마이크 소리가 전혀 감지되지 않아 녹화가 일시정지되었습니다.<br><b>무선 마이크 송신기 전원</b>이나 <b>음소거(Mute)</b> 상태를 확인한 뒤 이어서 녹화해 주세요.',
+          isDanger: true
+        });
+      } else {
+        this.showToast('⚠️ 마이크 소리가 감지되지 않습니다. 마이크 전원·음소거 상태를 확인해 주세요.', { important: true });
+      }
+    }
+
     _cleanupProcessedAudioStream() {
+      this._detachAudioSilenceMonitor();
       if (this._audioExpanderNode) {
         try { this._audioExpanderNode.disconnect(); } catch (e) { }
         this._audioExpanderNode = null;
@@ -2226,7 +2333,9 @@ registerProcessor('graphly-voice-expander', GraphlyVoiceExpanderProcessor);
       if (this._activeRecLassoOp && typeof this._commitAudioLassoTransformOp === 'function') {
         try { this._commitAudioLassoTransformOp(); } catch (_) { }
       }
-      const isManualOrBgPausedSwitch = Boolean(this.isAudioRecordPaused && !this._autoPausedByPdfModal);
+      const suppressLinkOnce = Boolean(this._suppressNextSlideAudioLinkOnce);
+      this._suppressNextSlideAudioLinkOnce = false;
+      const isManualOrBgPausedSwitch = Boolean((this.isAudioRecordPaused && !this._autoPausedByPdfModal) || suppressLinkOnce);
       const effNextSlideIdx = isManualOrBgPausedSwitch ? null : nextSlideIdx;
       const effExplicitNextStartMs = isManualOrBgPausedSwitch ? 0 : explicitNextStartMs;
       let effNextSlideUid = isManualOrBgPausedSwitch ? '' : String(explicitNextSlideUid || '');
@@ -2359,6 +2468,9 @@ registerProcessor('graphly-voice-expander', GraphlyVoiceExpanderProcessor);
                 this._applyFinalizedAudioDataUrlToMatchingSegment(segUid, segSessionId, dataUrl, recordedMime, segAudioSyncData);
               }
             }
+            if (typeof this._checkpointFinalizedAudioSlideBackup === 'function') {
+              this._checkpointFinalizedAudioSlideBackup(segUid).catch(() => { });
+            }
           } catch (e) { }
         }).finally(() => {
           if (Array.isArray(this._pendingSlideAudioFinalizers) && finalizePromise) {
@@ -2421,8 +2533,8 @@ registerProcessor('graphly-voice-expander', GraphlyVoiceExpanderProcessor);
       }
     }
 
-    _clearDanglingNextSlideJumpsFromSession(sessionId, cancelledTargetIdx = -1) {
-      if (!sessionId || !Array.isArray(this.lessonPlaylistSlides)) return;
+    _clearDanglingNextSlideJumpsFromSession(sessionId, cancelledTargetIdx = -1, clearAcrossAllSessions = false) {
+      if ((!sessionId && !clearAcrossAllSessions) || !Array.isArray(this.lessonPlaylistSlides)) return;
       const cancelledSlide = (cancelledTargetIdx >= 0 && this.lessonPlaylistSlides[cancelledTargetIdx])
         ? this.lessonPlaylistSlides[cancelledTargetIdx]
         : null;
@@ -2431,7 +2543,7 @@ registerProcessor('graphly-voice-expander', GraphlyVoiceExpanderProcessor);
         if (i === cancelledTargetIdx) continue;
         const sl = this.lessonPlaylistSlides[i];
         const aud = sl && sl.audioSyncData;
-        if (!aud || aud.sessionId !== sessionId || !Array.isArray(aud.audioSegments)) continue;
+        if (!aud || (!clearAcrossAllSessions && aud.sessionId !== sessionId) || !Array.isArray(aud.audioSegments)) continue;
         for (let k = 0; k < aud.audioSegments.length; k++) {
           const seg = aud.audioSegments[k];
           if (!seg) continue;
@@ -2508,15 +2620,9 @@ registerProcessor('graphly-voice-expander', GraphlyVoiceExpanderProcessor);
         typeof this.audioSyncData.durationMs === 'number' &&
         this.audioSyncData.durationMs > 0
       );
-      const isSameSession = Boolean(
-        hasExistingAudio &&
-        this._currentAudioRecordingSessionId &&
-        this.audioSyncData.sessionId &&
-        this.audioSyncData.sessionId === this._currentAudioRecordingSessionId
-      );
 
-      // 이전 세션에서 이미 녹화해 둔 캔버스에 진입한 경우: 0ms 즉시 파괴하지 않고 안전 스탠바이 상태로 보호 후 [녹화 종료 / 덮어쓰기] 확인!
-      if (hasExistingAudio && !isSameSession && !forceOverwrite && typeof this.promptCloudConfirmDialog === 'function') {
+      // 이미 녹화해 둔 캔버스에 확인 없이 진입한 경우(방어선): 즉시 파괴하지 않고 안전 스탠바이 상태로 보호 후 [녹화 종료 / 덮어쓰기] 확인!
+      if (hasExistingAudio && !forceOverwrite && typeof this.promptCloudConfirmDialog === 'function') {
         this._flushRecorderBootHoldIfActive(true, true);
         this.isAudioRecordPaused = true;
         this.audioRecordPauseStartMs = performance.now();
@@ -2534,10 +2640,8 @@ registerProcessor('graphly-voice-expander', GraphlyVoiceExpanderProcessor);
       this._standbyExistingStickers = null;
       this._flushRecorderBootHoldIfActive(false, true);
 
-      const prevSync = (isSameSession && hasExistingAudio)
-        ? this._expandAudioSyncData(this.audioSyncData)
-        : null;
-      this._markSlideItemsPreExistingForAudio(!prevSync);
+      const prevSync = null;
+      this._markSlideItemsPreExistingForAudio(true);
 
       const localChunks = [];
       this.audioSyncData = null;
@@ -3428,12 +3532,20 @@ registerProcessor('graphly-voice-expander', GraphlyVoiceExpanderProcessor);
         this.boardPaperType = paperType;
         visualChanged = true;
       }
-      if (!visualChanged) return;
 
       const curTheme = (this.canvasThemes && this.canvasThemes[this.currentThemeKey]) || null;
+      const effLight = Boolean(this.isMonochromeMode || (curTheme && curTheme.isLight));
+      const domThemeMismatch = Boolean(
+        typeof document !== 'undefined' &&
+        document.body && (
+          document.body.classList.contains('theme-light') !== effLight ||
+          document.body.classList.contains('mode-monochrome') !== Boolean(this.isMonochromeMode)
+        )
+      );
+      if (!visualChanged && !domThemeMismatch) return;
+
       if (typeof document !== 'undefined' && document.body) {
         document.body.classList.toggle('mode-monochrome', Boolean(this.isMonochromeMode));
-        const effLight = Boolean(this.isMonochromeMode || (curTheme && curTheme.isLight));
         document.body.classList.toggle('theme-light', effLight);
         const effBg = this.isMonochromeMode ? '#ffffff' : ((curTheme && curTheme.bg) || '#ffffff');
         if (document.documentElement && document.documentElement.style) {
@@ -6038,6 +6150,9 @@ registerProcessor('graphly-voice-expander', GraphlyVoiceExpanderProcessor);
         }
 
         const isHeadlessAutomated = Boolean(typeof navigator !== 'undefined' && navigator.webdriver === true);
+        if (isHeadlessAutomated) {
+          this._detachAudioSilenceMonitor();
+        }
         if (!this._hadActiveMicInSession && !this.isAudioMicMuted && !isHeadlessAutomated && !(options && options.allowSilentWithoutPrompt) && typeof this.promptCloudConfirmDialog === 'function') {
           const proceedSilent = await this.promptCloudConfirmDialog({
             title: '마이크를 사용할 수 없음',
@@ -6060,6 +6175,9 @@ registerProcessor('graphly-voice-expander', GraphlyVoiceExpanderProcessor);
 
         this.isAudioRecording = true;
         this._currentAudioRecordingSessionId = Date.now();
+        if (typeof this._ensureAccidentalBackGuardArmed === 'function') {
+          this._ensureAccidentalBackGuardArmed();
+        }
         this.isAudioRecordPaused = false;
         this._autoPausedByAppBackground = false;
         this._hadBackgroundInterruptDuringPause = false;
@@ -6118,6 +6236,7 @@ registerProcessor('graphly-voice-expander', GraphlyVoiceExpanderProcessor);
           }
           this._updateAudioRecordProgressRings(false);
           this._recordAudioWorkspaceStateIfNeeded(false);
+          this._checkInitialMicDeadSilence(200);
         }, 200);
 
         this.syncAudioRecordUI();
@@ -6236,6 +6355,7 @@ registerProcessor('graphly-voice-expander', GraphlyVoiceExpanderProcessor);
       }
 
       // 3) 녹화 플래그 동기 해제 및 현재 슬라이드 즉시 직렬화 백업
+      this._detachAudioSilenceMonitor();
       this.isAudioRecording = false;
       this.isAudioRecordPaused = false;
       this._isPausedStandbyOnSlide = false;
@@ -6310,6 +6430,10 @@ registerProcessor('graphly-voice-expander', GraphlyVoiceExpanderProcessor);
           if (otherFinalizers.length > 0) {
             await Promise.all(otherFinalizers).catch(() => { });
           }
+        }
+
+        if (!wasPausedStandby && typeof this._flushWorkspaceAutoBackupNow === 'function') {
+          this._flushWorkspaceAutoBackupNow({ reason: 'record_stop' }).catch(() => { });
         }
 
         if (!options || !options.silentToast) {

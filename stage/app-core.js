@@ -495,6 +495,9 @@ class GraphApp {
     this.bindEvents();
     this.resizeCanvas();
     this.checkUrlHashForState();
+    if (typeof this._maybePromptWorkspaceAutoBackupOnBoot === 'function') {
+      this._maybePromptWorkspaceAutoBackupOnBoot();
+    }
     this.render();
   }
 
@@ -988,6 +991,12 @@ class GraphApp {
 
   _clonePlaylistSlidesForHistorySnapshot(slidesArr) {
     if (!Array.isArray(slidesArr) || slidesArr.length === 0) return [];
+    const isNestedPlaylistSnap = (entry) => Boolean(
+      entry &&
+      entry.type === 'workspace_snapshot' &&
+      entry.snapshot &&
+      entry.snapshot.restorePlaylist === true
+    );
     return slidesArr.map((sl) => {
       if (!sl || typeof sl !== 'object') return sl;
       const cloned = (typeof this._fastCloneSlideValue === 'function')
@@ -996,7 +1005,7 @@ class GraphApp {
       if (Array.isArray(sl._runtimeUndoStack)) {
         try {
           Object.defineProperty(cloned, '_runtimeUndoStack', {
-            value: [...sl._runtimeUndoStack],
+            value: sl._runtimeUndoStack.filter((e) => !isNestedPlaylistSnap(e)),
             writable: true,
             configurable: true,
             enumerable: false
@@ -1006,7 +1015,7 @@ class GraphApp {
       if (Array.isArray(sl._runtimeRedoStack)) {
         try {
           Object.defineProperty(cloned, '_runtimeRedoStack', {
-            value: [...sl._runtimeRedoStack],
+            value: sl._runtimeRedoStack.filter((e) => !isNestedPlaylistSnap(e)),
             writable: true,
             configurable: true,
             enumerable: false
@@ -1025,6 +1034,23 @@ class GraphApp {
       }
       return cloned;
     });
+  }
+
+  _trimPlaylistSnapshotsInUndoStack(maxPlaylistSnaps = 8) {
+    if (!Array.isArray(this.undoStack) || this.undoStack.length === 0) return;
+    const limit = Math.max(1, Number(maxPlaylistSnaps) || 8);
+    const playlistEntryIndices = [];
+    for (let i = 0; i < this.undoStack.length; i++) {
+      const entry = this.undoStack[i];
+      if (entry && entry.type === 'workspace_snapshot' && entry.snapshot && entry.snapshot.restorePlaylist === true) {
+        playlistEntryIndices.push(i);
+      }
+    }
+    const excess = playlistEntryIndices.length - limit;
+    if (excess <= 0) return;
+    for (let k = excess - 1; k >= 0; k--) {
+      this.undoStack.splice(playlistEntryIndices[k], 1);
+    }
   }
 
   _captureFullWorkspaceSnapshot(options = null) {
@@ -1199,7 +1225,20 @@ class GraphApp {
         : null,
       suspendedPdfBoardState: this._suspendedPdfBoardState ? { ...this._suspendedPdfBoardState } : null,
       isTempPdfProblemCard: Boolean(this._isTempPdfProblemCard),
-      graphSessionArchived: Boolean(this._graphSessionArchived)
+      graphSessionArchived: Boolean(this._graphSessionArchived),
+      themeKey: this.currentThemeKey || 'white_paper',
+      boardPaperType: this.boardPaperType || 'blank',
+      isMonochromeMode: Boolean(this.isMonochromeMode),
+      hasImportedSlideThemeContext: Boolean(this._hasImportedSlideThemeContext),
+      activeSlideOriginSharedIdx: (typeof this._activeSlideOriginSharedIdx === 'number') ? this._activeSlideOriginSharedIdx : null,
+      sharedDerivedState: includePlaylist
+        ? {
+          active: Boolean(this._isSharedEditDerivedSession),
+          originShortId: this._originSharedShortId || '',
+          originViewerPkg: this._originSharedViewerPkg || null,
+          showOriginSolutionBtn: Boolean(this._hasOriginSolutionBtnEnabled)
+        }
+        : null
     };
   }
 
@@ -1516,7 +1555,17 @@ class GraphApp {
           : null;
         if (typeof this.syncAudioRecordUI === 'function') this.syncAudioRecordUI();
       }
+      this._hasImportedSlideThemeContext = Boolean(wsSnap.hasImportedSlideThemeContext);
+      if (wsSnap.themeKey && typeof this._applyReplayVisualThemeAndPaper === 'function') {
+        this._applyReplayVisualThemeAndPaper(wsSnap.themeKey, wsSnap.boardPaperType || 'blank', Boolean(wsSnap.isMonochromeMode));
+      }
+      if (wsSnap.sharedDerivedState && typeof this._setSharedEditDerivedSessionState === 'function') {
+        this._setSharedEditDerivedSessionState(wsSnap.sharedDerivedState);
+      }
     }
+    this._activeSlideOriginSharedIdx = (typeof wsSnap.activeSlideOriginSharedIdx === 'number')
+      ? wsSnap.activeSlideOriginSharedIdx
+      : null;
     this._loadedSlideRef = null;
     this._loadedSlideFastSig = '';
     this._slideDirty = true;
@@ -2319,6 +2368,14 @@ class GraphApp {
   updateUndoRedoUI() {
     const canUndo = this.undoStack.length > 0;
     const canRedo = this.redoStack.length > 0;
+    if (!this.isHistoryProcessing && canUndo) {
+      if (typeof this._ensureAccidentalBackGuardArmed === 'function') {
+        this._ensureAccidentalBackGuardArmed();
+      }
+      if (typeof this._scheduleWorkspaceAutoBackup === 'function') {
+        this._scheduleWorkspaceAutoBackup();
+      }
+    }
     const stateBits = (canUndo ? 2 : 0) | (canRedo ? 1 : 0);
     if (this._lastUndoRedoUiBits === stateBits) {
       return;
@@ -2865,6 +2922,9 @@ class GraphApp {
     if (!this.isHistoryProcessing) {
       const fullSnap = this._captureFullWorkspaceSnapshot({ includePlaylist: true });
       this.undoStack.push({ type: 'workspace_snapshot', snapshot: fullSnap });
+      if (typeof this._trimPlaylistSnapshotsInUndoStack === 'function') {
+        this._trimPlaylistSnapshotsInUndoStack(8);
+      }
       if (this.undoStack.length > this.maxHistory) {
         this.undoStack.shift();
       }
@@ -2950,6 +3010,12 @@ class GraphApp {
     this.inkLassoBox = null;
     this._inkBakeDirty = true;
     this.clearInkCache();
+    if (this.sceneFreezeCanvas && (this.sceneFreezeCanvas.width > 1 || this.sceneFreezeCanvas.height > 1)) {
+      try {
+        this.sceneFreezeCanvas.width = 1;
+        this.sceneFreezeCanvas.height = 1;
+      } catch (_) { }
+    }
 
     // 5. 초기 시작 뷰 및 좌표축(축/그리드/줌/팬) 및 PDF 개념 보드 & 슬라이드 묶음 초기화
     this.pdfPageBoardData = null;
@@ -2978,6 +3044,21 @@ class GraphApp {
     this.isTopSlideBarHidden = false;
     this.lessonTeachingMode = null;
     this._activeLoadedCloudLibraryMeta = null;
+    if (typeof this._setSharedEditDerivedSessionState === 'function') {
+      this._setSharedEditDerivedSessionState({ active: false });
+    }
+    if (typeof this._restoreUserPreferredThemeOnReset === 'function') {
+      this._restoreUserPreferredThemeOnReset();
+    }
+    if (!this.isHistoryProcessing && typeof this._clearWorkspaceAutoBackup === 'function') {
+      this._clearWorkspaceAutoBackup().catch(() => { });
+    }
+    if (typeof this._resetActiveShareSessionCache === 'function') {
+      this._resetActiveShareSessionCache();
+    }
+    if (typeof this._invalidateShareModalLinkCache === 'function') {
+      this._invalidateShareModalLinkCache();
+    }
     if (typeof this._syncWorkspaceTitleInputs === 'function') {
       this._syncWorkspaceTitleInputs('');
     } else {
@@ -4496,6 +4577,17 @@ class GraphApp {
 
   // --- [우측 플로팅 퀵 툴바 & 칠판/바탕색 테마 바인딩] ---
   bindQuickToolbar() {
+    // 💡 [원본 해설 다시 보기 조건부 버튼 바인딩 ([문제만 가져오기] 복습 세션)]
+    const btnQuickOriginSolution = document.getElementById('btnQuickOriginSolution');
+    if (btnQuickOriginSolution) {
+      btnQuickOriginSolution.onclick = async (e) => {
+        e.stopPropagation();
+        if (typeof this.openOriginSharedSolutionViewer === 'function') {
+          await this.openOriginSharedSolutionViewer();
+        }
+      };
+    }
+
     // 👁️ [뷰어 미리보기 원클릭 전환 버튼 바인딩]
     const btnQuickOpenViewer = document.getElementById('btnQuickOpenViewer');
     if (btnQuickOpenViewer) {
@@ -6747,6 +6839,9 @@ class GraphApp {
       document.body.classList.remove('mode-monochrome');
     }
     this.currentThemeKey = themeKey;
+    if (!this._isRestoringWorkspaceAutoBackup) {
+      this._userPreferredThemeKey = themeKey;
+    }
     if (typeof this._invalidateInkOverview === 'function') this._invalidateInkOverview();
 
     document.querySelectorAll('.theme-chip').forEach(c => {
@@ -6831,9 +6926,12 @@ class GraphApp {
   setBoardPaperType(paperType, showMsg = true) {
     if (!['blank', 'grid', 'lined', 'dot'].includes(paperType)) return;
     this.boardPaperType = paperType;
-    try {
-      localStorage.setItem('graphly_board_paper_v1', paperType);
-    } catch (err) { }
+    if (!this._isRestoringWorkspaceAutoBackup) {
+      this._userPreferredBoardPaperType = paperType;
+      try {
+        localStorage.setItem('graphly_board_paper_v1', paperType);
+      } catch (err) { }
+    }
 
     document.querySelectorAll('.board-paper-chip').forEach(btn => {
       btn.classList.toggle('active', btn.dataset.paper === paperType);
@@ -8509,6 +8607,9 @@ class GraphApp {
           if (typeof this.refreshShareTierNoticeUI === 'function') this.refreshShareTierNoticeUI();
           if (copiedCached) {
             btnCopyShare._needsSyncRetryCopy = false;
+            if (typeof this._clearWorkspaceAutoBackup === 'function') {
+              this._clearWorkspaceAutoBackup().catch(() => { });
+            }
             triggerExportBtnSuccess(btnCopyShare, lblBtnCopyShare, '링크 복사 완료', '공유 링크 복사');
           } else {
             btnCopyShare._needsSyncRetryCopy = true;
@@ -8535,6 +8636,9 @@ class GraphApp {
           if (typeof this.refreshShareTierNoticeUI === 'function') this.refreshShareTierNoticeUI();
           if (copied) {
             btnCopyShare._needsSyncRetryCopy = false;
+            if (typeof this._clearWorkspaceAutoBackup === 'function') {
+              this._clearWorkspaceAutoBackup().catch(() => { });
+            }
             triggerExportBtnSuccess(btnCopyShare, lblBtnCopyShare, '링크 복사 완료', '공유 링크 복사');
           } else {
             btnCopyShare._needsSyncRetryCopy = true;
@@ -8696,7 +8800,7 @@ class GraphApp {
           : (this._lastShareModalDeckTitle || '');
         const modalShare = document.getElementById('modalShare');
         if (modalShare) modalShare.classList.remove('show');
-        this._returnToShareModalAfterCloudSave = true;
+        this._returnToShareModalAfterCloudSave = false;
         this._pendingExportCloudFilter = useFullOriginal
           ? null
           : {

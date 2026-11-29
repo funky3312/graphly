@@ -10165,14 +10165,40 @@
         clearTimeout(this._pendingIncrementalBakeTimer);
         this._pendingIncrementalBakeTimer = null;
       }
+      const forceAllocate = Boolean(opts && opts.forceAllocate === true);
+      let effNeedBoard = Boolean(needBoard);
+      let effNeedGraph = Boolean(needGraph);
+      if (!forceAllocate && (effNeedBoard || effNeedGraph)) {
+        const isCoveredPlainBoard = Boolean(this.isGraphCovered && !this.pdfPageBoardData);
+        if (isCoveredPlainBoard) effNeedGraph = false;
+        else if (!this.isGraphCovered) effNeedBoard = false;
+        let hasBoardStroke = false;
+        let hasGraphStroke = false;
+        const strokes = this.inkStrokes;
+        const onPdf = Boolean(this.pdfPageBoardData);
+        if ((effNeedBoard || effNeedGraph) && Array.isArray(strokes) && strokes.length > 0) {
+          for (let i = 0; i < strokes.length; i++) {
+            const st = strokes[i];
+            if (!st) continue;
+            if ((st.target || 'board') === 'board') {
+              hasBoardStroke = true;
+            } else if (Boolean(st.onPdfBoard) === onPdf) {
+              hasGraphStroke = true;
+            }
+            if ((!effNeedBoard || hasBoardStroke) && (!effNeedGraph || hasGraphStroke)) break;
+          }
+        }
+        if (!hasBoardStroke) effNeedBoard = false;
+        if (!hasGraphStroke) effNeedGraph = false;
+      }
       if (!(opts && opts.preserveOverview === true)) {
-        this._invalidateInkOverview(!needBoard && !needGraph);
+        this._invalidateInkOverview(!effNeedBoard && !effNeedGraph);
       }
       const { dpr, padX, padY, width, height } = this._getInkBakeMetrics();
       this._lastBakePadX = padX;
       this._lastBakePadY = padY;
       if (this.inkBakeCanvas && this.inkBakeCtx) {
-        if (needBoard) {
+        if (effNeedBoard) {
           if (this.inkBakeCanvas.width !== width || this.inkBakeCanvas.height !== height) {
             this.inkBakeCanvas.width = width;
             this.inkBakeCanvas.height = height;
@@ -10187,7 +10213,7 @@
         }
       }
       if (this.inkGraphBakeCanvas && this.inkGraphBakeCtx) {
-        if (needGraph) {
+        if (effNeedGraph) {
           if (this.inkGraphBakeCanvas.width !== width || this.inkGraphBakeCanvas.height !== height) {
             this.inkGraphBakeCanvas.width = width;
             this.inkGraphBakeCanvas.height = height;
@@ -12748,7 +12774,7 @@
         }
       }
 
-      this.clearInkCache(wantBoard, wantGraph, { preserveOverview });
+      this.clearInkCache(wantBoard, wantGraph, { preserveOverview, forceAllocate: true });
       this._hasAnyWhiteBoardStrokeInCache = hasAnyWhiteBoard;
 
       const bakedBoardList = (wantBoard && hasAnyWhiteBoard && isCoveredPlainBoard && !this._isDraggingOrResizingAnyCard) ? [] : null;
@@ -13033,11 +13059,7 @@
       }
 
       const isIOS = (typeof this.isIOSOrIPad === 'function') && this.isIOSOrIPad();
-      const isCompactMem = Boolean(
-        isIOS ||
-        (typeof window !== 'undefined' && (window.innerWidth <= 900 || window.innerHeight <= 600))
-      );
-      const maxEntries = isIOS ? 1 : (isCompactMem ? 2 : 4);
+      const maxEntries = isIOS ? 1 : 2;
       while (this._slideInkBakeLruMap.size >= maxEntries) {
         const oldestKey = this._slideInkBakeLruMap.keys().next().value;
         if (oldestKey === undefined) break;
@@ -13065,7 +13087,7 @@
       const sig = this._computeCurrentSlideInkBakeSignature();
       if (!sig || entry.sig !== sig) return false;
 
-      this.clearInkCache(Boolean(entry.boardCanvas), Boolean(entry.graphCanvas));
+      this.clearInkCache(Boolean(entry.boardCanvas), Boolean(entry.graphCanvas), { forceAllocate: true });
       if (entry.boardCanvas && this.inkBakeCtx && this.inkBakeCanvas) {
         if (entry.boardCanvas.width !== this.inkBakeCanvas.width || entry.boardCanvas.height !== this.inkBakeCanvas.height) {
           return false;

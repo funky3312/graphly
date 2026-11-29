@@ -1518,6 +1518,9 @@
         this.showToast('⚠️ 페이지 모드 수업 중에는 이미지 카드를 추가할 수 없습니다.');
         return;
       }
+      if (typeof this._preparePdfModalCloseBeforeImageImport === 'function') {
+        this._preparePdfModalCloseBeforeImageImport();
+      }
 
       const readAsDataURL = (file) => new Promise((resolve) => {
         const reader = new FileReader();
@@ -1657,13 +1660,29 @@
 
       const wasRecording = Boolean(this.isAudioRecording);
       const hasExisting = Boolean(this._isReplacingViaNextCrop || this.hasAnyWorkspaceContent());
+      const isEmptySlotInDeck = Boolean(
+        !hasExisting &&
+        this.isLessonPlaylistActive &&
+        Array.isArray(this.lessonPlaylistSlides) &&
+        this.lessonPlaylistSlides.length > 1
+      );
       this._isReplacingViaNextCrop = false;
       const addSlidesNeeded = hasExisting ? loadedItems.length : Math.max(0, loadedItems.length - 1);
       if (addSlidesNeeded > 0 && typeof this.canAddMoreSlidesWithQuota === 'function' && !this.canAddMoreSlidesWithQuota(addSlidesNeeded)) {
         return;
       }
 
-      const preImgInsertSnap = (!wasRecording && hasExisting && !this.isHistoryProcessing && typeof this._captureFullWorkspaceSnapshot === 'function')
+      if (!wasRecording && isEmptySlotInDeck) {
+        if (typeof this._ensurePlaylistSlideUids === 'function') {
+          this._ensurePlaylistSlideUids(this.lessonPlaylistSlides, true);
+        }
+        if (typeof this._bindAudioNextSlideUidsBeforePlaylistMutate === 'function') {
+          this._bindAudioNextSlideUidsBeforePlaylistMutate(this.lessonPlaylistSlides);
+        }
+        this.saveCurrentSlideIntoPlaylist();
+      }
+
+      const preImgInsertSnap = (!wasRecording && (hasExisting || isEmptySlotInDeck) && !this.isHistoryProcessing && typeof this._captureFullWorkspaceSnapshot === 'function')
         ? this._captureFullWorkspaceSnapshot({ includePlaylist: true })
         : null;
 
@@ -1676,39 +1695,52 @@
         this.lessonPlaylistSlides = [];
         this.isLessonPlaylistActive = true;
       }
+      const emptySlotIdx = isEmptySlotInDeck
+        ? Math.max(0, Math.min(this.lessonPlaylistSlides.length - 1, this.lessonPlaylistIndex || 0))
+        : -1;
+      const existingEmptySlotUid = (emptySlotIdx >= 0 && this.lessonPlaylistSlides[emptySlotIdx])
+        ? String(this.lessonPlaylistSlides[emptySlotIdx].slideUid || '')
+        : '';
       const rawInsertIdx = hasExisting
         ? ((typeof this._pendingCaptureInsertIdx === 'number')
           ? this._pendingCaptureInsertIdx
           : (wasRecording ? this.lessonPlaylistSlides.length : (this.lessonPlaylistIndex || 0) + 1))
-        : 0;
-      const insertStartIdx = wasRecording
-        ? this.lessonPlaylistSlides.length
-        : Math.max(0, Math.min(this.lessonPlaylistSlides.length, rawInsertIdx));
+        : (isEmptySlotInDeck ? emptySlotIdx : 0);
+      const insertStartIdx = isEmptySlotInDeck
+        ? emptySlotIdx
+        : (wasRecording
+          ? this.lessonPlaylistSlides.length
+          : Math.max(0, Math.min(this.lessonPlaylistSlides.length, rawInsertIdx)));
       this._pendingCaptureInsertIdx = null;
 
       const targetW = Math.round(Math.min(720, Math.max(480, window.innerWidth * 0.42)));
       const newSlides = [];
 
-      loadedItems.forEach((item, idx) => {
-        this.resetBoardAndProblemCardsForNext();
-        this.audioSyncData = null;
-        if (item.aspect > 0) {
-          this.problemCardAspect = item.aspect;
-        }
-        this.setProblemCard(item.dataUrl, item.name, null, targetW);
-        const slideNum = insertStartIdx + idx + 1;
-        const assignedUid = (idx === 0 && this._pendingAppendedSlideUid)
-          ? this._pendingAppendedSlideUid
-          : ((typeof this._allocateSlideUid === 'function') ? this._allocateSlideUid() : '');
-        if (idx === 0) this._pendingAppendedSlideUid = '';
-        const slide = this.serializeFullSlideState(item.name || String(slideNum), assignedUid);
-        if (item.aspect > 0 && slide && slide.primaryProblemCard) {
-          slide.primaryProblemCard.problemCardAspect = item.aspect;
-        }
-        newSlides.push(slide);
-      });
+      this._isBuildingBatchCropSlide = true;
+      try {
+        loadedItems.forEach((item, idx) => {
+          this.resetBoardAndProblemCardsForNext();
+          this.audioSyncData = null;
+          if (item.aspect > 0) {
+            this.problemCardAspect = item.aspect;
+          }
+          this.setProblemCard(item.dataUrl, item.name, null, targetW);
+          const slideNum = insertStartIdx + idx + 1;
+          const assignedUid = (idx === 0 && (this._pendingAppendedSlideUid || existingEmptySlotUid))
+            ? (this._pendingAppendedSlideUid || existingEmptySlotUid)
+            : ((typeof this._allocateSlideUid === 'function') ? this._allocateSlideUid() : '');
+          if (idx === 0) this._pendingAppendedSlideUid = '';
+          const slide = this.serializeFullSlideState(item.name || String(slideNum), assignedUid);
+          if (item.aspect > 0 && slide && slide.primaryProblemCard) {
+            slide.primaryProblemCard.problemCardAspect = item.aspect;
+          }
+          newSlides.push(slide);
+        });
+      } finally {
+        this._isBuildingBatchCropSlide = false;
+      }
 
-      this.lessonPlaylistSlides.splice(insertStartIdx, 0, ...newSlides);
+      this.lessonPlaylistSlides.splice(insertStartIdx, isEmptySlotInDeck ? 1 : 0, ...newSlides);
       if (typeof this._renumberDefaultPlaylistSlideTitles === 'function') {
         this._renumberDefaultPlaylistSlideTitles();
       }
