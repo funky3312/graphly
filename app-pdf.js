@@ -148,12 +148,14 @@
 
       if (fileInput) {
         fileInput.addEventListener('cancel', () => {
+          this._appendToCurrentSlideOnNextCrop = false;
           finishWaitingForFilePicker();
         });
         fileInput.onchange = async (e) => {
           finishWaitingForFilePicker();
           const rawFiles = e.target.files ? Array.from(e.target.files) : [];
           if (rawFiles.length === 0) {
+            this._appendToCurrentSlideOnNextCrop = false;
             return;
           }
 
@@ -223,6 +225,9 @@
         if (this._uiPointerIds) this._uiPointerIds.clear();
         if (this.isWaitingForFilePicker && (performance.now() - (this._filePickerOpenedAt || 0) > 250)) {
           setTimeout(() => {
+            if (this.isWaitingForFilePicker) {
+              this._appendToCurrentSlideOnNextCrop = false;
+            }
             finishWaitingForFilePicker();
             if (this.wasFullscreenBeforeFile && !document.fullscreenElement) {
               this.syncFullscreenButtonUI(true);
@@ -1835,6 +1840,7 @@
 
     handleBatchPdfCropButtonClick() {
       if (this.lessonTeachingMode === 'page') return;
+      this._appendToCurrentSlideOnNextCrop = false;
       const addedCount = Array.isArray(this._pdfBatchSessionRecords) ? this._pdfBatchSessionRecords.length : 0;
       if (!this._isPdfBatchCropMode) {
         this._isPdfBatchCropMode = true;
@@ -1894,20 +1900,42 @@
       const recs = Array.isArray(this._pdfBatchSessionRecords) ? this._pdfBatchSessionRecords : [];
       if (recs.length === 0) return false;
       const removed = recs.pop();
+      let removedAtIdx = -1;
       if (Array.isArray(this.lessonPlaylistSlides) && this.lessonPlaylistSlides.length > 0) {
-        if (removed && typeof removed.slideIdx === 'number' && removed.slideIdx >= 0 && removed.slideIdx < this.lessonPlaylistSlides.length) {
-          this.lessonPlaylistSlides.splice(removed.slideIdx, 1);
+        if (removed && removed.slideUid) {
+          removedAtIdx = this.lessonPlaylistSlides.findIndex(s => s && s.slideUid === removed.slideUid);
+        }
+        if (removedAtIdx < 0 && removed && typeof removed.slideIdx === 'number' && removed.slideIdx >= 0 && removed.slideIdx < this.lessonPlaylistSlides.length) {
+          removedAtIdx = removed.slideIdx;
+        }
+        if (removedAtIdx >= 0 && removedAtIdx < this.lessonPlaylistSlides.length) {
+          this.lessonPlaylistSlides.splice(removedAtIdx, 1);
         } else {
+          removedAtIdx = this.lessonPlaylistSlides.length - 1;
           this.lessonPlaylistSlides.pop();
+        }
+        if (typeof this._pdfBatchInsertCursor === 'number' && removedAtIdx >= 0) {
+          this._pdfBatchInsertCursor = Math.max(0, Math.min(this.lessonPlaylistSlides.length, removedAtIdx));
         }
         this._renumberDefaultPlaylistSlideTitles();
         if (typeof this._remapPlaylistAudioNextSlideIndices === 'function') {
           this._remapPlaylistAudioNextSlideIndices(this.lessonPlaylistSlides);
         }
+        if (recs.length > 0) {
+          recs.forEach((r) => {
+            if (!r || !r.slideUid) return;
+            const latestIdx = this.lessonPlaylistSlides.findIndex(s => s && s.slideUid === r.slideUid);
+            if (latestIdx >= 0) {
+              r.slideIdx = latestIdx;
+              r.slideNum = latestIdx + 1;
+            }
+          });
+        }
       }
 
       if (recs.length === 0 && this._pdfBatchPreSessionState) {
         const pre = this._pdfBatchPreSessionState;
+        this._pdfBatchInsertCursor = null;
         if (!pre.audioSegmentFinalized) {
           this.lessonTeachingMode = pre.prevTeachingMode;
           this._isReplacingViaNextCrop = Boolean(pre.prevReplacingFlag);
@@ -1929,7 +1957,11 @@
         }
         this.syncCloudHubRailLockUI();
       } else if (Array.isArray(this.lessonPlaylistSlides) && this.lessonPlaylistSlides.length > 0) {
-        this.lessonPlaylistIndex = Math.max(0, this.lessonPlaylistSlides.length - 1);
+        const lastRec = recs.length > 0 ? recs[recs.length - 1] : null;
+        const nextFocusIdx = (lastRec && typeof lastRec.slideIdx === 'number')
+          ? lastRec.slideIdx
+          : (this.lessonPlaylistSlides.length - 1);
+        this.lessonPlaylistIndex = Math.max(0, Math.min(this.lessonPlaylistSlides.length - 1, nextFocusIdx));
       }
 
       this._renderPdfBatchCropOverlays();
@@ -1954,6 +1986,8 @@
       this._isPdfBatchCropMode = false;
       this._pdfBatchSessionRecords = [];
       this._pdfBatchPreSessionState = null;
+      this._pdfBatchInsertCursor = null;
+      this._appendToCurrentSlideOnNextCrop = false;
       this._clearPdfBatchCropOverlays();
 
       if (recs.length === 0) {
@@ -1998,14 +2032,30 @@
 
       this._isReplacingViaNextCrop = false;
       const firstRec = recs[0];
+      let resolvedFirstIdx = (firstRec && firstRec.slideUid && Array.isArray(this.lessonPlaylistSlides))
+        ? this.lessonPlaylistSlides.findIndex(s => s && s.slideUid === firstRec.slideUid)
+        : -1;
+      if (resolvedFirstIdx < 0 && firstRec && typeof firstRec.slideIdx === 'number') {
+        resolvedFirstIdx = firstRec.slideIdx;
+      }
       const targetIdx = (Array.isArray(this.lessonPlaylistSlides) && this.lessonPlaylistSlides.length > 0)
-        ? Math.max(0, Math.min(this.lessonPlaylistSlides.length - 1, firstRec.slideIdx))
+        ? Math.max(0, Math.min(this.lessonPlaylistSlides.length - 1, Math.max(0, resolvedFirstIdx)))
         : 0;
       this.lessonPlaylistIndex = targetIdx;
       this.isLessonPlaylistActive = true;
 
       if (Array.isArray(this.lessonPlaylistSlides) && this.lessonPlaylistSlides[targetIdx]) {
         this.deserializeFullSlideState(this.lessonPlaylistSlides[targetIdx]);
+      }
+
+      if (!this.isAudioRecording && pre && pre.batchPreFullSnap && typeof this._injectPostSlideDeleteUndoEntry === 'function') {
+        this._injectPostSlideDeleteUndoEntry(
+          pre.batchPreFullSnap,
+          recs.length > 1
+            ? `↺ 연속 캡처한 ${recs.length}개의 캔버스를 취소했습니다`
+            : '↺ 추가한 캡처 캔버스를 취소했습니다',
+          '↻ 연속 캡처 캔버스 다시 추가됨'
+        );
       }
 
       if (hadFinalizedInModal) {
@@ -2293,6 +2343,7 @@
           this._isPdfBatchCropMode = false;
           this._pdfBatchSessionRecords = [];
           this._pdfBatchPreSessionState = null;
+          this._pdfBatchInsertCursor = null;
           this._alreadyArchivedBeforePdfModal = false;
           this._lastPdfModalArchivedSlideIdx = null;
           this._clearPdfBatchCropOverlays();
@@ -2483,6 +2534,8 @@
       this._isPdfBatchCropMode = false;
       this._pdfBatchSessionRecords = [];
       this._pdfBatchPreSessionState = null;
+      this._pdfBatchInsertCursor = null;
+      this._appendToCurrentSlideOnNextCrop = false;
       if (!skipAutoResumeAudio) {
         this._isAudioWaitingForNextSlideSetup = false;
         this._alreadyArchivedBeforePdfModal = false;
@@ -2812,10 +2865,7 @@
         (this._isValidPdfBoardCanvas(this.pdfPageBoardData.canvas) ? this.pdfPageBoardData.canvas : null) ||
         (this.pdfPageBoardData.img && this.pdfPageBoardData.img.complete && this.pdfPageBoardData.img.naturalWidth > 0 ? this.pdfPageBoardData.img : null)
       );
-      if (!this.pdfPageBoardData || (!pageCanvas && !hasExportOverride)) {
-        if (this.pdfPageBoardData && !this.pdfPageBoardData.canvas && (this.pdfPageBoardData.dataUrl || this.pdfPageBoardData.pdfDocUid)) {
-          this._ensurePdfBoardCanvasFromDataUrl(this.pdfPageBoardData);
-        }
+      if (!this.pdfPageBoardData) {
         this._lastPdfPageScreenRect = null;
         return;
       }
@@ -2829,6 +2879,31 @@
       const w = Math.abs(br.x - tl.x);
       const h = Math.abs(br.y - tl.y);
       if (w < 2 || h < 2) {
+        this._lastPdfPageScreenRect = null;
+        return;
+      }
+      if (!pageCanvas && !hasExportOverride) {
+        if (!this.pdfPageBoardData.canvas && (this.pdfPageBoardData.dataUrl || this.pdfPageBoardData.pdfDocUid)) {
+          this._ensurePdfBoardCanvasFromDataUrl(this.pdfPageBoardData);
+        }
+        if (!isExport && !this._isRenderingGraphSnapshot && ctx === this.ctx) {
+          // 비동기 렌더링 완료 전에도 흰색 용지 프레임과 클리핑 사각형을 즉시 유지하여 배경 깜빡임 0% 보장
+          this._lastPdfPageScreenRect = { x, y, w, h };
+          const curThemePending = this.canvasThemes[this.currentThemeKey] || this.canvasThemes.white_paper;
+          const isLightPending = Boolean(curThemePending.isLight || this.isMonochromeMode);
+          const rx = Math.round(x);
+          const ry = Math.round(y);
+          const rw = Math.round(w);
+          const rh = Math.round(h);
+          ctx.save();
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(rx, ry, rw, rh);
+          ctx.strokeStyle = isLightPending ? 'rgba(148, 163, 184, 0.55)' : 'rgba(255, 255, 255, 0.24)';
+          ctx.lineWidth = 1.2;
+          ctx.strokeRect(rx, ry, rw, rh);
+          ctx.restore();
+          return;
+        }
         this._lastPdfPageScreenRect = null;
         return;
       }
@@ -3273,32 +3348,90 @@
       }
     }
 
-    _scheduleNextPdfSlidePrefetch() {
+    _scheduleNextPdfSlidePrefetch(direction = 1) {
       if (this._nextPdfSlidePrefetchTimer) {
         clearTimeout(this._nextPdfSlidePrefetchTimer);
         this._nextPdfSlidePrefetchTimer = null;
       }
-      // iPad/iOS는 WebKit <canvas> 메모리 한도 보호를 위해 온디맨드 단일 로드만 유지하고, PC에서만 다음 1장을 유휴 프리페치
-      if (typeof this.isIOSOrIPad === 'function' && this.isIOSOrIPad()) return;
+      this._pdfPrefetchSeq = (this._pdfPrefetchSeq || 0) + 1;
+      const seq = this._pdfPrefetchSeq;
       if (!this.isLessonPlaylistActive || !Array.isArray(this.lessonPlaylistSlides)) return;
-      const nextIdx = (this.lessonPlaylistIndex || 0) + 1;
-      if (nextIdx < 0 || nextIdx >= this.lessonPlaylistSlides.length) return;
-      const nextSlide = this.lessonPlaylistSlides[nextIdx];
-      const nextPbd = nextSlide && (nextSlide.pdfPageBoardData || (nextSlide.suspendedPdfBoardState && nextSlide.suspendedPdfBoardState.pdfPageBoardData));
-      if (!nextPbd || !nextPbd.pdfDocUid) return;
-      const srcPageNum = nextPbd.pdfSourcePageNum || nextPbd.pageNum || 1;
-      if (this._getPdfPageCanvasFromCache(nextPbd.pageNum, nextPbd.dataUrl || '', nextPbd.pdfDocUid, srcPageNum)) return;
+      const len = this.lessonPlaylistSlides.length;
+      if (len <= 1) return;
 
-      this._nextPdfSlidePrefetchTimer = setTimeout(() => {
+      const isIOS = (typeof this.isIOSOrIPad === 'function') && this.isIOSOrIPad();
+      const dir = (Number(direction) < 0) ? -1 : 1;
+      const baseIdx = Math.max(0, Math.min(len - 1, this.lessonPlaylistIndex || 0));
+      // PC(5장 캐시): 진행 방향 +1 ➔ +2(다음·다음) + 역방향 -1 순차 준비 / iPad(2장 캐시): 진행 방향 +1 단 1장만 안전 준비
+      const candidateOffsets = isIOS ? [dir] : [dir, dir * 2, -dir];
+      const hasUncachedTarget = candidateOffsets.some((off) => {
+        const idx = baseIdx + off;
+        if (idx < 0 || idx >= len) return false;
+        const sl = this.lessonPlaylistSlides[idx];
+        const pbd = sl && (sl.pdfPageBoardData || (sl.suspendedPdfBoardState && sl.suspendedPdfBoardState.pdfPageBoardData));
+        if (!pbd || (!pbd.pdfDocUid && !pbd.dataUrl)) return false;
+        const srcPageNum = pbd.pdfSourcePageNum || pbd.pageNum || 1;
+        return !this._getPdfPageCanvasFromCache(pbd.pageNum, pbd.dataUrl || '', pbd.pdfDocUid || '', srcPageNum);
+      });
+      if (!hasUncachedTarget) return;
+
+      const isModalBlocking = () => Boolean(
+        this.isPdfModalOpen ||
+        (typeof this.isSlideOverviewModalOpen === 'function' && this.isSlideOverviewModalOpen())
+      );
+      const isPointerBusy = () => Boolean(
+        this.isDrawingInk ||
+        this.isStylusDrawing ||
+        this._isDrawingCardInk ||
+        this.isPanning ||
+        this.isBoardPanning ||
+        this._pinchState
+      );
+
+      const delayMs = isIOS ? 85 : 28;
+      this._nextPdfSlidePrefetchTimer = setTimeout(async () => {
         this._nextPdfSlidePrefetchTimer = null;
-        if (this.isPdfModalOpen || this.isDrawingInk || this.isPanning || this.isBoardPanning) return;
+        if (seq !== this._pdfPrefetchSeq) return;
         if (!this.isLessonPlaylistActive || !Array.isArray(this.lessonPlaylistSlides)) return;
-        const curNext = this.lessonPlaylistSlides[(this.lessonPlaylistIndex || 0) + 1];
-        const pbd = curNext && (curNext.pdfPageBoardData || (curNext.suspendedPdfBoardState && curNext.suspendedPdfBoardState.pdfPageBoardData));
-        if (pbd && pbd.pdfDocUid && typeof this._ensurePdfBoardCanvasFromDataUrl === 'function') {
-          this._ensurePdfBoardCanvasFromDataUrl(pbd).catch(() => null);
+        if (isModalBlocking()) return;
+        if (isPointerBusy()) {
+          this._nextPdfSlidePrefetchTimer = setTimeout(() => {
+            if (seq === this._pdfPrefetchSeq) this._scheduleNextPdfSlidePrefetch(dir);
+          }, 220);
+          return;
         }
-      }, 180);
+
+        const curBase = Math.max(0, Math.min(this.lessonPlaylistSlides.length - 1, this.lessonPlaylistIndex || 0));
+        const curSlide = this.lessonPlaylistSlides[curBase];
+        const curPbd = (this.pdfPageBoardData && (this.pdfPageBoardData.pdfDocUid || this.pdfPageBoardData.dataUrl))
+          ? this.pdfPageBoardData
+          : (curSlide && (curSlide.pdfPageBoardData || (curSlide.suspendedPdfBoardState && curSlide.suspendedPdfBoardState.pdfPageBoardData)));
+        if (curPbd && curPbd._loadingPromise) {
+          try { await curPbd._loadingPromise; } catch (_) { }
+          if (seq !== this._pdfPrefetchSeq || isModalBlocking() || isPointerBusy()) return;
+        }
+
+        const offsets = isIOS ? [dir] : [dir, dir * 2, -dir];
+        for (let k = 0; k < offsets.length; k++) {
+          if (seq !== this._pdfPrefetchSeq || isModalBlocking() || isPointerBusy()) break;
+          if (!this.isLessonPlaylistActive || !Array.isArray(this.lessonPlaylistSlides)) break;
+          const idx = (this.lessonPlaylistIndex || 0) + offsets[k];
+          if (idx < 0 || idx >= this.lessonPlaylistSlides.length) continue;
+          const sl = this.lessonPlaylistSlides[idx];
+          const pbd = sl && (sl.pdfPageBoardData || (sl.suspendedPdfBoardState && sl.suspendedPdfBoardState.pdfPageBoardData));
+          if (!pbd || (!pbd.pdfDocUid && !pbd.dataUrl)) continue;
+          const srcPageNum = pbd.pdfSourcePageNum || pbd.pageNum || 1;
+          if (this._getPdfPageCanvasFromCache(pbd.pageNum, pbd.dataUrl || '', pbd.pdfDocUid || '', srcPageNum)) continue;
+          if (typeof this._ensurePdfBoardCanvasFromDataUrl === 'function') {
+            try {
+              await this._ensurePdfBoardCanvasFromDataUrl({ ...pbd, canvas: null });
+            } catch (_) { }
+            if (k + 1 < offsets.length) {
+              await new Promise((r) => setTimeout(r, 16));
+            }
+          }
+        }
+      }, delayMs);
     }
 
     async openPdfPageOnBoard(pageNum, options = {}) {
@@ -3362,7 +3495,11 @@
       this.setLessonTeachingMode('page');
       this._isReplacingViaNextCrop = false;
 
+      if (typeof this._finalizeActiveInkBeforeSlideSwitch === 'function') {
+        this._finalizeActiveInkBeforeSlideSwitch();
+      }
       let insertStartIdx = 0;
+      let preInsertPdfSnap = null;
       if (replaceMode) {
         if (this.isAudioRecording) {
           this._isAudioWaitingForNextSlideSetup = true;
@@ -3373,13 +3510,25 @@
             this.stopAudioPlayback(true);
           }
           if (!this.isLessonPlaylistActive || !Array.isArray(this.lessonPlaylistSlides) || this.lessonPlaylistSlides.length === 0) {
-            const firstExisting = this.serializeFullSlideState('1');
+            const firstExisting = this.serializeFullSlideState('1', (typeof this._allocateSlideUid === 'function') ? this._allocateSlideUid() : '');
+            if (typeof this._saveLiveUndoStackToSlide === 'function') {
+              this._saveLiveUndoStackToSlide(firstExisting);
+            }
             this.lessonPlaylistSlides = [firstExisting];
             this.lessonPlaylistIndex = 0;
             this.isLessonPlaylistActive = true;
           } else {
+            if (typeof this._ensurePlaylistSlideUids === 'function') {
+              this._ensurePlaylistSlideUids(this.lessonPlaylistSlides, true);
+            }
+            if (typeof this._bindAudioNextSlideUidsBeforePlaylistMutate === 'function') {
+              this._bindAudioNextSlideUidsBeforePlaylistMutate(this.lessonPlaylistSlides);
+            }
             this.saveCurrentSlideIntoPlaylist();
           }
+          preInsertPdfSnap = (!this.isHistoryProcessing && typeof this._captureFullWorkspaceSnapshot === 'function')
+            ? this._captureFullWorkspaceSnapshot({ includePlaylist: true })
+            : null;
           insertStartIdx = Math.min(this.lessonPlaylistSlides.length, (this.lessonPlaylistIndex || 0) + 1);
         }
       } else if (this.isAudioRecording) {
@@ -3532,6 +3681,9 @@
           const mathH_i = mathW_i * aspect_i;
           const centerY_i = yTopMath - mathH_i / 2;
           const cloned = this._fastCloneSlideValue(templateSlide);
+          delete cloned._inkLruId;
+          delete cloned._runtimeUndoStack;
+          delete cloned._runtimeRedoStack;
           cloned.slideUid = (typeof this._allocateSlideUid === 'function') ? this._allocateSlideUid() : `sl_pdf_${Date.now()}_${idx}`;
           cloned.audioSyncData = null;
           cloned.pdfPageBoardData = {
@@ -3569,6 +3721,8 @@
           if (typeof this._ensurePlaylistSlideUids === 'function') {
             this._ensurePlaylistSlideUids(this.lessonPlaylistSlides, true);
           }
+          this.undoStack = [];
+          this.redoStack = [];
           this.audioSyncData = null;
           const firstInsertedSlide = this.serializeFullSlideState(String(insertStartIdx + 1));
           const restSlides = await buildRestSlides(firstInsertedSlide);
@@ -3581,6 +3735,29 @@
           this._renumberDefaultPlaylistSlideTitles();
           this._isAudioWaitingForNextSlideSetup = false;
           this._alreadyArchivedBeforePdfModal = false;
+          if (preInsertPdfSnap && typeof this._injectPostSlideDeleteUndoEntry === 'function') {
+            this._injectPostSlideDeleteUndoEntry(
+              preInsertPdfSnap,
+              validPages.length > 1
+                ? `↺ 추가한 PDF ${validPages.length}페이지를 취소했습니다`
+                : `↺ 추가한 PDF 페이지(p.${targetPage})를 취소했습니다`,
+              validPages.length > 1
+                ? `↻ PDF ${validPages.length}페이지 다시 추가됨`
+                : `↻ PDF 페이지(p.${targetPage}) 다시 추가됨`
+            );
+          } else {
+            if (typeof this._saveLiveUndoStackToSlide === 'function') {
+              this._saveLiveUndoStackToSlide(firstInsertedSlide);
+            }
+            if (typeof this.updateUndoRedoUI === 'function') {
+              this.updateUndoRedoUI();
+            }
+          }
+          this._loadedSlideRef = firstInsertedSlide;
+          if (typeof this._computeLiveWorkspaceFastSignature === 'function') {
+            this._loadedSlideFastSig = this._computeLiveWorkspaceFastSignature();
+          }
+          this._slideDirty = false;
           this.syncLessonPlaylistNavBarUI();
         }
       } else {
@@ -3590,8 +3767,17 @@
             this.audioInitialState = this._captureAudioWorkspaceKeyframe();
           }
           this._recordAudioWorkspaceStateIfNeeded(true);
+        } else {
+          this.undoStack = [];
+          this.redoStack = [];
+          if (typeof this.updateUndoRedoUI === 'function') {
+            this.updateUndoRedoUI();
+          }
         }
         const firstSlide = this.serializeFullSlideState('1');
+        if (!this.isAudioRecording && typeof this._saveLiveUndoStackToSlide === 'function') {
+          this._saveLiveUndoStackToSlide(firstSlide);
+        }
         const restSlides = await buildRestSlides(firstSlide);
         if (this.isLessonPlaylistActive && Array.isArray(this.lessonPlaylistSlides) && this.lessonPlaylistSlides.length > 1) {
           const curIdx = Math.max(0, Math.min(this.lessonPlaylistSlides.length - 1, this.lessonPlaylistIndex || 0));
@@ -3604,6 +3790,11 @@
           this.isLessonPlaylistActive = true;
           this._renumberDefaultPlaylistSlideTitles();
         }
+        this._loadedSlideRef = firstSlide;
+        if (typeof this._computeLiveWorkspaceFastSignature === 'function') {
+          this._loadedSlideFastSig = this._computeLiveWorkspaceFastSignature();
+        }
+        this._slideDirty = false;
         this.syncLessonPlaylistNavBarUI();
       }
 
@@ -6129,6 +6320,7 @@
               (Array.isArray(this._pdfBatchSessionRecords) && this._pdfBatchSessionRecords.length > 0)
             );
             if (isBatchCapture) {
+              this._appendToCurrentSlideOnNextCrop = false;
               if (!Array.isArray(this._pdfBatchSessionRecords)) {
                 this._pdfBatchSessionRecords = [];
               }
@@ -6151,13 +6343,20 @@
                   // Ctrl+Z로 첫 연속 캡처를 취소한 직후 다시 재캡처하는 경우: 이미 마감된 이전 슬라이드를 중복 마감하지 않고 다음 슬라이드 UID만 재연결!
                   if (this.isAudioRecording) {
                     this._archiveCurrentBeforeNextCapture();
+                    this._pdfBatchInsertCursor = Array.isArray(this.lessonPlaylistSlides) ? this.lessonPlaylistSlides.length : 0;
                   }
                 } else {
+                  const batchPreFullSnap = (!this.isAudioRecording && hadExistingBeforeBatch && !this.isHistoryProcessing && typeof this._captureFullWorkspaceSnapshot === 'function')
+                    ? this._captureFullWorkspaceSnapshot({ includePlaylist: true })
+                    : null;
                   const wasPlaylistBefore = Boolean(this.isLessonPlaylistActive && Array.isArray(this.lessonPlaylistSlides) && this.lessonPlaylistSlides.length > 0);
                   const prevIdxBefore = this.lessonPlaylistIndex || 0;
                   const prevModeBefore = this.lessonTeachingMode;
                   const prevReplaceBefore = Boolean(this._isReplacingViaNextCrop);
                   if (wasPlaylistBefore && !this.isAudioRecording) {
+                    if (typeof this._bindAudioNextSlideUidsBeforePlaylistMutate === 'function') {
+                      this._bindAudioNextSlideUidsBeforePlaylistMutate(this.lessonPlaylistSlides);
+                    }
                     this.saveCurrentSlideIntoPlaylist();
                   }
                   const curExistingTitle = (wasPlaylistBefore && this.lessonPlaylistSlides[prevIdxBefore] && this.lessonPlaylistSlides[prevIdxBefore].slideTitle)
@@ -6174,13 +6373,15 @@
                     prevReplacingFlag: prevReplaceBefore,
                     hadExistingContent: hadExistingBeforeBatch,
                     audioSegmentFinalized: false,
-                    initialWorkspaceSlide: preSnapSlide
+                    initialWorkspaceSlide: preSnapSlide,
+                    batchPreFullSnap
                   };
 
                   if (hadExistingBeforeBatch) {
                     if (this.isAudioRecording) {
                       this._archiveCurrentBeforeNextCapture();
                       this._pdfBatchPreSessionState.audioSegmentFinalized = true;
+                      this._pdfBatchInsertCursor = Array.isArray(this.lessonPlaylistSlides) ? this.lessonPlaylistSlides.length : 1;
                     } else {
                       if (this._isAudioReplayActive || this.isAudioPlaying) {
                         this.stopAudioPlayback(true);
@@ -6189,6 +6390,9 @@
                         this.lessonPlaylistSlides = [preSnapSlide];
                         this.lessonPlaylistIndex = 0;
                         this.isLessonPlaylistActive = true;
+                        this._pdfBatchInsertCursor = 1;
+                      } else {
+                        this._pdfBatchInsertCursor = Math.min(this.lessonPlaylistSlides.length, prevIdxBefore + 1);
                       }
                     }
                   } else {
@@ -6198,6 +6402,7 @@
                     this.lessonPlaylistSlides = [];
                     this.lessonPlaylistIndex = 0;
                     this.isLessonPlaylistActive = true;
+                    this._pdfBatchInsertCursor = 0;
                   }
                 }
               }
@@ -6208,14 +6413,20 @@
                 this.closeDrawer();
               }
 
+              if (!Array.isArray(this.lessonPlaylistSlides)) {
+                this.lessonPlaylistSlides = [];
+              }
+              const insertAt = (this.isAudioRecording || typeof this._pdfBatchInsertCursor !== 'number')
+                ? this.lessonPlaylistSlides.length
+                : Math.max(0, Math.min(this.lessonPlaylistSlides.length, this._pdfBatchInsertCursor));
+
               this._isBuildingBatchCropSlide = true;
               let newSlideObj = null;
               try {
                 this.resetBoardAndProblemCardsForNext();
                 this.audioSyncData = null;
                 this.setProblemCard(dataUrl, pageNum, cropCanvas, targetCardWidth, { pdfCropRef });
-                const nextSlideNum = (Array.isArray(this.lessonPlaylistSlides) ? this.lessonPlaylistSlides.length : 0) + 1;
-                newSlideObj = this.serializeFullSlideState(String(nextSlideNum));
+                newSlideObj = this.serializeFullSlideState(String(insertAt + 1));
               } finally {
                 this._isBuildingBatchCropSlide = false;
               }
@@ -6226,21 +6437,33 @@
                 this.problemCardImage = document.getElementById('problemCardImg') || null;
               }
 
-              if (!Array.isArray(this.lessonPlaylistSlides)) {
-                this.lessonPlaylistSlides = [];
-              }
-              this.lessonPlaylistSlides.push(newSlideObj);
+              this.lessonPlaylistSlides.splice(insertAt, 0, newSlideObj);
               this.isLessonPlaylistActive = true;
-              const insertedIdx = this.lessonPlaylistSlides.length - 1;
+              this._pdfBatchInsertCursor = insertAt + 1;
+              this._renumberDefaultPlaylistSlideTitles();
+              if (typeof this._remapPlaylistAudioNextSlideIndices === 'function') {
+                this._remapPlaylistAudioNextSlideIndices(this.lessonPlaylistSlides);
+              }
+
+              const insertedIdx = insertAt;
               const insertedSlideNum = insertedIdx + 1;
               this.lessonPlaylistIndex = insertedIdx;
 
               this._pdfBatchSessionRecords.push({
                 slideIdx: insertedIdx,
                 slideNum: insertedSlideNum,
+                slideUid: newSlideObj ? newSlideObj.slideUid : '',
                 pageNum,
                 pdfDocUid: activeDocUid,
                 normCrop: { ...normCrop }
+              });
+              this._pdfBatchSessionRecords.forEach((r) => {
+                if (!r || !r.slideUid) return;
+                const latestIdx = this.lessonPlaylistSlides.findIndex(s => s && s.slideUid === r.slideUid);
+                if (latestIdx >= 0) {
+                  r.slideIdx = latestIdx;
+                  r.slideNum = latestIdx + 1;
+                }
               });
 
               this._isPdfBatchCropMode = true;
@@ -6259,12 +6482,24 @@
             }
 
             this.setLessonTeachingMode('crop');
-            const replaceMode = Boolean(this._isReplacingViaNextCrop || this.hasAnyWorkspaceContent());
+            const appendToCurrent = Boolean(
+              this._appendToCurrentSlideOnNextCrop &&
+              !this.isAudioRecording &&
+              !this.pdfPageBoardData
+            );
+            this._appendToCurrentSlideOnNextCrop = false;
+            const replaceMode = appendToCurrent
+              ? false
+              : Boolean(this._isReplacingViaNextCrop || this.hasAnyWorkspaceContent());
             this._isReplacingViaNextCrop = false;
 
             if (replaceMode && typeof this.canAddMoreSlidesWithQuota === 'function' && !this.canAddMoreSlidesWithQuota(1)) {
               return;
             }
+
+            const preSingleCropSnap = (!this.isAudioRecording && (appendToCurrent || replaceMode) && !this.isHistoryProcessing && typeof this._captureFullWorkspaceSnapshot === 'function')
+              ? this._captureFullWorkspaceSnapshot({ includePlaylist: true })
+              : null;
 
             if (replaceMode) {
               this._archiveCurrentBeforeNextCapture();
@@ -6276,20 +6511,41 @@
               this.closeDrawer();
             }
 
-            // 문제 카드 고정 (일반 진입/새 캔버스 진입 시 현재 슬라이드에 추가/배치, [다음 캡처]로 진입 시 새 슬라이드 캔버스에 고정!)
+            // 문제 카드 고정 (일반 진입/새 캔버스 진입/[현재 캔버스에 추가] 시 현재 슬라이드에 추가/배치, [다음 캡처]로 진입 시 새 슬라이드 캔버스에 고정!)
             this.setProblemCard(dataUrl, pageNum, cropCanvas, targetCardWidth, { pdfCropRef });
             const placedTarget = this._lastPlacedProblemCardTarget || null;
 
             if (replaceMode) {
               this._finalizeAppendedCaptureSlide('');
+              if (preSingleCropSnap && !this.isAudioRecording && typeof this._injectPostSlideDeleteUndoEntry === 'function') {
+                this._injectPostSlideDeleteUndoEntry(
+                  preSingleCropSnap,
+                  '↺ 추가한 캡처 캔버스를 취소했습니다',
+                  '↻ 캡처 캔버스 다시 추가됨'
+                );
+              }
             } else if (this.isLessonPlaylistActive) {
               this.saveCurrentSlideIntoPlaylist();
+              if (appendToCurrent && preSingleCropSnap && typeof this._injectPostSlideDeleteUndoEntry === 'function') {
+                this._injectPostSlideDeleteUndoEntry(
+                  preSingleCropSnap,
+                  '↺ 현재 캔버스에 추가한 문제를 취소했습니다',
+                  '↻ 현재 캔버스에 문제 다시 추가됨'
+                );
+              }
               this.syncLessonPlaylistNavBarUI();
             } else {
               const firstSlide = this.serializeFullSlideState('1');
               this.lessonPlaylistSlides = [firstSlide];
               this.lessonPlaylistIndex = 0;
               this.isLessonPlaylistActive = true;
+              if (appendToCurrent && preSingleCropSnap && typeof this._injectPostSlideDeleteUndoEntry === 'function') {
+                this._injectPostSlideDeleteUndoEntry(
+                  preSingleCropSnap,
+                  '↺ 현재 캔버스에 추가한 문제를 취소했습니다',
+                  '↻ 현재 캔버스에 문제 다시 추가됨'
+                );
+              }
               this.syncLessonPlaylistNavBarUI();
             }
             if (placedTarget && Array.isArray(this.lessonPlaylistSlides) && this.lessonPlaylistSlides[this.lessonPlaylistIndex]) {
