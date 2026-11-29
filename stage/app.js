@@ -6973,7 +6973,12 @@
           target.closest('#lessonPlaylistNavBar') ||
           target.closest('#topSlideBarMiniTab') ||
           target.closest('.slide-grid-popover') ||
-          target.closest('.smart-modal-backdrop')
+          target.closest('.smart-modal-backdrop') ||
+          target.closest('.n-axis-studio-backdrop') ||
+          target.closest('#graphlyDesktopTitlebar') ||
+          target.closest('#gdeskExitConfirmOverlay') ||
+          target.closest('#gdeskUpdatePopover') ||
+          target.closest('.gdesk-resize-zone')
         );
       };
 
