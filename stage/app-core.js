@@ -2978,11 +2978,15 @@ class GraphApp {
     this.isTopSlideBarHidden = false;
     this.lessonTeachingMode = null;
     this._activeLoadedCloudLibraryMeta = null;
-    this._lastShareModalDeckTitle = '';
-    const inpDeckReset = document.getElementById('inputShareModalDeckTitle');
-    if (inpDeckReset) inpDeckReset.value = '';
-    const inpCloudReset = document.getElementById('inputCloudSaveTitle');
-    if (inpCloudReset) inpCloudReset.value = '';
+    if (typeof this._syncWorkspaceTitleInputs === 'function') {
+      this._syncWorkspaceTitleInputs('');
+    } else {
+      this._lastShareModalDeckTitle = '';
+      const inpDeckReset = document.getElementById('inputShareModalDeckTitle');
+      if (inpDeckReset) inpDeckReset.value = '';
+      const inpCloudReset = document.getElementById('inputCloudSaveTitle');
+      if (inpCloudReset) inpCloudReset.value = '';
+    }
     this.syncCloudHubRailLockUI();
     this.syncPdfModalModeUI();
     this.syncPdfBoardNavBarUI();

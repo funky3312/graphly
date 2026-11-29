@@ -751,6 +751,16 @@
       if (btnScopeAll) btnScopeAll.onclick = () => setCloudExplorerScope('all');
       if (btnScopeCur) btnScopeCur.onclick = () => setCloudExplorerScope('current');
       if (inpCloudSaveTitle) {
+        const syncCloudTitleToShare = () => {
+          const val = inpCloudSaveTitle.value.trim();
+          this._lastShareModalDeckTitle = val;
+          const inpDeck = document.getElementById('inputShareModalDeckTitle');
+          if (inpDeck && inpDeck.value !== val) {
+            inpDeck.value = val;
+          }
+        };
+        inpCloudSaveTitle.addEventListener('input', syncCloudTitleToShare);
+        inpCloudSaveTitle.addEventListener('change', syncCloudTitleToShare);
         inpCloudSaveTitle.onkeydown = (e) => {
           if (e.key === 'Enter') {
             e.preventDefault();
@@ -1561,6 +1571,17 @@
       this.initAccidentalRefreshProtection();
     }
 
+    _syncWorkspaceTitleInputs(nextTitle = '') {
+      const clean = (typeof nextTitle === 'string') ? nextTitle.trim() : '';
+      this._lastShareModalDeckTitle = clean;
+      if (typeof document !== 'undefined') {
+        const inpShare = document.getElementById('inputShareModalDeckTitle');
+        if (inpShare) inpShare.value = clean;
+        const inpCloud = document.getElementById('inputCloudSaveTitle');
+        if (inpCloud) inpCloud.value = clean;
+      }
+    }
+
     openCloudHubModal(options = null) {
       const modalCloud = document.getElementById('modalCloudHub');
       if (!modalCloud) return;
@@ -1601,11 +1622,14 @@
         ? this._activeLoadedCloudLibraryMeta
         : null;
       const skipLoadedTitle = Boolean(options && options.skipLoadedMetaTitlePrefill);
-      const prefillTitle = (options && typeof options.prefillTitle === 'string' && options.prefillTitle.trim())
+      const hasExplicitPrefill = Boolean(options && typeof options.prefillTitle === 'string' && options.prefillTitle.trim());
+      const prefillTitle = hasExplicitPrefill
         ? options.prefillTitle.trim()
-        : ((inpShareTitle && inpShareTitle.value.trim())
-          ? inpShareTitle.value.trim()
-          : (!skipLoadedTitle && loadedMeta ? String(loadedMeta.title).trim() : ''));
+        : (skipLoadedTitle
+          ? ''
+          : (((inpShareTitle && inpShareTitle.value.trim()) ? inpShareTitle.value.trim() : '') ||
+            (this._lastShareModalDeckTitle || '') ||
+            (loadedMeta ? String(loadedMeta.title).trim() : '')));
       if (loadedMeta && loadedMeta.folder !== undefined && !(options && options.keepCurrentFolder)) {
         const targetFolder = String(loadedMeta.folder || '').trim();
         const allFolders = this.getCloudFoldersList();
@@ -1613,13 +1637,13 @@
           this._activeCloudFolder = targetFolder;
         }
       }
-      if (inpCloudTitle && (prefillTitle || skipLoadedTitle)) {
+      if (inpCloudTitle) {
         inpCloudTitle.value = prefillTitle;
       }
       modalCloud.classList.add('show');
       this.syncCloudAuthUI();
       this.renderMyLibraryList();
-      if (inpCloudTitle && (prefillTitle || skipLoadedTitle)) {
+      if (inpCloudTitle) {
         inpCloudTitle.value = prefillTitle;
       }
       const syncUid = (this.cloudUser && this.cloudUser.uid) ? String(this.cloudUser.uid) : '';
@@ -1769,6 +1793,7 @@
           folder: String(item.folder || '').trim(),
           tags: String(item.tags || '').trim()
         };
+        this._syncWorkspaceTitleInputs(this._activeLoadedCloudLibraryMeta.title);
       }
       try {
         const localKey = 'graphly_full_doc_' + item.id;
@@ -2508,6 +2533,7 @@
           folder: savedManifest.folder || '',
           tags: savedManifest.tags || ''
         };
+        this._syncWorkspaceTitleInputs(savedManifest.title || '');
       }
       this._saveMyLibraryCacheForCurrentUser();
       return { ok: true, item: savedManifest };
@@ -5503,7 +5529,16 @@
           boardPaperType: this.boardPaperType || '',
           slides
         };
-        const packed = await this._compressJsonStringGzipBase64(JSON.stringify(backupObj));
+        const tempPdfCarriers = this._injectTempEmbeddedPdfBase64ForSlides(slides);
+        let rawBackupJson = '';
+        try {
+          rawBackupJson = JSON.stringify(backupObj);
+        } finally {
+          for (let i = 0; i < tempPdfCarriers.length; i++) {
+            delete tempPdfCarriers[i]._embeddedPdfBase64;
+          }
+        }
+        const packed = await this._compressJsonStringGzipBase64(rawBackupJson);
         await this._idbCacheSet('graphly_pre_payment_workspace_v1', packed, Date.now() + (2 * 60 * 60 * 1000));
       } catch (e) { }
     }
@@ -5532,6 +5567,9 @@
           return false;
         }
 
+        if (typeof this._extractAndQueueEmbeddedPdfFromSlidesSync === 'function') {
+          this._extractAndQueueEmbeddedPdfFromSlidesSync(parsed.slides);
+        }
         if (parsed.themeKey && this.canvasThemes && this.canvasThemes[parsed.themeKey] && typeof this.setCanvasTheme === 'function') {
           this.setCanvasTheme(parsed.themeKey, false);
         }
@@ -9300,7 +9338,7 @@
     }
 
     // 🌟 [음성 싱크 패키지 초경량 델타 압축 & 중복 오디오 제거 엔진 (18MB ➔ ~0.5MB, 97% 다이어트)]
-    _compactAudioSyncData(syncData) {
+    _compactAudioSyncData(syncData, ownerSlide = null) {
       if (!syncData || typeof syncData !== 'object') return null;
       this._expandAudioSyncData(syncData);
       const out = this._fastCloneSlideValue(syncData);
@@ -9315,14 +9353,25 @@
       out.laserStrokes = this._compactStrokesArray(out.laserStrokes || []);
       out.erasedStrokes = this._compactStrokesArray(out.erasedStrokes || []);
       if (out.cardAssetPool && typeof out.cardAssetPool === 'object') {
-        const allKnownStrokes = [...(this.inkStrokes || []), ...(out.erasedStrokes || [])];
+        const hasSlideCtx = Boolean(ownerSlide && typeof ownerSlide === 'object');
+        const slideHistObj = hasSlideCtx ? this._parseSlideHistoryObjectSafe(ownerSlide) : null;
+        const slideBoardStrokes = (slideHistObj && Array.isArray(slideHistObj.inkStrokes)) ? slideHistObj.inkStrokes : [];
+        const allKnownStrokes = hasSlideCtx
+          ? [...slideBoardStrokes, ...(out.erasedStrokes || [])]
+          : [...(out.erasedStrokes || [])];
         const liveDataUrls = new Set();
-        const pImgLive = typeof document !== 'undefined' ? document.getElementById('problemCardImg') : null;
-        if (pImgLive && pImgLive.src && this.problemCardData) liveDataUrls.add(pImgLive.src);
-        (this.extraProblemCards || []).forEach(c => {
-          const ie = c && c.el && c.el.querySelector('.problem-card-img');
-          if (ie && ie.src) liveDataUrls.add(ie.src);
-        });
+        if (hasSlideCtx) {
+          const pc = ownerSlide.primaryProblemCard;
+          if (pc && typeof pc === 'object') {
+            const pcUrl = pc.imgSrc || (pc.problemCardData && pc.problemCardData.imgUrl) || '';
+            if (pcUrl) liveDataUrls.add(pcUrl);
+          }
+          if (Array.isArray(ownerSlide.extraProblems)) {
+            ownerSlide.extraProblems.forEach(ep => {
+              if (ep && ep.dataUrl) liveDataUrls.add(ep.dataUrl);
+            });
+          }
+        }
         Object.keys(out.cardAssetPool).forEach(uid => {
           const entry = out.cardAssetPool[uid];
           if (!entry) return;
@@ -9609,9 +9658,114 @@
         const step = l > 24 ? Math.floor(l / 12) : 1;
         for (let i = 0; i < l; i += step) mix(s.charCodeAt(i));
       };
+      const mixStickers = (arr) => {
+        const list = Array.isArray(arr) ? arr : [];
+        mix(list.length);
+        for (let i = 0; i < list.length; i++) {
+          const stk = list[i];
+          if (!stk) continue;
+          mix(stk.revealed ? 1 : 0);
+          mixStr(stk.text || stk.label || '');
+          if (stk.nx !== undefined || stk.ny !== undefined) {
+            mix(Math.round((stk.nx || 0) * 1000));
+            mix(Math.round((stk.ny || 0) * 1000));
+          } else {
+            mix(Math.round((stk.x || 0) * 10));
+            mix(Math.round((stk.y || 0) * 10));
+          }
+        }
+      };
+      const mixGraphObj = (g) => {
+        if (!g) return;
+        mixStr(g.id || '');
+        mixStr(g.type || '');
+        mixStr(g.color || '');
+        mix(Math.round((Number(g.lineWidth) || 2.8) * 10));
+        mix((g.isAbsolute ? 1 : 0) | (g.isFrozen ? 2 : 0) | (g.isTransposedYX ? 4 : 0) | (g.isAbsPristine ? 8 : 0));
+        if (Array.isArray(g.handles)) {
+          mix(g.handles.length);
+          for (let j = 0; j < g.handles.length; j++) {
+            const hd = g.handles[j];
+            if (hd) {
+              mix(Math.round((hd.x || 0) * 1000));
+              mix(Math.round((hd.y || 0) * 1000));
+            }
+          }
+        }
+        if (g.freezeOffset) {
+          mix(Math.round((g.freezeOffset.x || 0) * 1000));
+          mix(Math.round((g.freezeOffset.y || 0) * 1000));
+        }
+        const trs = Array.isArray(g.transforms) ? g.transforms : [];
+        mix(trs.length);
+        for (let ti = 0; ti < trs.length; ti++) {
+          const tr = trs[ti];
+          if (tr) {
+            mix(tr.abs ? 1 : 0);
+            if (tr.offset) {
+              mix(Math.round((tr.offset.x || 0) * 1000));
+              mix(Math.round((tr.offset.y || 0) * 1000));
+            }
+          }
+        }
+      };
+      const mixPipSnap = (ps) => {
+        if (!ps || typeof ps !== 'object') return;
+        mix(Math.round((ps.panX || 0) * 10));
+        mix(Math.round((ps.panY || 0) * 10));
+        mix(Math.round((ps.zoomLevel || 1) * 1000));
+        mix(
+          (ps.isPipLocked ? 1 : 0) |
+          (ps.showAxes !== false ? 2 : 0) |
+          (ps.showXAxis !== false ? 4 : 0) |
+          (ps.showYAxis !== false ? 8 : 0) |
+          (ps.showGuides ? 16 : 0) |
+          (ps.showGridNumbers ? 32 : 0) |
+          (ps.showInverseGuide ? 64 : 0) |
+          (ps.usePiecewise ? 128 : 0)
+        );
+        if (Array.isArray(ps.piecewiseBoundaries)) {
+          mix(ps.piecewiseBoundaries.length);
+          for (let bi = 0; bi < ps.piecewiseBoundaries.length; bi++) {
+            mix(Math.round((ps.piecewiseBoundaries[bi] || 0) * 100));
+          }
+        }
+        const pgs = Array.isArray(ps.graphs) ? ps.graphs : [];
+        mix(pgs.length);
+        for (let gi = 0; gi < pgs.length; gi++) {
+          mixGraphObj(pgs[gi]);
+        }
+        const pdls = Array.isArray(ps.dropLines) ? ps.dropLines : [];
+        mix(pdls.length);
+        for (let di = 0; di < pdls.length; di++) {
+          const dl = pdls[di];
+          if (dl) {
+            mix(Math.round((dl.sourceX || 0) * 100));
+            mix(Math.round((dl.sourceY || 0) * 100));
+            mixStr(dl.labelX || '');
+            mixStr(dl.labelY || '');
+          }
+        }
+        const ptls = Array.isArray(ps.textLabels) ? ps.textLabels : [];
+        mix(ptls.length);
+        for (let li = 0; li < ptls.length; li++) {
+          const tl = ptls[li];
+          if (tl) {
+            mixStr(tl.text || '');
+            mix(Math.round((tl.mathX || 0) * 100));
+            mix(Math.round((tl.mathY || 0) * 100));
+          }
+        }
+      };
       mix(this.isGraphCovered ? 1 : 0);
       mixStr(this.currentThemeKey || '');
+      mixStr(this.boardPaperType || '');
       mix(this.isMonochromeMode ? 1 : 0);
+      if (!this.isGraphCovered && this._editingGraphCardTarget) {
+        mixStr(this._editingGraphCardTarget === 'primary'
+          ? 'primary'
+          : (this._editingGraphCardTarget.cardUid || ''));
+      }
       mix(Math.round((this.panX || 0) * 10));
       mix(Math.round((this.panY || 0) * 10));
       mix(Math.round((this.zoomLevel || 1) * 1000));
@@ -9630,33 +9784,18 @@
       const gs = Array.isArray(this.graphs) ? this.graphs : [];
       mix(gs.length);
       for (let i = 0; i < gs.length; i++) {
-        const g = gs[i];
-        if (!g) continue;
-        mixStr(g.id || '');
-        mixStr(g.type || '');
-        mixStr(g.color || '');
-        mix((g.isAbsolute ? 1 : 0) | (g.isFrozen ? 2 : 0) | (g.isTransposedYX ? 4 : 0));
-        if (Array.isArray(g.handles)) {
-          mix(g.handles.length);
-          for (let j = 0; j < g.handles.length; j++) {
-            const hd = g.handles[j];
-            if (hd) {
-              mix(Math.round((hd.x || 0) * 1000));
-              mix(Math.round((hd.y || 0) * 1000));
-            }
-          }
-        }
-        if (g.freezeOffset) {
-          mix(Math.round((g.freezeOffset.x || 0) * 1000));
-          mix(Math.round((g.freezeOffset.y || 0) * 1000));
-        }
-        mix(Array.isArray(g.transforms) ? g.transforms.length : 0);
+        mixGraphObj(gs[i]);
       }
       mix(Array.isArray(this.dropLines) ? this.dropLines.length : 0);
       if (Array.isArray(this.dropLines)) {
         for (let i = 0; i < this.dropLines.length; i++) {
           const dl = this.dropLines[i];
-          if (dl) { mix(Math.round((dl.sourceX || 0) * 100)); mix(Math.round((dl.sourceY || 0) * 100)); }
+          if (dl) {
+            mix(Math.round((dl.sourceX || 0) * 100));
+            mix(Math.round((dl.sourceY || 0) * 100));
+            mixStr(dl.labelX || '');
+            mixStr(dl.labelY || '');
+          }
         }
       }
       mix(Array.isArray(this.textLabels) ? this.textLabels.length : 0);
@@ -9683,7 +9822,7 @@
           mix(Math.round((pts[pLen - 1].y || 0) * 20));
         }
       }
-      mix(Array.isArray(this.boardStickers) ? this.boardStickers.length : 0);
+      mixStickers(this.boardStickers);
 
       const pWidget = document.getElementById('problemCardWidget');
       if (pWidget && this.problemCardData) {
@@ -9694,7 +9833,7 @@
         mixStr(pWidget.style.width || '');
         mix((pWidget.classList.contains('minimized') ? 1 : 0) | (pWidget.classList.contains('pip-locked-mode') ? 2 : 0) | (pWidget.classList.contains('pip-stealth-locked') ? 4 : 0));
         mix(Array.isArray(this.problemInkStrokes) ? this.problemInkStrokes.length : 0);
-        mix(Array.isArray(this.problemCardStickers) ? this.problemCardStickers.length : 0);
+        mixStickers(this.problemCardStickers);
       } else {
         mix(0);
       }
@@ -9708,7 +9847,7 @@
             mixStr(ep.el.style.width || '');
             mix(ep.isMin ? 1 : 0);
             mix(Array.isArray(ep.el._cardInkStrokes) ? ep.el._cardInkStrokes.length : 0);
-            mix(Array.isArray(ep.el._cardStickers) ? ep.el._cardStickers.length : 0);
+            mixStickers(ep.el._cardStickers);
           }
         }
       }
@@ -9720,26 +9859,10 @@
         mixStr(gWidget.style.width || '');
         mix(gWidget.classList.contains('minimized') ? 1 : 0);
         mix(Array.isArray(this.graphInkStrokes) ? this.graphInkStrokes.length : 0);
-        mix(Array.isArray(this.graphCardStickers) ? this.graphCardStickers.length : 0);
+        mixStickers(this.graphCardStickers);
         const ps = gWidget._pipSnapObj;
         if (ps) {
-          mix(Math.round((ps.panX || 0) * 10));
-          mix(Math.round((ps.panY || 0) * 10));
-          mix(Math.round((ps.zoomLevel || 1) * 1000));
-          mix(ps.isPipLocked ? 1 : 0);
-          mix(Array.isArray(ps.graphs) ? ps.graphs.length : 0);
-          if (Array.isArray(ps.graphs)) {
-            for (let gi = 0; gi < ps.graphs.length; gi++) {
-              const gg = ps.graphs[gi];
-              if (gg && Array.isArray(gg.handles)) {
-                for (let hi = 0; hi < gg.handles.length; hi++) {
-                  const hh = gg.handles[hi];
-                  if (hh) { mix(Math.round((hh.x || 0) * 1000)); mix(Math.round((hh.y || 0) * 1000)); }
-                }
-              }
-            }
-          }
-          mix(Array.isArray(ps.dropLines) ? ps.dropLines.length : 0);
+          mixPipSnap(ps);
         } else if (typeof this.primaryGraphCardSnapshot === 'string') {
           mixStr(this.primaryGraphCardSnapshot);
         }
@@ -9756,26 +9879,12 @@
             mixStr(eg.el.style.width || '');
             mix(eg.isMin ? 1 : 0);
             mix(Array.isArray(eg.el._cardInkStrokes) ? eg.el._cardInkStrokes.length : 0);
-            mix(Array.isArray(eg.el._cardStickers) ? eg.el._cardStickers.length : 0);
+            mixStickers(eg.el._cardStickers);
             const es = eg.el._pipSnapObj || eg._pipSnapObj;
             if (es) {
-              mix(Math.round((es.panX || 0) * 10));
-              mix(Math.round((es.panY || 0) * 10));
-              mix(Math.round((es.zoomLevel || 1) * 1000));
-              mix(es.isPipLocked ? 1 : 0);
-              mix(Array.isArray(es.graphs) ? es.graphs.length : 0);
-              if (Array.isArray(es.graphs)) {
-                for (let gi = 0; gi < es.graphs.length; gi++) {
-                  const gg = es.graphs[gi];
-                  if (gg && Array.isArray(gg.handles)) {
-                    for (let hi = 0; hi < gg.handles.length; hi++) {
-                      const hh = gg.handles[hi];
-                      if (hh) { mix(Math.round((hh.x || 0) * 1000)); mix(Math.round((hh.y || 0) * 1000)); }
-                    }
-                  }
-                }
-              }
-              mix(Array.isArray(es.dropLines) ? es.dropLines.length : 0);
+              mixPipSnap(es);
+            } else if (typeof eg.graphSnapshot === 'string') {
+              mixStr(eg.graphSnapshot);
             }
           }
         }
@@ -10058,6 +10167,11 @@
         } : null,
         retainedPdfAudioProbCard: Boolean(this._retainedPdfAudioProbCard),
         graphSessionArchived: Boolean(this._graphSessionArchived),
+        editingGraphCardTargetKey: (!this.isGraphCovered && this._editingGraphCardTarget)
+          ? (this._editingGraphCardTarget === 'primary'
+            ? 'primary'
+            : ((this._editingGraphCardTarget.cardUid || (this._editingGraphCardTarget.el && this._editingGraphCardTarget.el._cardUid)) || null))
+          : null,
         graphCaseCounter: this._graphCaseCounter || 0,
         themeKey: (this.isScreenAnnotateMode && this._screenAnnotateSavedThemeKey)
           ? this._screenAnnotateSavedThemeKey
@@ -10157,8 +10271,11 @@
           baseYSpan: activePdfBoard.baseYSpan,
           pdfDocUid: activePdfBoard.pdfDocUid || ''
         } : null,
-        audioSyncData: this.audioSyncData ? this._compactAudioSyncData(this.audioSyncData) : null
+        audioSyncData: null
       };
+      if (this.audioSyncData) {
+        slideObj.audioSyncData = this._compactAudioSyncData(this.audioSyncData, slideObj);
+      }
       return slideObj;
     }
 
@@ -10205,6 +10322,7 @@
         this._pendingStickerTap = null;
       }
       this._isDeserializingSlide = true;
+      this._editingGraphCardTarget = null;
       try {
 
       const releaseCardElCanvases = (rootEl) => {
@@ -10511,6 +10629,17 @@
       this._savedLayer2BoardPan = slideData.savedLayer2BoardPan ? { ...slideData.savedLayer2BoardPan } : null;
       this._retainedPdfAudioProbCard = Boolean(slideData.retainedPdfAudioProbCard);
       this._graphSessionArchived = Boolean(slideData.graphSessionArchived);
+      if (!this.isGraphCovered && slideData.editingGraphCardTargetKey) {
+        if (slideData.editingGraphCardTargetKey === 'primary') {
+          this._editingGraphCardTarget = this._hasPrimaryGraphCard ? 'primary' : null;
+        } else if (Array.isArray(this.extraGraphCards)) {
+          this._editingGraphCardTarget = this.extraGraphCards.find(
+            c => Boolean(c && (c.cardUid === slideData.editingGraphCardTargetKey || (c.el && c.el._cardUid === slideData.editingGraphCardTargetKey)))
+          ) || null;
+        }
+      } else {
+        this._editingGraphCardTarget = null;
+      }
 
       const isSharedOrReplayCtx = Boolean(
         this._isAudioReplayActive ||
@@ -11594,15 +11723,29 @@
         return cleanup;
       }
       const alreadyHasBase64Uid = new Set();
-      const firstCarrierByUid = new Map();
+      const bestCarrierByUid = new Map();
+      const registerCandidate = (uid, carrier, prio) => {
+        if (!uid || !carrier || !this._pdfBytesByDocUid.has(uid)) return;
+        const prev = bestCarrierByUid.get(uid);
+        if (!prev || prio < prev.prio) {
+          bestCarrierByUid.set(uid, { carrier, prio });
+        }
+      };
       const visitPbd = (pbd) => {
         if (!pbd || !pbd.pdfDocUid) return;
         const uid = pbd.pdfDocUid;
         if (typeof pbd._embeddedPdfBase64 === 'string' && pbd._embeddedPdfBase64.length > 32) {
           alreadyHasBase64Uid.add(uid);
-        } else if (!pbd.dataUrl && this._pdfBytesByDocUid.has(uid) && !firstCarrierByUid.has(uid)) {
-          firstCarrierByUid.set(uid, pbd);
+        } else if (!pbd.dataUrl) {
+          registerCandidate(uid, pbd, 0);
         }
+      };
+      const kindPriority = (kind) => {
+        if (kind === 'primary') return 1;
+        if (kind === 'extra') return 2;
+        if (kind === 'audioPool') return 3;
+        if (kind === 'stamp') return 4;
+        return 5;
       };
       for (let i = 0; i < slides.length; i++) {
         const s = slides[i];
@@ -11611,13 +11754,36 @@
         if (s.suspendedPdfBoardState && s.suspendedPdfBoardState.pdfPageBoardData) {
           visitPbd(s.suspendedPdfBoardState.pdfPageBoardData);
         }
+        if (typeof this._forEachPdfCropRefInSlide === 'function') {
+          this._forEachPdfCropRefInSlide(s, (ref, owner, kind) => {
+            if (!ref || !ref.pdfDocUid) return;
+            const uid = ref.pdfDocUid;
+            const targetRef = (kind === 'primary' && owner && owner.pdfCropRef && typeof owner.pdfCropRef === 'object')
+              ? owner.pdfCropRef
+              : ref;
+            if (
+              (typeof targetRef._embeddedPdfBase64 === 'string' && targetRef._embeddedPdfBase64.length > 32) ||
+              (typeof ref._embeddedPdfBase64 === 'string' && ref._embeddedPdfBase64.length > 32)
+            ) {
+              alreadyHasBase64Uid.add(uid);
+              return;
+            }
+            const curUrl = (kind === 'primary')
+              ? ((owner && (owner.imgSrc || (owner.problemCardData && owner.problemCardData.imgUrl))) || '')
+              : ((owner && owner.dataUrl) || '');
+            const hasPermanentRaster = (typeof curUrl === 'string' && curUrl.startsWith('data:image/') && curUrl.length > 256);
+            if (!hasPermanentRaster) {
+              registerCandidate(uid, targetRef, kindPriority(kind));
+            }
+          });
+        }
       }
-      for (const [uid, pbd] of firstCarrierByUid.entries()) {
-        if (alreadyHasBase64Uid.has(uid)) continue;
+      for (const [uid, entry] of bestCarrierByUid.entries()) {
+        if (alreadyHasBase64Uid.has(uid) || !entry || !entry.carrier) continue;
         const bytes = this._pdfBytesByDocUid.get(uid);
         if (bytes && bytes.byteLength > 64) {
-          pbd._embeddedPdfBase64 = this._uint8ArrayToBase64Fast(bytes);
-          cleanup.push(pbd);
+          entry.carrier._embeddedPdfBase64 = this._uint8ArrayToBase64Fast(bytes);
+          cleanup.push(entry.carrier);
         }
       }
       return cleanup;
@@ -12421,7 +12587,7 @@
         let audioStubMeta = null;
         if (s.audioSyncData && typeof s.audioSyncData === 'object') {
           const compactedAudio = (typeof this._compactAudioSyncData === 'function' && !s.audioSyncData._compact && !s.audioSyncData._isLazyAudioStub)
-            ? this._compactAudioSyncData(s.audioSyncData)
+            ? this._compactAudioSyncData(s.audioSyncData, s)
             : s.audioSyncData;
           if (compactedAudio && !compactedAudio._isLazyAudioStub) {
             audioMap[idx] = compactedAudio;
@@ -13718,7 +13884,7 @@
 
         if (Array.isArray(slides)) {
           slides.forEach(s => {
-            if (s && s.audioSyncData) s.audioSyncData = this._compactAudioSyncData(s.audioSyncData);
+            if (s && s.audioSyncData) s.audioSyncData = this._compactAudioSyncData(s.audioSyncData, s);
           });
         }
         const primarySlide = slides[0];
@@ -13798,7 +13964,11 @@
         completedWasOverwrite = Boolean(overwriteTargetItem);
         this._flashSavedLibraryItemRow(savedManifestItem.id, 1600);
         this.syncExportCloudFolderSelect();
-        if (!isPartialFilteredCloudSave && !customTitle && inpTitle) inpTitle.value = finalTitle;
+        if (!isPartialFilteredCloudSave && !customSlidesArray) {
+          this._syncWorkspaceTitleInputs(finalTitle);
+        } else if (!isPartialFilteredCloudSave && !customTitle && inpTitle) {
+          inpTitle.value = finalTitle;
+        }
         const folderPrefix = folderName ? `[📁 ${folderName.replace(/\//g, ' › ')}] ` : '';
         this.showToast(overwriteTargetItem
           ? `🔄 ${folderPrefix}[${finalTitle}] 파일을 최신 내용으로 덮어썼습니다!`
@@ -13892,6 +14062,7 @@
       this._viewerDidMutateLiveWorkspace = false;
       this._activeLessonPdfDocUid = null;
       this._suppressStaleIdbPdfForImportedDeck = true;
+      this._syncWorkspaceTitleInputs('');
       if (
         typeof window !== 'undefined' &&
         window.location &&
@@ -14462,6 +14633,9 @@
         folder: String(resolved.folder !== undefined ? resolved.folder : (item.folder || '')).trim(),
         tags: String(resolved.tags || item.tags || '').trim()
       };
+      if (!openInViewer) {
+        this._syncWorkspaceTitleInputs(this._activeLoadedCloudLibraryMeta.title);
+      }
 
       const hasPageSlides = slides.some(s => Boolean(s && s.pdfPageBoardData));
       this.setLessonTeachingMode(hasPageSlides ? 'page' : 'crop');
@@ -14620,6 +14794,10 @@
       }
       this._prepareDirectWorkspaceOpenBeforeLoad();
       this._activeLoadedCloudLibraryMeta = null;
+      const resolvedPackTitle = (typeof fallbackTitle === 'string' && fallbackTitle.trim() && fallbackTitle.trim() !== '불러온 수업 세트')
+        ? fallbackTitle.trim()
+        : ((pack && typeof pack.title === 'string' && pack.title.trim()) ? pack.title.trim() : '');
+      this._syncWorkspaceTitleInputs(resolvedPackTitle);
       const maxSlides = typeof this.getMaxLessonSlidesLimit === 'function' ? this.getMaxLessonSlidesLimit() : 100;
       if (slides.length > maxSlides) {
         this.showToast(`⚠️ 한 수업 노트는 최대 ${maxSlides}문항까지 지원되어 앞 ${maxSlides}문항만 불러왔습니다. (원본 ${slides.length}문항)`);
@@ -14678,7 +14856,7 @@
       await this._populateSlideViewerSnapshotsForExport(slides, effFilter, false);
       slides.forEach(s => {
         if (s && s.audioSyncData) {
-          s.audioSyncData = this._compactAudioSyncData(s.audioSyncData);
+          s.audioSyncData = this._compactAudioSyncData(s.audioSyncData, s);
         }
       });
       const isDeck = slides.length > 1;
@@ -14798,7 +14976,7 @@
           }
 
           slides.forEach(s => {
-            if (s && s.audioSyncData) s.audioSyncData = this._compactAudioSyncData(s.audioSyncData);
+            if (s && s.audioSyncData) s.audioSyncData = this._compactAudioSyncData(s.audioSyncData, s);
           });
 
           const isDeck = slides.length > 1 || Boolean(pack.isPlaylist);
@@ -20336,7 +20514,7 @@
             }
           }
           if (s && s.audioSyncData) {
-            s.audioSyncData = this._compactAudioSyncData(s.audioSyncData);
+            s.audioSyncData = this._compactAudioSyncData(s.audioSyncData, s);
           }
         });
         return slides;
@@ -29190,6 +29368,7 @@
       this._initialSharedCloudPkg = null;
       this._initialSharedData = null;
       this._activeLoadedCloudLibraryMeta = null;
+      this._syncWorkspaceTitleInputs('');
       this._isPureSharedViewerSession = false;
       this._sharedEnteredEditCleanState = null;
       this._viewerDidMutateLiveWorkspace = false;
