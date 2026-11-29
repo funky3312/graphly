@@ -1161,14 +1161,28 @@
           pinned: true,
           defaultOpen: true,
           tag: 'PC 버전',
-          title: 'Graphly PC 설치형 프로그램 안내 (Windows)',
+          title: 'Graphly PC 설치형 프로그램 안내 (Windows · v1.2.8)',
           date: '2026. 11',
           descHtml: '브라우저 주소창과 전체화면 안내 배너 없이 칠판 화면을 넓게 사용할 수 있는 데스크톱 전용 설치 프로그램입니다.',
           bulletsHtml: [
-            '<strong class="guide-em">스크린 판서 내장 (F9):</strong> 한글(HWP)·PDF·웹·영상 등 모니터 화면 위에 그대로 판서하고 그래프 창을 띄울 수 있습니다.',
+            '<strong class="guide-em">스크린 판서 내장 (F9 · Graphly Screen 단독 아이콘):</strong> 한글(HWP)·PDF·웹·영상 등 모니터 화면 위에 그대로 판서하고 그래프 창을 띄울 수 있으며, 바탕화면 <strong class="guide-em">Graphly Screen</strong> 아이콘으로 칠판 없이 투명 판서만 즉시 실행할 수 있습니다.',
             '<strong class="guide-em">빠른 캡처 내장 (F8):</strong> 외부 화면에서 문제를 드래그하면 즉시 Graphly 칠판으로 가져옵니다.'
           ],
           hasDesktopDownload: true
+        },
+        {
+          id: '20261130_update_v286',
+          pinned: false,
+          defaultOpen: false,
+          tag: '업데이트',
+          title: '클라우드 보관함 개편 · 대용량 PDF 최적화 · 숙제 이어풀기 고도화 & PC v1.2.8',
+          date: '2026. 11. 30',
+          bulletsHtml: [
+            '<strong class="guide-em">클라우드 보관함 탐색기 개편:</strong> 폴더 생성·이동·일괄 삭제, 독립 사본 복사, 최신순·이름순 정렬 및 탐색기 키보드 단축키를 지원합니다.',
+            '<strong class="guide-em">대용량 PDF 고속화 & 메모리 다이어트:</strong> 50~100페이지 교재 PDF 즉시 삽입 및 아이패드·태블릿 캔버스 메모리 안정성을 대폭 강화했습니다.',
+            '<strong class="guide-em">내보내기 단축키 (Ctrl+S) & 숙제 자동 복구:</strong> 습관적 Ctrl+S 입력 시 내보내기·공유 창이 즉시 열리며, 학생 공유 링크별로 풀이 중인 필기가 7일간 안전하게 자동 보존됩니다.',
+            '<strong class="guide-em">PC 버전 v1.2.8:</strong> 본체 없이 투명 스크린 판서만 바로 켜는 <strong class="guide-em">Graphly Screen</strong> 단독 바로가기 분리, 멀티모니터 마지막 위치 기억, 초슬림 미니 리모컨 커서 개편이 반영되었습니다.'
+          ]
         },
         {
           id: '20261124_update_v220',
@@ -1274,7 +1288,7 @@
             bodyHtml += `
               <div class="guide-notice-download-wrap">
                 <div class="guide-notice-dl-btn-row">
-                  <a href="downloads/GraphlySetup_Windows_x64.exe?v=1.2.5" download="GraphlySetup_Windows_x64.exe"
+                  <a href="downloads/GraphlySetup_Windows_x64.exe?v=1.2.8" download="GraphlySetup_Windows_x64.exe"
                     class="guide-notice-download-btn js-notice-win-dl">
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
                       stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

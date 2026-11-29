@@ -1,13 +1,13 @@
 {
-  "version": "1.2.5",
-  "notes": "필기바 도형 스트림, 미니 리모컨 5탭(도형·내 클립) 및 스크린 판서 리모컨 통합 업데이트 (v1.2.5)",
-  "publishedAt": "2026-11-25",
+  "version": "1.2.8",
+  "notes": "Graphly Screen 단독 실행 아이콘 분리, 멀티모니터 위치 기억 및 최신 웹 엔진(v286) 통합 업데이트 (v1.2.8)",
+  "publishedAt": "2026-11-29",
   "url": "https://graphly.net/downloads/GraphlySetup_Windows_x64.exe",
-  "sha256": "95d669fdaeef10ab813fb8c3fd613ed74fcfad3a4da043bbf35610cb6e98fc75",
-  "size": 5889934,
+  "sha256": "9f8d84994fa8056750be1c8d9aeaf7823f3651b46e49f72d4e6ff213286e5259",
+  "size": 6010717,
   "windows": {
     "url": "https://graphly.net/downloads/GraphlySetup_Windows_x64.exe",
-    "sha256": "95d669fdaeef10ab813fb8c3fd613ed74fcfad3a4da043bbf35610cb6e98fc75",
-    "size": 5889934
+    "sha256": "9f8d84994fa8056750be1c8d9aeaf7823f3651b46e49f72d4e6ff213286e5259",
+    "size": 6010717
   }
 }
