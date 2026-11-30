@@ -364,6 +364,20 @@
     }
 
     _renderCardInkIncrementalSteps(ctx, stroke, w, h, dpr, sizeScale, fromCount, toCount, options = {}) {
+      if (stroke && stroke._inkTuneSnap) {
+        const prevSnap = this._activeRenderTuneSnap;
+        this._activeRenderTuneSnap = stroke._inkTuneSnap;
+        try {
+          this._renderCardInkIncrementalStepsCore(ctx, stroke, w, h, dpr, sizeScale, fromCount, toCount, options);
+        } finally {
+          this._activeRenderTuneSnap = prevSnap;
+        }
+        return;
+      }
+      this._renderCardInkIncrementalStepsCore(ctx, stroke, w, h, dpr, sizeScale, fromCount, toCount, options);
+    }
+
+    _renderCardInkIncrementalStepsCore(ctx, stroke, w, h, dpr, sizeScale, fromCount, toCount, options = {}) {
       if (!ctx || !stroke || !Array.isArray(stroke.points)) return;
       const pts = stroke.points;
       const endCount = Math.min(pts.length, toCount);
@@ -461,6 +475,20 @@
     }
 
     _renderCardInkFinalTail(ctx, stroke, w, h, dpr, sizeScale, options = {}) {
+      if (stroke && stroke._inkTuneSnap) {
+        const prevSnap = this._activeRenderTuneSnap;
+        this._activeRenderTuneSnap = stroke._inkTuneSnap;
+        try {
+          this._renderCardInkFinalTailCore(ctx, stroke, w, h, dpr, sizeScale, options);
+        } finally {
+          this._activeRenderTuneSnap = prevSnap;
+        }
+        return;
+      }
+      this._renderCardInkFinalTailCore(ctx, stroke, w, h, dpr, sizeScale, options);
+    }
+
+    _renderCardInkFinalTailCore(ctx, stroke, w, h, dpr, sizeScale, options = {}) {
       if (!ctx || !stroke || !Array.isArray(stroke.points) || stroke.points.length < 2) return;
       const pts = stroke.points;
       const len = pts.length;
@@ -785,6 +813,20 @@
     }
 
     _renderSingleCardInkStroke(ctx, stroke, w, h, sizeScale, options = {}) {
+      if (stroke && stroke._inkTuneSnap) {
+        const prevSnap = this._activeRenderTuneSnap;
+        this._activeRenderTuneSnap = stroke._inkTuneSnap;
+        try {
+          this._renderSingleCardInkStrokeCore(ctx, stroke, w, h, sizeScale, options);
+        } finally {
+          this._activeRenderTuneSnap = prevSnap;
+        }
+        return;
+      }
+      this._renderSingleCardInkStrokeCore(ctx, stroke, w, h, sizeScale, options);
+    }
+
+    _renderSingleCardInkStrokeCore(ctx, stroke, w, h, sizeScale, options = {}) {
       if (!stroke || !stroke.points || stroke.points.length === 0) return;
       const applyStreamline = Boolean(options.applyStreamline);
       const st = this._resolveCardStrokeDrawStyle(stroke, sizeScale, options);
@@ -2686,6 +2728,9 @@
               enumerable: false
             });
           } catch (_) { }
+          if (typeof this._attachInkTuneSnapIfActive === 'function') {
+            this._attachInkTuneSnapIfActive(currentStroke);
+          }
           if (isShiftLine) {
             const shiftShapeP = this._initShiftLinePressure(
               currentStroke,
@@ -3898,6 +3943,9 @@
               enumerable: false
             });
           } catch (_) { }
+          if (typeof this._attachInkTuneSnapIfActive === 'function') {
+            this._attachInkTuneSnapIfActive(curExtraStroke);
+          }
           if (isShiftLine) {
             const shiftShapeP = this._initShiftLinePressure(
               curExtraStroke,
@@ -7271,6 +7319,9 @@
               enumerable: false
             });
           } catch (_) { }
+          if (typeof this._attachInkTuneSnapIfActive === 'function') {
+            this._attachInkTuneSnapIfActive(currentStroke);
+          }
           if (isShiftLine) {
             const shiftShapeP = this._initShiftLinePressure(
               currentStroke,

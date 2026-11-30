@@ -1994,6 +1994,9 @@
             enumerable: false
           });
         } catch (_) { }
+        if (typeof this._attachInkTuneSnapIfActive === 'function') {
+          this._attachInkTuneSnapIfActive(this.currentInkStroke);
+        }
         this.inkStrokes.push(this.currentInkStroke);
         if (isShiftLine) {
           const startCoord = isGraphTarget ? { x: effM.x, y: effM.y } : { x: bPt0.x, y: bPt0.y };
@@ -2871,10 +2874,16 @@
                     continue;
                   }
                   // 펜을 화면에서 떼는 찰나 압력이 거의 0으로 빠지며 옆/뒤로 튀는 리프트오프 삐침 차단 (PC 정상 끝획 잘림 방지)
-                  const lowPressCap = (inkProfile.deviceType === 'ipad') ? 0.11 : 0.07;
-                  const lowPressMaxDist = (inkProfile.deviceType === 'ipad') ? 4.0 : 3.2;
-                  const lowPressMinCos = (inkProfile.deviceType === 'ipad') ? 0.58 : 0.34;
-                  if (e.pointerType === 'pen' && rawPressSample > 0 && rawPressSample <= lowPressCap && rawDist < lowPressMaxDist && cosAngle < lowPressMinCos) {
+                  const lowPressCap = (typeof inkProfile.lowPressCap === 'number')
+                    ? inkProfile.lowPressCap
+                    : ((inkProfile.deviceType === 'ipad') ? 0.11 : 0.07);
+                  const lowPressMaxDist = (typeof inkProfile.lowPressMaxDist === 'number')
+                    ? inkProfile.lowPressMaxDist
+                    : ((inkProfile.deviceType === 'ipad') ? 4.0 : 3.2);
+                  const lowPressMinCos = (typeof inkProfile.lowPressMinCos === 'number')
+                    ? inkProfile.lowPressMinCos
+                    : ((inkProfile.deviceType === 'ipad') ? 0.58 : 0.34);
+                  if (e.pointerType === 'pen' && lowPressCap > 0 && rawPressSample > 0 && rawPressSample <= lowPressCap && rawDist < lowPressMaxDist && cosAngle < lowPressMinCos) {
                     continue;
                   }
                 }
@@ -2996,7 +3005,7 @@
             let sy = pPos.y;
             const liveLen = this._liveBezierScreenPts.length;
 
-            // 🌟 [아이패드(iPadOS WebKit) 1차 EMA 스트림라인 그대로 보존]:
+            // 🌟 [아이패드(iPadOS WebKit) 1차 EMA 스트림라인 + 전진 무지연 좌우 진동 감쇠]:
             if (!this.currentInkStroke.isHighlighter && liveLen >= 1) {
               const pPrev = this._liveBezierScreenPts[liveLen - 1];
               const stepD = Math.hypot(pPos.x - pPrev.x, pPos.y - pPrev.y);
@@ -3004,6 +3013,12 @@
               if (weight > 0.005) {
                 sx = pPos.x * (1 - weight) + pPrev.x * weight;
                 sy = pPos.y * (1 - weight) + pPrev.y * weight;
+              }
+              if (inkProfile.jitterDamp > 0.001 && liveLen >= 2 && typeof this._applyInkLateralJitterDamp === 'function') {
+                const pPrev2 = this._liveBezierScreenPts[liveLen - 2];
+                const damped = this._applyInkLateralJitterDamp(pPrev2.x, pPrev2.y, pPrev.x, pPrev.y, sx, sy, inkProfile);
+                sx = damped.x;
+                sy = damped.y;
               }
             }
             this._lastInkScreenPos = { x: sx, y: sy };
@@ -4168,7 +4183,19 @@
           const upPos = getPos(e.touches ? (e.changedTouches ? e.changedTouches[0] : e.touches[0]) : e);
           if (upPos && Number.isFinite(upPos.x) && Number.isFinite(upPos.y)) {
             quickUpScreenPos = { x: upPos.x, y: upPos.y };
-            this._lastRawInkScreenPos = { x: upPos.x, y: upPos.y };
+            const preUpProfile = this.getDeviceInkProfile();
+            const isFreeMultiPtPen = Boolean(
+              !this._inkHoldDetected &&
+              this.currentInkStroke &&
+              !this.currentInkStroke._isShiftLine &&
+              !this.currentInkStroke.isShape &&
+              !this.currentInkStroke.isHighlighter &&
+              this._liveBezierScreenPts &&
+              this._liveBezierScreenPts.length >= 2
+            );
+            if (!isFreeMultiPtPen || preUpProfile.useUpEventPos !== false) {
+              this._lastRawInkScreenPos = { x: upPos.x, y: upPos.y };
+            }
             if (
               this._inkHoldDetected &&
               this.currentInkStroke &&
@@ -4260,34 +4287,45 @@
             }
           } else {
             const isIpadUp = (upInkProfile.deviceType === 'ipad');
+            const extendRatio = (typeof upInkProfile.tailExtendRatio === 'number')
+              ? upInkProfile.tailExtendRatio
+              : (isIpadUp ? 0.80 : 0.75);
+            const skipMultiPtTail = (!this.currentInkStroke.isHighlighter && this._liveBezierScreenPts.length >= 2 && extendRatio <= 0.01);
             const lastSmoothed = this._liveBezierScreenPts[this._liveBezierScreenPts.length - 1];
-            const tailDist = Math.hypot(rawEnd.x - lastSmoothed.x, rawEnd.y - lastSmoothed.y);
+            const tailDist = skipMultiPtTail ? 0 : Math.hypot(rawEnd.x - lastSmoothed.x, rawEnd.y - lastSmoothed.y);
             let isLiftOffKick = false;
-            const kickMaxDist = 4.5;
-            const kickMinCos = 0.55;
-            if (!this.currentInkStroke.isHighlighter && this._liveBezierScreenPts.length >= 2 && tailDist < kickMaxDist) {
-              const prevEndPt = this._liveBezierScreenPts[this._liveBezierScreenPts.length - 2];
-              const vxPrev = lastSmoothed.x - prevEndPt.x;
-              const vyPrev = lastSmoothed.y - prevEndPt.y;
-              const lenPrev = Math.hypot(vxPrev, vyPrev);
-              if (lenPrev > 0.35 && tailDist > 1e-4) {
-                const cosTail = (vxPrev * (rawEnd.x - lastSmoothed.x) + vyPrev * (rawEnd.y - lastSmoothed.y)) / (lenPrev * tailDist);
-                if (cosTail < kickMinCos) isLiftOffKick = true;
+            const kickMaxDist = (typeof upInkProfile.kickMaxDist === 'number') ? upInkProfile.kickMaxDist : 4.5;
+            const kickMinCos = (typeof upInkProfile.kickMinCos === 'number') ? upInkProfile.kickMinCos : 0.55;
+            const tailMaxCapPx = (typeof upInkProfile.tailMaxCapPx === 'number') ? upInkProfile.tailMaxCapPx : 24.0;
+            if (!skipMultiPtTail && !this.currentInkStroke.isHighlighter && this._liveBezierScreenPts.length >= 2) {
+              if (tailDist > tailMaxCapPx) {
+                isLiftOffKick = true;
+              } else if (tailDist < kickMaxDist) {
+                const prevEndPt = this._liveBezierScreenPts[this._liveBezierScreenPts.length - 2];
+                const vxPrev = lastSmoothed.x - prevEndPt.x;
+                const vyPrev = lastSmoothed.y - prevEndPt.y;
+                const lenPrev = Math.hypot(vxPrev, vyPrev);
+                if (lenPrev > 0.35 && tailDist > 1e-4) {
+                  const cosTail = (vxPrev * (rawEnd.x - lastSmoothed.x) + vyPrev * (rawEnd.y - lastSmoothed.y)) / (lenPrev * tailDist);
+                  if (cosTail < kickMinCos) isLiftOffKick = true;
+                }
               }
             }
             const minTailDist = (this._liveBezierScreenPts.length === 1 && !this.currentInkStroke.isHighlighter)
               ? (isIpadUp ? 0.55 : 1.85)
               : 0.15;
-            if (tailDist >= minTailDist && !isLiftOffKick) {
-              const isShortStroke = (this._liveBezierScreenPts.length <= 2);
-              const tailKeep = isIpadUp ? 0.20 : 0.25;
-              const endX = (this.currentInkStroke.isHighlighter || isShortStroke || tailKeep === 0) ? rawEnd.x : (lastSmoothed.x * tailKeep + rawEnd.x * (1 - tailKeep));
-              const endY = (this.currentInkStroke.isHighlighter || isShortStroke || tailKeep === 0) ? rawEnd.y : (lastSmoothed.y * tailKeep + rawEnd.y * (1 - tailKeep));
+            if (!skipMultiPtTail && tailDist >= minTailDist && !isLiftOffKick) {
+              const isShortFullExtend = (this._liveBezierScreenPts.length <= 2 && extendRatio >= 0.79);
+              const tailKeep = Math.max(0, Math.min(1, 1 - extendRatio));
+              const endX = (this.currentInkStroke.isHighlighter || isShortFullExtend || tailKeep === 0) ? rawEnd.x : (lastSmoothed.x * tailKeep + rawEnd.x * (1 - tailKeep));
+              const endY = (this.currentInkStroke.isHighlighter || isShortFullExtend || tailKeep === 0) ? rawEnd.y : (lastSmoothed.y * tailKeep + rawEnd.y * (1 - tailKeep));
               let p = this._lastPressure || 0.5;
               if (curPenStyle === 'fountain') {
-                p = Math.max(0.10, p * 0.55);
+                const fDecay = (typeof upInkProfile.fountainUpDecay === 'number') ? upInkProfile.fountainUpDecay : 0.55;
+                p = Math.max(0.10, p * fDecay);
               } else if (curPenStyle === 'brush') {
-                p = Math.max(0.06, p * 0.45);
+                const bDecay = (typeof upInkProfile.brushUpDecay === 'number') ? upInkProfile.brushUpDecay : 0.45;
+                p = Math.max(0.06, p * bDecay);
               }
               this._liveBezierScreenPts.push({ x: endX, y: endY, p: p });
               const recTUp = this.isAudioRecording ? this.getAudioRecordElapsedMs() : undefined;
