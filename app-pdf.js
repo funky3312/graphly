@@ -81,6 +81,11 @@
       this._finishWaitingForFilePicker = finishWaitingForFilePicker;
 
       const triggerFileOpen = (preserveReplaceFlag = false) => {
+        if (typeof this._blockActionDuringAudioRecording === 'function' && this._blockActionDuringAudioRecording('⚠️ 녹화 중에는 새 파일을 열 수 없습니다. 녹화를 종료한 뒤 열어 주세요.', { preserveRecentToast: true })) {
+          this._isReplacingViaNextCrop = false;
+          this._appendToCurrentSlideOnNextCrop = false;
+          return;
+        }
         if (fileInput) {
           if (!preserveReplaceFlag) {
             this._isReplacingViaNextCrop = false;
@@ -413,6 +418,10 @@
           const hasImage = droppedArr.some(f => f && ((f.type && f.type.startsWith('image/')) || (f.name && /\.(png|jpe?g|webp|gif|bmp)$/i.test(f.name))));
           const pdfFile = droppedArr.find(f => f && (f.type === 'application/pdf' || (f.name && f.name.toLowerCase().endsWith('.pdf'))));
           if (!hasImage && pdfFile) {
+            if (typeof this._blockActionDuringAudioRecording === 'function' && this._blockActionDuringAudioRecording('⚠️ 녹화 중에는 새 파일을 열 수 없습니다. 녹화를 종료한 뒤 열어 주세요.')) {
+              this._isReplacingViaNextCrop = false;
+              return;
+            }
             this._isReplacingViaNextCrop = false;
             this.loadPdfFromFile(pdfFile);
             return;
@@ -1197,6 +1206,20 @@
             const liveImg = (typeof document !== 'undefined') ? document.getElementById('problemCardImg') : null;
             if (liveImg && liveImg.src !== res.blobUrl) liveImg.src = res.blobUrl;
             this.problemCardImage = res.img || liveImg || null;
+            if (this._replayLiveCardsBackup) {
+              const bk = this._replayLiveCardsBackup;
+              if (bk.primaryProb) {
+                bk.primaryProb.imgSrc = res.blobUrl;
+                if (res.aspect > 0) bk.primaryProb.problemCardAspect = res.aspect;
+                bk.primaryProb.problemCardImage = this.problemCardImage;
+                if (bk.primaryProb.problemCardData) bk.primaryProb.problemCardData.imgUrl = res.blobUrl;
+              }
+              const pUid = this.problemCardUid || (bk.primaryProb && bk.primaryProb.uid);
+              if (pUid && bk.byUid && bk.byUid[pUid]) {
+                bk.byUid[pUid].dataUrl = res.blobUrl;
+                if (res.aspect > 0) bk.byUid[pUid].aspect = res.aspect;
+              }
+            }
             if (!res.img && liveImg && !liveImg.complete) {
               liveImg.onload = () => {
                 if (this.problemCardData === capturedData) {
@@ -1224,6 +1247,18 @@
               if (!res || !res.blobUrl || !c.el) return;
               const liveImg = c.el.querySelector('.problem-card-img');
               if (liveImg && liveImg.src !== res.blobUrl) liveImg.src = res.blobUrl;
+              if (this._replayLiveCardsBackup) {
+                const bk = this._replayLiveCardsBackup;
+                const cUid = c.cardUid || c.el._cardUid;
+                if (cUid && bk.byUid && bk.byUid[cUid]) {
+                  bk.byUid[cUid].dataUrl = res.blobUrl;
+                }
+                if (Array.isArray(bk.extraProbs)) {
+                  bk.extraProbs.forEach((ep) => {
+                    if (ep && ep.uid === cUid) ep.dataUrl = res.blobUrl;
+                  });
+                }
+              }
               const extraCvs = c.el.querySelector('.problem-card-canvas');
               if (extraCvs) extraCvs._needsSizeSync = true;
               if (typeof c.el._renderCardInkCanvas === 'function') c.el._renderCardInkCanvas();
@@ -1273,10 +1308,17 @@
       if (this.audioSyncData && typeof this.audioSyncData === 'object') {
         const pool = this.audioSyncData.cardAssetPool;
         if (pool && typeof pool === 'object') {
-          Object.values(pool).forEach((item) => {
+          Object.entries(pool).forEach(([poolUid, item]) => {
             if (item && item.pdfCropRef && !item.dataUrl) {
+              const effUid = item.uid || poolUid;
               tasks.push(this._ensureProblemCropBlobUrlFromRef(item.pdfCropRef).then((res) => {
-                if (res && res.blobUrl) item.dataUrl = res.blobUrl;
+                if (res && res.blobUrl) {
+                  item.dataUrl = res.blobUrl;
+                  if (effUid && this._replayLiveCardsBackup && this._replayLiveCardsBackup.byUid && this._replayLiveCardsBackup.byUid[effUid]) {
+                    this._replayLiveCardsBackup.byUid[effUid].dataUrl = res.blobUrl;
+                    if (res.aspect > 0) this._replayLiveCardsBackup.byUid[effUid].aspect = res.aspect;
+                  }
+                }
               }));
             }
           });

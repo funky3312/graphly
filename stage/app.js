@@ -4200,7 +4200,7 @@
         problemCardImage: this.problemCardImage,
         problemInkStrokes: Array.isArray(this.problemInkStrokes) ? JSON.parse(JSON.stringify(this.problemInkStrokes)) : [],
         problemCardStickers: Array.isArray(this.problemCardStickers) ? JSON.parse(JSON.stringify(this.problemCardStickers)) : [],
-        imgSrc: pImgEl ? pImgEl.src : '',
+        imgSrc: (pImgEl && pImgEl.getAttribute('src')) ? pImgEl.src : '',
         titleText: pTitleEl ? pTitleEl.textContent : '문제',
         zIndex: pWidget ? (pWidget.style.zIndex || '') : ''
       };
@@ -4218,7 +4218,7 @@
         pipSnapObj: primaryGraphSnap ? JSON.parse(JSON.stringify(primaryGraphSnap)) : null,
         graphInkStrokes: Array.isArray(this.graphInkStrokes) ? JSON.parse(JSON.stringify(this.graphInkStrokes)) : [],
         graphCardStickers: Array.isArray(this.graphCardStickers) ? JSON.parse(JSON.stringify(this.graphCardStickers)) : [],
-        imgSrc: gImgEl ? gImgEl.src : '',
+        imgSrc: (gImgEl && gImgEl.getAttribute('src')) ? gImgEl.src : '',
         titleText: gTitleEl ? gTitleEl.textContent : '#1',
         zIndex: gWidget ? (gWidget.style.zIndex || '') : ''
       };
@@ -4229,7 +4229,7 @@
         const rawRef = c.pdfCropRef || c.el._pdfCropRef || null;
         return {
           uid: c.cardUid || c.el._cardUid || null,
-          dataUrl: imgEl ? imgEl.src : '',
+          dataUrl: (imgEl && imgEl.getAttribute('src')) ? imgEl.src : '',
           cardW: parseFloat(c.el.style.width) || 480,
           titleText: tEl ? tEl.textContent : '문제',
           baseX: c.baseX,
@@ -4252,7 +4252,7 @@
         const snap = typeof this._getMutablePipCardSnapshot === 'function' ? this._getMutablePipCardSnapshot(c) : null;
         return {
           uid: c.cardUid || c.el._cardUid || null,
-          dataUrl: imgEl ? imgEl.src : '',
+          dataUrl: (imgEl && imgEl.getAttribute('src')) ? imgEl.src : '',
           cardW: parseFloat(c.el.style.width) || 360,
           aspect: c.aspect || 0.82,
           caseIdx: c.caseIdx || 2,
@@ -4411,7 +4411,10 @@
           if (bkP.zIndex) pWidget.style.zIndex = bkP.zIndex;
           if (typeof pWidget._renderCardStickers === 'function') pWidget._renderCardStickers();
         }
-        if (pImgEl) pImgEl.src = bkP.imgSrc || '';
+        if (pImgEl) {
+          if (bkP.imgSrc) pImgEl.src = bkP.imgSrc;
+          else pImgEl.removeAttribute('src');
+        }
         if (pTitleEl && typeof bkP.titleText === 'string') pTitleEl.textContent = bkP.titleText;
         if (!this.problemCardData) {
           this.problemCardRect = null;
@@ -4558,7 +4561,7 @@
     }
 
     _syncReplayProblemCardsFromStamps(kf) {
-      const isReplayMode = Boolean(this._isAudioReplayActive || this.isStudentAudioVideoOnlyMode);
+      const isReplayMode = Boolean(this._isAudioReplayActive);
       if (!isReplayMode || !kf) {
         this._restoreTempReplayProblemCards();
         return;
@@ -4636,14 +4639,19 @@
       const pWidget = typeof document !== 'undefined' ? document.getElementById('problemCardWidget') : null;
       if (kf.probCardVisible) {
         const uidAsset = (kf.probCardUid && bk.byUid[kf.probCardUid]) ? bk.byUid[kf.probCardUid] : null;
-        if (uidAsset && uidAsset.dataUrl) {
+        if (uidAsset && (uidAsset.dataUrl || uidAsset.pdfCropRef)) {
           if (!pWidget || pWidget._replayBoundUid !== kf.probCardUid || !this.problemCardData) {
             this.problemCardUid = kf.probCardUid;
             if (pWidget) {
               pWidget._cardUid = kf.probCardUid;
               pWidget._replayBoundUid = kf.probCardUid;
             }
-            this.problemCardData = { imgUrl: uidAsset.dataUrl, pageNum: uidAsset.pdfPageNum || 1, _tempFromProblemStamp: kf.probCardUid };
+            this.problemCardData = {
+              imgUrl: uidAsset.dataUrl || '',
+              pageNum: uidAsset.pdfPageNum || 1,
+              pdfCropRef: uidAsset.pdfCropRef ? { ...uidAsset.pdfCropRef } : null,
+              _tempFromProblemStamp: kf.probCardUid
+            };
             this.problemCardAspect = uidAsset.aspect || 0.65;
             this.problemInkStrokes = Array.isArray(uidAsset.cardStrokes) ? JSON.parse(JSON.stringify(uidAsset.cardStrokes)) : [];
             const pCanvas = typeof document !== 'undefined' ? document.getElementById('problemCardCanvas') : null;
@@ -4654,7 +4662,33 @@
             const pTitleEl = typeof document !== 'undefined' ? document.getElementById('problemCardTitle') : null;
             if (pTitleEl && uidAsset.titleText) pTitleEl.textContent = uidAsset.titleText;
             const pImgEl = typeof document !== 'undefined' ? document.getElementById('problemCardImg') : null;
-            if (pImgEl && pImgEl.src !== uidAsset.dataUrl) {
+            if (pImgEl) {
+              if (uidAsset.dataUrl) {
+                if (pImgEl.src !== uidAsset.dataUrl) {
+                  pImgEl.onload = () => {
+                    if (this._isAudioReplayActive || this.isStudentAudioVideoOnlyMode) {
+                      if (pImgEl.naturalWidth > 0 && pImgEl.naturalHeight > 0) {
+                        this.problemCardAspect = pImgEl.naturalHeight / pImgEl.naturalWidth;
+                      }
+                      this.syncProblemCardRectFromWidget();
+                      this.requestRender();
+                    }
+                  };
+                  pImgEl.src = uidAsset.dataUrl;
+                }
+              } else {
+                pImgEl.removeAttribute('src');
+                if (uidAsset.pdfCropRef && typeof this._hydrateCurrentWorkspacePdfCropRefs === 'function') {
+                  this._hydrateCurrentWorkspacePdfCropRefs().catch(() => { });
+                }
+              }
+            }
+          } else if (uidAsset.dataUrl) {
+            const pImgEl = typeof document !== 'undefined' ? document.getElementById('problemCardImg') : null;
+            if (pImgEl && !pImgEl.getAttribute('src')) {
+              if (this.problemCardData && !this.problemCardData.imgUrl) {
+                this.problemCardData.imgUrl = uidAsset.dataUrl;
+              }
               pImgEl.onload = () => {
                 if (this._isAudioReplayActive || this.isStudentAudioVideoOnlyMode) {
                   if (pImgEl.naturalWidth > 0 && pImgEl.naturalHeight > 0) {
@@ -4779,10 +4813,10 @@
               nextArr.push(existingByUid.get(st.uid));
             } else {
               const pAsset = bk.byUid[st.uid];
-              if (!pAsset || !pAsset.dataUrl) continue;
+              if (!pAsset || (!pAsset.dataUrl && !pAsset.pdfCropRef)) continue;
               this.extraProblemCards = nextArr;
               const spawned = this.spawnExtraProblemCard(
-                pAsset.dataUrl,
+                pAsset.dataUrl || '',
                 pAsset.pdfPageNum || 1,
                 typeof st.w === 'number' ? st.w : (pAsset.cardW || 480),
                 null,
@@ -4804,6 +4838,9 @@
                 if (spawned.el) {
                   spawned.el._cardUid = st.uid;
                   spawned.el._cardInkStrokes = Array.isArray(pAsset.cardStrokes) ? JSON.parse(JSON.stringify(pAsset.cardStrokes)) : [];
+                }
+                if (!pAsset.dataUrl && pAsset.pdfCropRef && typeof this._hydrateCurrentWorkspacePdfCropRefs === 'function') {
+                  this._hydrateCurrentWorkspacePdfCropRefs().catch(() => { });
                 }
               }
             }
@@ -11897,6 +11934,7 @@
         }
       }
       this._currentAppliedAudioKeyframe = null;
+      this._lastAppliedAudioStateObj = null;
       this._releaseAudioReplayInkCanvases();
       if (restoreFinal) {
         this._revokeAudioReplayObjectUrls();

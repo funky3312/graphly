@@ -4682,6 +4682,9 @@ class GraphApp {
     if (btnExport && panelExport) {
       btnExport.onclick = (e) => {
         e.stopPropagation();
+        if (!this.isScreenAnnotateMode && typeof this._blockActionDuringAudioRecording === 'function' && this._blockActionDuringAudioRecording()) {
+          return;
+        }
         if (typeof this.closeRailAddTargetPopover === 'function') {
           this.closeRailAddTargetPopover();
         }
@@ -8699,6 +8702,7 @@ class GraphApp {
     }
 
     const openModal = (defaultScope = null) => {
+      if (typeof this._blockActionDuringAudioRecording === 'function' && this._blockActionDuringAudioRecording()) return;
       this.exportRangeSpec = '';
       if (inpScopeRange) inpScopeRange.value = '';
       if (defaultScope === 'all' || defaultScope === 'current') {

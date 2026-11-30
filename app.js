@@ -477,6 +477,79 @@
           }
         };
 
+        let lastDesktopMinimized = false;
+        let desktopMinPollTimers = [];
+        let desktopRestoreWatchInterval = null;
+        const clearDesktopMinPollTimers = () => {
+          while (desktopMinPollTimers.length > 0) {
+            clearTimeout(desktopMinPollTimers.pop());
+          }
+        };
+        const stopDesktopRestoreWatch = () => {
+          if (desktopRestoreWatchInterval) {
+            clearInterval(desktopRestoreWatchInterval);
+            desktopRestoreWatchInterval = null;
+          }
+        };
+        const getActiveMainDesktopBridge = () => {
+          const db = (typeof window !== 'undefined' && window.__GRAPHLY_DESKTOP__ && window.__GRAPHLY_DESKTOP__.isDesktopApp)
+            ? window.__GRAPHLY_DESKTOP__
+            : null;
+          if (!db || db.isIsolatedSaCanvas || this.isScreenAnnotateMode || typeof db.rpc !== 'function') {
+            return null;
+          }
+          return db;
+        };
+        const syncDesktopMinimizedTransition = (isMinNow) => {
+          const nextMin = Boolean(isMinNow);
+          if (nextMin === lastDesktopMinimized) return;
+          lastDesktopMinimized = nextMin;
+          if (nextMin) {
+            pauseAudioOnAppBackground();
+            pauseAudioRecordingOnBackground();
+            if (!desktopRestoreWatchInterval && (this.isAudioRecording || this.isAudioPlaying)) {
+              desktopRestoreWatchInterval = setInterval(() => {
+                if (!lastDesktopMinimized || (!this.isAudioRecording && !this.isAudioPlaying)) {
+                  stopDesktopRestoreWatch();
+                  return;
+                }
+                checkDesktopMinimizedState();
+              }, 650);
+            }
+          } else {
+            stopDesktopRestoreWatch();
+            onAppReturnedToForeground();
+          }
+        };
+        const checkDesktopMinimizedState = () => {
+          const db = getActiveMainDesktopBridge();
+          if (!db) {
+            if (lastDesktopMinimized) {
+              lastDesktopMinimized = false;
+              stopDesktopRestoreWatch();
+            }
+            return;
+          }
+          if (!lastDesktopMinimized && !this.isAudioRecording && !this.isAudioPlaying && (!this.audioPlayerEl || this.audioPlayerEl.paused)) {
+            return;
+          }
+          db.rpc('screen_annotate_state').then((st) => {
+            if (!st || typeof st.mainMinimized !== 'boolean') return;
+            if (st.active) return;
+            syncDesktopMinimizedTransition(st.mainMinimized);
+          }).catch(() => { });
+        };
+        const scheduleDesktopMinimizedChecks = () => {
+          if (!getActiveMainDesktopBridge()) return;
+          if (!lastDesktopMinimized && !this.isAudioRecording && !this.isAudioPlaying && (!this.audioPlayerEl || this.audioPlayerEl.paused)) {
+            return;
+          }
+          clearDesktopMinPollTimers();
+          checkDesktopMinimizedState();
+          desktopMinPollTimers.push(setTimeout(checkDesktopMinimizedState, 100));
+          desktopMinPollTimers.push(setTimeout(checkDesktopMinimizedState, 280));
+        };
+
         document.addEventListener('visibilitychange', () => {
           if (document.hidden || document.visibilityState === 'hidden') {
             pauseAudioOnAppBackground();
@@ -497,8 +570,29 @@
             (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
           if (isMobileOrTabletOS) {
             pauseAudioOnAppBackground();
+            return;
+          }
+          scheduleDesktopMinimizedChecks();
+        });
+
+        window.addEventListener('focus', () => {
+          if (lastDesktopMinimized) {
+            scheduleDesktopMinimizedChecks();
           }
         });
+
+        window.addEventListener('pointerenter', () => {
+          if (lastDesktopMinimized) {
+            checkDesktopMinimizedState();
+          }
+        }, { passive: true });
+
+        document.addEventListener('click', (ev) => {
+          const t = ev && ev.target;
+          if (t && typeof t.closest === 'function' && t.closest('#graphlyDesktopTitlebar [data-win-act="minimize"]')) {
+            scheduleDesktopMinimizedChecks();
+          }
+        }, true);
       }
 
       if (btnShowFinalNote) {
@@ -697,7 +791,11 @@
             tEl.closest('#panelAudioRecordActions') ||
             tEl.closest('#wrapStealthRecordDot') ||
             tEl.closest('#btnStealthRecordDot') ||
-            tEl.closest('#panelStealthRecordActions')
+            tEl.closest('#panelStealthRecordActions') ||
+            tEl.closest('#btnQuickOpenViewer') ||
+            tEl.closest('#btnQuickOriginSolution') ||
+            tEl.closest('#btnExport') ||
+            tEl.closest('#btnCloudHub')
           ))) {
             if (this._lastRecordedCursorKind !== 'hidden' && Array.isArray(this.audioTimeline)) {
               this._lastRecordedCursorKind = 'hidden';
@@ -1035,7 +1133,7 @@
           }
           const tEl = e && e.target;
           if (tEl && typeof tEl.closest === 'function' && tEl.closest(
-            '.cloud-dup-modal-backdrop, #modalCloudDupResolve, #gdeskExitConfirmOverlay, #gdeskUpdatePopover, #graphlyDesktopTitlebar'
+            '.cloud-dup-modal-backdrop, #modalCloudDupResolve, #gdeskExitConfirmOverlay, #gdeskUpdatePopover, #graphlyDesktopTitlebar, #btnQuickOpenViewer, #btnQuickOriginSolution, #btnExport, #btnCloudHub'
           )) {
             return;
           }
@@ -1876,8 +1974,8 @@
       return 36000;
     }
 
-    // 🎙️✨ [표준 강의 레코딩 무변조 다기종 자동 평준화 음성 파이프라인 (PC · 갤럭시탭 · 아이패드 공통)]
-    // - Chromium(PC·안드로이드): echoCancellation:false(OS AI 변조 차단) + autoGainControl:true(WebRTC AGC2 레벨 평준화) + noiseSuppression:스위치 연동(기본 OFF)
+    // 🎙️✨ [표준 강의 레코딩 무변조 고정 게인 음성 파이프라인 (PC · 갤럭시탭 · 아이패드 공통)]
+    // - Chromium(PC·안드로이드): echoCancellation:false(OS AI 변조 차단) + autoGainControl:false(후반부 볼륨 증가 차단) + noiseSuppression:스위치 연동(기본 OFF)
     // - Safari/WebKit(아이패드·맥): 기본 OFF 시 무변조 수음(+선형 게인 보정), ON 시에만 Apple VPIO 하드웨어 소음 억제 활성화
     // - 자체 DSP: 80Hz 저음 진동 컷 ➔ 기기 영점 정합 사용자 볼륨 게인 ➔ -1.0dB 투명 피크 리미터
     async _requestMicRawStream(wantNs, preferredDeviceId = '') {
@@ -1889,7 +1987,7 @@
         const audio = hasIndependentNs
           ? {
             echoCancellation: { ideal: false },
-            autoGainControl: { ideal: true },
+            autoGainControl: { ideal: false },
             noiseSuppression: { ideal: Boolean(wantNs) },
             channelCount: { ideal: 1 }
           }
@@ -1926,7 +2024,7 @@
           const fallbackAudio = hasIndependentNs
             ? {
               echoCancellation: false,
-              autoGainControl: true,
+              autoGainControl: false,
               noiseSuppression: Boolean(wantNs)
             }
             : {
@@ -2110,9 +2208,13 @@
       const num = Number(this.audioRecordVolume);
       const volPct = Math.max(10, Math.min(150, Number.isFinite(num) ? num : 100));
       const ratio = volPct / 100;
-      // 네이티브 AGC 활성 트랙(PC·안드로이드 Chromium 및 WebKit VPIO ON)은 1.00(브라우저 신호 1:1 그대로 통과)을 기준점으로 삼고,
-      // VPIO 우회로 하드웨어 AGC가 꺼진 무보정 생신호 트랙(아이패드·맥 Safari 기본 모드 등)은 2.20 선형 게인으로 음량을 균일하게 보정
-      const unityBaseGain = (this._activeTrackHasNativeAgc === false) ? 2.20 : 1.00;
+      const supported = (typeof navigator !== 'undefined' && navigator.mediaDevices && typeof navigator.mediaDevices.getSupportedConstraints === 'function')
+        ? (navigator.mediaDevices.getSupportedConstraints() || {})
+        : {};
+      // 무보정 생신호 트랙: PC·안드로이드 Chromium(autoGainControl:false)은 2.70(+9.5dB), 아이패드·맥 Safari 기본 모드는 2.20 선형 게인 적용
+      // 네이티브 AGC 활성 트랙(WebKit VPIO ON 또는 최후 폴백)은 1.00(1:1 그대로 통과) 유지
+      const rawBaseGain = supported.noiseSuppression ? 2.70 : 2.20;
+      const unityBaseGain = (this._activeTrackHasNativeAgc === false) ? rawBaseGain : 1.00;
       return {
         preGain: unityBaseGain * Math.pow(ratio, 1.66),
         makeupGain: 1.0
@@ -4098,7 +4200,7 @@
         problemCardImage: this.problemCardImage,
         problemInkStrokes: Array.isArray(this.problemInkStrokes) ? JSON.parse(JSON.stringify(this.problemInkStrokes)) : [],
         problemCardStickers: Array.isArray(this.problemCardStickers) ? JSON.parse(JSON.stringify(this.problemCardStickers)) : [],
-        imgSrc: pImgEl ? pImgEl.src : '',
+        imgSrc: (pImgEl && pImgEl.getAttribute('src')) ? pImgEl.src : '',
         titleText: pTitleEl ? pTitleEl.textContent : '문제',
         zIndex: pWidget ? (pWidget.style.zIndex || '') : ''
       };
@@ -4116,7 +4218,7 @@
         pipSnapObj: primaryGraphSnap ? JSON.parse(JSON.stringify(primaryGraphSnap)) : null,
         graphInkStrokes: Array.isArray(this.graphInkStrokes) ? JSON.parse(JSON.stringify(this.graphInkStrokes)) : [],
         graphCardStickers: Array.isArray(this.graphCardStickers) ? JSON.parse(JSON.stringify(this.graphCardStickers)) : [],
-        imgSrc: gImgEl ? gImgEl.src : '',
+        imgSrc: (gImgEl && gImgEl.getAttribute('src')) ? gImgEl.src : '',
         titleText: gTitleEl ? gTitleEl.textContent : '#1',
         zIndex: gWidget ? (gWidget.style.zIndex || '') : ''
       };
@@ -4127,7 +4229,7 @@
         const rawRef = c.pdfCropRef || c.el._pdfCropRef || null;
         return {
           uid: c.cardUid || c.el._cardUid || null,
-          dataUrl: imgEl ? imgEl.src : '',
+          dataUrl: (imgEl && imgEl.getAttribute('src')) ? imgEl.src : '',
           cardW: parseFloat(c.el.style.width) || 480,
           titleText: tEl ? tEl.textContent : '문제',
           baseX: c.baseX,
@@ -4150,7 +4252,7 @@
         const snap = typeof this._getMutablePipCardSnapshot === 'function' ? this._getMutablePipCardSnapshot(c) : null;
         return {
           uid: c.cardUid || c.el._cardUid || null,
-          dataUrl: imgEl ? imgEl.src : '',
+          dataUrl: (imgEl && imgEl.getAttribute('src')) ? imgEl.src : '',
           cardW: parseFloat(c.el.style.width) || 360,
           aspect: c.aspect || 0.82,
           caseIdx: c.caseIdx || 2,
@@ -4309,7 +4411,10 @@
           if (bkP.zIndex) pWidget.style.zIndex = bkP.zIndex;
           if (typeof pWidget._renderCardStickers === 'function') pWidget._renderCardStickers();
         }
-        if (pImgEl) pImgEl.src = bkP.imgSrc || '';
+        if (pImgEl) {
+          if (bkP.imgSrc) pImgEl.src = bkP.imgSrc;
+          else pImgEl.removeAttribute('src');
+        }
         if (pTitleEl && typeof bkP.titleText === 'string') pTitleEl.textContent = bkP.titleText;
         if (!this.problemCardData) {
           this.problemCardRect = null;
@@ -4456,7 +4561,7 @@
     }
 
     _syncReplayProblemCardsFromStamps(kf) {
-      const isReplayMode = Boolean(this._isAudioReplayActive || this.isStudentAudioVideoOnlyMode);
+      const isReplayMode = Boolean(this._isAudioReplayActive);
       if (!isReplayMode || !kf) {
         this._restoreTempReplayProblemCards();
         return;
@@ -4534,14 +4639,19 @@
       const pWidget = typeof document !== 'undefined' ? document.getElementById('problemCardWidget') : null;
       if (kf.probCardVisible) {
         const uidAsset = (kf.probCardUid && bk.byUid[kf.probCardUid]) ? bk.byUid[kf.probCardUid] : null;
-        if (uidAsset && uidAsset.dataUrl) {
+        if (uidAsset && (uidAsset.dataUrl || uidAsset.pdfCropRef)) {
           if (!pWidget || pWidget._replayBoundUid !== kf.probCardUid || !this.problemCardData) {
             this.problemCardUid = kf.probCardUid;
             if (pWidget) {
               pWidget._cardUid = kf.probCardUid;
               pWidget._replayBoundUid = kf.probCardUid;
             }
-            this.problemCardData = { imgUrl: uidAsset.dataUrl, pageNum: uidAsset.pdfPageNum || 1, _tempFromProblemStamp: kf.probCardUid };
+            this.problemCardData = {
+              imgUrl: uidAsset.dataUrl || '',
+              pageNum: uidAsset.pdfPageNum || 1,
+              pdfCropRef: uidAsset.pdfCropRef ? { ...uidAsset.pdfCropRef } : null,
+              _tempFromProblemStamp: kf.probCardUid
+            };
             this.problemCardAspect = uidAsset.aspect || 0.65;
             this.problemInkStrokes = Array.isArray(uidAsset.cardStrokes) ? JSON.parse(JSON.stringify(uidAsset.cardStrokes)) : [];
             const pCanvas = typeof document !== 'undefined' ? document.getElementById('problemCardCanvas') : null;
@@ -4552,7 +4662,33 @@
             const pTitleEl = typeof document !== 'undefined' ? document.getElementById('problemCardTitle') : null;
             if (pTitleEl && uidAsset.titleText) pTitleEl.textContent = uidAsset.titleText;
             const pImgEl = typeof document !== 'undefined' ? document.getElementById('problemCardImg') : null;
-            if (pImgEl && pImgEl.src !== uidAsset.dataUrl) {
+            if (pImgEl) {
+              if (uidAsset.dataUrl) {
+                if (pImgEl.src !== uidAsset.dataUrl) {
+                  pImgEl.onload = () => {
+                    if (this._isAudioReplayActive || this.isStudentAudioVideoOnlyMode) {
+                      if (pImgEl.naturalWidth > 0 && pImgEl.naturalHeight > 0) {
+                        this.problemCardAspect = pImgEl.naturalHeight / pImgEl.naturalWidth;
+                      }
+                      this.syncProblemCardRectFromWidget();
+                      this.requestRender();
+                    }
+                  };
+                  pImgEl.src = uidAsset.dataUrl;
+                }
+              } else {
+                pImgEl.removeAttribute('src');
+                if (uidAsset.pdfCropRef && typeof this._hydrateCurrentWorkspacePdfCropRefs === 'function') {
+                  this._hydrateCurrentWorkspacePdfCropRefs().catch(() => { });
+                }
+              }
+            }
+          } else if (uidAsset.dataUrl) {
+            const pImgEl = typeof document !== 'undefined' ? document.getElementById('problemCardImg') : null;
+            if (pImgEl && !pImgEl.getAttribute('src')) {
+              if (this.problemCardData && !this.problemCardData.imgUrl) {
+                this.problemCardData.imgUrl = uidAsset.dataUrl;
+              }
               pImgEl.onload = () => {
                 if (this._isAudioReplayActive || this.isStudentAudioVideoOnlyMode) {
                   if (pImgEl.naturalWidth > 0 && pImgEl.naturalHeight > 0) {
@@ -4677,10 +4813,10 @@
               nextArr.push(existingByUid.get(st.uid));
             } else {
               const pAsset = bk.byUid[st.uid];
-              if (!pAsset || !pAsset.dataUrl) continue;
+              if (!pAsset || (!pAsset.dataUrl && !pAsset.pdfCropRef)) continue;
               this.extraProblemCards = nextArr;
               const spawned = this.spawnExtraProblemCard(
-                pAsset.dataUrl,
+                pAsset.dataUrl || '',
                 pAsset.pdfPageNum || 1,
                 typeof st.w === 'number' ? st.w : (pAsset.cardW || 480),
                 null,
@@ -4702,6 +4838,9 @@
                 if (spawned.el) {
                   spawned.el._cardUid = st.uid;
                   spawned.el._cardInkStrokes = Array.isArray(pAsset.cardStrokes) ? JSON.parse(JSON.stringify(pAsset.cardStrokes)) : [];
+                }
+                if (!pAsset.dataUrl && pAsset.pdfCropRef && typeof this._hydrateCurrentWorkspacePdfCropRefs === 'function') {
+                  this._hydrateCurrentWorkspacePdfCropRefs().catch(() => { });
                 }
               }
             }
@@ -8091,7 +8230,11 @@
         'id:btnAudioReRecord': true,
         'id:btnAudioSyncDelete': true,
         'id:btnAudioSyncCloseBar': true,
-        'id:btnAudioShowFinalNote': true
+        'id:btnAudioShowFinalNote': true,
+        'id:btnQuickOpenViewer': true,
+        'id:btnQuickOriginSolution': true,
+        'id:btnExport': true,
+        'id:btnCloudHub': true
       };
       if (btnKey && RECORD_CTRL_BTNS[btnKey]) return 'record_ctrl';
 
@@ -11791,6 +11934,7 @@
         }
       }
       this._currentAppliedAudioKeyframe = null;
+      this._lastAppliedAudioStateObj = null;
       this._releaseAudioReplayInkCanvases();
       if (restoreFinal) {
         this._revokeAudioReplayObjectUrls();
@@ -13942,6 +14086,7 @@
     }
 
     openShortcutSettingsModal(initialCategory = null) {
+      if (this._blockActionDuringAudioRecording()) return;
       const modal = document.getElementById('modalShortcutSettings');
       if (!modal) return;
       if (!this.isDrawerCollapsed && typeof this.closeDrawer === 'function') {
@@ -15200,6 +15345,7 @@
           } else if (this.triggerLocalFileExplorer) {
             this.triggerLocalFileExplorer();
           } else {
+            if (this._blockActionDuringAudioRecording('⚠️ 녹화 중에는 새 파일을 열 수 없습니다. 녹화를 종료한 뒤 열어 주세요.')) return true;
             const fileInput = document.getElementById('pdfFileInput');
             if (fileInput) fileInput.click();
           }
@@ -15364,6 +15510,19 @@
       }
     }
 
+    _blockActionDuringAudioRecording(customMsg = '', options = null) {
+      if (!this.isAudioRecording && !this._isStartingAudioRecording) return false;
+      const preserveRecent = Boolean(options && options.preserveRecentToast);
+      if (preserveRecent && this._lastToastShownAt && (performance.now() - this._lastToastShownAt) < 150) {
+        return true;
+      }
+      this.showToast(
+        customMsg || '⚠️ 녹화 중에는 사용할 수 없습니다. 녹화를 종료한 뒤 이용해 주세요.',
+        { important: true }
+      );
+      return true;
+    }
+
     showToast(message, options = null) {
       // [대표님 기획]: 수업·화면공유 몰입감을 위해 일상 조작 토스트 및 녹화 시간 제한/자동종료 알림은 차단하고,
       // 파일 열기 실패·용량/쿼터 한도·권한 오류 등 무반응으로 오해될 수 있는 필수 경고 알림만 선별 표출합니다.
@@ -15386,6 +15545,7 @@
         clearTimeout(this._toastHideTimer);
         this._toastHideTimer = null;
       }
+      this._lastToastShownAt = performance.now();
       el.textContent = text;
       el.classList.add('show');
       const durationMs = (options && typeof options === 'object' && Number(options.durationMs) > 0)

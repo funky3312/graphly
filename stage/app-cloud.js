@@ -11215,7 +11215,7 @@
             const titleEl = c.el.querySelector('.card-title-text');
             extraProblems.push({
               cardUid: c.cardUid || c.el._cardUid || null,
-              dataUrl: imgEl ? imgEl.src : '',
+              dataUrl: (imgEl && imgEl.getAttribute('src')) ? imgEl.src : '',
               pdfCropRef: (c.pdfCropRef || c.el._pdfCropRef) ? { ...(c.pdfCropRef || c.el._pdfCropRef) } : null,
               cardW: parseFloat(c.el.style.width) || 460,
               titleText: titleEl ? titleEl.textContent : '문제',
@@ -11353,7 +11353,7 @@
           problemCardStickers: JSON.parse(JSON.stringify(this.problemCardStickers || [])),
           imgSrc: savedLiveProb
             ? (savedLiveProb.imgSrc || (effProbData && effProbData.imgUrl) || '')
-            : ((pImg && pImg.src) ? pImg.src : (effProbData && effProbData.imgUrl ? effProbData.imgUrl : '')),
+            : ((pImg && pImg.getAttribute('src')) ? pImg.src : (effProbData && effProbData.imgUrl ? effProbData.imgUrl : '')),
           titleText: savedLiveProb ? (savedLiveProb.titleText || '문제') : (pTitle ? pTitle.textContent : '문제'),
           toggleText: pToggle ? pToggle.textContent : '▾',
           minimized: pWidget.classList.contains('minimized'),
@@ -11480,6 +11480,17 @@
       this._viewerCompositeMountedSlide = null;
       this._viewerCompositeSmartBounds = null;
 
+      // 이전 슬라이드의 임시 리플레이 카드 백업(_replayLiveCardsBackup)이 새 슬라이드의 미고정 카드를 덮어쓰지 않도록 최상단에서 선행 정리
+      if (!this._isApplyingAudioTimelineState) {
+        if (typeof this._restoreTempReplayProblemCards === 'function') {
+          this._restoreTempReplayProblemCards();
+        }
+        const prevPWidget = document.getElementById('problemCardWidget');
+        if (prevPWidget) prevPWidget._replayBoundUid = null;
+        const prevGWidget = document.getElementById('graphCardWidget');
+        if (prevGWidget) prevGWidget._replayBoundUid = null;
+      }
+
       // 기존 추가 카드들 정리
       if (this.extraProblemCards && this.extraProblemCards.length > 0) {
         this.extraProblemCards.forEach(c => {
@@ -11520,6 +11531,7 @@
         const effectivePcImgSrc = (pc.imgSrc || (pc.problemCardData && pc.problemCardData.imgUrl) || (syncCachedCropEntry && syncCachedCropEntry.blobUrl) || '');
         this.problemCardUid = pc.cardUid || (typeof this._nextAudioStrokeId === 'function' ? this._nextAudioStrokeId('problem_uid') : 'problem_main');
         pWidget._cardUid = this.problemCardUid;
+        pWidget._replayBoundUid = null;
         this.problemCardData = {
           ...(pc.problemCardData || {}),
           imgUrl: effectivePcImgSrc,
@@ -11558,9 +11570,11 @@
           this.problemCardImage = null;
         }
         if (pImg) {
-          if (pImg.src !== safePcImgSrc) {
+          if (!safePcImgSrc) {
+            pImg.removeAttribute('src');
+          } else if (pImg.src !== safePcImgSrc) {
             pImg.src = safePcImgSrc;
-          } else if (this._isFixedReplayStageActive && this._isFixedReplayStageActive() && safePcImgSrc) {
+          } else if (this._isFixedReplayStageActive && this._isFixedReplayStageActive()) {
             pImg.removeAttribute('src');
             pImg.src = safePcImgSrc;
           }
@@ -11942,9 +11956,6 @@
       }
 
       if (!this._isApplyingAudioTimelineState) {
-        if (typeof this._restoreTempReplayProblemCards === 'function') {
-          this._restoreTempReplayProblemCards();
-        }
         this._preReplayLiveState = null;
         this.stopAudioPlayback(false);
         this.audioSyncData = slideData.audioSyncData
@@ -27898,6 +27909,10 @@
       this._savedUiStateBeforeStudentVideo = null;
       this.isStudentAudioVideoOnlyMode = false;
       this._isAudioSyncPlayerVisible = false;
+      this._lastAppliedAudioStateObj = null;
+      if (!this._isAudioReplayActive && typeof this._restoreTempReplayProblemCards === 'function') {
+        this._restoreTempReplayProblemCards();
+      }
       document.body.classList.remove('student-audio-video-only');
       if (wasStudentVideo && savedUi) {
         this.keepInkBarOnHide = Boolean(savedUi.keepInkBarOnHide);

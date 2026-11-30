@@ -2195,9 +2195,9 @@
         const probe = this._cursorCssProbeEl;
         probe.style.cursor = '';
         if (dpr > 1) {
-          probe.style.cursor = `image-set(url("${pngDpr}") ${dpr}x) ${hotX} ${hotY}, crosshair`;
+          probe.style.cursor = `image-set(url("${pngDpr}") ${dpr}x) ${hotX} ${hotY}, default`;
           if (!probe.style.cursor) {
-            probe.style.cursor = `-webkit-image-set(url("${pngDpr}") ${dpr}x) ${hotX} ${hotY}, crosshair`;
+            probe.style.cursor = `-webkit-image-set(url("${pngDpr}") ${dpr}x) ${hotX} ${hotY}, default`;
           }
         }
         if (!probe.style.cursor) {
@@ -2214,12 +2214,12 @@
               }
             }
           }
-          probe.style.cursor = `image-set(url("${png1x}") 1x) ${hotX} ${hotY}, crosshair`;
+          probe.style.cursor = `image-set(url("${png1x}") 1x) ${hotX} ${hotY}, default`;
           if (!probe.style.cursor) {
-            probe.style.cursor = `-webkit-image-set(url("${png1x}") 1x) ${hotX} ${hotY}, crosshair`;
+            probe.style.cursor = `-webkit-image-set(url("${png1x}") 1x) ${hotX} ${hotY}, default`;
           }
           if (!probe.style.cursor) {
-            probe.style.cursor = `url("${png1x}") ${hotX} ${hotY}, crosshair`;
+            probe.style.cursor = `url("${png1x}") ${hotX} ${hotY}, default`;
           }
         }
         const resolved = probe.style.cursor || 'crosshair';
