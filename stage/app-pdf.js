@@ -81,6 +81,11 @@
       this._finishWaitingForFilePicker = finishWaitingForFilePicker;
 
       const triggerFileOpen = (preserveReplaceFlag = false) => {
+        if (typeof this._blockActionDuringAudioRecording === 'function' && this._blockActionDuringAudioRecording('⚠️ 녹화 중에는 새 파일을 열 수 없습니다. 녹화를 종료한 뒤 열어 주세요.', { preserveRecentToast: true })) {
+          this._isReplacingViaNextCrop = false;
+          this._appendToCurrentSlideOnNextCrop = false;
+          return;
+        }
         if (fileInput) {
           if (!preserveReplaceFlag) {
             this._isReplacingViaNextCrop = false;
@@ -413,6 +418,10 @@
           const hasImage = droppedArr.some(f => f && ((f.type && f.type.startsWith('image/')) || (f.name && /\.(png|jpe?g|webp|gif|bmp)$/i.test(f.name))));
           const pdfFile = droppedArr.find(f => f && (f.type === 'application/pdf' || (f.name && f.name.toLowerCase().endsWith('.pdf'))));
           if (!hasImage && pdfFile) {
+            if (typeof this._blockActionDuringAudioRecording === 'function' && this._blockActionDuringAudioRecording('⚠️ 녹화 중에는 새 파일을 열 수 없습니다. 녹화를 종료한 뒤 열어 주세요.')) {
+              this._isReplacingViaNextCrop = false;
+              return;
+            }
             this._isReplacingViaNextCrop = false;
             this.loadPdfFromFile(pdfFile);
             return;

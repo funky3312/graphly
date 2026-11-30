@@ -786,13 +786,22 @@
         }
       });
       if (btnVerifyCheckNow) {
-        btnVerifyCheckNow.onclick = () => this.verifyPendingEmailAndLogin();
+        btnVerifyCheckNow.onclick = () => {
+          if (typeof this._blockActionDuringAudioRecording === 'function' && this._blockActionDuringAudioRecording()) return;
+          this.verifyPendingEmailAndLogin();
+        };
       }
       if (btnResendVerify) {
-        btnResendVerify.onclick = () => this.resendEmailVerificationLink();
+        btnResendVerify.onclick = () => {
+          if (typeof this._blockActionDuringAudioRecording === 'function' && this._blockActionDuringAudioRecording()) return;
+          this.resendEmailVerificationLink();
+        };
       }
       if (btnResetEmailPw) {
-        btnResetEmailPw.onclick = () => this.handleResetEmailPassword();
+        btnResetEmailPw.onclick = () => {
+          if (typeof this._blockActionDuringAudioRecording === 'function' && this._blockActionDuringAudioRecording()) return;
+          this.handleResetEmailPassword();
+        };
       }
       if (btnProGoLogin) {
         btnProGoLogin.onclick = () => {
@@ -810,6 +819,7 @@
       }
       if (btnSettingsEmailLogin) {
         btnSettingsEmailLogin.onclick = () => {
+          if (typeof this._blockActionDuringAudioRecording === 'function' && this._blockActionDuringAudioRecording()) return;
           if (boxEmailLogin) {
             const willOpen = boxEmailLogin.style.display === 'none';
             boxEmailLogin.style.display = willOpen ? 'block' : 'none';
@@ -1541,6 +1551,7 @@
         }
       };
       this.openGuideNoticeModal = (defaultTab = 'howto') => {
+        if (typeof this._blockActionDuringAudioRecording === 'function' && this._blockActionDuringAudioRecording()) return;
         if (!modalGuide) return;
         switchGuideTab(defaultTab);
         if (typeof this.syncShortcutTooltipsAndGuideUI === 'function') {
@@ -1731,6 +1742,9 @@
               const dropOverlay = document.getElementById('pdfDropOverlay');
               if (dropOverlay) dropOverlay.style.display = 'none';
             }
+            if (typeof this._blockActionDuringAudioRecording === 'function' && this._blockActionDuringAudioRecording('⚠️ 녹화 중에는 다른 수업 파일을 열 수 없습니다. 녹화를 종료한 뒤 열어 주세요.')) {
+              return;
+            }
             this.importGraphlyDeckFile(graphlyFile);
           }
         }, true);
@@ -1874,6 +1888,7 @@
     }
 
     openCloudHubModal(options = null) {
+      if (typeof this._blockActionDuringAudioRecording === 'function' && this._blockActionDuringAudioRecording()) return;
       const modalCloud = document.getElementById('modalCloudHub');
       if (!modalCloud) return;
       if (!this.isDrawerCollapsed && typeof this.closeDrawer === 'function') {
@@ -4810,6 +4825,10 @@
     }
 
     promptCloudLoginForLibrary(toastMessage = '🔒 클라우드 보관함은 로그인 후 이용할 수 있습니다.', options = null) {
+      if (this.isAudioRecording || this._isStartingAudioRecording) {
+        this.showToast(toastMessage || '🔒 로그인 후 이용할 수 있는 기능입니다. (녹화 종료 후 로그인해 주세요)', { important: true });
+        return;
+      }
       let returnTarget = (options && typeof options.returnModal === 'string') ? options.returnModal.trim() : '';
       if (!returnTarget && typeof document !== 'undefined') {
         const mc = document.getElementById('modalCloudHub');
@@ -8394,12 +8413,12 @@
         if (quota.tier === 'premium') {
           this.showToast(`⚠️ 내 그래프는 최대 ${quota.maxLimit}개까지 저장할 수 있습니다. 기존 항목을 정리한 뒤 등록해 주세요.`);
         } else if (quota.tier === 'pro') {
-          this.showToast(`💎 Pro 플랜은 내 그래프를 최대 ${quota.maxLimit}개까지 등록할 수 있습니다. (Premium 최대 ${quota.premiumLimit}개)`);
+          this.showToast(`💎 Pro 플랜은 내 그래프를 최대 ${quota.maxLimit}개까지 등록할 수 있습니다. (Premium 최대 ${quota.premiumLimit}개)`, { important: true });
           if (typeof this.openProPricingModal === 'function') {
             this.openProPricingModal('premium');
           }
         } else {
-          this.showToast(`👑 무료 플랜은 내 그래프를 최대 ${quota.maxLimit}개까지 등록할 수 있습니다. (Pro ${quota.proLimit}개 · Premium ${quota.premiumLimit}개)`);
+          this.showToast(`👑 무료 플랜은 내 그래프를 최대 ${quota.maxLimit}개까지 등록할 수 있습니다. (Pro ${quota.proLimit}개 · Premium ${quota.premiumLimit}개)`, { important: true });
           if (typeof this.openProPricingModal === 'function') {
             this.openProPricingModal('pro');
           }
@@ -8922,6 +8941,7 @@
     }
 
     async handleCloudEmailPasswordLogin() {
+      if (typeof this._blockActionDuringAudioRecording === 'function' && this._blockActionDuringAudioRecording()) return false;
       const inpEmail = document.getElementById('inputCloudEmailId');
       const inpPw = document.getElementById('inputCloudEmailPw');
       const inpPwConfirm = document.getElementById('inputCloudEmailPwConfirm');
@@ -9508,6 +9528,9 @@
 
     async requestManualCloudLogout() {
       if (!this.cloudUser) return false;
+      if (typeof this._blockActionDuringAudioRecording === 'function' && this._blockActionDuringAudioRecording('⚠️ 녹화 중에는 로그아웃할 수 없습니다. 녹화를 종료한 뒤 진행해 주세요.')) {
+        return false;
+      }
       const isRec = Boolean(this.isAudioRecording || this._isStartingAudioRecording);
       const hasWork = isRec || Boolean(typeof this.hasUnsavedWorkToProtect === 'function' && this.hasUnsavedWorkToProtect());
       if (!hasWork) {
@@ -9992,6 +10015,7 @@
     }
 
     openProPricingModal(preferredTier = '') {
+      if (typeof this._blockActionDuringAudioRecording === 'function' && this._blockActionDuringAudioRecording('', { preserveRecentToast: true })) return;
       const modalPro = document.getElementById('modalProPricing');
       if (!modalPro) return;
       if (this.virtualStylusEl && !this.isAudioPlaying) {
@@ -10156,6 +10180,7 @@
     }
 
     async handleCloudGoogleAuth() {
+      if (typeof this._blockActionDuringAudioRecording === 'function' && this._blockActionDuringAudioRecording()) return;
       if (this.cloudUser) {
         await this.requestManualCloudLogout();
         return;
@@ -24257,6 +24282,7 @@
     }
 
     openPromoBannerSettingsModal() {
+      if (typeof this._blockActionDuringAudioRecording === 'function' && this._blockActionDuringAudioRecording()) return;
       const modal = document.getElementById('modalPromoBannerSettings');
       if (!modal) return;
 
@@ -27898,11 +27924,14 @@
     }
 
     async openCurrentWorkspaceInSmartViewer() {
+      if (typeof this._blockActionDuringAudioRecording === 'function' && this._blockActionDuringAudioRecording()) {
+        return;
+      }
       if (!this.isDrawerCollapsed && typeof this.closeDrawer === 'function') {
         this.closeDrawer();
       }
-      if ((this.isAudioRecording || this._stoppingAudioRecordingPromise) && typeof this.stopAudioRecording === 'function') {
-        await (this._stoppingAudioRecordingPromise || this.stopAudioRecording()).catch(() => { });
+      if (this._stoppingAudioRecordingPromise) {
+        await this._stoppingAudioRecordingPromise.catch(() => { });
       }
       if (Array.isArray(this._pendingSlideAudioFinalizers) && this._pendingSlideAudioFinalizers.length > 0) {
         await Promise.all([...this._pendingSlideAudioFinalizers]).catch(() => { });
@@ -32424,11 +32453,14 @@
       if (this._isSmartNoteViewerOverlayOpen() || this.isStudentAudioVideoOnlyMode) {
         return;
       }
+      if (typeof this._blockActionDuringAudioRecording === 'function' && this._blockActionDuringAudioRecording()) {
+        return;
+      }
       if (!this.isDrawerCollapsed && typeof this.closeDrawer === 'function') {
         this.closeDrawer();
       }
-      if ((this.isAudioRecording || this._stoppingAudioRecordingPromise) && typeof this.stopAudioRecording === 'function') {
-        await (this._stoppingAudioRecordingPromise || this.stopAudioRecording()).catch(() => { });
+      if (this._stoppingAudioRecordingPromise) {
+        await this._stoppingAudioRecordingPromise.catch(() => { });
       }
       if (Array.isArray(this._pendingSlideAudioFinalizers) && this._pendingSlideAudioFinalizers.length > 0) {
         await Promise.all([...this._pendingSlideAudioFinalizers]).catch(() => { });

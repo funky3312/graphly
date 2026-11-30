@@ -477,6 +477,79 @@
           }
         };
 
+        let lastDesktopMinimized = false;
+        let desktopMinPollTimers = [];
+        let desktopRestoreWatchInterval = null;
+        const clearDesktopMinPollTimers = () => {
+          while (desktopMinPollTimers.length > 0) {
+            clearTimeout(desktopMinPollTimers.pop());
+          }
+        };
+        const stopDesktopRestoreWatch = () => {
+          if (desktopRestoreWatchInterval) {
+            clearInterval(desktopRestoreWatchInterval);
+            desktopRestoreWatchInterval = null;
+          }
+        };
+        const getActiveMainDesktopBridge = () => {
+          const db = (typeof window !== 'undefined' && window.__GRAPHLY_DESKTOP__ && window.__GRAPHLY_DESKTOP__.isDesktopApp)
+            ? window.__GRAPHLY_DESKTOP__
+            : null;
+          if (!db || db.isIsolatedSaCanvas || this.isScreenAnnotateMode || typeof db.rpc !== 'function') {
+            return null;
+          }
+          return db;
+        };
+        const syncDesktopMinimizedTransition = (isMinNow) => {
+          const nextMin = Boolean(isMinNow);
+          if (nextMin === lastDesktopMinimized) return;
+          lastDesktopMinimized = nextMin;
+          if (nextMin) {
+            pauseAudioOnAppBackground();
+            pauseAudioRecordingOnBackground();
+            if (!desktopRestoreWatchInterval && (this.isAudioRecording || this.isAudioPlaying)) {
+              desktopRestoreWatchInterval = setInterval(() => {
+                if (!lastDesktopMinimized || (!this.isAudioRecording && !this.isAudioPlaying)) {
+                  stopDesktopRestoreWatch();
+                  return;
+                }
+                checkDesktopMinimizedState();
+              }, 650);
+            }
+          } else {
+            stopDesktopRestoreWatch();
+            onAppReturnedToForeground();
+          }
+        };
+        const checkDesktopMinimizedState = () => {
+          const db = getActiveMainDesktopBridge();
+          if (!db) {
+            if (lastDesktopMinimized) {
+              lastDesktopMinimized = false;
+              stopDesktopRestoreWatch();
+            }
+            return;
+          }
+          if (!lastDesktopMinimized && !this.isAudioRecording && !this.isAudioPlaying && (!this.audioPlayerEl || this.audioPlayerEl.paused)) {
+            return;
+          }
+          db.rpc('screen_annotate_state').then((st) => {
+            if (!st || typeof st.mainMinimized !== 'boolean') return;
+            if (st.active) return;
+            syncDesktopMinimizedTransition(st.mainMinimized);
+          }).catch(() => { });
+        };
+        const scheduleDesktopMinimizedChecks = () => {
+          if (!getActiveMainDesktopBridge()) return;
+          if (!lastDesktopMinimized && !this.isAudioRecording && !this.isAudioPlaying && (!this.audioPlayerEl || this.audioPlayerEl.paused)) {
+            return;
+          }
+          clearDesktopMinPollTimers();
+          checkDesktopMinimizedState();
+          desktopMinPollTimers.push(setTimeout(checkDesktopMinimizedState, 100));
+          desktopMinPollTimers.push(setTimeout(checkDesktopMinimizedState, 280));
+        };
+
         document.addEventListener('visibilitychange', () => {
           if (document.hidden || document.visibilityState === 'hidden') {
             pauseAudioOnAppBackground();
@@ -497,8 +570,29 @@
             (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
           if (isMobileOrTabletOS) {
             pauseAudioOnAppBackground();
+            return;
+          }
+          scheduleDesktopMinimizedChecks();
+        });
+
+        window.addEventListener('focus', () => {
+          if (lastDesktopMinimized) {
+            scheduleDesktopMinimizedChecks();
           }
         });
+
+        window.addEventListener('pointerenter', () => {
+          if (lastDesktopMinimized) {
+            checkDesktopMinimizedState();
+          }
+        }, { passive: true });
+
+        document.addEventListener('click', (ev) => {
+          const t = ev && ev.target;
+          if (t && typeof t.closest === 'function' && t.closest('#graphlyDesktopTitlebar [data-win-act="minimize"]')) {
+            scheduleDesktopMinimizedChecks();
+          }
+        }, true);
       }
 
       if (btnShowFinalNote) {
@@ -697,7 +791,11 @@
             tEl.closest('#panelAudioRecordActions') ||
             tEl.closest('#wrapStealthRecordDot') ||
             tEl.closest('#btnStealthRecordDot') ||
-            tEl.closest('#panelStealthRecordActions')
+            tEl.closest('#panelStealthRecordActions') ||
+            tEl.closest('#btnQuickOpenViewer') ||
+            tEl.closest('#btnQuickOriginSolution') ||
+            tEl.closest('#btnExport') ||
+            tEl.closest('#btnCloudHub')
           ))) {
             if (this._lastRecordedCursorKind !== 'hidden' && Array.isArray(this.audioTimeline)) {
               this._lastRecordedCursorKind = 'hidden';
@@ -1035,7 +1133,7 @@
           }
           const tEl = e && e.target;
           if (tEl && typeof tEl.closest === 'function' && tEl.closest(
-            '.cloud-dup-modal-backdrop, #modalCloudDupResolve, #gdeskExitConfirmOverlay, #gdeskUpdatePopover, #graphlyDesktopTitlebar'
+            '.cloud-dup-modal-backdrop, #modalCloudDupResolve, #gdeskExitConfirmOverlay, #gdeskUpdatePopover, #graphlyDesktopTitlebar, #btnQuickOpenViewer, #btnQuickOriginSolution, #btnExport, #btnCloudHub'
           )) {
             return;
           }
@@ -8091,7 +8189,11 @@
         'id:btnAudioReRecord': true,
         'id:btnAudioSyncDelete': true,
         'id:btnAudioSyncCloseBar': true,
-        'id:btnAudioShowFinalNote': true
+        'id:btnAudioShowFinalNote': true,
+        'id:btnQuickOpenViewer': true,
+        'id:btnQuickOriginSolution': true,
+        'id:btnExport': true,
+        'id:btnCloudHub': true
       };
       if (btnKey && RECORD_CTRL_BTNS[btnKey]) return 'record_ctrl';
 
@@ -13942,6 +14044,7 @@
     }
 
     openShortcutSettingsModal(initialCategory = null) {
+      if (this._blockActionDuringAudioRecording()) return;
       const modal = document.getElementById('modalShortcutSettings');
       if (!modal) return;
       if (!this.isDrawerCollapsed && typeof this.closeDrawer === 'function') {
@@ -15200,6 +15303,7 @@
           } else if (this.triggerLocalFileExplorer) {
             this.triggerLocalFileExplorer();
           } else {
+            if (this._blockActionDuringAudioRecording('⚠️ 녹화 중에는 새 파일을 열 수 없습니다. 녹화를 종료한 뒤 열어 주세요.')) return true;
             const fileInput = document.getElementById('pdfFileInput');
             if (fileInput) fileInput.click();
           }
@@ -15364,6 +15468,19 @@
       }
     }
 
+    _blockActionDuringAudioRecording(customMsg = '', options = null) {
+      if (!this.isAudioRecording && !this._isStartingAudioRecording) return false;
+      const preserveRecent = Boolean(options && options.preserveRecentToast);
+      if (preserveRecent && this._lastToastShownAt && (performance.now() - this._lastToastShownAt) < 150) {
+        return true;
+      }
+      this.showToast(
+        customMsg || '⚠️ 녹화 중에는 사용할 수 없습니다. 녹화를 종료한 뒤 이용해 주세요.',
+        { important: true }
+      );
+      return true;
+    }
+
     showToast(message, options = null) {
       // [대표님 기획]: 수업·화면공유 몰입감을 위해 일상 조작 토스트 및 녹화 시간 제한/자동종료 알림은 차단하고,
       // 파일 열기 실패·용량/쿼터 한도·권한 오류 등 무반응으로 오해될 수 있는 필수 경고 알림만 선별 표출합니다.
@@ -15386,6 +15503,7 @@
         clearTimeout(this._toastHideTimer);
         this._toastHideTimer = null;
       }
+      this._lastToastShownAt = performance.now();
       el.textContent = text;
       el.classList.add('show');
       const durationMs = (options && typeof options === 'object' && Number(options.durationMs) > 0)
