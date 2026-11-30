@@ -11445,6 +11445,8 @@ body.viewer-graph-touch-mode #panelAudioRecordActions,
 body.viewer-graph-touch-mode #panelStealthRecordActions,
 body.viewer-graph-touch-mode #btnRestoreAllUITab,
 body.viewer-graph-touch-mode #audioSyncFloatingBar,
+body.viewer-graph-touch-mode #btnAudioCenterPlayPause,
+body.viewer-graph-touch-mode #audioCenterActionFlash,
 body.viewer-graph-touch-mode #problemCardWidget,
 body.viewer-graph-touch-mode #graphCardWidget,
 body.viewer-graph-touch-mode .extra-problem-card-widget,
@@ -14704,6 +14706,111 @@ body.student-audio-video-only #audioSyncFloatingBar.player-bar-auto-hidden {
   opacity: 0 !important;
   transform: translate(-50%, 16px) !important;
   pointer-events: none !important;
+}
+
+/* ── 유튜브형 정중앙 반투명 재생/일시정지 오버레이 버튼 & PC 원클릭 리플 배지 ── */
+body.replay-fixed-stage #graphCanvas,
+body.audio-replay-active #graphCanvas {
+  cursor: pointer !important;
+}
+
+#btnAudioCenterPlayPause,
+#audioCenterActionFlash {
+  position: fixed !important;
+  left: 50% !important;
+  top: 50% !important;
+  width: 68px;
+  height: 68px;
+  border-radius: 50% !important;
+  align-items: center;
+  justify-content: center;
+  padding: 0 !important;
+  margin: 0 !important;
+  border: 1px solid rgba(255, 255, 255, 0.22) !important;
+  background: rgba(15, 23, 42, 0.62) !important;
+  backdrop-filter: blur(14px) saturate(140%) !important;
+  -webkit-backdrop-filter: blur(14px) saturate(140%) !important;
+  color: #ffffff !important;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.14) !important;
+  z-index: 9440 !important;
+  user-select: none !important;
+  -webkit-user-select: none !important;
+  -webkit-tap-highlight-color: transparent !important;
+}
+
+body.ios-top-guard-active #btnAudioCenterPlayPause,
+body.ios-top-guard-active #audioCenterActionFlash {
+  top: calc(50% + (var(--ios-top-safe-guard, 36px) * 0.5)) !important;
+}
+
+body.graphly-desktop-app:not(.fullscreen-mode):not(.screen-annotate-mode):not(.gdesk-sa-isolated-canvas) #btnAudioCenterPlayPause,
+body.graphly-desktop-app:not(.fullscreen-mode):not(.screen-annotate-mode):not(.gdesk-sa-isolated-canvas) #audioCenterActionFlash {
+  top: calc(50% + (var(--gdesk-titlebar-h, 32px) * 0.5)) !important;
+}
+
+#btnAudioCenterPlayPause {
+  transform: translate(-50%, -50%) scale(1);
+  opacity: 1;
+  cursor: pointer !important;
+  touch-action: manipulation !important;
+  transition: opacity 0.22s cubic-bezier(0.22, 1, 0.36, 1), transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), background 0.16s ease !important;
+}
+
+#btnAudioCenterPlayPause > * {
+  pointer-events: none !important;
+}
+
+#btnAudioCenterPlayPause:hover {
+  background: rgba(15, 23, 42, 0.78) !important;
+  transform: translate(-50%, -50%) scale(1.05);
+}
+
+#btnAudioCenterPlayPause:active {
+  transform: translate(-50%, -50%) scale(0.94);
+}
+
+#btnAudioCenterPlayPause.player-bar-auto-hidden,
+body.replay-fixed-stage #btnAudioCenterPlayPause.player-bar-auto-hidden,
+body.audio-replay-active #btnAudioCenterPlayPause.player-bar-auto-hidden,
+body.student-audio-video-only #btnAudioCenterPlayPause.player-bar-auto-hidden {
+  opacity: 0 !important;
+  transform: translate(-50%, -50%) scale(0.9) !important;
+  pointer-events: none !important;
+}
+
+#audioCenterActionFlash {
+  display: none;
+  opacity: 0;
+  transform: translate(-50%, -50%) scale(0.84);
+  pointer-events: none !important;
+}
+
+#audioCenterActionFlash.is-flashing {
+  display: inline-flex !important;
+  animation: audioCenterFlashPop 0.44s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes audioCenterFlashPop {
+  0% {
+    opacity: 0.92;
+    transform: translate(-50%, -50%) scale(0.82);
+  }
+  35% {
+    opacity: 0.95;
+    transform: translate(-50%, -50%) scale(1.04);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(1.26);
+  }
+}
+
+@media (max-width: 640px) {
+  #btnAudioCenterPlayPause,
+  #audioCenterActionFlash {
+    width: 60px;
+    height: 60px;
+  }
 }
 
 body.replay-fixed-stage #lessonPlaylistNavBar,

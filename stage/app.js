@@ -190,15 +190,21 @@
         };
       }
 
+      const btnCenterPlayPause = document.getElementById('btnAudioCenterPlayPause');
       if (btnPlayPause) {
         btnPlayPause.onclick = (e) => {
           e.stopPropagation();
-          if (this.isAudioPlaying) {
-            this.pauseAudioPlayback();
-          } else {
-            this._unlockAudioPlayerForMobileGesture(false);
-            this.playAudioSync();
-          }
+          this._manualPausedControlsHidden = false;
+          this.toggleAudioPlayPauseByUserGesture({ showCenterFlash: false });
+        };
+      }
+
+      if (btnCenterPlayPause) {
+        btnCenterPlayPause.onclick = (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          this._manualPausedControlsHidden = false;
+          this.toggleAudioPlayPauseByUserGesture({ showCenterFlash: false });
         };
       }
 
@@ -312,6 +318,7 @@
       if (!this._audioPlayerAutoHideAndLifecycleBound) {
         this._audioPlayerAutoHideAndLifecycleBound = true;
         const floatingBarEl = document.getElementById('audioSyncFloatingBar');
+        const centerBtnWakeEl = document.getElementById('btnAudioCenterPlayPause');
         if (floatingBarEl) {
           floatingBarEl.addEventListener('pointerenter', (e) => {
             if (e.pointerType === 'mouse') {
@@ -326,39 +333,79 @@
             }
           }, { passive: true });
         }
+        if (centerBtnWakeEl) {
+          centerBtnWakeEl.addEventListener('pointerenter', (e) => {
+            if (e.pointerType === 'mouse') {
+              this._isHoveringAudioCenterBtn = true;
+              this.showAudioPlayerBarTemporarily(2800);
+            }
+          }, { passive: true });
+          centerBtnWakeEl.addEventListener('pointerleave', (e) => {
+            if (e.pointerType === 'mouse') {
+              this._isHoveringAudioCenterBtn = false;
+              if (this.isAudioPlaying) this.showAudioPlayerBarTemporarily(2800);
+            }
+          }, { passive: true });
+        }
 
-        const wakeUpPlayerBar = (fromTouchOrClick = false) => {
+        const wakeUpPlayerBar = (fromTouchOrClick = false, isTouchInput = false) => {
           if (!this.isAudioPlaying && !this._isAudioReplayActive && !this.isStudentAudioVideoOnlyMode) return;
+          if (isTouchInput) {
+            this._replayCenterBtnTouchMode = true;
+          } else if (performance.now() - (this._lastReplayTouchEventMs || 0) > 500) {
+            this._replayCenterBtnTouchMode = false;
+          }
           const barEl = document.getElementById('audioSyncFloatingBar');
-          const wasHidden = Boolean(barEl && barEl.classList.contains('player-bar-auto-hidden'));
+          const cBtnEl = document.getElementById('btnAudioCenterPlayPause');
+          const wasHidden = Boolean(
+            (barEl && barEl.classList.contains('player-bar-auto-hidden')) ||
+            this._manualPausedControlsHidden
+          );
+          this._manualPausedControlsHidden = false;
           this.showAudioPlayerBarTemporarily(2800);
-          if (wasHidden && fromTouchOrClick && barEl) {
-            // 숨겨져 있던 바가 올라오는 첫 터치 순간에 바 내부 버튼이 오작동 클릭되는 현상 방지
-            barEl.style.pointerEvents = 'none';
-            if (this._audioBarWakePointerTimer) clearTimeout(this._audioBarWakePointerTimer);
-            this._audioBarWakePointerTimer = setTimeout(() => {
-              this._audioBarWakePointerTimer = null;
-              if (barEl) barEl.style.pointerEvents = '';
-            }, 220);
+          if (typeof this._syncAudioCenterPlayPauseUI === 'function') {
+            this._syncAudioCenterPlayPauseUI();
+          }
+          if (wasHidden && fromTouchOrClick) {
+            this._lastAudioBarWokeFromHiddenAt = performance.now();
+            // 숨겨져 있던 바·센터 버튼이 올라오는 첫 터치 순간에 내부 버튼이 오작동 클릭되는 현상 방지
+            if (isTouchInput) {
+              if (barEl) barEl.style.pointerEvents = 'none';
+              if (cBtnEl) cBtnEl.style.pointerEvents = 'none';
+              if (this._audioBarWakePointerTimer) clearTimeout(this._audioBarWakePointerTimer);
+              this._audioBarWakePointerTimer = setTimeout(() => {
+                this._audioBarWakePointerTimer = null;
+                if (barEl) barEl.style.pointerEvents = '';
+                if (cBtnEl) cBtnEl.style.pointerEvents = '';
+              }, 220);
+            }
           }
         };
 
         window.addEventListener('touchstart', () => {
-          wakeUpPlayerBar(true);
+          this._lastReplayTouchEventMs = performance.now();
+          wakeUpPlayerBar(true, true);
         }, { capture: true, passive: true });
 
-        window.addEventListener('pointerdown', () => {
-          wakeUpPlayerBar(true);
+        window.addEventListener('pointerdown', (e) => {
+          const isTouchLike = (e.pointerType === 'touch' || e.pointerType === 'pen');
+          if (isTouchLike) {
+            this._lastReplayTouchEventMs = performance.now();
+          } else if (e.pointerType === 'mouse' && (performance.now() - (this._lastReplayTouchEventMs || 0) <= 500)) {
+            return;
+          }
+          wakeUpPlayerBar(true, isTouchLike);
         }, { capture: true, passive: true });
 
         let lastWakeMoveX = 0;
         let lastWakeMoveY = 0;
         window.addEventListener('pointermove', (e) => {
-          if (e.pointerType === 'touch') return;
+          if (e.pointerType === 'touch' || e.pointerType === 'pen') return;
+          if (performance.now() - (this._lastReplayTouchEventMs || 0) <= 500) return;
           if (Math.hypot((e.clientX || 0) - lastWakeMoveX, (e.clientY || 0) - lastWakeMoveY) < 4) return;
           lastWakeMoveX = e.clientX || 0;
           lastWakeMoveY = e.clientY || 0;
-          wakeUpPlayerBar(false);
+          wakeUpPlayerBar(false, false);
         }, { capture: true, passive: true });
 
         const pauseAudioOnAppBackground = () => {
@@ -639,6 +686,7 @@
             tEl.closest('#graphlyDesktopTitlebar') ||
             tEl.closest('.audio-sync-floating-bar') ||
             tEl.closest('#audioSyncFloatingBar') ||
+            tEl.closest('#btnAudioCenterPlayPause') ||
             tEl.closest('#wrapAudioRecordToggle') ||
             tEl.closest('#btnAudioRecordToggle') ||
             tEl.closest('#panelAudioRecordActions') ||
@@ -6597,12 +6645,16 @@
       if (hudStatusStealth) hudStatusStealth.textContent = isPaused ? 'PAUSED' : 'REC';
       this._syncAudioRecPopupHudTime();
 
-      if (!bar) return;
+      if (!bar) {
+        if (typeof this._syncAudioCenterPlayPauseUI === 'function') this._syncAudioCenterPlayPauseUI();
+        return;
+      }
       if (this.isAudioRecording) {
         // 대표님 지침: 수업 중 거추장스러운 상단 녹음 바는 완전히 숨기고 우측 마이크 버튼 옆 2개 메뉴로 일원화!
         bar.style.display = 'none';
         if (recGroup) recGroup.style.display = 'none';
         if (playGroup) playGroup.style.display = 'none';
+        if (typeof this._syncAudioCenterPlayPauseUI === 'function') this._syncAudioCenterPlayPauseUI();
         const badgeEl = document.getElementById('badgeAudioRecState');
         const badgeTxt = document.getElementById('lblAudioRecBadgeText');
         const hintEl = document.getElementById('lblAudioRecHint');
@@ -6692,16 +6744,130 @@
           btnBackToViewer.style.display = this.isStudentAudioVideoOnlyMode ? 'inline-flex' : 'none';
         }
         if (!this.isAudioPlaying) {
-          bar.classList.remove('player-bar-auto-hidden');
+          if (!this._manualPausedControlsHidden) {
+            bar.classList.remove('player-bar-auto-hidden');
+          }
           if (hairlineEl) hairlineEl.classList.remove('is-active');
         } else if (hairlineEl && (!this.isStudentAudioVideoOnlyMode || !bar.classList.contains('player-bar-auto-hidden'))) {
           hairlineEl.classList.remove('is-active');
         }
       } else {
+        this._manualPausedControlsHidden = false;
         bar.classList.remove('player-bar-auto-hidden');
         bar.style.display = 'none';
         const hairlineEl = document.getElementById('audioHairlineProgress');
         if (hairlineEl) hairlineEl.classList.remove('is-active');
+      }
+      this._syncAudioCenterPlayPauseUI();
+    }
+
+    toggleAudioPlayPauseByUserGesture(options = null) {
+      const showFlash = Boolean(options && options.showCenterFlash);
+      this._manualPausedControlsHidden = false;
+      if (this.isAudioPlaying) {
+        this.pauseAudioPlayback(false);
+        if (showFlash) this._triggerAudioCenterActionFlash('pause');
+      } else {
+        this._unlockAudioPlayerForMobileGesture(false);
+        this.playAudioSync();
+        if (showFlash) this._triggerAudioCenterActionFlash('play');
+      }
+      this.showAudioPlayerBarTemporarily(2800);
+      this._syncAudioCenterPlayPauseUI();
+    }
+
+    _triggerAudioCenterActionFlash(kind = 'pause') {
+      const flashEl = document.getElementById('audioCenterActionFlash');
+      const svgPlay = document.getElementById('svgAudioFlashPlay');
+      const svgPause = document.getElementById('svgAudioFlashPause');
+      if (!flashEl || !svgPlay || !svgPause) return;
+      svgPlay.style.display = (kind === 'play') ? 'block' : 'none';
+      svgPause.style.display = (kind === 'pause') ? 'block' : 'none';
+      flashEl.classList.remove('is-flashing');
+      void flashEl.offsetWidth;
+      flashEl.classList.add('is-flashing');
+      if (this._audioCenterFlashCleanupTimer) {
+        clearTimeout(this._audioCenterFlashCleanupTimer);
+      }
+      this._audioCenterFlashCleanupTimer = setTimeout(() => {
+        this._audioCenterFlashCleanupTimer = null;
+        if (flashEl) flashEl.classList.remove('is-flashing');
+      }, 460);
+    }
+
+    _syncAudioCenterPlayPauseUI() {
+      const centerBtn = document.getElementById('btnAudioCenterPlayPause');
+      if (!centerBtn) return;
+      const hasAudio = Boolean(this.audioSyncData && this.audioSyncData.durationMs > 0);
+      const isReplayMode = Boolean(
+        !this.isAudioRecording &&
+        hasAudio &&
+        (this._isAudioReplayActive || this.isStudentAudioVideoOnlyMode)
+      );
+      const isViewerOpen = Boolean(typeof this._isSmartNoteViewerOverlayOpen === 'function' && this._isSmartNoteViewerOverlayOpen());
+      const isGraphTouch = Boolean(typeof document !== 'undefined' && document.body && document.body.classList.contains('viewer-graph-touch-mode'));
+      const endOv = (typeof document !== 'undefined') ? document.getElementById('viewerAudioEndingOverlay') : null;
+      const isEndingOpen = Boolean(endOv && endOv.style.display !== 'none');
+
+      if (!isReplayMode || isViewerOpen || isGraphTouch || isEndingOpen) {
+        centerBtn.style.display = 'none';
+        centerBtn.classList.remove('player-bar-auto-hidden');
+        centerBtn.style.pointerEvents = '';
+        return;
+      }
+
+      const isCoarsePointer = Boolean(
+        typeof window !== 'undefined' &&
+        window.matchMedia &&
+        window.matchMedia('(pointer: coarse)').matches
+      );
+      const useTouchCenterBtn = Boolean(this._replayCenterBtnTouchMode || isCoarsePointer);
+      const isInitialStandbyOnPc = Boolean(!this.isAudioPlaying && (this.audioPlayCurrentMs || 0) <= 50);
+
+      if (!useTouchCenterBtn && !isInitialStandbyOnPc) {
+        centerBtn.style.display = 'none';
+        centerBtn.classList.remove('player-bar-auto-hidden');
+        centerBtn.style.pointerEvents = '';
+        return;
+      }
+
+      const svgPlay = document.getElementById('svgAudioCenterPlay');
+      const svgPause = document.getElementById('svgAudioCenterPause');
+      if (svgPlay && svgPause) {
+        svgPlay.style.display = this.isAudioPlaying ? 'none' : 'block';
+        svgPause.style.display = this.isAudioPlaying ? 'block' : 'none';
+      }
+      centerBtn.style.display = 'inline-flex';
+
+      const bar = document.getElementById('audioSyncFloatingBar');
+      const shouldAutoHide = Boolean(
+        this._manualPausedControlsHidden ||
+        (bar && bar.classList.contains('player-bar-auto-hidden'))
+      );
+      centerBtn.classList.toggle('player-bar-auto-hidden', shouldAutoHide);
+    }
+
+    _hideAudioPlayerControlsImmediately() {
+      if (this._audioBarAutoHideTimer) {
+        clearTimeout(this._audioBarAutoHideTimer);
+        this._audioBarAutoHideTimer = null;
+      }
+      if (!this.isAudioPlaying) {
+        this._manualPausedControlsHidden = true;
+      }
+      const bar = document.getElementById('audioSyncFloatingBar');
+      if (bar && bar.style.display !== 'none') {
+        bar.classList.add('player-bar-auto-hidden');
+      }
+      const centerBtn = document.getElementById('btnAudioCenterPlayPause');
+      if (centerBtn && centerBtn.style.display !== 'none') {
+        centerBtn.classList.add('player-bar-auto-hidden');
+      }
+      const endOv = document.getElementById('viewerAudioEndingOverlay');
+      const isEndingOpen = Boolean(endOv && endOv.style.display !== 'none');
+      const hlActive = document.getElementById('audioHairlineProgress');
+      if (hlActive && this.isStudentAudioVideoOnlyMode && this.isAudioPlaying && !isEndingOpen) {
+        hlActive.classList.add('is-active');
       }
     }
 
@@ -7068,11 +7234,18 @@
         if (!target || typeof target.closest !== 'function') return false;
         return Boolean(
           target.closest('#audioSyncFloatingBar') ||
+          target.closest('#btnAudioCenterPlayPause') ||
           target.closest('#viewerAudioEndingOverlay') ||
+          target.closest('#smartNoteViewerOverlay') ||
+          target.closest('#viewerGraphTouchBar') ||
           target.closest('#lessonPlaylistNavBar') ||
           target.closest('#topSlideBarMiniTab') ||
           target.closest('.slide-grid-popover') ||
           target.closest('.smart-modal-backdrop') ||
+          target.closest('.cloud-dup-modal-backdrop') ||
+          target.closest('#modalCloudDupResolve') ||
+          target.closest('.pdf-modal-backdrop') ||
+          target.closest('#modalPdfViewer') ||
           target.closest('.n-axis-studio-backdrop') ||
           target.closest('#graphlyDesktopTitlebar') ||
           target.closest('#gdeskExitConfirmOverlay') ||
@@ -7095,7 +7268,7 @@
         this.zoomReplayStageAtPoint((this._replayViewerZoom || 1.0) * factor, e.clientX, e.clientY);
       }, { passive: false, capture: true });
 
-      // 2. 모바일/태블릿 두 손가락 핀치 줌 & 패닝 + 확대 시 한 손가락 드래그 이동 + 더블탭 줌 토글
+      // 2. 모바일/태블릿 두 손가락 핀치 줌 & 패닝 + 확대 시 한 손가락 드래그 이동 + 여백 재탭 컨트롤 숨김
       let isPanningStage = false;
       let panStartX = 0;
       let panStartY = 0;
@@ -7116,12 +7289,11 @@
       let pinchSmoothMidY = 0;
       let pinchPrevMidX = 0;
       let pinchPrevMidY = 0;
-      let lastTapMs = 0;
-      let lastTapX = 0;
-      let lastTapY = 0;
+      let touchTapCandidate = null;
 
       const startReplayPinch = (t0, t1) => {
         isPanningStage = false;
+        touchTapCandidate = null;
         isPinchingStage = true;
         pinchId1 = t0.identifier;
         pinchId2 = t1.identifier;
@@ -7144,9 +7316,13 @@
 
       window.addEventListener('touchstart', (e) => {
         if (!this._isFixedReplayStageActive()) return;
-        if (isOuterReplayControl(e.target)) return;
+        if (isOuterReplayControl(e.target)) {
+          touchTapCandidate = null;
+          return;
+        }
         e.stopPropagation();
         if (e.touches && e.touches.length >= 2) {
+          touchTapCandidate = null;
           if (isPinchingStage && pinchId1 !== null && pinchId2 !== null) {
             let has1 = false;
             let has2 = false;
@@ -7160,16 +7336,12 @@
         } else if (e.touches && e.touches.length === 1) {
           const t0 = e.touches[0];
           const now = performance.now();
-          if (now - lastTapMs < 280 && Math.hypot(t0.clientX - lastTapX, t0.clientY - lastTapY) < 36) {
-            e.preventDefault();
-            const targetZ = (this._replayViewerZoom || 1.0) > 1.15 ? 1.0 : 2.0;
-            this.zoomReplayStageAtPoint(targetZ, t0.clientX, t0.clientY);
-            lastTapMs = 0;
-            return;
-          }
-          lastTapMs = now;
-          lastTapX = t0.clientX;
-          lastTapY = t0.clientY;
+          touchTapCandidate = {
+            x: t0.clientX,
+            y: t0.clientY,
+            t: now,
+            wokeOnStart: (now - (this._lastAudioBarWokeFromHiddenAt || 0)) < 320
+          };
           if ((this._replayViewerZoom || 1.0) > 1.01) {
             isPanningStage = true;
             panStartX = t0.clientX;
@@ -7184,6 +7356,14 @@
         if (!this._isFixedReplayStageActive()) return;
         if (isOuterReplayControl(e.target)) return;
         e.stopPropagation();
+        if (touchTapCandidate && e.touches && e.touches.length === 1) {
+          const mt = e.touches[0];
+          if (Math.hypot(mt.clientX - touchTapCandidate.x, mt.clientY - touchTapCandidate.y) > 10) {
+            touchTapCandidate = null;
+          }
+        } else if (e.touches && e.touches.length >= 2) {
+          touchTapCandidate = null;
+        }
         if (isPinchingStage && e.touches && e.touches.length >= 2) {
           e.preventDefault();
           let t1 = null;
@@ -7244,9 +7424,29 @@
       }, { passive: false, capture: true });
 
       const onReplayTouchEnd = (e) => {
-        if (!this._isFixedReplayStageActive()) return;
-        if (isOuterReplayControl(e.target)) return;
+        if (!this._isFixedReplayStageActive()) {
+          touchTapCandidate = null;
+          return;
+        }
+        if (isOuterReplayControl(e.target)) {
+          touchTapCandidate = null;
+          return;
+        }
         e.stopPropagation();
+        if (e.type === 'touchcancel') {
+          touchTapCandidate = null;
+        } else if (
+          touchTapCandidate &&
+          !isPinchingStage &&
+          (!e.touches || e.touches.length === 0)
+        ) {
+          const tapAge = performance.now() - touchTapCandidate.t;
+          const wokeOnStart = touchTapCandidate.wokeOnStart;
+          touchTapCandidate = null;
+          if (!wokeOnStart && tapAge < 320 && typeof this._hideAudioPlayerControlsImmediately === 'function') {
+            this._hideAudioPlayerControlsImmediately();
+          }
+        }
         if (!e.touches || e.touches.length < 2) {
           isPinchingStage = false;
           pinchId1 = null;
@@ -7254,22 +7454,33 @@
         }
         if (!e.touches || e.touches.length === 0) {
           isPanningStage = false;
+          touchTapCandidate = null;
         }
       };
       window.addEventListener('touchend', onReplayTouchEnd, { passive: true, capture: true });
       window.addEventListener('touchcancel', onReplayTouchEnd, { passive: true, capture: true });
 
-      // 3. PC 마우스 드래그 패닝 (확대 상태일 때) & 더블클릭 줌 토글
+      // 3. PC 마우스 드래그 패닝 (확대 상태일 때) & 스테이지 원클릭 재생/일시정지
       let isMousePanningStage = false;
+      let mouseStageClickCandidate = null;
       window.addEventListener('pointerdown', (e) => {
         if (!this._isFixedReplayStageActive()) return;
-        if (isOuterReplayControl(e.target)) return;
-        if (e.pointerType === 'touch') {
+        if (isOuterReplayControl(e.target)) {
+          mouseStageClickCandidate = null;
+          return;
+        }
+        if (e.pointerType === 'touch' || e.pointerType === 'pen') {
+          mouseStageClickCandidate = null;
           e.stopPropagation();
           return;
         }
         // 학생 영상 전용 모드이거나 재생/일시정지 중에는 스테이지 내부 클릭이 그래프/칠판을 변형시키지 않도록 보호
         e.stopPropagation();
+        if (e.button === 0 && e.pointerType === 'mouse' && (performance.now() - (this._lastReplayTouchEventMs || 0) > 500)) {
+          mouseStageClickCandidate = { x: e.clientX, y: e.clientY, moved: false };
+        } else {
+          mouseStageClickCandidate = null;
+        }
         if (e.button === 0 && (this._replayViewerZoom || 1.0) > 1.01) {
           isMousePanningStage = true;
           panStartX = e.clientX;
@@ -7281,6 +7492,9 @@
 
       window.addEventListener('pointermove', (e) => {
         if (!this._isFixedReplayStageActive()) return;
+        if (mouseStageClickCandidate && Math.hypot(e.clientX - mouseStageClickCandidate.x, e.clientY - mouseStageClickCandidate.y) > 5) {
+          mouseStageClickCandidate.moved = true;
+        }
         if (isOuterReplayControl(e.target)) return;
         if (isMousePanningStage) {
           e.stopPropagation();
@@ -7295,12 +7509,15 @@
       }, { capture: true });
       window.addEventListener('pointercancel', () => {
         isMousePanningStage = false;
+        mouseStageClickCandidate = null;
       }, { capture: true });
 
       const resetReplayGestureState = () => {
         isPanningStage = false;
         isPinchingStage = false;
         isMousePanningStage = false;
+        touchTapCandidate = null;
+        mouseStageClickCandidate = null;
         pinchId1 = null;
         pinchId2 = null;
       };
@@ -7391,9 +7608,25 @@
 
       window.addEventListener('click', (e) => {
         if (!this._isFixedReplayStageActive() && !this.isStudentAudioVideoOnlyMode && !this._isAudioReplayActive) return;
-        if (isOuterReplayControl(e.target)) return;
+        if (isOuterReplayControl(e.target)) {
+          mouseStageClickCandidate = null;
+          return;
+        }
         e.preventDefault();
         e.stopPropagation();
+        const canToggleOnStageClick = Boolean(
+          this._isFixedReplayStageActive() &&
+          mouseStageClickCandidate &&
+          !mouseStageClickCandidate.moved &&
+          (performance.now() - (this._lastReplayTouchEventMs || 0) > 500)
+        );
+        mouseStageClickCandidate = null;
+        if (!canToggleOnStageClick) return;
+        if (typeof this._isSmartNoteViewerOverlayOpen === 'function' && this._isSmartNoteViewerOverlayOpen()) return;
+        if (document.body && document.body.classList.contains('viewer-graph-touch-mode')) return;
+        const endOv = document.getElementById('viewerAudioEndingOverlay');
+        if (endOv && endOv.style.display !== 'none') return;
+        this.toggleAudioPlayPauseByUserGesture({ showCenterFlash: true });
       }, { capture: true });
 
       window.addEventListener('dblclick', (e) => {
@@ -7401,8 +7634,6 @@
         if (isOuterReplayControl(e.target)) return;
         e.preventDefault();
         e.stopPropagation();
-        const targetZ = (this._replayViewerZoom || 1.0) > 1.15 ? 1.0 : 2.0;
-        this.zoomReplayStageAtPoint(targetZ, e.clientX, e.clientY);
       }, { capture: true });
     }
 
@@ -10844,10 +11075,16 @@
         clearTimeout(this._audioBarAutoHideTimer);
         this._audioBarAutoHideTimer = null;
       }
+      this._manualPausedControlsHidden = false;
       const bar = document.getElementById('audioSyncFloatingBar');
       if (bar) {
         bar.classList.remove('player-bar-auto-hidden');
         bar.style.pointerEvents = '';
+      }
+      const centerBtn = document.getElementById('btnAudioCenterPlayPause');
+      if (centerBtn) {
+        centerBtn.classList.remove('player-bar-auto-hidden');
+        centerBtn.style.pointerEvents = '';
       }
       const hl = document.getElementById('audioHairlineProgress');
       if (hl) {
@@ -10857,8 +11094,12 @@
 
     showAudioPlayerBarTemporarily(delayMs = 2800) {
       const bar = document.getElementById('audioSyncFloatingBar');
-      if (bar) {
+      if (bar && !this._manualPausedControlsHidden) {
         bar.classList.remove('player-bar-auto-hidden');
+      }
+      const centerBtn = document.getElementById('btnAudioCenterPlayPause');
+      if (centerBtn && !this._manualPausedControlsHidden) {
+        centerBtn.classList.remove('player-bar-auto-hidden');
       }
       const hl = document.getElementById('audioHairlineProgress');
       if (hl) {
@@ -10872,13 +11113,17 @@
       this._audioBarAutoHideTimer = setTimeout(() => {
         this._audioBarAutoHideTimer = null;
         if (!this.isAudioPlaying || this.isAudioRecording) return;
-        if (this._isScrubbingAudioBar || this._isHoveringAudioBar) {
+        if (this._isScrubbingAudioBar || this._isHoveringAudioBar || this._isHoveringAudioCenterBtn) {
           this.showAudioPlayerBarTemporarily(delayMs);
           return;
         }
         const b = document.getElementById('audioSyncFloatingBar');
         if (b && b.style.display !== 'none') {
           b.classList.add('player-bar-auto-hidden');
+          const cBtn = document.getElementById('btnAudioCenterPlayPause');
+          if (cBtn && cBtn.style.display !== 'none') {
+            cBtn.classList.add('player-bar-auto-hidden');
+          }
           const endOv = document.getElementById('viewerAudioEndingOverlay');
           const isEndingOpen = Boolean(endOv && endOv.style.display !== 'none');
           const hlActive = document.getElementById('audioHairlineProgress');

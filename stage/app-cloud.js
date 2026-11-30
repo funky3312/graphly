@@ -24647,6 +24647,9 @@
       }
 
       endingOverlay.style.display = 'flex';
+      if (typeof this._syncAudioCenterPlayPauseUI === 'function') {
+        this._syncAudioCenterPlayPauseUI();
+      }
 
       const mySeq = (this._audioEndingAutoAdvanceSeq = (this._audioEndingAutoAdvanceSeq || 0) + 1);
       let remainSec = 3;
@@ -24696,6 +24699,9 @@
       const endingOverlay = document.getElementById('viewerAudioEndingOverlay');
       if (endingOverlay && endingOverlay.style.display !== 'none') {
         endingOverlay.style.display = 'none';
+        if (typeof this._syncAudioCenterPlayPauseUI === 'function') {
+          this._syncAudioCenterPlayPauseUI();
+        }
       }
     }
 
