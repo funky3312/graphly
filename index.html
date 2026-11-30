@@ -37,7 +37,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=STIX+Two+Text:ital,wght@0,400..700;1,400..700&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261130_290">
+  <link rel="stylesheet" href="style.css?v=20261130_291">
   <script>
     (function () {
       try {
@@ -3111,6 +3111,31 @@
     </div>
   </div>
 
+  <!-- [🎬 유튜브형 정중앙 반투명 재생/일시정지 오버레이 버튼 & PC 클릭 리플 배지] -->
+  <button type="button" id="btnAudioCenterPlayPause" class="audio-center-play-btn" style="display: none;"
+    title="재생 / 일시정지 (Space)" aria-label="재생 또는 일시정지">
+    <svg id="svgAudioCenterPlay" width="28" height="28" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"
+      style="transform: translateX(1.5px);">
+      <path d="M6.8 4.4C6.1 3.98 5.2 4.48 5.2 5.3V18.7C5.2 19.52 6.1 20.02 6.8 19.6L18.4 12.9C19.08 12.5 19.08 11.5 18.4 11.1L6.8 4.4Z" />
+    </svg>
+    <svg id="svgAudioCenterPause" width="28" height="28" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"
+      style="display: none;">
+      <rect x="6.2" y="4.8" width="4.1" height="14.4" rx="1.2" />
+      <rect x="13.7" y="4.8" width="4.1" height="14.4" rx="1.2" />
+    </svg>
+  </button>
+  <div id="audioCenterActionFlash" class="audio-center-action-flash" aria-hidden="true">
+    <svg id="svgAudioFlashPlay" width="28" height="28" viewBox="0 0 24 24" fill="currentColor"
+      style="display: none; transform: translateX(1.5px);">
+      <path d="M6.8 4.4C6.1 3.98 5.2 4.48 5.2 5.3V18.7C5.2 19.52 6.1 20.02 6.8 19.6L18.4 12.9C19.08 12.5 19.08 11.5 18.4 11.1L6.8 4.4Z" />
+    </svg>
+    <svg id="svgAudioFlashPause" width="28" height="28" viewBox="0 0 24 24" fill="currentColor"
+      style="display: none;">
+      <rect x="6.2" y="4.8" width="4.1" height="14.4" rx="1.2" />
+      <rect x="13.7" y="4.8" width="4.1" height="14.4" rx="1.2" />
+    </svg>
+  </div>
+
   <!-- [🎬 플레이바 자동 숨김 시 화면 맨 바닥 2px 미세 진행선] -->
   <div id="audioHairlineProgress" class="audio-hairline-progress" aria-hidden="true">
     <div id="audioHairlineFill" class="audio-hairline-fill"></div>
@@ -4486,15 +4511,15 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js" defer></script>
-  <script src="engine.js?v=20261130_290"></script>
-  <script src="app-core.js?v=20261130_290"></script>
-  <script src="app-ink.js?v=20261130_290"></script>
-  <script src="app-pdf.js?v=20261130_290"></script>
-  <script src="app-cards.js?v=20261130_290"></script>
-  <script src="app-cloud.js?v=20261130_290"></script>
-  <script src="app-canvas.js?v=20261130_290"></script>
-  <script src="app-toolkit.js?v=20261130_290"></script>
-  <script src="app.js?v=20261130_290"></script>
+  <script src="engine.js?v=20261130_291"></script>
+  <script src="app-core.js?v=20261130_291"></script>
+  <script src="app-ink.js?v=20261130_291"></script>
+  <script src="app-pdf.js?v=20261130_291"></script>
+  <script src="app-cards.js?v=20261130_291"></script>
+  <script src="app-cloud.js?v=20261130_291"></script>
+  <script src="app-canvas.js?v=20261130_291"></script>
+  <script src="app-toolkit.js?v=20261130_291"></script>
+  <script src="app.js?v=20261130_291"></script>
 
   <!-- [📐 수학 시각화 도구 선택 모달 (하위 호환 숨김 유지용 DOM — 좌측 서랍 #panelToolkit으로 일원화됨)] -->
   <div id="modalMathToolkitLauncher" class="n-axis-studio-backdrop math-toolkit-backdrop" style="display: none;">
@@ -4738,7 +4763,7 @@
       </div>
     </div>
   </div>
-  <script src="app-intro.js?v=20261130_290"></script>
+  <script src="app-intro.js?v=20261130_291"></script>
 
   <script>
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {

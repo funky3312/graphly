@@ -405,6 +405,7 @@
         '#boardModeBar',
         '#nAxisModeBar',
         '#audioSyncFloatingBar',
+        '#btnAudioCenterPlayPause',
         '#sharedResetBar',
         '#lessonPlaylistNavBar',
         '#pdfBoardNavBar',
@@ -519,6 +520,7 @@
         el.closest('.n-axis-mode-bar') ||
         el.closest('.audio-sync-floating-bar') ||
         el.closest('#audioSyncFloatingBar') ||
+        el.closest('#btnAudioCenterPlayPause') ||
         el.closest('.shared-reset-bar') ||
         el.closest('.lesson-playlist-nav-bar') ||
         el.closest('#lessonPlaylistNavBar') ||
