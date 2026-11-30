@@ -10664,7 +10664,7 @@
           partner.transforms = [];
         }
         this.syncControls();
-        this.showToast('↺ 곡선 위치가 원위치로 리셋되었습니다.');
+        this.showToast('↺ 곡선 위치가 초기화되었습니다.');
         this.render();
       };
     }

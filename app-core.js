@@ -4000,7 +4000,7 @@ class GraphApp {
         this.activeGraph.freezeOffset = { x: 0, y: 0 };
         this.activeGraph.transforms = [];
         this.syncControls();
-        this.showToast('↺ 곡선 평행이동 및 다단 변환이 원위치로 리셋되었습니다.');
+        this.showToast('↺ 곡선 평행이동 및 변환이 초기화되었습니다.');
         this.render();
       };
     }
@@ -8329,12 +8329,12 @@ class GraphApp {
         wrapScopeRange.classList.toggle('active', isRangeActive && !isRangeInvalid);
         wrapScopeRange.classList.toggle('is-invalid', isRangeInvalid);
         wrapScopeRange.title = isRangeDisabled
-          ? '캔버스가 2장 이상일 때 범위를 지정할 수 있습니다'
+          ? '2장 이상일 때 범위 지정 가능'
           : (rangeRes.hasInput
             ? (isRangeInvalid
-              ? `유효한 번호(1~${totalCnt})를 입력해 주세요`
+              ? `유효한 번호 입력 (1~${totalCnt})`
               : `선택됨: ${rangeRes.pages.length}장 (${this.exportRangeSpec.trim()})`)
-            : `특정 캔버스 번호 지정 (예: 1-${Math.min(5, totalCnt)})`);
+            : `캔버스 범위 지정 (예: 1-${Math.min(5, totalCnt)})`);
       }
       if (inpScopeRange) {
         inpScopeRange.disabled = isRangeDisabled;

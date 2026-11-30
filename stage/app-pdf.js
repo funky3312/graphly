@@ -3571,7 +3571,7 @@
         inputEl.title = rawVal.trim()
           ? (isOverQuota
             ? `최대 ${maxSlides}장 제한 초과 (현재 선택: ${pages.length}장)`
-            : `선택 입력: ${rawVal.trim()} (${pages.length}페이지 인식됨)`)
+            : `선택됨: ${pages.length}장 (${rawVal.trim()})`)
           : '페이지 범위 입력 (예: 1-5, 8)';
       }
 

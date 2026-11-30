@@ -1813,8 +1813,8 @@
       }
       if (btnSort) {
         btnSort.title = isName
-          ? '현재: 이름순 정렬 (클릭 시 최신순으로 전환)'
-          : '현재: 최신순 정렬 (클릭 시 이름순으로 전환)';
+          ? '이름순 정렬 (클릭 시 최신순)'
+          : '최신순 정렬 (클릭 시 이름순)';
       }
     }
 
@@ -4804,7 +4804,7 @@
         btnInlineLogout.type = 'button';
         btnInlineLogout.className = 'settings-inline-logout-btn';
         btnInlineLogout.textContent = '로그아웃';
-        btnInlineLogout.title = '현재 계정에서 로그아웃';
+        btnInlineLogout.title = '로그아웃';
         btnInlineLogout.onclick = (e) => {
           e.stopPropagation();
           this.requestManualCloudLogout();
@@ -30357,7 +30357,7 @@
         btnWatchVideo.style.display = hasAnyPkgAudio ? 'inline-flex' : 'none';
         btnWatchVideo.disabled = !hasSlideAudio;
         btnWatchVideo.setAttribute('aria-disabled', hasSlideAudio ? 'false' : 'true');
-        btnWatchVideo.title = hasSlideAudio ? '해설 영상 보기' : '이 페이지에는 해설 영상이 없습니다';
+        btnWatchVideo.title = hasSlideAudio ? '해설 영상 보기' : '해설 영상 없음';
       }
       const btnShareLink = document.getElementById('btnViewerShareLink');
       if (btnShareLink) {

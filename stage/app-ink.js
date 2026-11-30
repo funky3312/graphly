@@ -16045,7 +16045,7 @@
         btn.type = 'button';
         btn.className = 'ink-clip-slot-tab' + (!query && activeSlot === idx ? ' active' : '');
         btn.textContent = slotLabel;
-        btn.title = `${slotLabel} (더블클릭하여 탭 이름 변경)`;
+        btn.title = `${slotLabel} (더블클릭: 이름 변경)`;
 
         let holdTimer = null;
         btn.addEventListener('pointerdown', () => {
@@ -16145,8 +16145,8 @@
         emptyEl.innerHTML = query
           ? '일치하는 클립이 없습니다.'
           : (this.isScreenAnnotateMode
-            ? '비어 있는 슬롯입니다.<br>본 칠판에서 올가미(<strong>L</strong>) 선택 후<br><strong>[클립]</strong> 버튼으로 등록해 보세요!'
-            : '비어 있는 슬롯입니다.<br>올가미(<strong>L</strong>)로 필기·도형 선택 후<br><strong>[클립]</strong> 버튼으로 등록해 보세요!');
+            ? '저장된 클립이 없습니다.<br>본 칠판에서 올가미(<strong>L</strong>)로 선택 후<br><strong>[클립]</strong>으로 등록하세요.'
+            : '저장된 클립이 없습니다.<br>올가미(<strong>L</strong>)로 선택 후<br><strong>[클립]</strong>으로 등록하세요.');
         grid.appendChild(emptyEl);
         return;
       }
@@ -16167,7 +16167,7 @@
         card.setAttribute('role', 'button');
         card.tabIndex = -1;
         card.title = isLocked
-          ? `🔒 상위 플랜 잠금 보관 클립 (${item.name})`
+          ? `🔒 잠긴 클립 (${item.name})`
           : item.name;
 
         if (isLocked) {
@@ -16181,7 +16181,7 @@
         delBtn.type = 'button';
         delBtn.className = 'ink-clip-del-btn';
         delBtn.textContent = '×';
-        delBtn.title = '클립 삭제 (Ctrl+Z 복구 가능)';
+        delBtn.title = '클립 삭제 (Ctrl+Z 취소)';
         let delArmedPtrId = null;
         let delDownX = 0;
         let delDownY = 0;
