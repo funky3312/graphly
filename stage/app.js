@@ -1974,8 +1974,8 @@
       return 36000;
     }
 
-    // 🎙️✨ [표준 강의 레코딩 무변조 다기종 자동 평준화 음성 파이프라인 (PC · 갤럭시탭 · 아이패드 공통)]
-    // - Chromium(PC·안드로이드): echoCancellation:false(OS AI 변조 차단) + autoGainControl:true(WebRTC AGC2 레벨 평준화) + noiseSuppression:스위치 연동(기본 OFF)
+    // 🎙️✨ [표준 강의 레코딩 무변조 고정 게인 음성 파이프라인 (PC · 갤럭시탭 · 아이패드 공통)]
+    // - Chromium(PC·안드로이드): echoCancellation:false(OS AI 변조 차단) + autoGainControl:false(후반부 볼륨 증가 차단) + noiseSuppression:스위치 연동(기본 OFF)
     // - Safari/WebKit(아이패드·맥): 기본 OFF 시 무변조 수음(+선형 게인 보정), ON 시에만 Apple VPIO 하드웨어 소음 억제 활성화
     // - 자체 DSP: 80Hz 저음 진동 컷 ➔ 기기 영점 정합 사용자 볼륨 게인 ➔ -1.0dB 투명 피크 리미터
     async _requestMicRawStream(wantNs, preferredDeviceId = '') {
@@ -1987,7 +1987,7 @@
         const audio = hasIndependentNs
           ? {
             echoCancellation: { ideal: false },
-            autoGainControl: { ideal: true },
+            autoGainControl: { ideal: false },
             noiseSuppression: { ideal: Boolean(wantNs) },
             channelCount: { ideal: 1 }
           }
@@ -2024,7 +2024,7 @@
           const fallbackAudio = hasIndependentNs
             ? {
               echoCancellation: false,
-              autoGainControl: true,
+              autoGainControl: false,
               noiseSuppression: Boolean(wantNs)
             }
             : {
@@ -2208,9 +2208,13 @@
       const num = Number(this.audioRecordVolume);
       const volPct = Math.max(10, Math.min(150, Number.isFinite(num) ? num : 100));
       const ratio = volPct / 100;
-      // 네이티브 AGC 활성 트랙(PC·안드로이드 Chromium 및 WebKit VPIO ON)은 1.00(브라우저 신호 1:1 그대로 통과)을 기준점으로 삼고,
-      // VPIO 우회로 하드웨어 AGC가 꺼진 무보정 생신호 트랙(아이패드·맥 Safari 기본 모드 등)은 2.20 선형 게인으로 음량을 균일하게 보정
-      const unityBaseGain = (this._activeTrackHasNativeAgc === false) ? 2.20 : 1.00;
+      const supported = (typeof navigator !== 'undefined' && navigator.mediaDevices && typeof navigator.mediaDevices.getSupportedConstraints === 'function')
+        ? (navigator.mediaDevices.getSupportedConstraints() || {})
+        : {};
+      // 무보정 생신호 트랙: PC·안드로이드 Chromium(autoGainControl:false)은 2.70(+9.5dB), 아이패드·맥 Safari 기본 모드는 2.20 선형 게인 적용
+      // 네이티브 AGC 활성 트랙(WebKit VPIO ON 또는 최후 폴백)은 1.00(1:1 그대로 통과) 유지
+      const rawBaseGain = supported.noiseSuppression ? 2.70 : 2.20;
+      const unityBaseGain = (this._activeTrackHasNativeAgc === false) ? rawBaseGain : 1.00;
       return {
         preGain: unityBaseGain * Math.pow(ratio, 1.66),
         makeupGain: 1.0
