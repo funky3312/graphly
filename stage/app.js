@@ -2211,9 +2211,9 @@
       const supported = (typeof navigator !== 'undefined' && navigator.mediaDevices && typeof navigator.mediaDevices.getSupportedConstraints === 'function')
         ? (navigator.mediaDevices.getSupportedConstraints() || {})
         : {};
-      // 무보정 생신호 트랙: PC·안드로이드 Chromium(autoGainControl:false)은 2.70(+9.5dB), 아이패드·맥 Safari 기본 모드는 2.20 선형 게인 적용
+      // 무보정 생신호 트랙: PC·안드로이드 Chromium(autoGainControl:false)은 3.30(+11.2dB), 아이패드·맥 Safari 기본 모드는 2.20 선형 게인 적용
       // 네이티브 AGC 활성 트랙(WebKit VPIO ON 또는 최후 폴백)은 1.00(1:1 그대로 통과) 유지
-      const rawBaseGain = supported.noiseSuppression ? 2.70 : 2.20;
+      const rawBaseGain = supported.noiseSuppression ? 3.30 : 2.20;
       const unityBaseGain = (this._activeTrackHasNativeAgc === false) ? rawBaseGain : 1.00;
       return {
         preGain: unityBaseGain * Math.pow(ratio, 1.66),
