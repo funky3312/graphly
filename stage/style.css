@@ -32826,7 +32826,8 @@ body:not(.theme-light) #panelSettings .settings-top-dl-sub strong {
   margin-bottom: 4px !important;
 }
 
-#panelSettings .setting-inline-dock-row #inkDockPositionGroup {
+#panelSettings .setting-inline-dock-row #inkDockPositionGroup,
+#panelSettings .setting-inline-dock-row #inkSmoothLevelGroup {
   display: inline-grid !important;
   grid-template-columns: repeat(3, minmax(40px, auto)) !important;
   gap: 3px !important;
@@ -32839,6 +32840,7 @@ body:not(.theme-light) #panelSettings .settings-top-dl-sub strong {
 }
 
 #panelSettings .setting-inline-dock-row #inkDockPositionGroup .vf-chip,
+#panelSettings .setting-inline-dock-row #inkSmoothLevelGroup .vf-chip,
 #panelSettings .setting-inline-dock-row #hideUiKeepGroup .vf-chip {
   min-height: 21px !important;
   height: 21px !important;

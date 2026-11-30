@@ -38,7 +38,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=STIX+Two+Text:ital,wght@0,400..700;1,400..700&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261201_stage_inktune1">
+  <link rel="stylesheet" href="style.css?v=20261201_stage_inksmooth1">
   <script>
     (function () {
       try {
@@ -533,6 +533,18 @@
                     <button type="button" class="vf-chip ink-dock-pos-chip" data-dock-pos="left">왼쪽</button>
                     <button type="button" class="vf-chip ink-dock-pos-chip active" data-dock-pos="bottom">아래</button>
                     <button type="button" class="vf-chip ink-dock-pos-chip" data-dock-pos="right">오른쪽</button>
+                  </div>
+                </div>
+
+                <!-- 섹션 0-0b: 필기 보정 강도 (기기별 독립 로컬 설정: 약함 / 표준 / 강함) -->
+                <div class="setting-toggle-item setting-inline-dock-row" id="rowInkSmoothLevelGroup">
+                  <div class="setting-text-wrap">
+                    <span class="setting-name">필기 보정</span>
+                  </div>
+                  <div class="vf-aspect-chips ink-smooth-level-chips" id="inkSmoothLevelGroup" role="group" aria-label="필기 보정 강도">
+                    <button type="button" class="vf-chip ink-smooth-level-chip" data-smooth-level="low" aria-pressed="false" title="보정 최소화 · 빠른 필기 직결">약함</button>
+                    <button type="button" class="vf-chip ink-smooth-level-chip active" data-smooth-level="standard" aria-pressed="true" title="기본 표준 보정">표준</button>
+                    <button type="button" class="vf-chip ink-smooth-level-chip" data-smooth-level="high" aria-pressed="false" title="손떨림 · 미끄러짐 강한 보정">강함</button>
                   </div>
                 </div>
 
@@ -4506,15 +4518,15 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js" defer></script>
-  <script src="engine.js?v=20261201_stage_inktune1"></script>
-  <script src="app-core.js?v=20261201_stage_inktune1"></script>
-  <script src="app-ink.js?v=20261201_stage_inktune1"></script>
-  <script src="app-pdf.js?v=20261201_stage_inktune1"></script>
-  <script src="app-cards.js?v=20261201_stage_inktune1"></script>
-  <script src="app-cloud.js?v=20261201_stage_inktune1"></script>
-  <script src="app-canvas.js?v=20261201_stage_inktune1"></script>
-  <script src="app-toolkit.js?v=20261201_stage_inktune1"></script>
-  <script src="app.js?v=20261201_stage_inktune1"></script>
+  <script src="engine.js?v=20261201_stage_inksmooth1"></script>
+  <script src="app-core.js?v=20261201_stage_inksmooth1"></script>
+  <script src="app-ink.js?v=20261201_stage_inksmooth1"></script>
+  <script src="app-pdf.js?v=20261201_stage_inksmooth1"></script>
+  <script src="app-cards.js?v=20261201_stage_inksmooth1"></script>
+  <script src="app-cloud.js?v=20261201_stage_inksmooth1"></script>
+  <script src="app-canvas.js?v=20261201_stage_inksmooth1"></script>
+  <script src="app-toolkit.js?v=20261201_stage_inksmooth1"></script>
+  <script src="app.js?v=20261201_stage_inksmooth1"></script>
 
   <!-- [📐 수학 시각화 도구 선택 모달 (하위 호환 숨김 유지용 DOM — 좌측 서랍 #panelToolkit으로 일원화됨)] -->
   <div id="modalMathToolkitLauncher" class="n-axis-studio-backdrop math-toolkit-backdrop" style="display: none;">
@@ -4758,7 +4770,7 @@
       </div>
     </div>
   </div>
-  <script src="app-intro.js?v=20261201_stage_inktune1"></script>
+  <script src="app-intro.js?v=20261201_stage_inksmooth1"></script>
 
   <script>
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {

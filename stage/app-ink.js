@@ -387,10 +387,6 @@
       // 이동 손바닥·십자 커서와 동일하게 가상 펜(펜·형광펜·지우개·레이저)이 깜빡이며 사라지지 않고 마지막 칠판 위치에 그대로 유지되도록 고정!
       this._windowPointerLeaveBound = true;
 
-      if (this.isPcInkTuneModeActive()) {
-        this.initPcInkTunerUI();
-      }
-
       // 🌟 [대표님 킬러 UX]: 메뉴/툴바/슬라이드바/카드 위로 마우스가 올라갔을 때 가상 펜 즉시 숨김 -> 해당 요소 고유 커서(손가락/손바닥) 노출!
       const menuContainerSelectors = [
         'header',
@@ -430,8 +426,7 @@
         '#modalMathToolkitLauncher',
         '#wrapStealthRecordDot',
         '#panelAudioRecordActions',
-        '#panelStealthRecordActions',
-        '#pcInkTunePanel'
+        '#panelStealthRecordActions'
       ];
       menuContainerSelectors.forEach(sel => {
         const el = document.querySelector(sel);
@@ -552,7 +547,6 @@
         el.closest('.pw-region-popover') ||
         el.closest('.audio-rec-side-menu') ||
         el.closest('#wrapStealthRecordDot') ||
-        el.closest('#pcInkTunePanel') ||
         el.closest('.btn-exit-fullscreen') ||
         el.closest('.drop-line-label-input') ||
         el.closest('.canvas-text-input') ||
@@ -610,161 +604,83 @@
       return Boolean(this._isIOSOrIPadDevice);
     }
 
-    isPcInkTuneModeActive() {
-      if (this.isIOSOrIPad()) return false;
-      if (typeof window === 'undefined' || !window.location) return false;
-      const qs = String(window.location.search || '');
-      if (/[?&]sa_isolated=1(?:&|$)/.test(qs)) return false;
-      return /[?&]inktune(?:=1|=true|&|$)/i.test(qs);
-    }
-
-    getDefaultPcInkTuneConfig() {
-      return {
-        pcStreamlinePen: 0.00,
-        pcStreamlineMouse: 0.00,
-        pcStreamlineDecay: 16.0,
-        pcFairStepPen: 1.95,
-        pcFairStepMouse: 2.10,
-        pcFairCardStepPen: 1.65,
-        pcFairCardStepMouse: 1.80,
-        pcGaussianBlend: 0.00,
-        pcCornerPinDev: 0.34,
-        pcCornerExemptCos: 0.68,
-        pcMaxSpanDist: 11.5,
-        coalescedMergeMaxSpan: 1.4,
-        ballpenEntryRatio: 0.64,
-        ballpenExitRatio: 0.54
-      };
-    }
-
-    getPcInkTunePresets() {
-      const pure = this.getDefaultPcInkTuneConfig();
-      return {
-        pure_v293: {
-          label: '현재 순정(v295)',
-          desc: '현재 본서버 기본값 (스트림라인 0% · 보폭 1.95px)',
-          values: { ...pure }
-        },
-        fair_only: {
-          label: '추천1: 무지연 다림질',
-          desc: '스트림라인 0%(유영지연 제로) + 다림질 보폭·평활도만 상향',
-          values: {
-            ...pure,
-            pcStreamlinePen: 0.00,
-            pcStreamlineMouse: 0.00,
-            pcFairStepPen: 2.45,
-            pcFairStepMouse: 2.80,
-            pcFairCardStepPen: 1.95,
-            pcFairCardStepMouse: 2.25,
-            pcGaussianBlend: 0.28,
-            pcCornerPinDev: 0.56,
-            pcCornerExemptCos: 0.54,
-            pcMaxSpanDist: 15.0,
-            coalescedMergeMaxSpan: 1.9
-          }
-        },
-        goodnotes_balance: {
-          label: '추천2: 굿노트 밸런스 ⭐',
-          desc: '쫀쫀한 약한 스트림라인(펜 12%) + 중강도 다림질 황금 조화',
-          values: {
-            ...pure,
-            pcStreamlinePen: 0.12,
-            pcStreamlineMouse: 0.18,
-            pcStreamlineDecay: 16.0,
-            pcFairStepPen: 2.35,
-            pcFairStepMouse: 2.70,
-            pcFairCardStepPen: 1.90,
-            pcFairCardStepMouse: 2.20,
-            pcGaussianBlend: 0.25,
-            pcCornerPinDev: 0.55,
-            pcCornerExemptCos: 0.54,
-            pcMaxSpanDist: 15.0,
-            coalescedMergeMaxSpan: 1.8
-          }
-        },
-        strong_smooth: {
-          label: '추천3: 강한 보정',
-          desc: '미끄러운 액정·전자칠판·마우스 판서용 강력한 흔들림 억제',
-          values: {
-            ...pure,
-            pcStreamlinePen: 0.20,
-            pcStreamlineMouse: 0.26,
-            pcStreamlineDecay: 20.0,
-            pcFairStepPen: 2.65,
-            pcFairStepMouse: 3.10,
-            pcFairCardStepPen: 2.10,
-            pcFairCardStepMouse: 2.45,
-            pcGaussianBlend: 0.40,
-            pcCornerPinDev: 0.68,
-            pcCornerExemptCos: 0.48,
-            pcMaxSpanDist: 17.5,
-            coalescedMergeMaxSpan: 2.2
-          }
-        },
-        raw_off: {
-          label: '날것(보정 OFF)',
-          desc: '타블렛 원시 입력 흔들림이 원래 어느 정도인지 비교 확인',
-          values: {
-            ...pure,
-            pcStreamlinePen: 0.00,
-            pcStreamlineMouse: 0.00,
-            pcFairStepPen: 1.10,
-            pcFairStepMouse: 1.10,
-            pcFairCardStepPen: 1.10,
-            pcFairCardStepMouse: 1.10,
-            pcGaussianBlend: 0.00,
-            pcCornerPinDev: 0.20,
-            pcCornerExemptCos: 0.80,
-            pcMaxSpanDist: 8.0,
-            coalescedMergeMaxSpan: 0.5
-          }
-        }
-      };
-    }
-
-    _loadActivePcInkTuneState() {
-      const base = this.getDefaultPcInkTuneConfig();
-      if (!this.isPcInkTuneModeActive()) return base;
+    /**
+     * ✍️ [기기별 독립 3단계 필기 보정 (약함: low / 표준: standard / 강함: high)]
+     * - 클라우드 계정과 분리하여 각 기기(집 타블렛 · 학원 전자칠판 · 아이패드)의 localStorage에 독립 유지됩니다.
+     * - 초기 호출 순서와 무관하게 getInkSmoothingLevel() 내부에서 즉시 지연 로드(Lazy Init)합니다.
+     */
+    getInkSmoothingLevel() {
+      if (this._inkSmoothingLevel === 'low' || this._inkSmoothingLevel === 'standard' || this._inkSmoothingLevel === 'high') {
+        return this._inkSmoothingLevel;
+      }
+      let loaded = 'standard';
       try {
-        const raw = localStorage.getItem('graphly_pc_inktune_v1');
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (parsed && typeof parsed === 'object') {
-            for (const k of Object.keys(base)) {
-              const v = Number(parsed[k]);
-              if (Number.isFinite(v)) base[k] = v;
-            }
-          }
+        const raw = localStorage.getItem('graphly_ink_smooth_level_v1');
+        if (raw === 'low' || raw === 'standard' || raw === 'high') {
+          loaded = raw;
         }
       } catch (_) { }
-      return base;
+      this._inkSmoothingLevel = loaded;
+      return loaded;
     }
 
-    applyPcInkTuneValues(patch = {}, persist = true) {
-      if (!this._pcInkTuneState) {
-        this._pcInkTuneState = this._loadActivePcInkTuneState();
-      }
-      const prevEntry = this._pcInkTuneState.ballpenEntryRatio;
-      const prevExit = this._pcInkTuneState.ballpenExitRatio;
-      const defs = this.getDefaultPcInkTuneConfig();
-      for (const k of Object.keys(patch)) {
-        if (Object.prototype.hasOwnProperty.call(defs, k)) {
-          const v = Number(patch[k]);
-          if (Number.isFinite(v)) this._pcInkTuneState[k] = v;
-        }
-      }
-      if (persist && this.isPcInkTuneModeActive()) {
+    setInkSmoothingLevel(level = 'standard', showMsg = true, persist = true) {
+      const validLevel = (level === 'low' || level === 'standard' || level === 'high') ? level : 'standard';
+      this._inkSmoothingLevel = validLevel;
+      if (persist) {
         try {
-          localStorage.setItem('graphly_pc_inktune_v1', JSON.stringify(this._pcInkTuneState));
+          localStorage.setItem('graphly_ink_smooth_level_v1', validLevel);
         } catch (_) { }
       }
       this._inkProfileCache = null;
-      const prof = this.getDeviceInkProfile();
-      if (this._pcInkTuneState.ballpenEntryRatio !== prevEntry || this._pcInkTuneState.ballpenExitRatio !== prevExit) {
-        this._inkBakeDirty = true;
-        if (typeof this.requestRender === 'function') this.requestRender();
+      this.getDeviceInkProfile();
+
+      if (typeof document !== 'undefined') {
+        document.querySelectorAll('.ink-smooth-level-chip').forEach(btn => {
+          const isMatch = (btn.dataset.smoothLevel === validLevel);
+          btn.classList.toggle('active', isMatch);
+          btn.setAttribute('aria-pressed', isMatch ? 'true' : 'false');
+        });
       }
-      return prof;
+
+      if (showMsg && typeof this.showToast === 'function') {
+        const labels = {
+          low: '✍️ 필기 보정: 약함',
+          standard: '✍️ 필기 보정: 표준',
+          high: '✍️ 필기 보정: 강함'
+        };
+        this.showToast(labels[validLevel] || '✍️ 필기 보정 변경');
+      }
+      return validLevel;
+    }
+
+    initInkSmoothingLevelSetting() {
+      try {
+        localStorage.removeItem('graphly_pc_inktune_v1');
+      } catch (_) { }
+      const savedLevel = this.getInkSmoothingLevel();
+      this.setInkSmoothingLevel(savedLevel, false, false);
+
+      if (typeof document !== 'undefined') {
+        document.querySelectorAll('.ink-smooth-level-chip').forEach(btn => {
+          btn.onclick = (e) => {
+            e.stopPropagation();
+            const targetLevel = btn.dataset.smoothLevel;
+            if (targetLevel) {
+              this.setInkSmoothingLevel(targetLevel, true, true);
+            }
+          };
+        });
+      }
+
+      if (!this._inkSmoothStorageBound && typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+        this._inkSmoothStorageBound = true;
+        window.addEventListener('storage', (ev) => {
+          if (ev && ev.key === 'graphly_ink_smooth_level_v1') {
+            this.setInkSmoothingLevel(ev.newValue || 'standard', false, false);
+          }
+        });
+      }
     }
 
     /**
@@ -773,9 +689,13 @@
      */
     getDeviceInkProfile() {
       if (this._inkProfileCache) return this._inkProfileCache;
+      const smoothLevel = this.getInkSmoothingLevel();
       if (this.isIOSOrIPad()) {
+        const ipadStreamline = (smoothLevel === 'low') ? 0.00 : ((smoothLevel === 'high') ? 0.12 : 0.06);
+        const ipadDecay = (smoothLevel === 'high') ? 12.0 : 9.0; // 항상 양수(>0)로 고정하여 stepD=0 시 0/0 NaN 원천 차단
         this._inkProfileCache = {
           deviceType: 'ipad',
+          smoothLevel,
           useCoalescedEvents: (() => {
             try { return localStorage.getItem('graphly_ipad_coalesced') === '1'; } catch (_) { return false; }
           })(),
@@ -792,23 +712,67 @@
           touchDownHookMaxLen: 0,        // 5.2px 입필 출력 대기 봉인 영구 해제 (칼같은 첫 반응성 유지)
           forwardGuardMaxDist: 1.65,     // 1.65px 이내 제자리·모서리 역주행 센서 튐(점 뭉침) 차단
           forwardGuardMinCos: -0.38,
-          streamlineWeight: 0.06,        // 굿노트식 6% 초미세 잔떨림 정돈 (작은 수식 결 정돈)
-          streamlineDecayDist: 9.0       // 9px 이상 빠른 획에서는 보정치 즉시 0.00% 자동 해제 (무지연 추종)
+          streamlineWeight: ipadStreamline,
+          streamlineDecayDist: ipadDecay
         };
         return this._inkProfileCache;
       }
-      const tune = this.isPcInkTuneModeActive()
-        ? (this._pcInkTuneState || (this._pcInkTuneState = this._loadActivePcInkTuneState()))
-        : this.getDefaultPcInkTuneConfig();
+
+      const pcLevelMap = {
+        low: {
+          coalescedMergeMaxSpan: 1.4,
+          pcFairStepPen: 1.95,
+          pcFairStepMouse: 2.10,
+          pcFairCardStepPen: 1.65,
+          pcFairCardStepMouse: 1.80,
+          pcStreamlinePen: 0.00,
+          pcStreamlineMouse: 0.00,
+          pcStreamlineDecay: 16.0,
+          pcGaussianBlend: 0.00,
+          pcCornerPinDev: 0.34,
+          pcCornerExemptCos: 0.68,
+          pcMaxSpanDist: 11.5
+        },
+        standard: {
+          coalescedMergeMaxSpan: 1.75,
+          pcFairStepPen: 2.30,
+          pcFairStepMouse: 2.65,
+          pcFairCardStepPen: 1.88,
+          pcFairCardStepMouse: 2.18,
+          pcStreamlinePen: 0.05,
+          pcStreamlineMouse: 0.12,
+          pcStreamlineDecay: 15.0,
+          pcGaussianBlend: 0.24,
+          pcCornerPinDev: 0.52,
+          pcCornerExemptCos: 0.56,
+          pcMaxSpanDist: 14.5
+        },
+        high: {
+          coalescedMergeMaxSpan: 2.0,
+          pcFairStepPen: 2.55,
+          pcFairStepMouse: 2.95,
+          pcFairCardStepPen: 2.05,
+          pcFairCardStepMouse: 2.38,
+          pcStreamlinePen: 0.14,
+          pcStreamlineMouse: 0.22,
+          pcStreamlineDecay: 18.0,
+          pcGaussianBlend: 0.34,
+          pcCornerPinDev: 0.62,
+          pcCornerExemptCos: 0.50,
+          pcMaxSpanDist: 16.5
+        }
+      };
+      const tune = pcLevelMap[smoothLevel] || pcLevelMap.standard;
       this._inkProfileCache = {
         deviceType: 'pc',
+        smoothLevel,
         useCoalescedEvents: true,        // PC 액정타블렛 240Hz 서브 샘플 수집 (빠른 원·작은 곡선 제어점 보존)
         coalescedMergeMaxSpan: tune.coalescedMergeMaxSpan, // 펜이 거의 멈춘 초저속 제자리 코일 진동일 때만 프레임 내 가중 평균 병합
         uniformBallpen: false,           // 선명한 입필(64%) ➔ 2.1px 만에 본선 100% ➔ 힘 있는 종필(54%) 무구슬 마감
-        ballpenEntryRatio: tune.ballpenEntryRatio, // 짧은 단획·첨자 앞머리가 가늘게 깎이지 않고 첫 점부터 또렷하게 착지
+        ballpenEntryRatio: 0.64,         // 짧은 단획·첨자 앞머리가 가늘게 깎이지 않고 첫 점부터 또렷하게 착지
         ballpenMinRampPx: 2.1,           // 2.1px(약 1보폭) 만에 본선 100% 단일 stroke 패스트패스 진입
         ballpenRampFactor: 0.56,         // 전 굵기(1~18px)에서 시작 round cap 역돌출(구슬 뭉침) 0.00px 보장
-        ballpenExitRatio: tune.ballpenExitRatio,   // 끝단이 이쑤시개처럼 얇아져 짧아 보이지 않도록 54% 두께로 단단히 마감
+        ballpenExitRatio: 0.54,          // 끝단이 이쑤시개처럼 얇아져 짧아 보이지 않도록 54% 두께로 단단히 마감
         minRawDistPen: 0.45,             // 원시 중복 샘플 컷오프 (px) — 세밀한 모서리 감지를 위해 240Hz 원시 궤적 보존
         minRawDistMouse: 0.85,           // 마우스/전자칠판 원시 최소 점 간격 (px)
         minCardDistPen: 0.40,            // 카드 내부 PC 액정타블렛 원시 최소 점 간격 (px)
@@ -890,9 +854,6 @@
       const prof = this.getDeviceInkProfile();
       const rawPtrType = pointerTypeHint || this._activeDrawingPointerType || (this._lastPointerEvent && this._lastPointerEvent.pointerType) || 'pen';
       const effPtrType = (rawPtrType === 'pen') ? 'pen' : 'mouse';
-      if (this.isPcInkTuneModeActive() && typeof this._notifyPcInkTunerPointerType === 'function') {
-        this._notifyPcInkTunerPointerType(effPtrType, rawPtrType);
-      }
 
       const slWeight = Math.max(0, Math.min(0.60, Number(effPtrType === 'pen' ? prof.pcStreamlinePen : prof.pcStreamlineMouse) || 0));
       const slDecay = Math.max(0, Number(prof.pcStreamlineDecay) || 16.0);
@@ -1148,6 +1109,41 @@
         return rawPos;
       };
 
+      const resolveHoldOrFinishPos = (rawX, rawY) => {
+        if (!(slWeight > 0.001 && hasEma)) {
+          return { x: rawX, y: rawY };
+        }
+        const dxEnd = rawX - emaX;
+        const dyEnd = rawY - emaY;
+        const distEnd = Math.hypot(dxEnd, dyEnd);
+        let isLiftOffKick = false;
+        if (distEnd > 1e-4 && distEnd < 4.5) {
+          const backRef = findBackAnchor(rawHist.length - 1, 1.20) || (buf.length >= 2 ? buf[buf.length - 2] : null);
+          if (backRef) {
+            const vxPrev = emaX - backRef.x;
+            const vyPrev = emaY - backRef.y;
+            const lenPrev = Math.hypot(vxPrev, vyPrev);
+            if (lenPrev > 0.35) {
+              const cosEnd = (vxPrev * dxEnd + vyPrev * dyEnd) / (lenPrev * distEnd);
+              if (cosEnd < 0.55) {
+                isLiftOffKick = true;
+              }
+            }
+          }
+        }
+        if (isLiftOffKick) {
+          return { x: emaX, y: emaY };
+        }
+        if (distEnd > 1e-4) {
+          const catchup = Math.max(0.75, Math.min(1.0, 1 - slWeight * 0.35));
+          return {
+            x: emaX + dxEnd * catchup,
+            y: emaY + dyEnd * catchup
+          };
+        }
+        return { x: rawX, y: rawY };
+      };
+
       return {
         start(x, y, p, t) {
           buf.length = 0;
@@ -1316,7 +1312,9 @@
             const pt = buf[i];
             out.push({ x: pt.x, y: pt.y, p: pt.p, t: pt.t });
           }
-          const cand = resolveEmaCandidate(rawPos);
+          const cand = (rawPos && Number.isFinite(rawPos.x) && Number.isFinite(rawPos.y))
+            ? resolveHoldOrFinishPos(rawPos.x, rawPos.y)
+            : lastRaw;
           if (cand) {
             const ref = out.length > 0 ? out[out.length - 1] : buf[buf.length - 1];
             if (ref && Math.hypot(cand.x - ref.x, cand.y - ref.y) >= 0.40) {
@@ -1331,36 +1329,9 @@
           const prelimLast = buf[buf.length - 1];
           const rawFx = (Number.isFinite(endX)) ? endX : (lastRaw ? lastRaw.x : prelimLast.x);
           const rawFy = (Number.isFinite(endY)) ? endY : (lastRaw ? lastRaw.y : prelimLast.y);
-          let fx = rawFx;
-          let fy = rawFy;
-          if (slWeight > 0.001 && hasEma) {
-            const dxEnd = rawFx - emaX;
-            const dyEnd = rawFy - emaY;
-            const distEnd = Math.hypot(dxEnd, dyEnd);
-            let isLiftOffKick = false;
-            if (distEnd > 1e-4 && distEnd < 4.5) {
-              const backRef = findBackAnchor(rawHist.length - 1, 1.20) || (buf.length >= 2 ? buf[buf.length - 2] : null);
-              if (backRef) {
-                const vxPrev = emaX - backRef.x;
-                const vyPrev = emaY - backRef.y;
-                const lenPrev = Math.hypot(vxPrev, vyPrev);
-                if (lenPrev > 0.35) {
-                  const cosEnd = (vxPrev * dxEnd + vyPrev * dyEnd) / (lenPrev * distEnd);
-                  if (cosEnd < 0.55) {
-                    isLiftOffKick = true;
-                  }
-                }
-              }
-            }
-            if (isLiftOffKick) {
-              fx = emaX;
-              fy = emaY;
-            } else if (distEnd > 1e-4) {
-              const catchup = Math.max(0.75, Math.min(1.0, 1 - slWeight * 0.35));
-              fx = emaX + dxEnd * catchup;
-              fy = emaY + dyEnd * catchup;
-            }
-          }
+          const endResolved = resolveHoldOrFinishPos(rawFx, rawFy);
+          const fx = endResolved.x;
+          const fy = endResolved.y;
           const fp = (typeof endP === 'number' && !Number.isNaN(endP)) ? endP : (lastRaw ? lastRaw.p : prelimLast.p);
           const ft = (endT !== undefined) ? endT : (lastRaw ? lastRaw.t : prelimLast.t);
 
@@ -9340,6 +9311,9 @@
         };
       });
 
+      // [⚙️ 설정] 패널 내 기기별 필기 보정(약함/표준/강함) 버튼 및 로컬 동기화 바인딩
+      this.initInkSmoothingLevelSetting();
+
       if (!dock || !handle) return;
 
       let isDraggingDock = false;
@@ -17064,625 +17038,6 @@
       this._invalidateInkOverview();
       this._inkBakeDirty = true;
       this.render();
-    }
-
-    _notifyPcInkTunerPointerType(effPtrType, rawPtrType) {
-      if (typeof document === 'undefined') return;
-      const badge = document.getElementById('pcInkTuneInputBadge');
-      if (!badge) return;
-      const raw = String(rawPtrType || effPtrType || 'pen').toLowerCase();
-      if (effPtrType === 'pen') {
-        badge.textContent = '🖊️ PEN (타블렛 펜 수치 적용 중)';
-        badge.dataset.mode = 'pen';
-      } else if (raw === 'touch') {
-        badge.textContent = '👆 TOUCH (마우스·터치 수치 적용 중)';
-        badge.dataset.mode = 'touch';
-      } else {
-        badge.textContent = '🖱️ MOUSE (마우스 수치 적용 중)';
-        badge.dataset.mode = 'mouse';
-      }
-    }
-
-    initPcInkTunerUI() {
-      if (!this.isPcInkTuneModeActive()) return;
-      if (typeof document === 'undefined' || !document.body) return;
-      if (document.getElementById('pcInkTunePanel')) return;
-
-      if (!document.getElementById('pcInkTuneStyle')) {
-        const st = document.createElement('style');
-        st.id = 'pcInkTuneStyle';
-        st.textContent = `
-          #pcInkTunePanel {
-            position: fixed;
-            top: 64px;
-            right: 18px;
-            width: 342px;
-            z-index: 99990;
-            background: rgba(15, 23, 42, 0.94);
-            backdrop-filter: blur(14px);
-            -webkit-backdrop-filter: blur(14px);
-            color: #f8fafc;
-            border: 1px solid rgba(148, 163, 184, 0.28);
-            border-radius: 14px;
-            box-shadow: 0 18px 42px rgba(2, 6, 23, 0.45);
-            font-family: -apple-system, BlinkMacSystemFont, "Pretendard", "Segoe UI", sans-serif;
-            font-size: 12px;
-            user-select: none;
-            cursor: default;
-            overflow: hidden;
-          }
-          #pcInkTunePanel.is-collapsed {
-            width: auto;
-            min-width: 212px;
-          }
-          #pcInkTunePanel.is-collapsed .pctune-main {
-            display: none;
-          }
-          .pctune-header {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 8px;
-            padding: 9px 12px;
-            background: rgba(30, 41, 59, 0.88);
-            border-bottom: 1px solid rgba(148, 163, 184, 0.18);
-            cursor: move;
-          }
-          #pcInkTunePanel.is-collapsed .pctune-header {
-            border-bottom: none;
-          }
-          .pctune-title {
-            font-weight: 700;
-            font-size: 12.5px;
-            letter-spacing: -0.01em;
-            color: #f1f5f9;
-            display: flex;
-            align-items: center;
-            gap: 6px;
-          }
-          .pctune-collapse-btn {
-            background: rgba(51, 65, 85, 0.85);
-            color: #e2e8f0;
-            border: 1px solid rgba(148, 163, 184, 0.28);
-            border-radius: 6px;
-            padding: 3px 8px;
-            font-size: 11px;
-            font-weight: 600;
-            cursor: pointer;
-          }
-          .pctune-collapse-btn:hover {
-            background: rgba(71, 85, 105, 0.95);
-          }
-          .pctune-top {
-            padding: 9px 12px 8px;
-            border-bottom: 1px solid rgba(148, 163, 184, 0.16);
-            display: flex;
-            flex-direction: column;
-            gap: 7px;
-          }
-          .pctune-status-row {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 6px;
-          }
-          .pctune-badge {
-            flex: 1;
-            padding: 4px 8px;
-            border-radius: 7px;
-            font-size: 11px;
-            font-weight: 600;
-            background: rgba(30, 41, 59, 0.9);
-            border: 1px solid rgba(148, 163, 184, 0.24);
-            color: #cbd5e1;
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
-          }
-          .pctune-badge[data-mode="pen"] {
-            background: rgba(13, 148, 136, 0.22);
-            border-color: rgba(45, 212, 191, 0.5);
-            color: #5eead4;
-          }
-          .pctune-badge[data-mode="mouse"],
-          .pctune-badge[data-mode="touch"] {
-            background: rgba(217, 119, 6, 0.22);
-            border-color: rgba(251, 191, 36, 0.5);
-            color: #fde68a;
-          }
-          .pctune-link-row {
-            display: flex;
-            align-items: center;
-            gap: 6px;
-            font-size: 11.5px;
-            color: #cbd5e1;
-            cursor: pointer;
-          }
-          .pctune-link-row input[type="checkbox"] {
-            accent-color: #14b8a6;
-            cursor: pointer;
-          }
-          .pctune-presets {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 5px;
-          }
-          .pctune-preset-chip {
-            background: rgba(30, 41, 59, 0.95);
-            color: #cbd5e1;
-            border: 1px solid rgba(148, 163, 184, 0.26);
-            border-radius: 7px;
-            padding: 4px 7px;
-            font-size: 11px;
-            font-weight: 600;
-            cursor: pointer;
-            transition: background 0.12s, border-color 0.12s, color 0.12s;
-          }
-          .pctune-preset-chip:hover {
-            background: rgba(51, 65, 85, 0.95);
-            color: #ffffff;
-          }
-          .pctune-preset-chip.is-active {
-            background: rgba(20, 184, 166, 0.25);
-            border-color: #2dd4bf;
-            color: #99f6e4;
-          }
-          .pctune-preset-desc {
-            font-size: 10.5px;
-            color: #94a3b8;
-            line-height: 1.35;
-          }
-          .pctune-body {
-            max-height: calc(100vh - 265px);
-            overflow-y: auto;
-            padding: 8px 12px 10px;
-            display: flex;
-            flex-direction: column;
-            gap: 10px;
-          }
-          .pctune-body::-webkit-scrollbar {
-            width: 5px;
-          }
-          .pctune-body::-webkit-scrollbar-thumb {
-            background: rgba(148, 163, 184, 0.35);
-            border-radius: 4px;
-          }
-          .pctune-group {
-            background: rgba(30, 41, 59, 0.52);
-            border: 1px solid rgba(148, 163, 184, 0.14);
-            border-radius: 9px;
-            padding: 7px 9px 8px;
-            display: flex;
-            flex-direction: column;
-            gap: 6px;
-          }
-          .pctune-group-title {
-            font-size: 11px;
-            font-weight: 700;
-            color: #38bdf8;
-            margin-bottom: 1px;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-          }
-          .pctune-group-hint {
-            font-size: 10px;
-            font-weight: 400;
-            color: #64748b;
-          }
-          .pctune-row {
-            display: flex;
-            flex-direction: column;
-            gap: 2px;
-          }
-          .pctune-row-top {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            font-size: 11.2px;
-          }
-          .pctune-lbl {
-            color: #e2e8f0;
-            cursor: pointer;
-          }
-          .pctune-lbl:hover {
-            color: #ffffff;
-            text-decoration: underline dotted rgba(148, 163, 184, 0.6);
-          }
-          .pctune-val {
-            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-            font-size: 11px;
-            font-weight: 700;
-            color: #5eead4;
-          }
-          .pctune-row input[type="range"] {
-            width: 100%;
-            height: 5px;
-            margin: 2px 0;
-            accent-color: #14b8a6;
-            cursor: pointer;
-          }
-          .pctune-footer {
-            padding: 8px 12px 10px;
-            border-top: 1px solid rgba(148, 163, 184, 0.18);
-            background: rgba(15, 23, 42, 0.96);
-            display: flex;
-            flex-direction: column;
-            gap: 6px;
-          }
-          .pctune-actions {
-            display: grid;
-            grid-template-columns: 1fr 1fr 1.35fr;
-            gap: 6px;
-          }
-          .pctune-btn {
-            background: rgba(51, 65, 85, 0.85);
-            color: #f1f5f9;
-            border: 1px solid rgba(148, 163, 184, 0.28);
-            border-radius: 8px;
-            padding: 6px 6px;
-            font-size: 11.2px;
-            font-weight: 600;
-            cursor: pointer;
-            text-align: center;
-            white-space: nowrap;
-          }
-          .pctune-btn:hover {
-            background: rgba(71, 85, 105, 0.95);
-          }
-          .pctune-btn.is-primary {
-            background: linear-gradient(135deg, #0d9488, #0284c7);
-            border-color: rgba(45, 212, 191, 0.55);
-            color: #ffffff;
-          }
-          .pctune-btn.is-primary:hover {
-            filter: brightness(1.08);
-          }
-          .pctune-copy-out {
-            width: 100%;
-            box-sizing: border-box;
-            background: rgba(2, 6, 23, 0.75);
-            color: #94a3b8;
-            border: 1px solid rgba(148, 163, 184, 0.22);
-            border-radius: 6px;
-            padding: 4px 7px;
-            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-            font-size: 10px;
-            display: none;
-          }
-          .pctune-copy-out.is-visible {
-            display: block;
-          }
-        `;
-        document.head.appendChild(st);
-      }
-
-      if (!this._pcInkTuneState) {
-        this._pcInkTuneState = this._loadActivePcInkTuneState();
-        this._inkProfileCache = null;
-        this.getDeviceInkProfile();
-      }
-
-      const sliderGroups = [
-        {
-          title: '1. 스트림라인 (고무줄 텐션)',
-          items: [
-            { key: 'pcStreamlinePen', label: '스트림라인 강도 (펜)', min: 0.00, max: 0.40, step: 0.01, digits: 2, unit: '' },
-            { key: 'pcStreamlineMouse', label: '스트림라인 강도 (마우스)', min: 0.00, max: 0.45, step: 0.01, digits: 2, unit: '' },
-            { key: 'pcStreamlineDecay', label: '빠른 획 자동해제 거리', min: 6, max: 36, step: 1, digits: 0, unit: 'px' }
-          ]
-        },
-        {
-          title: '2. 무수축 다림질 (표면 매끈함)',
-          items: [
-            { key: 'pcFairStepPen', label: '칠판 다림질 보폭 (펜)', min: 1.10, max: 3.80, step: 0.05, digits: 2, unit: 'px' },
-            { key: 'pcFairStepMouse', label: '칠판 다림질 보폭 (마우스)', min: 1.10, max: 4.20, step: 0.05, digits: 2, unit: 'px' },
-            { key: 'pcFairCardStepPen', label: '카드내부 다림질 보폭', min: 1.10, max: 3.20, step: 0.05, digits: 2, unit: 'px' },
-            { key: 'pcGaussianBlend', label: '직선·곡선 평활 블렌드', min: 0.00, max: 0.75, step: 0.05, digits: 2, unit: '' },
-            { key: 'pcMaxSpanDist', label: '다림질 허용 스팬 상한', min: 8.0, max: 22.0, step: 0.5, digits: 1, unit: 'px' }
-          ]
-        },
-        {
-          title: '3. 모서리 각도 & 펜끝 마감',
-          items: [
-            { key: 'pcCornerPinDev', label: '모서리 박제 둔감도', min: 0.20, max: 1.10, step: 0.02, digits: 2, unit: 'px' },
-            { key: 'pcCornerExemptCos', label: '곡선 다림질 유지력(cos)', min: 0.35, max: 0.80, step: 0.02, digits: 2, unit: '' },
-            { key: 'coalescedMergeMaxSpan', label: '정지 진동 병합폭', min: 0.5, max: 4.0, step: 0.1, digits: 1, unit: 'px' },
-            { key: 'ballpenEntryRatio', label: '볼펜 입필 두께비율', min: 0.35, max: 1.00, step: 0.02, digits: 2, unit: '' },
-            { key: 'ballpenExitRatio', label: '볼펜 종필 두께비율', min: 0.35, max: 1.00, step: 0.02, digits: 2, unit: '' }
-          ]
-        }
-      ];
-
-      const presets = this.getPcInkTunePresets();
-      const panel = document.createElement('aside');
-      panel.id = 'pcInkTunePanel';
-      panel.setAttribute('aria-label', 'PC 필기 보정 실시간 튜너');
-
-      panel.innerHTML = `
-        <div class="pctune-header" id="pcInkTuneDragHeader">
-          <div class="pctune-title">🎛️ PC 필기 실시간 튜너</div>
-          <button type="button" class="pctune-collapse-btn" id="btnPcInkTuneCollapse">— 접기</button>
-        </div>
-        <div class="pctune-main">
-          <div class="pctune-top">
-            <div class="pctune-status-row">
-              <div class="pctune-badge" id="pcInkTuneInputBadge">실시간 감지 입력: 대기 중 (칠판에 그어보세요)</div>
-            </div>
-            <label class="pctune-link-row" title="타블렛 드라이버(Windows Ink OFF 등)에 따라 펜이 mouse로 잡혀도 한 번에 적용되도록 함께 움직입니다.">
-              <input type="checkbox" id="chkPcInkTuneLinkPtr" checked>
-              <span>펜 · 마우스 수치 함께 조절 (권장)</span>
-            </label>
-            <div class="pctune-presets" id="pcInkTunePresetList"></div>
-            <div class="pctune-preset-desc" id="pcInkTunePresetDesc">프리셋을 눌러 한 화면에 위·아래로 나란히 비교해 보세요.</div>
-          </div>
-          <div class="pctune-body" id="pcInkTuneSliderBody"></div>
-          <div class="pctune-footer">
-            <div class="pctune-actions">
-              <button type="button" class="pctune-btn" id="btnPcInkTuneUndo">↩ 실행취소</button>
-              <button type="button" class="pctune-btn" id="btnPcInkTuneClear">🧹 칠판 비우기</button>
-              <button type="button" class="pctune-btn is-primary" id="btnPcInkTuneCopy">📋 최적 수치 복사</button>
-            </div>
-            <input type="text" class="pctune-copy-out" id="inpPcInkTuneCopyOut" readonly>
-          </div>
-        </div>
-      `;
-
-      const stopLeak = (ev) => {
-        ev.stopPropagation();
-      };
-      ['pointerdown', 'pointermove', 'pointerup', 'wheel', 'keydown', 'keyup', 'dblclick', 'contextmenu'].forEach((evName) => {
-        panel.addEventListener(evName, stopLeak, false);
-      });
-      panel.addEventListener('pointerenter', () => {
-        if (this.virtualStylusEl && !this.isAudioPlaying) {
-          this.virtualStylusEl.style.display = 'none';
-        }
-      });
-
-      document.body.appendChild(panel);
-
-      const sliderMap = new Map();
-      const valLabelMap = new Map();
-      const presetChipMap = new Map();
-      const bodyEl = panel.querySelector('#pcInkTuneSliderBody');
-      const presetListEl = panel.querySelector('#pcInkTunePresetList');
-      const presetDescEl = panel.querySelector('#pcInkTunePresetDesc');
-      const linkChk = panel.querySelector('#chkPcInkTuneLinkPtr');
-      const copyOutEl = panel.querySelector('#inpPcInkTuneCopyOut');
-      const defs = this.getDefaultPcInkTuneConfig();
-
-      const formatVal = (item, num) => {
-        const v = Number(num);
-        const s = Number.isFinite(v) ? v.toFixed(item.digits) : Number(defs[item.key]).toFixed(item.digits);
-        return item.unit ? `${s}${item.unit}` : s;
-      };
-
-      const detectMatchingPresetKey = () => {
-        const cur = this._pcInkTuneState || defs;
-        for (const [pKey, pObj] of Object.entries(presets)) {
-          const pv = pObj.values;
-          let allMatch = true;
-          for (const k of Object.keys(defs)) {
-            if (Math.abs(Number(cur[k]) - Number(pv[k])) > 1e-3) {
-              allMatch = false;
-              break;
-            }
-          }
-          if (allMatch) return pKey;
-        }
-        return null;
-      };
-
-      const syncUIFromState = (explicitPresetKey = undefined) => {
-        const cur = this._pcInkTuneState || defs;
-        for (const grp of sliderGroups) {
-          for (const item of grp.items) {
-            const inp = sliderMap.get(item.key);
-            const lbl = valLabelMap.get(item.key);
-            if (inp) inp.value = String(cur[item.key]);
-            if (lbl) lbl.textContent = formatVal(item, cur[item.key]);
-          }
-        }
-        const activeKey = (explicitPresetKey !== undefined) ? explicitPresetKey : detectMatchingPresetKey();
-        for (const [pKey, chip] of presetChipMap.entries()) {
-          chip.classList.toggle('is-active', pKey === activeKey);
-        }
-        if (presetDescEl) {
-          if (activeKey && presets[activeKey]) {
-            presetDescEl.textContent = presets[activeKey].desc;
-          } else {
-            presetDescEl.textContent = '사용자 미세 튜닝 중 (라벨 더블클릭 시 해당 항목 순정 복원)';
-          }
-        }
-      };
-
-      Object.entries(presets).forEach(([pKey, pObj]) => {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'pctune-preset-chip';
-        btn.textContent = pObj.label;
-        btn.addEventListener('click', () => {
-          this.applyPcInkTuneValues({ ...pObj.values }, true);
-          syncUIFromState(pKey);
-        });
-        presetChipMap.set(pKey, btn);
-        presetListEl.appendChild(btn);
-      });
-
-      sliderGroups.forEach((grp, gIdx) => {
-        const gBox = document.createElement('div');
-        gBox.className = 'pctune-group';
-        const gTitle = document.createElement('div');
-        gTitle.className = 'pctune-group-title';
-        gTitle.innerHTML = `<span>${grp.title}</span>${gIdx === 0 ? '<span class="pctune-group-hint">라벨 더블클릭=초기화</span>' : ''}`;
-        gBox.appendChild(gTitle);
-
-        grp.items.forEach((item) => {
-          const row = document.createElement('div');
-          row.className = 'pctune-row';
-
-          const top = document.createElement('div');
-          top.className = 'pctune-row-top';
-
-          const lbl = document.createElement('span');
-          lbl.className = 'pctune-lbl';
-          lbl.textContent = item.label;
-          lbl.title = '더블클릭하면 이 항목만 순정 기본값으로 되돌립니다.';
-
-          const valSpan = document.createElement('span');
-          valSpan.className = 'pctune-val';
-
-          top.appendChild(lbl);
-          top.appendChild(valSpan);
-
-          const inp = document.createElement('input');
-          inp.type = 'range';
-          inp.min = String(item.min);
-          inp.max = String(item.max);
-          inp.step = String(item.step);
-          inp.value = String((this._pcInkTuneState || defs)[item.key]);
-
-          const applyItemVal = (rawVal) => {
-            const num = Number(rawVal);
-            if (!Number.isFinite(num)) return;
-            const patch = { [item.key]: num };
-            const isLinked = Boolean(linkChk && linkChk.checked);
-            if (isLinked) {
-              if (item.key === 'pcStreamlinePen') {
-                patch.pcStreamlineMouse = Math.min(0.45, Math.max(0, num));
-              } else if (item.key === 'pcStreamlineMouse') {
-                patch.pcStreamlinePen = Math.min(0.40, Math.max(0, num));
-              } else if (item.key === 'pcFairStepPen') {
-                patch.pcFairStepMouse = Math.min(4.20, Math.max(1.10, num));
-              } else if (item.key === 'pcFairStepMouse') {
-                patch.pcFairStepPen = Math.min(3.80, Math.max(1.10, num));
-              }
-            }
-            if (item.key === 'pcFairCardStepPen') {
-              patch.pcFairCardStepMouse = Math.min(3.50, Number((num + 0.25).toFixed(2)));
-            }
-            this.applyPcInkTuneValues(patch, true);
-            syncUIFromState();
-          };
-
-          inp.addEventListener('input', () => applyItemVal(inp.value));
-          lbl.addEventListener('dblclick', () => {
-            applyItemVal(defs[item.key]);
-          });
-
-          sliderMap.set(item.key, inp);
-          valLabelMap.set(item.key, valSpan);
-          row.appendChild(top);
-          row.appendChild(inp);
-          gBox.appendChild(row);
-        });
-
-        bodyEl.appendChild(gBox);
-      });
-
-      syncUIFromState();
-
-      const collapseBtn = panel.querySelector('#btnPcInkTuneCollapse');
-      collapseBtn.addEventListener('click', () => {
-        const collapsed = panel.classList.toggle('is-collapsed');
-        collapseBtn.textContent = collapsed ? '+ 펼치기' : '— 접기';
-      });
-
-      panel.querySelector('#btnPcInkTuneUndo').addEventListener('click', () => {
-        if (typeof this.undo === 'function') this.undo();
-      });
-
-      panel.querySelector('#btnPcInkTuneClear').addEventListener('click', () => {
-        if (typeof this.clearAllInk === 'function') this.clearAllInk();
-      });
-
-      panel.querySelector('#btnPcInkTuneCopy').addEventListener('click', async () => {
-        const cur = this._pcInkTuneState || defs;
-        const matchedPreset = detectMatchingPresetKey();
-        const cleanValues = {};
-        for (const k of Object.keys(defs)) {
-          cleanValues[k] = Number(Number(cur[k]).toFixed(3));
-        }
-        const payload = JSON.stringify({
-          device: 'pc',
-          preset: matchedPreset || 'custom',
-          values: cleanValues
-        });
-        if (copyOutEl) {
-          copyOutEl.value = payload;
-          copyOutEl.classList.add('is-visible');
-          copyOutEl.focus();
-          copyOutEl.select();
-        }
-        try {
-          if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-            await navigator.clipboard.writeText(payload);
-          } else {
-            document.execCommand('copy');
-          }
-        } catch (_) {
-          try { document.execCommand('copy'); } catch (__e) { }
-        }
-        if (typeof this.showToast === 'function') {
-          this.showToast('✅ 현재 PC 필기 튜닝 수치가 복사되었습니다! 채팅창에 붙여넣어 주세요.');
-        }
-      });
-
-      // 드래그 이동 및 화면 이탈 방지 클램프
-      const dragHeader = panel.querySelector('#pcInkTuneDragHeader');
-      let dragState = null;
-      const clampPanelIntoViewport = () => {
-        const rect = panel.getBoundingClientRect();
-        if (!rect.width || !rect.height) return;
-        const maxLeft = Math.max(8, window.innerWidth - rect.width - 8);
-        const maxTop = Math.max(8, window.innerHeight - 48);
-        const curLeft = parseFloat(panel.style.left);
-        const curTop = parseFloat(panel.style.top);
-        if (Number.isFinite(curLeft)) {
-          panel.style.left = `${Math.min(maxLeft, Math.max(8, curLeft))}px`;
-          panel.style.right = 'auto';
-        }
-        if (Number.isFinite(curTop)) {
-          panel.style.top = `${Math.min(maxTop, Math.max(8, curTop))}px`;
-        }
-      };
-
-      dragHeader.addEventListener('pointerdown', (ev) => {
-        if (ev.target && ev.target.closest('button')) return;
-        const rect = panel.getBoundingClientRect();
-        dragState = {
-          pointerId: ev.pointerId,
-          startX: ev.clientX,
-          startY: ev.clientY,
-          origLeft: rect.left,
-          origTop: rect.top
-        };
-        panel.style.left = `${rect.left}px`;
-        panel.style.top = `${rect.top}px`;
-        panel.style.right = 'auto';
-        try { dragHeader.setPointerCapture(ev.pointerId); } catch (_) { }
-      });
-
-      dragHeader.addEventListener('pointermove', (ev) => {
-        if (!dragState || ev.pointerId !== dragState.pointerId) return;
-        const nx = dragState.origLeft + (ev.clientX - dragState.startX);
-        const ny = dragState.origTop + (ev.clientY - dragState.startY);
-        const rect = panel.getBoundingClientRect();
-        const maxLeft = Math.max(8, window.innerWidth - rect.width - 8);
-        const maxTop = Math.max(8, window.innerHeight - 48);
-        panel.style.left = `${Math.min(maxLeft, Math.max(8, nx))}px`;
-        panel.style.top = `${Math.min(maxTop, Math.max(8, ny))}px`;
-      });
-
-      const endHeaderDrag = (ev) => {
-        if (!dragState || (ev && ev.pointerId !== dragState.pointerId)) return;
-        try { dragHeader.releasePointerCapture(dragState.pointerId); } catch (_) { }
-        dragState = null;
-      };
-      dragHeader.addEventListener('pointerup', endHeaderDrag);
-      dragHeader.addEventListener('pointercancel', endHeaderDrag);
-      window.addEventListener('resize', clampPanelIntoViewport);
     }
   }.prototype);
   delete _desc.constructor;
