@@ -13388,11 +13388,17 @@
         if (!rawBlob) { resolve(false); return; }
         try {
           const highDpiBlob = await this.injectDpiToBlob(rawBlob, exp.dpi);
-          const url = URL.createObjectURL(highDpiBlob);
-          const link = document.createElement('a');
           const _d = new Date();
           const _ts = `${String(_d.getFullYear()).slice(-2)}${String(_d.getMonth() + 1).padStart(2, '0')}${String(_d.getDate()).padStart(2, '0')}_${String(_d.getHours()).padStart(2, '0')}${String(_d.getMinutes()).padStart(2, '0')}`;
-          link.download = customFileName || `Graphly_${_ts}.png`;
+          const pngFileName = customFileName || `Graphly_${_ts}.png`;
+          if (typeof this._deliverBlobDownloadSafe === 'function') {
+            const dlRes = await this._deliverBlobDownloadSafe(highDpiBlob, pngFileName, 'image/png');
+            resolve(Boolean(dlRes && dlRes.ok));
+            return;
+          }
+          const url = URL.createObjectURL(highDpiBlob);
+          const link = document.createElement('a');
+          link.download = pngFileName;
           link.href = url;
           link.click();
           setTimeout(() => URL.revokeObjectURL(url), 1000);
@@ -14191,7 +14197,11 @@
     };
 
     let backupWorkspace = null;
+    let backupInkPrefs = null;
     const ensureWorkspaceBackedUp = () => {
+      if (!backupInkPrefs && typeof this._captureInkColorPrefsBackup === 'function') {
+        backupInkPrefs = this._captureInkColorPrefsBackup();
+      }
       if (!backupWorkspace && typeof this.serializeFullSlideState === 'function') {
         backupWorkspace = this.serializeFullSlideState('pdf_vec_export_backup');
       }
@@ -14760,6 +14770,9 @@
       if (backupWorkspace && typeof this.deserializeFullSlideState === 'function') {
         try { this.deserializeFullSlideState(backupWorkspace); } catch (_) { }
       }
+      if (backupInkPrefs && typeof this._restoreInkColorPrefsBackup === 'function') {
+        this._restoreInkColorPrefsBackup(backupInkPrefs);
+      }
     }
   }
 
@@ -14776,9 +14789,18 @@
         if (typeof this._syncSmartViewerThemeForSlide === 'function' && slides[activeViewerIdx]) {
           this._syncSmartViewerThemeForSlide(slides[activeViewerIdx]);
         }
+        const pdfFileName = `Graphly_Note_${slides.length}p_${Date.now()}.pdf`;
+        if (typeof this._deliverBlobDownloadSafe === 'function') {
+          const dlRes = await this._deliverBlobDownloadSafe(hybridBlob, pdfFileName, 'application/pdf');
+          if (dlRes && dlRes.ok) {
+            this.showToast(`📄 전체 캔버스(${slides.length}장)가 선명한 벡터 통합 PDF 파일로 저장되었습니다!`);
+            return true;
+          }
+          return false;
+        }
         const url = URL.createObjectURL(hybridBlob);
         const link = document.createElement('a');
-        link.download = `Graphly_Note_${slides.length}p_${Date.now()}.pdf`;
+        link.download = pdfFileName;
         link.href = url;
         link.click();
         setTimeout(() => URL.revokeObjectURL(url), 2000);
@@ -14790,6 +14812,7 @@
     }
     const pageItems = [];
     let backupCurrent = null;
+    let backupInkPrefs = null;
     try {
       for (let i = 0; i < slides.length; i++) {
         const sl = slides[i];
@@ -14804,6 +14827,9 @@
             dataUrl = sl.pdfPageBoardData.dataUrl;
             sl.viewerSnapshotDataUrl = dataUrl;
           } else {
+            if (!backupInkPrefs && typeof this._captureInkColorPrefsBackup === 'function') {
+              backupInkPrefs = this._captureInkColorPrefsBackup();
+            }
             if (!backupCurrent && typeof this.serializeFullSlideState === 'function') {
               backupCurrent = this.serializeFullSlideState('viewer_pdf_backup');
             }
@@ -14857,9 +14883,18 @@
       if (pageItems.length === 0) return false;
       const pdfBlob = this.buildMultiPagePdfBlobFromCanvases(pageItems);
       if (!pdfBlob) return false;
+      const pdfFileName = `Graphly_Note_${pageItems.length}p_${Date.now()}.pdf`;
+      if (typeof this._deliverBlobDownloadSafe === 'function') {
+        const dlRes = await this._deliverBlobDownloadSafe(pdfBlob, pdfFileName, 'application/pdf');
+        if (dlRes && dlRes.ok) {
+          this.showToast(`📄 전체 캔버스(${pageItems.length}장)가 단 하나의 통합 PDF 파일로 저장되었습니다!`);
+          return true;
+        }
+        return false;
+      }
       const url = URL.createObjectURL(pdfBlob);
       const link = document.createElement('a');
-      link.download = `Graphly_Note_${pageItems.length}p_${Date.now()}.pdf`;
+      link.download = pdfFileName;
       link.href = url;
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 2000);
@@ -14868,6 +14903,9 @@
     } finally {
       if (backupCurrent && typeof this.deserializeFullSlideState === 'function') {
         try { this.deserializeFullSlideState(backupCurrent); } catch (e) { }
+      }
+      if (backupInkPrefs && typeof this._restoreInkColorPrefsBackup === 'function') {
+        this._restoreInkColorPrefsBackup(backupInkPrefs);
       }
       if (typeof this._syncSmartViewerThemeForSlide === 'function' && slides[activeViewerIdx]) {
         this._syncSmartViewerThemeForSlide(slides[activeViewerIdx]);
@@ -14893,9 +14931,18 @@
       try {
         const hybridBlob = await this.buildHybridVectorPdfBlobFromSlides(targetSlides, effFilter);
         if (hybridBlob && hybridBlob.size > 64) {
+          const pdfFileName = `Graphly_Note_${targetSlides.length}p_${Date.now()}.pdf`;
+          if (typeof this._deliverBlobDownloadSafe === 'function') {
+            const dlRes = await this._deliverBlobDownloadSafe(hybridBlob, pdfFileName, 'application/pdf');
+            if (dlRes && dlRes.ok) {
+              this.showToast(`📄 ${scopeLabel}(${targetSlides.length}장)가 선명한 벡터 통합 PDF 파일로 저장되었습니다!`);
+              return hybridBlob;
+            }
+            return null;
+          }
           const url = URL.createObjectURL(hybridBlob);
           const link = document.createElement('a');
-          link.download = `Graphly_Note_${targetSlides.length}p_${Date.now()}.pdf`;
+          link.download = pdfFileName;
           link.href = url;
           link.click();
           setTimeout(() => URL.revokeObjectURL(url), 2000);
@@ -14905,6 +14952,9 @@
       } catch (vecErr) {
         console.warn('편집기 하이브리드 벡터 PDF 빌드 폴백:', vecErr);
       }
+      const backupInkPrefs = typeof this._captureInkColorPrefsBackup === 'function'
+        ? this._captureInkColorPrefsBackup()
+        : null;
       const backupCurrent = this.serializeFullSlideState('backup');
       const pageItems = [];
       try {
@@ -14925,9 +14975,18 @@
         }
         const pdfBlob = this.buildMultiPagePdfBlobFromCanvases(pageItems);
         if (pdfBlob) {
+          const pdfFileName = `Graphly_Note_${targetSlides.length}p_${Date.now()}.pdf`;
+          if (typeof this._deliverBlobDownloadSafe === 'function') {
+            const dlRes = await this._deliverBlobDownloadSafe(pdfBlob, pdfFileName, 'application/pdf');
+            if (dlRes && dlRes.ok) {
+              this.showToast(`📄 ${scopeLabel}(${targetSlides.length}장)가 단 하나의 통합 PDF 파일로 저장되었습니다!`);
+              return pdfBlob;
+            }
+            return null;
+          }
           const url = URL.createObjectURL(pdfBlob);
           const link = document.createElement('a');
-          link.download = `Graphly_Note_${targetSlides.length}p_${Date.now()}.pdf`;
+          link.download = pdfFileName;
           link.href = url;
           link.click();
           setTimeout(() => URL.revokeObjectURL(url), 2000);
@@ -14936,6 +14995,9 @@
         }
       } finally {
         try { this.deserializeFullSlideState(backupCurrent); } catch (e) { }
+        if (backupInkPrefs && typeof this._restoreInkColorPrefsBackup === 'function') {
+          this._restoreInkColorPrefsBackup(backupInkPrefs);
+        }
       }
     }
     await this._waitForSlideImagesReady();

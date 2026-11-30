@@ -258,6 +258,9 @@
             this.seekAudioSync(safeFinalMs, false);
           }
           this.showAudioPlayerBarTemporarily(2800);
+          if (typeof scrubber.blur === 'function') {
+            try { scrubber.blur(); } catch (_) { }
+          }
         };
         scrubber.addEventListener('input', (e) => {
           e.stopPropagation();
@@ -269,6 +272,8 @@
           e.stopPropagation();
           if (this._isScrubbingAudioBar) {
             onScrubEnd();
+          } else if (typeof scrubber.blur === 'function') {
+            try { scrubber.blur(); } catch (_) { }
           }
         });
         scrubber.addEventListener('pointerdown', onScrubStart, { passive: true });
@@ -1448,8 +1453,56 @@
         if (!rawTracks.length || !rawTracks.some(tr => tr && tr.readyState === 'live')) return false;
         if (this._hadBackgroundInterruptDuringPause && rawTracks.every(tr => tr && tr.muted)) return false;
       }
-      if (this._audioVoiceContext && this._audioVoiceContext.state === 'closed') return false;
+      if (this._audioVoiceContext && this._audioVoiceContext.state !== 'running') return false;
       return true;
+    }
+
+    async _resumeAudioCtxWithTimeout(ctx, timeoutMs = 900) {
+      if (!ctx || ctx.state === 'running' || ctx.state === 'closed' || typeof ctx.resume !== 'function') {
+        return Boolean(ctx && ctx.state === 'running');
+      }
+      let timerId = null;
+      try {
+        await Promise.race([
+          ctx.resume().catch(() => { }),
+          new Promise((resolve) => {
+            timerId = setTimeout(resolve, timeoutMs);
+          })
+        ]);
+      } catch (_) {
+      } finally {
+        if (timerId) clearTimeout(timerId);
+      }
+      return ctx.state === 'running';
+    }
+
+    _disposePrewarmedRecordAudioCtx() {
+      const preCtx = this._prewarmedRecordAudioCtx;
+      this._prewarmedRecordAudioCtx = null;
+      if (preCtx && preCtx !== this._audioVoiceContext) {
+        try {
+          if (preCtx.state !== 'closed') {
+            preCtx.close().catch(() => { });
+          }
+        } catch (_) { }
+      }
+    }
+
+    _prewarmRecordAudioContextSync() {
+      this._disposePrewarmedRecordAudioCtx();
+      if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') return;
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      try {
+        this._setIosAudioSessionMode('play-and-record');
+        const ctx = new AudioCtx({ latencyHint: 'interactive' });
+        if (ctx.state !== 'running' && typeof ctx.resume === 'function') {
+          ctx.resume().catch(() => { });
+        }
+        this._prewarmedRecordAudioCtx = ctx;
+      } catch (_) {
+        this._prewarmedRecordAudioCtx = null;
+      }
     }
 
     _applyFinalizedAudioDataUrlToMatchingSegment(segUid, segSessionId, dataUrl, actualMime = '', extraSyncRef = null) {
@@ -1725,7 +1778,7 @@
             try { await this._nsSwapPromise; } catch (_) { }
           }
           if (ctxNeedsAsyncResume && this._audioVoiceContext === ctx) {
-            try { await ctx.resume(); } catch (_) { }
+            await this._resumeAudioCtxWithTimeout(ctx, 900);
           }
           if (!this.isAudioRecording || this.isAudioRecordPaused || this._audioSegmentToken !== resumeToken) {
             if (this._audioSegmentToken === resumeToken) {
@@ -1934,107 +1987,123 @@
     }
 
     async _acquireProcessedAudioStream() {
-      this._cleanupProcessedAudioStream();
-      if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
-        return null;
-      }
-      this._setIosAudioSessionMode('play-and-record');
-      const wantNs = Boolean(this.audioNoiseSuppression);
-      const rawStream = await this._requestMicRawStream(wantNs);
-      this.audioRawStream = rawStream;
-      this._micTrackLostInSession = false;
-      this._notifiedMicLostInSession = false;
-      this._syncActiveTrackAgcFlag(rawStream);
-      this._bindRawStreamTracks(rawStream);
-
+      const preCtx = this._prewarmedRecordAudioCtx || null;
+      this._prewarmedRecordAudioCtx = null;
       try {
-        const AudioCtx = window.AudioContext || window.webkitAudioContext;
-        if (AudioCtx) {
-          const ctx = new AudioCtx({ latencyHint: 'interactive' });
-          if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
-            await ctx.resume().catch(() => { });
-          }
-          const source = ctx.createMediaStreamSource(rawStream);
-          const gainPair = this._getAudioRecordGainPair();
-
-          const applyMonoNodeConfig = (node) => {
-            if (!node) return;
-            try {
-              node.channelCount = 1;
-              node.channelCountMode = 'explicit';
-              node.channelInterpretation = 'speakers';
-            } catch (_) { }
-          };
-
-          // 1. Low-Cut (High-Pass @ 80Hz): 사람 목소리 주파수(85Hz~) 변형 없이 책상 진동·마이크 '쿵' 초저역만 제거
-          const hpFilter = ctx.createBiquadFilter();
-          hpFilter.type = 'highpass';
-          hpFilter.frequency.value = 80;
-          hpFilter.Q.value = 0.707;
-          applyMonoNodeConfig(hpFilter);
-
-          // 2. 기기 영점 정합 사용자 볼륨 게인 (100% = 유튜브 인강 표준 음압, 인간 청각 데시벨 커브)
-          const preGain = ctx.createGain();
-          preGain.gain.value = gainPair.preGain;
-          applyMonoNodeConfig(preGain);
-
-          // 3. 투명 피크 보호 리미터 (-1.0dB 천장): 평상시 음색·음량 무개입, 큰 소리 강조 시 디지털 클리핑만 차단
-          const limiter = ctx.createDynamicsCompressor();
-          limiter.threshold.value = -1.0;
-          limiter.knee.value = 0;
-          limiter.ratio.value = 20.0;
-          limiter.attack.value = 0.001;
-          limiter.release.value = 0.06;
-          applyMonoNodeConfig(limiter);
-
-          const dest = ctx.createMediaStreamDestination();
-          applyMonoNodeConfig(dest);
-
-          let silenceAnalyser = null;
-          try {
-            silenceAnalyser = ctx.createAnalyser();
-            silenceAnalyser.fftSize = 256;
-            silenceAnalyser.smoothingTimeConstant = 0;
-            hpFilter.connect(silenceAnalyser);
-          } catch (_) {
-            silenceAnalyser = null;
-          }
-
-          source.connect(hpFilter);
-          hpFilter.connect(preGain);
-          preGain.connect(limiter);
-          limiter.connect(dest);
-
-          if (dest.stream && dest.stream.getAudioTracks().length > 0) {
-            this._audioVoiceContext = ctx;
-            this._audioSourceNode = source;
-            this._audioHpFilterNode = hpFilter;
-            this._audioExpanderNode = null;
-            this._audioPreGainNode = preGain;
-            this._audioMakeupGainNode = null;
-            this._audioSilenceAnalyser = silenceAnalyser;
-            this._audioSilenceSampleBuf = (silenceAnalyser && typeof silenceAnalyser.getFloatTimeDomainData === 'function')
-              ? new Float32Array(silenceAnalyser.fftSize)
-              : null;
-            this._audioSilenceByteBuf = (silenceAnalyser && typeof silenceAnalyser.getFloatTimeDomainData !== 'function')
-              ? new Uint8Array(silenceAnalyser.fftSize)
-              : null;
-            this._micSilenceActiveElapsedMs = 0;
-            this._micSilenceMaxPeak = 0;
-            this._micSilenceCheckDone = false;
-            dest.stream.getAudioTracks().forEach(tr => {
-              tr.enabled = !this.isAudioMicMuted;
-            });
-            return dest.stream;
-          }
-          if (silenceAnalyser) {
-            try { silenceAnalyser.disconnect(); } catch (_) { }
-          }
-          try { ctx.close(); } catch (e) { }
+        this._cleanupProcessedAudioStream();
+        if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+          return null;
         }
-      } catch (e) { }
+        this._setIosAudioSessionMode('play-and-record');
+        const wantNs = Boolean(this.audioNoiseSuppression);
+        const rawStream = await this._requestMicRawStream(wantNs);
+        this.audioRawStream = rawStream;
+        this._micTrackLostInSession = false;
+        this._notifiedMicLostInSession = false;
+        this._syncActiveTrackAgcFlag(rawStream);
+        this._bindRawStreamTracks(rawStream);
 
-      return rawStream;
+        try {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (AudioCtx) {
+            const ctx = (preCtx && preCtx.state !== 'closed')
+              ? preCtx
+              : new AudioCtx({ latencyHint: 'interactive' });
+            if (ctx.state !== 'running') {
+              await this._resumeAudioCtxWithTimeout(ctx, 900);
+            }
+            if (ctx.state === 'running') {
+              const source = ctx.createMediaStreamSource(rawStream);
+              const gainPair = this._getAudioRecordGainPair();
+
+              const applyMonoNodeConfig = (node) => {
+                if (!node) return;
+                try {
+                  node.channelCount = 1;
+                  node.channelCountMode = 'explicit';
+                  node.channelInterpretation = 'speakers';
+                } catch (_) { }
+              };
+
+              // 1. Low-Cut (High-Pass @ 80Hz): 사람 목소리 주파수(85Hz~) 변형 없이 책상 진동·마이크 '쿵' 초저역만 제거
+              const hpFilter = ctx.createBiquadFilter();
+              hpFilter.type = 'highpass';
+              hpFilter.frequency.value = 80;
+              hpFilter.Q.value = 0.707;
+              applyMonoNodeConfig(hpFilter);
+
+              // 2. 기기 영점 정합 사용자 볼륨 게인 (100% = 유튜브 인강 표준 음압, 인간 청각 데시벨 커브)
+              const preGain = ctx.createGain();
+              preGain.gain.value = gainPair.preGain;
+              applyMonoNodeConfig(preGain);
+
+              // 3. 투명 피크 보호 리미터 (-1.0dB 천장): 평상시 음색·음량 무개입, 큰 소리 강조 시 디지털 클리핑만 차단
+              const limiter = ctx.createDynamicsCompressor();
+              limiter.threshold.value = -1.0;
+              limiter.knee.value = 0;
+              limiter.ratio.value = 20.0;
+              limiter.attack.value = 0.001;
+              limiter.release.value = 0.06;
+              applyMonoNodeConfig(limiter);
+
+              const dest = ctx.createMediaStreamDestination();
+              applyMonoNodeConfig(dest);
+
+              let silenceAnalyser = null;
+              try {
+                silenceAnalyser = ctx.createAnalyser();
+                silenceAnalyser.fftSize = 256;
+                silenceAnalyser.smoothingTimeConstant = 0;
+                hpFilter.connect(silenceAnalyser);
+              } catch (_) {
+                silenceAnalyser = null;
+              }
+
+              source.connect(hpFilter);
+              hpFilter.connect(preGain);
+              preGain.connect(limiter);
+              limiter.connect(dest);
+
+              if (dest.stream && dest.stream.getAudioTracks().length > 0) {
+                this._audioVoiceContext = ctx;
+                this._audioSourceNode = source;
+                this._audioHpFilterNode = hpFilter;
+                this._audioExpanderNode = null;
+                this._audioPreGainNode = preGain;
+                this._audioMakeupGainNode = null;
+                this._audioSilenceAnalyser = silenceAnalyser;
+                this._audioSilenceSampleBuf = (silenceAnalyser && typeof silenceAnalyser.getFloatTimeDomainData === 'function')
+                  ? new Float32Array(silenceAnalyser.fftSize)
+                  : null;
+                this._audioSilenceByteBuf = (silenceAnalyser && typeof silenceAnalyser.getFloatTimeDomainData !== 'function')
+                  ? new Uint8Array(silenceAnalyser.fftSize)
+                  : null;
+                this._micSilenceActiveElapsedMs = 0;
+                this._micSilenceMaxPeak = 0;
+                this._micSilenceCheckDone = false;
+                dest.stream.getAudioTracks().forEach(tr => {
+                  tr.enabled = !this.isAudioMicMuted;
+                });
+                return dest.stream;
+              }
+              if (silenceAnalyser) {
+                try { silenceAnalyser.disconnect(); } catch (_) { }
+              }
+            }
+            if (ctx !== preCtx) {
+              try { if (ctx.state !== 'closed') ctx.close().catch(() => { }); } catch (_) { }
+            }
+          }
+        } catch (e) { }
+
+        return rawStream;
+      } finally {
+        if (preCtx && preCtx !== this._audioVoiceContext) {
+          try {
+            if (preCtx.state !== 'closed') preCtx.close().catch(() => { });
+          } catch (_) { }
+        }
+      }
     }
 
     _getAudioRecordGainPair() {
@@ -2180,8 +2249,8 @@
               break;
             }
 
-            if (targetCtx.state === 'suspended' && typeof targetCtx.resume === 'function') {
-              try { await targetCtx.resume(); } catch (_) { }
+            if (targetCtx.state !== 'running') {
+              await this._resumeAudioCtxWithTimeout(targetCtx, 900);
             }
 
             try {
@@ -2239,31 +2308,34 @@
       ) {
         return;
       }
-      if (this._audioVoiceContext && this._audioVoiceContext.state !== 'running') {
-        return;
+      const voiceCtxNotRunning = Boolean(this._audioVoiceContext && this._audioVoiceContext.state !== 'running');
+      if (voiceCtxNotRunning && typeof this._audioVoiceContext.resume === 'function') {
+        try { this._audioVoiceContext.resume().catch(() => { }); } catch (_) { }
       }
 
       let peak = 0;
-      try {
-        const analyser = this._audioSilenceAnalyser;
-        if (this._audioSilenceSampleBuf && typeof analyser.getFloatTimeDomainData === 'function') {
-          analyser.getFloatTimeDomainData(this._audioSilenceSampleBuf);
-          const buf = this._audioSilenceSampleBuf;
-          for (let i = 0; i < buf.length; i++) {
-            const v = Math.abs(buf[i]);
-            if (v > peak) peak = v;
+      if (!voiceCtxNotRunning) {
+        try {
+          const analyser = this._audioSilenceAnalyser;
+          if (this._audioSilenceSampleBuf && typeof analyser.getFloatTimeDomainData === 'function') {
+            analyser.getFloatTimeDomainData(this._audioSilenceSampleBuf);
+            const buf = this._audioSilenceSampleBuf;
+            for (let i = 0; i < buf.length; i++) {
+              const v = Math.abs(buf[i]);
+              if (v > peak) peak = v;
+            }
+          } else if (this._audioSilenceByteBuf && typeof analyser.getByteTimeDomainData === 'function') {
+            analyser.getByteTimeDomainData(this._audioSilenceByteBuf);
+            const bBuf = this._audioSilenceByteBuf;
+            for (let i = 0; i < bBuf.length; i++) {
+              const v = Math.abs((bBuf[i] - 128) / 128);
+              if (v > peak) peak = v;
+            }
           }
-        } else if (this._audioSilenceByteBuf && typeof analyser.getByteTimeDomainData === 'function') {
-          analyser.getByteTimeDomainData(this._audioSilenceByteBuf);
-          const bBuf = this._audioSilenceByteBuf;
-          for (let i = 0; i < bBuf.length; i++) {
-            const v = Math.abs((bBuf[i] - 128) / 128);
-            if (v > peak) peak = v;
-          }
+        } catch (_) {
+          this._detachAudioSilenceMonitor();
+          return;
         }
-      } catch (_) {
-        this._detachAudioSilenceMonitor();
-        return;
       }
 
       if (peak > (this._micSilenceMaxPeak || 0)) {
@@ -2868,7 +2940,7 @@
               this.audioMediaStream.getAudioTracks().some(tr => tr.readyState === 'live')
             );
             if (hasLiveTrack && this._audioVoiceContext && this._audioVoiceContext.state !== 'running') {
-              try { await this._audioVoiceContext.resume(); } catch (_) { }
+              await this._resumeAudioCtxWithTimeout(this._audioVoiceContext, 900);
             }
             const ctxHealthy = !this._audioVoiceContext || this._audioVoiceContext.state === 'running';
             if ((!hasLiveTrack || !ctxHealthy) && navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === 'function') {
@@ -3709,7 +3781,16 @@
       if (typeof this._syncIosTopGuardColor === 'function') {
         this._syncIosTopGuardColor();
       }
-      if (this.inkPalettes && typeof this.updateInkPaletteUI === 'function') {
+      const shouldSyncInkPalette = Boolean(
+        (this.lightInkPalette || this.darkInkPalette) &&
+        typeof this.updateInkPaletteUI === 'function' &&
+        !this._isAudioReplayActive &&
+        !this.isStudentAudioVideoOnlyMode &&
+        !this._isCapturingExportSnapshots &&
+        !(typeof this._isSmartNoteViewerOverlayOpen === 'function' && this._isSmartNoteViewerOverlayOpen()) &&
+        !(typeof document !== 'undefined' && document.body && document.body.classList.contains('viewer-graph-touch-mode'))
+      );
+      if (shouldSyncInkPalette) {
         try { this.updateInkPaletteUI(); } catch (_) { }
       }
       this._inkBakeDirty = true;
@@ -6206,7 +6287,15 @@
         this._modalDismissCursorMask = null;
         // 이미 녹화된 영상이 있는 캔버스에서 녹화 시작 클릭 시 덮어쓰기 의사 사전 확인
         const hasExistingSlideVideo = Boolean(this.audioSyncData && Number(this.audioSyncData.durationMs) > 0);
-        if (hasExistingSlideVideo && !(options && options.skipOverwriteConfirm) && typeof this.promptCloudConfirmDialog === 'function') {
+        const needsOverwriteConfirm = Boolean(
+          hasExistingSlideVideo &&
+          !(options && options.skipOverwriteConfirm) &&
+          typeof this.promptCloudConfirmDialog === 'function'
+        );
+        if (!needsOverwriteConfirm) {
+          this.stopAudioPlayback(true);
+          this._prewarmRecordAudioContextSync();
+        } else {
           const okOverwrite = await this.promptCloudConfirmDialog({
             title: '기존 녹화 덮어쓰기 확인',
             descHtml: '이 캔버스에는 이미 녹화된 영상이 있습니다.<br>새로 녹화하여 기존 영상을 덮어쓰시겠습니까?',
@@ -6216,9 +6305,9 @@
             defaultFocus: 'cancel'
           });
           if (!okOverwrite) return;
+          this.stopAudioPlayback(true);
+          this._prewarmRecordAudioContextSync();
         }
-
-        this.stopAudioPlayback(true);
         this._sessionBasePriorRecordedMs = 0;
         this._warnedEndingSoonInSession = false;
 
@@ -6387,6 +6476,7 @@
           this.showToast('🎬 영상 녹화가 시작되었습니다. (다시 누르면 일시정지 / 종료)');
         }
       } finally {
+        this._disposePrewarmedRecordAudioCtx();
         this._isStartingAudioRecording = false;
       }
     }
@@ -7533,7 +7623,9 @@
         if (document.body && document.body.classList.contains('viewer-graph-touch-mode')) return;
         const nAxisModal = document.getElementById('modalNAxisStudio');
         if (this.isNAxisStudioOpen || (nAxisModal && nAxisModal.style.display !== 'none')) return;
-        if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT' || e.target.isContentEditable)) return;
+        if (document.querySelector('.smart-modal-backdrop.show') || document.getElementById('modalCloudDupResolve')) return;
+        const isScrubberTarget = Boolean(e.target && e.target.id === 'audioSyncScrubber');
+        if (!isScrubberTarget && e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT' || e.target.isContentEditable)) return;
         if (e.ctrlKey || e.metaKey || e.altKey) return;
 
         if (e.key === ' ') {
@@ -15169,6 +15261,11 @@
         case 'sys_copy_image': {
           const sel = (typeof window.getSelection === 'function') ? String(window.getSelection()) : '';
           if (sel && sel.trim().length > 0) return false;
+          if (this.isScreenAnnotateMode && typeof this.copyToClipboard === 'function') {
+            if (e && e.repeat) return true;
+            this.copyToClipboard();
+            return true;
+          }
           if (typeof this.copyActiveGraphToClipboard === 'function') {
             return Boolean(this.copyActiveGraphToClipboard(e));
           }

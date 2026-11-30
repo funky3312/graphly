@@ -526,7 +526,7 @@
       return clampDomain(finalMin, finalMax);
     };
 
-    const collectSingleRepresentativeFromSnap = (snapRaw, prefixLabel, cardW, cardH) => {
+    const collectSingleRepresentativeFromSnap = (snapRaw, prefixLabel, cardW, cardH, expandAllFunctions = false) => {
       if (!snapRaw || snapRaw.isNAxisStudioCard || !Array.isArray(snapRaw.graphs) || snapRaw.graphs.length === 0) return;
       const clonedSnap = deepCloneJson(snapRaw);
       if (!clonedSnap || !Array.isArray(clonedSnap.graphs)) return;
@@ -555,9 +555,10 @@
         }
       }
 
-      // 1) 구간분할 카드인 경우: 비독립 조각들을 묶은 구간함수 1개를 대표 함수로 채택 (없으면 먼저 삽입된 독립 그래프 1개)
+      // 1) 구간분할 카드인 경우: 비독립 조각들을 묶은 구간함수 1개를 대표 함수로 채택 (단일 카드 전개 시에는 독립 그래프도 함께 수집)
       if (clonedSnap.usePiecewise) {
         const pwGraphs = clonedSnap.graphs.filter(g => g && !g.isIndependent && isValidFunctionGraph(g));
+        const indepGraphs = clonedSnap.graphs.filter(g => g && g.isIndependent && isValidFunctionGraph(g));
         if (pwGraphs.length > 0) {
           const bundle = {
             graphs: deepCloneJson(pwGraphs),
@@ -576,23 +577,76 @@
             null,
             bundle.boundaries
           );
+          const pwLabelPrefix = (expandAllFunctions && indepGraphs.length > 0) ? '#1' : prefixLabel;
           candidates.push({
             id: `canvas_pw_${prefixLabel}`,
             kind: 'canvas_piecewise',
-            label: `${prefixLabel} 구간함수`,
+            label: `${pwLabelPrefix} 구간함수`,
             badgeColor: pwGraphs[0].color || '#2563eb',
             graph: null,
             piecewiseBundle: bundle,
             viewXMin: dom.viewXMin,
             viewXMax: dom.viewXMax
           });
+          if (expandAllFunctions && indepGraphs.length > 0) {
+            indepGraphs.forEach((ig, idx) => {
+              const gClone = deepCloneJson(ig);
+              if (typeof GraphMathEngine !== 'undefined' && typeof GraphMathEngine.ensureCompiledFunctions === 'function') {
+                GraphMathEngine.ensureCompiledFunctions([gClone]);
+              }
+              const iDom = refineVisibleDomain(
+                rawXMin, rawXMax, rawYMin, rawYMax,
+                (x) => GraphMathEngine.evaluatePipeline(gClone, x),
+                gClone,
+                null
+              );
+              const num = candidates.length + 1;
+              candidates.push({
+                id: `canvas_${prefixLabel}_ind_${idx}`,
+                kind: 'canvas_graph',
+                label: `#${num} ${getFuncShortName(gClone)}`,
+                badgeColor: gClone.color || '#2563eb',
+                graph: gClone,
+                piecewiseBundle: null,
+                viewXMin: iDom.viewXMin,
+                viewXMax: iDom.viewXMax
+              });
+            });
+          }
           return;
         }
       }
 
-      // 2) 일반 그래프 카드: 한 카드에 여러 그래프가 있어도 가장 먼저 삽입된(0번 인덱스) 유효 함수 1개만 대표로 채택!
+      // 2) 일반 그래프 카드: 카드가 2장 이상이면 대표 1개만 채택하고, 판서 모드에 카드가 1장뿐이면 내부 유효 함수들을 순서대로 전개
       const validGraphs = clonedSnap.graphs.filter(isValidFunctionGraph);
       if (validGraphs.length === 0) return;
+
+      if (expandAllFunctions && validGraphs.length >= 2) {
+        validGraphs.forEach((vg, idx) => {
+          const gClone = deepCloneJson(vg);
+          if (typeof GraphMathEngine !== 'undefined' && typeof GraphMathEngine.ensureCompiledFunctions === 'function') {
+            GraphMathEngine.ensureCompiledFunctions([gClone]);
+          }
+          const dom = refineVisibleDomain(
+            rawXMin, rawXMax, rawYMin, rawYMax,
+            (x) => GraphMathEngine.evaluatePipeline(gClone, x),
+            gClone,
+            null
+          );
+          const num = candidates.length + 1;
+          candidates.push({
+            id: `canvas_${prefixLabel}_${idx}`,
+            kind: 'canvas_graph',
+            label: `#${num} ${getFuncShortName(gClone)}`,
+            badgeColor: gClone.color || '#2563eb',
+            graph: gClone,
+            piecewiseBundle: null,
+            viewXMin: dom.viewXMin,
+            viewXMax: dom.viewXMax
+          });
+        });
+        return;
+      }
 
       const firstGraph = deepCloneJson(validGraphs[0]);
       if (typeof GraphMathEngine !== 'undefined' && typeof GraphMathEngine.ensureCompiledFunctions === 'function') {
@@ -617,7 +671,8 @@
     };
 
     if (this.isGraphCovered) {
-      // 판서 모드: 화면에 떠 있는 창모드(PiP) 그래프 카드 순서대로 1장당 대표 함수 1개 스캔
+      // 판서 모드: 화면에 떠 있는 창모드(PiP) 그래프 카드 스캔 (카드가 1장뿐이고 내부에 함수가 2개 이상이면 자동 전개)
+      const boardPipEntries = [];
       const primaryWidget = document.getElementById('graphCardWidget');
       if (this._hasPrimaryGraphCard && this.graphCardData && primaryWidget && primaryWidget.style.display !== 'none') {
         const snap1 = typeof this._getMutablePipCardSnapshot === 'function'
@@ -627,7 +682,7 @@
           const body1 = document.getElementById('graphCardBody');
           const cw1 = Math.max(160, Math.round(parseFloat(primaryWidget.style.width) || (body1 && body1.clientWidth) || 380));
           const ch1 = Math.max(120, Math.round((body1 && parseFloat(body1.style.height)) || cw1 * (this.graphCardAspect || 0.82)));
-          collectSingleRepresentativeFromSnap(snap1, '#1', cw1, ch1);
+          boardPipEntries.push({ snap: snap1, tag: '#1', cw: cw1, ch: ch1 });
         }
       }
       if (Array.isArray(this.extraGraphCards)) {
@@ -644,9 +699,13 @@
           const bodyEl = c.el.querySelector('.problem-card-body');
           const cw = Math.max(160, Math.round(parseFloat(c.el.style.width) || (bodyEl && bodyEl.clientWidth) || 380));
           const ch = Math.max(120, Math.round((bodyEl && parseFloat(bodyEl.style.height)) || cw * (c.aspect || 0.82)));
-          collectSingleRepresentativeFromSnap(snapExtra, cardTag, cw, ch);
+          boardPipEntries.push({ snap: snapExtra, tag: cardTag, cw, ch });
         });
       }
+      const expandSingleCard = (boardPipEntries.length === 1);
+      boardPipEntries.forEach((entry) => {
+        collectSingleRepresentativeFromSnap(entry.snap, entry.tag, entry.cw, entry.ch, expandSingleCard);
+      });
     } else if (Array.isArray(this.graphs) && this.graphs.length > 0) {
       // 전체화면 그래프 모드: 먼저 삽입된 순서대로 수집
       const sw = Math.max(320, this.screenWidth || window.innerWidth || 1440);

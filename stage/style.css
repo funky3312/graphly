@@ -6198,6 +6198,20 @@ button,
   touch-action: pan-y !important;
 }
 
+.drawer-subpanels-container button,
+#modalShare .unified-export-body button,
+#modalGuideNotice .guide-notice-modal-body button,
+#modalGuideNotice #guidePanelNotices button,
+#modalShortcutSettings .shortcut-settings-body button,
+#modalCloudHub .cloud-folder-tree-list button,
+#modalCloudHub .cloud-item-list button,
+#cloudMoveDropdownMenu button,
+#modalSlideOverview button,
+.slide-grid-popover button,
+#modalProPricing .pricing-modal-card button {
+  touch-action: manipulation !important;
+}
+
 /* 🌟 [스타일러스 펜 미세 미끄러짐 & 자식 아이콘 타겟 분리로 인한 클릭 씹힘 원천 차단] 🌟
    버튼 내부의 svg, path, span 등이 pointerdown/pointerup 타겟을 갈라놓지 않도록 버튼 본체로 단일화 */
 button>svg,
@@ -15187,6 +15201,36 @@ body.theme-light #audioHairlineProgress .audio-hairline-fill {
   display: flex !important;
   flex-direction: column !important;
   overflow: hidden !important;
+}
+
+body #modalCloudHub.smart-modal-backdrop.is-vv-kb-open,
+body.ios-top-guard-active #modalCloudHub.smart-modal-backdrop.is-vv-kb-open,
+body #modalShare.smart-modal-backdrop.is-vv-kb-open,
+body.ios-top-guard-active #modalShare.smart-modal-backdrop.is-vv-kb-open {
+  top: var(--vv-modal-top, 0px) !important;
+  bottom: auto !important;
+  height: var(--vv-modal-height, 100dvh) !important;
+  padding: 6px 12px !important;
+  align-items: center !important;
+}
+
+body #modalCloudHub.is-vv-kb-open .cloud-hub-modal-card.cloud-explorer-modal-card,
+body.ios-top-guard-active #modalCloudHub.is-vv-kb-open .cloud-hub-modal-card.cloud-explorer-modal-card {
+  height: calc(var(--vv-modal-height, 100dvh) - 12px) !important;
+  max-height: calc(var(--vv-modal-height, 100dvh) - 12px) !important;
+}
+
+body #modalShare.is-vv-kb-open .unified-export-modal-card,
+body.ios-top-guard-active #modalShare.is-vv-kb-open .unified-export-modal-card {
+  max-height: calc(var(--vv-modal-height, 100dvh) - 12px) !important;
+}
+
+#modalCloudHub.is-vv-kb-open .cloud-explorer-sidebar {
+  min-height: 0 !important;
+}
+
+#modalCloudHub.is-vv-kb-open.is-vv-kb-tight #cloudStorageQuotaBox {
+  display: none !important;
 }
 
 body:not(.theme-light) .cloud-hub-modal-card.cloud-explorer-modal-card {
