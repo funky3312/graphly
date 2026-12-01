@@ -748,145 +748,137 @@
     getIpadInkTunePresets() {
       const base = this.getDefaultIpadInkTuneConfig();
       return {
-        lv0_raw: {
-          stepBadge: '0단계',
-          label: '순정 날것 (보정 OFF 비교용)',
-          tag: '텐션 0% · 다림질 0% · 입종필 가드 OFF',
-          desc: '아무 보정도 걸지 않은 애플펜슬 원시 생좌표 (아래 3·4단계와 비교해 보세요!)',
-          values: {
-            ...base,
-            streamlineWeight: 0.00,
-            streamlineDecayDist: 9.0,
-            jitterDamp: 0.00,
-            cleanEntryGuard: false,
-            cleanExitGuard: false
-          }
-        },
-        lv1_cur_std: {
-          stepBadge: '1단계',
-          label: '기존 표준 (현행 6% 약보정)',
-          tag: '텐션 6% (9px 해제) · 현행 입종필 그대로',
-          desc: '현재 본서버 기본 상태 — 빠른 속도에서 보정이 풀리며 첫 점 콩알·끝 삐침이 남을 수 있음',
+        pure_v295: {
+          stepBadge: '기준 · 현재 순정',
+          label: '현재 본서버 그대로 (비교용)',
+          tag: '첫점 캡 ON(62%) · pointerup 꼬리 80% 연장 · 끝두께 46%',
+          desc: '글씨는 잘 써지지만 첫 점 콩알 뭉침이나 펜 뗄 때 뾰족한 끝 삐침이 보일 수 있는 기준선',
           values: { ...base }
         },
-        lv2_goodnotes_clean: {
-          stepBadge: '2단계 ⭐',
-          label: '클린 단정 (텐션 24% + 뭉침·삐침 제거)',
-          tag: '텐션 24% + 횡다림질 32% + 첫획 콩알·입종필 삐침 제거',
-          desc: '속필 반응성은 빠릿하게 유지하면서 첫 획 뭉침·시작 갈고리·끝 삐침을 깔끔히 도려내는 세팅',
+        fix_exit_only: {
+          stepBadge: '처방 A ⭐',
+          label: '끝 삐침만 제거 (주행 100% 순정)',
+          tag: 'pointerup 공중꼬리 차단 + 볼펜 끝두께 74% + 만년필유지 76%',
+          desc: '글씨 궤적(ㄹ·수식)은 순정 100% 그대로 두고, 펜 뗄 때 미끄러지는 끝 꼬리와 바늘 날림만 제거!',
           values: {
             ...base,
-            streamlineWeight: 0.24,
-            streamlineDecayDist: 48.0,
-            jitterDamp: 0.32,
-            jitterMaxLatPx: 5.2,
-            cleanEntryGuard: true,
-            cleanExitGuard: true,
-            minRawDistPen: 0.65,
-            minCardDistPen: 0.58,
-            touchDownSettleDist: 1.45,
-            touchDownHookMaxLen: 6.2,
-            forwardGuardMaxDist: 3.2,
-            forwardGuardMinCos: 0.10,
+            cleanEntryGuard: false,
+            cleanExitGuard: false,
             useUpEventPos: false,
             tailExtendRatio: 0.00,
             cardTailExtendRatio: 0.00,
             tailMaxCapPx: 8.0,
-            kickMaxDist: 14.0,
-            kickMinCos: 0.76,
-            lowPressCap: 0.20,
-            lowPressMaxDist: 16.0,
-            lowPressMinCos: 0.76,
+            kickMaxDist: 12.0,
+            kickMinCos: 0.78,
+            lowPressCap: 0.14,
+            lowPressMaxDist: 6.5,
+            lowPressMinCos: 0.74,
             uniformBallpen: false,
-            ballpenEntryRatio: 0.46,
-            ballpenMinRampPx: 3.6,
-            ballpenExitRatio: 0.66,
+            ballpenEntryRatio: 0.62,
+            ballpenMinRampPx: 2.2,
+            ballpenExitRatio: 0.74,
             fountainMinF: 0.32,
-            fountainMaxF: 1.50,
+            fountainMaxF: 1.52,
             fountainUpDecay: 0.76,
             brushMinF: 0.16,
-            brushMaxF: 2.10,
+            brushMaxF: 2.15,
             brushUpDecay: 0.68
           }
         },
-        lv3_smooth_pro: {
-          stepBadge: '3단계 ⭐강추',
-          label: '쫀득 강보정 (텐션 42% · 노타빌리티급)',
-          tag: '텐션 42% + 횡다림질 48% + 입·종필 뭉침·삐침 완전절삭',
-          desc: '쓰는 즉시 펜촉을 쫀득하게 확 잡아주며 대각선·곡선이 매끈해지고 앞·뒤 삐침이 사라집니다!',
+        fix_both_clean: {
+          stepBadge: '처방 B ⭐강추',
+          label: '첫획 콩알 + 끝 삐침 동시 제거',
+          tag: '주행 100% 순정 + 첫점 중복콩알 제거(42% 진입) + 끝삐침 차단(74%)',
+          desc: 'ㄹ·작은 수식은 1mm도 안 잘리고 순정 똑같이 써지면서, 시작 콩알 뭉침과 끝 삐침만 싹 잡습니다!',
           values: {
             ...base,
-            streamlineWeight: 0.42,
-            streamlineDecayDist: 68.0,
-            jitterDamp: 0.48,
-            jitterMaxLatPx: 7.0,
             cleanEntryGuard: true,
-            cleanExitGuard: true,
-            minRawDistPen: 0.78,
-            minCardDistPen: 0.68,
-            touchDownSettleDist: 1.75,
-            touchDownHookMaxLen: 7.4,
-            forwardGuardMaxDist: 3.6,
-            forwardGuardMinCos: 0.15,
+            cleanExitGuard: false,
+            touchDownSettleDist: 0.95,
+            touchDownHookMaxLen: 0.0,
             useUpEventPos: false,
             tailExtendRatio: 0.00,
             cardTailExtendRatio: 0.00,
-            tailMaxCapPx: 7.0,
-            kickMaxDist: 16.0,
-            kickMinCos: 0.80,
-            lowPressCap: 0.22,
-            lowPressMaxDist: 18.0,
-            lowPressMinCos: 0.80,
+            tailMaxCapPx: 8.0,
+            kickMaxDist: 12.0,
+            kickMinCos: 0.78,
+            lowPressCap: 0.14,
+            lowPressMaxDist: 6.5,
+            lowPressMinCos: 0.74,
             uniformBallpen: false,
-            ballpenEntryRatio: 0.44,
-            ballpenMinRampPx: 3.8,
-            ballpenExitRatio: 0.70,
-            fountainMinF: 0.36,
-            fountainMaxF: 1.48,
-            fountainUpDecay: 0.82,
-            brushMinF: 0.19,
-            brushMaxF: 2.08,
-            brushUpDecay: 0.75
+            ballpenEntryRatio: 0.42,
+            ballpenMinRampPx: 3.4,
+            ballpenExitRatio: 0.74,
+            fountainMinF: 0.34,
+            fountainMaxF: 1.50,
+            fountainUpDecay: 0.78,
+            brushMinF: 0.17,
+            brushMaxF: 2.12,
+            brushUpDecay: 0.70
           }
         },
-        lv4_uniform_max: {
-          stepBadge: '4단계 🔥최강',
-          label: '초강력 보정 (텐션 58% · tldraw급)',
-          tag: '텐션 58% + 횡다림질 62% + 입·종필 최대절삭',
-          desc: '미끄러운 생유리 위에서 흘려 써도 묵직한 고무줄 텐션으로 활자 곡선처럼 쫙 펴주는 최대 보정!',
+        fix_uniform_goodnotes: {
+          stepBadge: '처방 C ⭐',
+          label: '굿노트식 100% 균일 볼펜 + 무삐침',
+          tag: '주행 100% 순정 + 앞·뒤 테이퍼 없는 균일 볼펜 + 끝꼬리 차단',
+          desc: '굿노트 순정 볼펜처럼 처음~끝 두께 변화가 전혀 없이 단정하고 펜 뗄 때 꼬리가 튀지 않는 세팅',
           values: {
             ...base,
-            streamlineWeight: 0.58,
-            streamlineDecayDist: 95.0,
-            jitterDamp: 0.62,
-            jitterMaxLatPx: 9.0,
             cleanEntryGuard: true,
-            cleanExitGuard: true,
-            minRawDistPen: 0.92,
-            minCardDistPen: 0.80,
-            touchDownSettleDist: 2.00,
-            touchDownHookMaxLen: 8.4,
-            forwardGuardMaxDist: 4.0,
-            forwardGuardMinCos: 0.20,
+            cleanExitGuard: false,
+            touchDownSettleDist: 0.95,
+            touchDownHookMaxLen: 0.0,
             useUpEventPos: false,
             tailExtendRatio: 0.00,
             cardTailExtendRatio: 0.00,
-            tailMaxCapPx: 6.0,
-            kickMaxDist: 18.0,
-            kickMinCos: 0.84,
-            lowPressCap: 0.24,
-            lowPressMaxDist: 20.0,
-            lowPressMinCos: 0.82,
+            tailMaxCapPx: 8.0,
+            kickMaxDist: 12.0,
+            kickMinCos: 0.78,
+            lowPressCap: 0.14,
+            lowPressMaxDist: 6.5,
+            lowPressMinCos: 0.74,
+            uniformBallpen: true,
+            ballpenEntryRatio: 0.85,
+            ballpenMinRampPx: 1.8,
+            ballpenExitRatio: 0.90,
+            fountainMinF: 0.36,
+            fountainMaxF: 1.50,
+            fountainUpDecay: 0.82,
+            brushMinF: 0.18,
+            brushMaxF: 2.10,
+            brushUpDecay: 0.74
+          }
+        },
+        fix_strict_tail: {
+          stepBadge: '처방 D',
+          label: '무콩알 + 빠른 종필 튐 강력차단',
+          tag: '처방 B + 펜 들리기 직전 저필압(<=0.17) 튐 12px 차단 + 끝두께 82%',
+          desc: '펜을 유독 빠르게 휙 떼는 습관에서 마지막 힘 빠진 샘플까지 더 엄격히 걸러내는 세팅',
+          values: {
+            ...base,
+            cleanEntryGuard: true,
+            cleanExitGuard: false,
+            touchDownSettleDist: 1.10,
+            touchDownHookMaxLen: 0.0,
+            useUpEventPos: false,
+            tailExtendRatio: 0.00,
+            cardTailExtendRatio: 0.00,
+            tailMaxCapPx: 6.5,
+            kickMaxDist: 14.0,
+            kickMinCos: 0.82,
+            lowPressCap: 0.17,
+            lowPressMaxDist: 12.0,
+            lowPressMinCos: 0.78,
             uniformBallpen: false,
-            ballpenEntryRatio: 0.44,
-            ballpenMinRampPx: 4.0,
-            ballpenExitRatio: 0.74,
-            fountainMinF: 0.40,
-            fountainMaxF: 1.46,
-            fountainUpDecay: 0.88,
-            brushMinF: 0.22,
-            brushMaxF: 2.02,
-            brushUpDecay: 0.82
+            ballpenEntryRatio: 0.40,
+            ballpenMinRampPx: 3.6,
+            ballpenExitRatio: 0.82,
+            fountainMinF: 0.38,
+            fountainMaxF: 1.48,
+            fountainUpDecay: 0.85,
+            brushMinF: 0.20,
+            brushMaxF: 2.08,
+            brushUpDecay: 0.78
           }
         }
       };
@@ -896,15 +888,18 @@
       const defs = this.getDefaultIpadInkTuneConfig();
       const state = { ...defs };
       if (!this.isIpadInkTuneModeActive()) {
-        this._activeIpadTunePresetKey = 'lv1_cur_std';
+        this._activeIpadTunePresetKey = 'pure_v295';
         return state;
       }
-      try { localStorage.removeItem('graphly_ipad_inktune_v1'); } catch (_) { }
-      const presets = this.getIpadInkTunePresets();
-      let loadedPreset = 'lv3_smooth_pro';
-      Object.assign(state, presets.lv3_smooth_pro.values);
       try {
-        const raw = localStorage.getItem('graphly_ipad_inktune_v2');
+        localStorage.removeItem('graphly_ipad_inktune_v1');
+        localStorage.removeItem('graphly_ipad_inktune_v2');
+      } catch (_) { }
+      const presets = this.getIpadInkTunePresets();
+      let loadedPreset = 'fix_both_clean';
+      Object.assign(state, presets.fix_both_clean.values);
+      try {
+        const raw = localStorage.getItem('graphly_ipad_inktune_v3');
         if (raw) {
           const parsed = JSON.parse(raw);
           if (parsed && typeof parsed === 'object') {
@@ -947,7 +942,7 @@
       }
       if (persist && this.isIpadInkTuneModeActive()) {
         try {
-          localStorage.setItem('graphly_ipad_inktune_v2', JSON.stringify({
+          localStorage.setItem('graphly_ipad_inktune_v3', JSON.stringify({
             presetKey: this._activeIpadTunePresetKey || 'custom',
             values: this._ipadInkTuneState
           }));
@@ -13179,8 +13174,8 @@
     _drawLiveEntryCapCore(pt0, stroke = this.currentInkStroke) {
       if (!pt0 || !stroke || stroke.isHighlighter || stroke.isDashed || stroke.isShape || !this.ctx) return;
       const liveEntryProf = this.getDeviceInkProfile();
-      // 첫 획 콩알(중복 캡) & 유리면 시작 갈고리 절제 활성 시: pointerdown 즉시 캡은 보류하고 첫 이동에서 단일 원추로 깔끔 진입 (단점 클릭은 pointerup에서 100% 찍힘)
-      if (liveEntryProf.cleanEntryGuard && liveEntryProf.touchDownHookMaxLen > 0) return;
+      // 첫 획 콩알(중복 원 캡) 제거 모드: 좌표를 자르지 않고 pointerdown 즉시 중복 캡만 생략하여 첫 선분 단일 원추로 깔끔 진입 (단점 클릭은 pointerup에서 100% 찍힘)
+      if (liveEntryProf.cleanEntryGuard) return;
       const ctx = this.ctx;
       const isBoardInk = (stroke.target || 'board') === 'board';
       const zoomRatio = this._getInkStrokeScaleRatio(stroke, isBoardInk);
@@ -17874,8 +17869,8 @@
       panel.innerHTML = `
         <div class="itune-header" id="ituneDragHeader">
           <div class="itune-title-group">
-            <span class="itune-title">🎛️ 아이패드 필기 보정 단계 비교</span>
-            <span class="itune-dev-badge">${isRealIpad ? '📱 iPad 실기기 적용 중 (윗줄 글씨 보존)' : '💻 PC 미리보기 (iPad 엔진 시뮬레이션)'}</span>
+            <span class="itune-title">🎛️ 아이패드 첫획 뭉침 · 끝 삐침 비교</span>
+            <span class="itune-dev-badge">${isRealIpad ? '📱 주행 100% 순정 고정 · 앞뒤 마감만 비교' : '💻 PC 미리보기 (주행 순정 · 앞뒤 마감 비교)'}</span>
           </div>
           <button type="button" class="itune-collapse-btn" id="btnItuneCollapse">접기 −</button>
         </div>
