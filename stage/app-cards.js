@@ -413,6 +413,9 @@
 
       for (let stepLen = startStep; stepLen <= endCount; stepLen++) {
         if (stepLen === 1) {
+          if (!options.forceSingleDot && this._getEffectiveRenderInkProfile().cleanEntryGuard) {
+            continue;
+          }
           const pt0 = pts[0];
           const x0 = pt0.nx * w;
           const y0 = pt0.ny * h;
@@ -1171,6 +1174,8 @@
         }
         if (curPtCount >= 2) {
           this._renderCardInkFinalTail(ctx, activeStroke, w, h, dpr, sizeScale, options);
+        } else if (curPtCount === 1 && this._getEffectiveRenderInkProfile().cleanEntryGuard) {
+          this._renderCardInkIncrementalSteps(ctx, activeStroke, w, h, dpr, sizeScale, 0, 1, { ...options, forceSingleDot: true });
         }
         canvas._liveActiveStroke = null;
         canvas._liveRenderedPointCount = 0;

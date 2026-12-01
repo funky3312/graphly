@@ -1911,6 +1911,7 @@
           if (hadSelectedGraphHandleOrCurve || this._inkBakeDirty || this._canvasHasLowResCameraFrame) {
             this.isDrawingInk = false;
             this._pcMainStrokeFairer = null;
+            this._ipadMainStrokeGuard = null;
             this._hasSceneFreeze = false;
             this.render();
           }
@@ -1956,12 +1957,18 @@
           this.recordAudioCursorPoint(effDownPos.x, effDownPos.y, this.currentInkColor, true);
         }
         this._pcMainStrokeFairer = null;
+        this._ipadMainStrokeGuard = null;
         if (!isHighlighterStroke && !isShiftLine) {
           const downInkProfile = this.getDeviceInkProfile();
           if (downInkProfile.deviceType === 'pc' && typeof this._createPcStrokeFairer === 'function') {
             const fairStep = (e.pointerType === 'pen') ? (downInkProfile.pcFairStepPen || 1.95) : (downInkProfile.pcFairStepMouse || 2.10);
             this._pcMainStrokeFairer = this._createPcStrokeFairer(fairStep);
             this._pcMainStrokeFairer.start(effDownPos.x, effDownPos.y, pressure, recT0);
+          } else if (downInkProfile.deviceType === 'ipad' && downInkProfile.antiBranchGuard && !isDashedStroke && typeof this._createIpadAntiBranchFilter === 'function') {
+            const rawDownP = (typeof e.pressure === 'number' && e.pressure > 0) ? e.pressure : 0.5;
+            const downNowPerf = (typeof performance !== 'undefined' && typeof performance.now === 'function') ? performance.now() : Date.now();
+            this._ipadMainStrokeGuard = this._createIpadAntiBranchFilter(downInkProfile);
+            this._ipadMainStrokeGuard.start(effDownPos.x, effDownPos.y, pressure, rawDownP, hasRealHardwarePressure, recT0, downTs, downNowPerf);
           }
         }
         this.currentInkStroke = {
@@ -2818,6 +2825,7 @@
 
           let addedPoints = 0;
           let rawAcceptedOnPc = false;
+          let rawAcceptedOnIpad = false;
           let lastRecSx = pos.x;
           let lastRecSy = pos.y;
           for (let i = 0; i < events.length; i++) {
@@ -2830,6 +2838,82 @@
               this._lastInkSampleTs = evTs;
             }
             const pPos = (ev === e && events.length === 1) ? pos : getPos(ev);
+
+            if (this._ipadMainStrokeGuard && this.currentInkStroke && !this.currentInkStroke.isHighlighter && !this.currentInkStroke.isDashed) {
+              let rawPressIpad = 0.5;
+              if (typeof ev.pressure === 'number' && ev.pressure > 0) {
+                rawPressIpad = ev.pressure;
+                if (Math.abs(rawPressIpad - 0.5) > 0.01) {
+                  this._strokeHasRealPressure = true;
+                  this.currentInkStroke._hasHwP = true;
+                }
+              }
+              this._lastRawInkScreenPos = { x: pPos.x, y: pPos.y };
+              rawAcceptedOnIpad = true;
+              const curStyleIpad = this.currentInkStroke.penStyle || this.inkPenStyle || 'ballpen';
+              const moveNowPerf = (typeof performance !== 'undefined' && typeof performance.now === 'function') ? performance.now() : Date.now();
+              const res = this._ipadMainStrokeGuard.pushRaw(
+                pPos.x,
+                pPos.y,
+                rawPressIpad,
+                this._strokeHasRealPressure,
+                curStyleIpad,
+                minRawDist,
+                evTs,
+                recTMove,
+                moveNowPerf
+              );
+              if (!this._liveBezierScreenPts) {
+                this._liveBezierScreenPts = [];
+              }
+              if (res.updatedStart && this._liveBezierScreenPts.length === 1 && this.currentInkStroke.points.length === 1) {
+                const u0 = res.updatedStart;
+                this._liveBezierScreenPts[0].x = u0.x;
+                this._liveBezierScreenPts[0].y = u0.y;
+                this._lastInkScreenPos = { x: u0.x, y: u0.y };
+                const c0 = (this.currentInkStroke.target === 'graph')
+                  ? this.screenToMath(u0.x, u0.y)
+                  : this.screenToBoard(u0.x, u0.y);
+                this.currentInkStroke.points[0].x = c0.x;
+                this.currentInkStroke.points[0].y = c0.y;
+              } else if (res.replacedStart && this._liveBezierScreenPts.length === 1 && this.currentInkStroke.points.length === 1) {
+                const r0 = res.replacedStart;
+                this._liveBezierScreenPts[0].x = r0.x;
+                this._liveBezierScreenPts[0].y = r0.y;
+                this._liveBezierScreenPts[0].p = r0.p;
+                this._lastInkScreenPos = { x: r0.x, y: r0.y };
+                const c0 = (this.currentInkStroke.target === 'graph')
+                  ? this.screenToMath(r0.x, r0.y)
+                  : this.screenToBoard(r0.x, r0.y);
+                this.currentInkStroke.points[0].x = c0.x;
+                this.currentInkStroke.points[0].y = c0.y;
+                this.currentInkStroke.points[0].p = r0.p;
+                if (Array.isArray(this.currentInkStroke._ptTimes) && this.currentInkStroke._ptTimes.length >= 1) {
+                  this.currentInkStroke._ptTimes[0] = r0.ptTime || moveNowPerf;
+                }
+              }
+              for (let k = 0; k < res.ready.length; k++) {
+                const fPt = res.ready[k];
+                this._lastPressure = fPt.p;
+                this._lastInkScreenPos = { x: fPt.x, y: fPt.y };
+                lastRecSx = fPt.x;
+                lastRecSy = fPt.y;
+                if (this.currentInkStroke.target === 'graph') {
+                  const m = this.screenToMath(fPt.x, fPt.y);
+                  this.currentInkStroke.points.push({ x: m.x, y: m.y, p: fPt.p, t: fPt.t });
+                } else {
+                  const bPt = this.screenToBoard(fPt.x, fPt.y);
+                  this.currentInkStroke.points.push({ x: bPt.x, y: bPt.y, p: fPt.p, t: fPt.t });
+                }
+                if (Array.isArray(this.currentInkStroke._ptTimes)) {
+                  this.currentInkStroke._ptTimes.push(fPt.ptTime || moveNowPerf);
+                }
+                addedPoints++;
+                this._liveBezierScreenPts.push({ x: fPt.x, y: fPt.y, p: fPt.p });
+                this.drawLiveBezierStep(this._liveBezierScreenPts, this.currentInkStroke, false);
+              }
+              continue;
+            }
 
             const lastRaw = this._lastRawInkScreenPos;
             if (lastRaw) {
@@ -3066,7 +3150,7 @@
               this.drawLiveTipBridge(this._liveBezierScreenPts, tipPts, this.currentInkStroke);
             }
           }
-          if ((addedPoints > 0 || rawAcceptedOnPc) && recTMove !== undefined) {
+          if ((addedPoints > 0 || rawAcceptedOnPc || rawAcceptedOnIpad) && recTMove !== undefined) {
             this.currentInkStroke.tEnd = recTMove;
             const curSx = addedPoints > 0 ? lastRecSx : (this._lastRawInkScreenPos ? this._lastRawInkScreenPos.x : lastRecSx);
             const curSy = addedPoints > 0 ? lastRecSy : (this._lastRawInkScreenPos ? this._lastRawInkScreenPos.y : lastRecSy);
@@ -4302,6 +4386,28 @@
               }
               this.drawLiveBezierStep(this._liveBezierScreenPts, this.currentInkStroke, false);
             }
+          } else if (this._ipadMainStrokeGuard && !this.currentInkStroke.isHighlighter) {
+            const recTUp = this.isAudioRecording ? this.getAudioRecordElapsedMs() : undefined;
+            const tailPts = this._ipadMainStrokeGuard.finish(curPenStyle, recTUp);
+            if (recTUp !== undefined && tailPts.length > 0) {
+              this.currentInkStroke.tEnd = recTUp;
+            }
+            for (let k = 0; k < tailPts.length; k++) {
+              const fPt = tailPts[k];
+              this._lastPressure = fPt.p;
+              this._liveBezierScreenPts.push({ x: fPt.x, y: fPt.y, p: fPt.p });
+              if (this.currentInkStroke.target === 'graph') {
+                const m = this.screenToMath(fPt.x, fPt.y);
+                this.currentInkStroke.points.push({ x: m.x, y: m.y, p: fPt.p, t: fPt.t });
+              } else {
+                const bPt = this.screenToBoard(fPt.x, fPt.y);
+                this.currentInkStroke.points.push({ x: bPt.x, y: bPt.y, p: fPt.p, t: fPt.t });
+              }
+              if (Array.isArray(this.currentInkStroke._ptTimes)) {
+                this.currentInkStroke._ptTimes.push(fPt.ptTime || Date.now());
+              }
+              this.drawLiveBezierStep(this._liveBezierScreenPts, this.currentInkStroke, false);
+            }
           } else {
             const isIpadUp = (upInkProfile.deviceType === 'ipad');
             const extendRatio = (typeof upInkProfile.tailExtendRatio === 'number')
@@ -4430,6 +4536,7 @@
         }
 
         this._pcMainStrokeFairer = null;
+        this._ipadMainStrokeGuard = null;
         this._lastEraserScreenPos = null;
         this._inkHoldDetected = false;
         this._prevRawInkScreenPos = null;
