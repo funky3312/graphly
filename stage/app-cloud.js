@@ -16972,29 +16972,30 @@
       const targetRow = listEl.querySelector(`.win-explorer-row[data-row-key="file:${CSS.escape ? CSS.escape(itemId) : itemId}"]`);
       if (!targetRow) return;
       const btn = targetRow.querySelector('.btn-cloud-share-item');
-      const badge = targetRow.querySelector('.cloud-perm-link-badge');
       const cacheTarget = (this.myLibraryCache || []).find(x => x && x.id === itemId) || null;
       const activeCnt = cacheTarget ? this._countActiveCloudItemShares(cacheTarget) : 1;
-      const restBadgeText = activeCnt > 1 ? `공유 링크 ${activeCnt}` : '공유 링크';
-      if (btn) {
-        btn.classList.add('is-copied-flash');
-        btn.innerHTML = this._getCloudVaultIconSvg('check');
+      if (!btn) return;
+      if (btn._shareFlashTimer) {
+        clearTimeout(btn._shareFlashTimer);
+        btn._shareFlashTimer = null;
       }
-      if (badge) {
-        badge.classList.add('is-copied-flash');
-        badge.innerHTML = `${this._getCloudVaultIconSvg('check')}<span>${this._escapeHtmlStr(flashLabel)}</span>`;
-      }
-      setTimeout(() => {
+      btn.classList.toggle('is-link-active', activeCnt > 0);
+      btn.classList.add('is-copied-flash');
+      btn.innerHTML = this._getCloudVaultIconSvg('check');
+      btn._shareFlashTimer = setTimeout(() => {
+        btn._shareFlashTimer = null;
         if (btn && btn.isConnected) {
           btn.classList.remove('is-copied-flash');
-          btn.innerHTML = this._getCloudVaultIconSvg('shareLink');
-        }
-        if (badge && badge.isConnected) {
-          badge.classList.remove('is-copied-flash');
           const refreshedItem = (this.myLibraryCache || []).find(x => x && x.id === itemId) || cacheTarget;
           const refreshedCnt = refreshedItem ? this._countActiveCloudItemShares(refreshedItem) : activeCnt;
-          const nextTxt = refreshedCnt > 1 ? `공유 링크 ${refreshedCnt}` : restBadgeText;
-          badge.innerHTML = `${this._getCloudVaultIconSvg('shareBadgeLink')}<span>${nextTxt}</span>`;
+          const hasActiveNow = refreshedCnt > 0;
+          btn.classList.toggle('is-link-active', hasActiveNow);
+          const nextTitle = hasActiveNow ? '공유 링크 켜짐 · 클릭하여 복사/QR' : '공유 링크 · QR 뽑기';
+          btn.title = nextTitle;
+          btn.setAttribute('aria-label', nextTitle);
+          if (!btn.classList.contains('is-loading')) {
+            btn.innerHTML = this._getCloudVaultIconSvg('shareLink');
+          }
         }
       }, 1600);
     }
@@ -17175,9 +17176,12 @@
         return;
       }
 
-      // 이전 열린 버튼 하이라이트 정리
+      // 이전 열린 버튼 및 행 하이라이트 정리
       document.querySelectorAll('#myLibraryList .btn-cloud-share-item.is-popover-open').forEach((b) => {
         b.classList.remove('is-popover-open');
+      });
+      document.querySelectorAll('#myLibraryList .win-explorer-row.is-share-popover-row').forEach((r) => {
+        r.classList.remove('is-share-popover-row');
       });
 
       // ★ 열 때마다 항상 [문제 · 그래프 · 필기 · 음성] 4개 항목 전체 체크 상태로 초기화!
@@ -17212,6 +17216,8 @@
 
       if (this._activeCloudSharePopoverAnchorBtn) {
         this._activeCloudSharePopoverAnchorBtn.classList.add('is-popover-open');
+        const anchorRow = this._activeCloudSharePopoverAnchorBtn.closest && this._activeCloudSharePopoverAnchorBtn.closest('.win-explorer-row');
+        if (anchorRow) anchorRow.classList.add('is-share-popover-row');
       }
 
       this._syncCloudShareOptionPopoverUI();
@@ -17226,6 +17232,9 @@
       }
       document.querySelectorAll('#myLibraryList .btn-cloud-share-item.is-popover-open').forEach((b) => {
         b.classList.remove('is-popover-open');
+      });
+      document.querySelectorAll('#myLibraryList .win-explorer-row.is-share-popover-row').forEach((r) => {
+        r.classList.remove('is-share-popover-row');
       });
       this._activeCloudSharePopoverItemId = '';
       this._activeCloudSharePopoverItemRef = null;
@@ -17245,6 +17254,8 @@
         return;
       }
       anchorBtn.classList.add('is-popover-open');
+      const anchorRow = anchorBtn.closest && anchorBtn.closest('.win-explorer-row');
+      if (anchorRow) anchorRow.classList.add('is-share-popover-row');
 
       const btnRect = anchorBtn.getBoundingClientRect();
       if (btnRect.width <= 0 && btnRect.height <= 0) {
@@ -17252,17 +17263,27 @@
         return;
       }
 
-      const popW = popEl.offsetWidth || 268;
+      const listEl = document.getElementById('myLibraryList');
+      if (listEl) {
+        const listRect = listEl.getBoundingClientRect();
+        if (listRect.height > 0 && (btnRect.bottom < listRect.top + 4 || btnRect.top > listRect.bottom - 4)) {
+          this.closeCloudItemSharePopover();
+          return;
+        }
+      }
+
+      const popW = popEl.offsetWidth || 274;
       const popH = popEl.offsetHeight || 168;
       const vw = window.innerWidth || 1280;
       const vh = window.innerHeight || 800;
 
-      let left = Math.round(btnRect.right - popW);
+      let left = Math.round(btnRect.left);
       if (left + popW > vw - 12) left = vw - popW - 12;
       if (left < 12) left = 12;
 
-      const topGuard = (typeof this._getIosTopGuardPx === 'function') ? this._getIosTopGuardPx() : 0;
-      const minTop = 12 + topGuard;
+      const iosGuard = (typeof this._getIosTopGuardPx === 'function') ? this._getIosTopGuardPx() : 0;
+      const deskGuard = (typeof document !== 'undefined' && document.body && document.body.classList.contains('graphly-desktop-app') && !document.body.classList.contains('fullscreen-mode')) ? 36 : 0;
+      const minTop = 12 + Math.max(iosGuard, deskGuard);
       let top = Math.round(btnRect.bottom + 6);
       if (top + popH > vh - 14 && btnRect.top - popH - 6 >= minTop) {
         top = Math.round(btnRect.top - popH - 6);
@@ -18553,8 +18574,14 @@
           this._lastSavedLibraryItemFlash.id === String(item.id) &&
           Date.now() < this._lastSavedLibraryItemFlash.until
         );
+        const activeShareCount = this._countActiveCloudItemShares(item);
+        const hasActiveShare = activeShareCount > 0;
+        const isPopoverOpenOnItem = (this._activeCloudSharePopoverItemId === item.id);
         const row = document.createElement('div');
-        row.className = 'win-explorer-row is-file-row' + (isSelected ? ' selected' : '') + (isJustSaved ? ' is-just-saved-row' : '');
+        row.className = 'win-explorer-row is-file-row' +
+          (isSelected ? ' selected' : '') +
+          (isJustSaved ? ' is-just-saved-row' : '') +
+          (isPopoverOpenOnItem ? ' is-share-popover-row' : '');
         row.dataset.rowKey = rowKey;
         const curFolder = String(item.folder || '').trim();
         const safeCurFolderBadge = this._escapeHtmlStr(this._cleanCloudFolderPathLabel(curFolder));
@@ -18566,9 +18593,10 @@
 
         if (this._renamingCloudItemId === item.id) {
           row.classList.add('is-renaming-row');
+          row.classList.remove('is-share-popover-row');
           row.innerHTML = `
           <div class="win-inline-rename-wrap">
-            <span class="win-row-icon is-file-icon">${this._getCloudVaultIconSvg('graphlyFile')}</span>
+            <button type="button" class="btn-cloud-share-item is-rename-locked${hasActiveShare ? ' is-link-active' : ''}" disabled tabindex="-1" aria-hidden="true">${this._getCloudVaultIconSvg('shareLink')}</button>
             <input type="text" class="cloud-item-rename-input" value="${safeItemTitleVal}" />
             <button type="button" class="btn-primary cloud-item-rename-save">확인</button>
             <button type="button" class="btn-secondary cloud-item-rename-cancel">취소</button>
@@ -18609,18 +18637,10 @@
           return;
         }
 
-        const activeShareCount = this._countActiveCloudItemShares(item);
-        const hasActiveShare = activeShareCount > 0;
-        const isPermShare = this.isPremiumSubscriber() && this._hasPermanentCloudItemShare(item);
-        const isPopoverOpenOnItem = (this._activeCloudSharePopoverItemId === item.id);
-        const badgeLabelText = activeShareCount > 1 ? `공유 링크 ${activeShareCount}` : '공유 링크';
-        const permLinkBadgeHtml = hasActiveShare
-          ? `<span class="cloud-perm-link-badge" title="공유 링크 관리">${this._getCloudVaultIconSvg('shareBadgeLink')}<span>${badgeLabelText}</span></span>`
-          : '';
         const itemSizeHtml = (Number(item.byteSize) > 0 && typeof this.formatBytesHuman === 'function')
           ? `<span class="win-row-byte-size">${this.formatBytesHuman(item.byteSize)}</span>`
           : '';
-        const shareBtnTitle = '공유 링크 · QR';
+        const shareBtnTitle = hasActiveShare ? '공유 링크 켜짐 · 클릭하여 복사/QR' : '공유 링크 · QR 뽑기';
         const safeItemHoverTitle = this._escapeHtmlStr(this._formatCloudItemSavedAtTooltip(item));
 
         row.innerHTML = `
@@ -18628,14 +18648,12 @@
           <input type="checkbox" class="win-explorer-checkbox" ${isSelected ? 'checked' : ''}>
         </label>
         <div class="win-row-name-col">
-          <span class="win-row-icon is-file-icon">${this._getCloudVaultIconSvg('graphlyFile')}</span>
+          <button type="button" class="btn-cloud-share-item${hasActiveShare ? ' is-link-active' : ''}${isPopoverOpenOnItem ? ' is-popover-open' : ''}" title="${shareBtnTitle}" aria-label="${shareBtnTitle}">${this._getCloudVaultIconSvg('shareLink')}</button>
           ${folderBadgeHtml}
           <span class="win-row-title" title="${safeItemHoverTitle}">${safeItemTitle}</span>
-          ${permLinkBadgeHtml}
         </div>
         <div class="win-row-act-col">
           ${itemSizeHtml}
-          <button type="button" class="btn-cloud-share-item${hasActiveShare ? ' is-link-active' : ''}${isPopoverOpenOnItem ? ' is-popover-open' : ''}" title="${shareBtnTitle}">${this._getCloudVaultIconSvg('shareLink')}</button>
           <button type="button" class="btn-cloud-edit-item" title="이름 변경">${this._getCloudVaultIconSvg('renamePencil')}</button>
         </div>
       `;
@@ -18659,14 +18677,14 @@
         }
 
         row.onclick = (e) => {
-          if (e.target && (e.target.closest('.win-row-chk-wrap') || e.target.closest('.win-row-act-col') || e.target.closest('.cloud-perm-link-badge'))) {
+          if (e.target && (e.target.closest('.win-row-chk-wrap') || e.target.closest('.btn-cloud-share-item') || e.target.closest('.win-row-act-col'))) {
             return;
           }
           handleRowSelectionClick(rowKey, e);
         };
 
         row.ondblclick = (e) => {
-          if (e.target && (e.target.closest('.win-row-chk-wrap') || e.target.closest('.win-row-act-col') || e.target.closest('.cloud-perm-link-badge'))) {
+          if (e.target && (e.target.closest('.win-row-chk-wrap') || e.target.closest('.btn-cloud-share-item') || e.target.closest('.win-row-act-col'))) {
             return;
           }
           e.preventDefault();
@@ -18682,13 +18700,9 @@
             e.stopPropagation();
             this.openCloudItemSharePopover(item, btnShare);
           };
-        }
-
-        const badgeShareEl = row.querySelector('.cloud-perm-link-badge');
-        if (badgeShareEl) {
-          badgeShareEl.onclick = (e) => {
+          btnShare.ondblclick = (e) => {
             e.stopPropagation();
-            this.openCloudItemSharePopover(item, btnShare || badgeShareEl);
+            e.preventDefault();
           };
         }
 

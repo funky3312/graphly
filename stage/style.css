@@ -16505,7 +16505,7 @@ body:not(.theme-light) .win-explorer-col-header {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  margin-right: 6px;
+  margin-right: 8px;
   cursor: pointer;
 }
 
@@ -16775,11 +16775,12 @@ body:not(.theme-light) .win-explorer-row.selected {
 }
 
 .win-row-icon.is-folder-icon {
-  width: 24px;
-  height: 24px;
+  width: 26px;
+  height: 26px;
   border-radius: 6px;
   background: rgba(37, 99, 235, 0.08);
   color: #2563eb;
+  box-sizing: border-box;
 }
 
 body:not(.theme-light) .win-row-icon.is-folder-icon {
@@ -28183,19 +28184,21 @@ body:not(.theme-light) #modalCloudHub .cloud-item-rename-save:hover {
 }
 
 #modalCloudHub .win-explorer-row:hover {
-  background: #f8fafc !important;
+  background: #f1f5f9 !important;
 }
 
-#modalCloudHub .win-explorer-row.selected {
+#modalCloudHub .win-explorer-row.selected,
+#modalCloudHub .win-explorer-row.is-share-popover-row {
   background: #f1f5f9 !important;
   border-color: #cbd5e1 !important;
 }
 
 body:not(.theme-light) #modalCloudHub .win-explorer-row:hover {
-  background: rgba(248, 250, 252, 0.06) !important;
+  background: rgba(248, 250, 252, 0.07) !important;
 }
 
-body:not(.theme-light) #modalCloudHub .win-explorer-row.selected {
+body:not(.theme-light) #modalCloudHub .win-explorer-row.selected,
+body:not(.theme-light) #modalCloudHub .win-explorer-row.is-share-popover-row {
   background: rgba(248, 250, 252, 0.1) !important;
   border-color: rgba(203, 213, 225, 0.32) !important;
 }
@@ -28250,14 +28253,35 @@ body:not(.theme-light) #modalCloudHub .cloud-perm-link-badge.is-copied-flash {
   color: #0f172a !important;
 }
 
-#modalCloudHub .btn-cloud-share-item:hover:not(:disabled),
+#modalCloudHub .btn-cloud-share-item {
+  width: 26px !important;
+  height: 26px !important;
+  border-radius: 6px !important;
+  border: 1px solid #e2e8f0 !important;
+  background: transparent !important;
+  color: #94a3b8 !important;
+  box-sizing: border-box !important;
+}
+
+body:not(.theme-light) #modalCloudHub .btn-cloud-share-item {
+  border-color: rgba(148, 163, 184, 0.24) !important;
+  background: transparent !important;
+  color: #64748b !important;
+}
+
+#modalCloudHub .btn-cloud-share-item.is-rename-locked:disabled {
+  cursor: default !important;
+  opacity: 0.72 !important;
+}
+
+#modalCloudHub .btn-cloud-share-item:not(.is-link-active):not(.is-popover-open):not(.is-copied-flash):not(.is-loading):hover:not(:disabled),
 #modalCloudHub .btn-cloud-edit-item:hover:not(:disabled) {
   background: #f1f5f9 !important;
   border-color: #cbd5e1 !important;
   color: #0f172a !important;
 }
 
-body:not(.theme-light) #modalCloudHub .btn-cloud-share-item:hover:not(:disabled),
+body:not(.theme-light) #modalCloudHub .btn-cloud-share-item:not(.is-link-active):not(.is-popover-open):not(.is-copied-flash):not(.is-loading):hover:not(:disabled),
 body:not(.theme-light) #modalCloudHub .btn-cloud-edit-item:hover:not(:disabled) {
   background: rgba(51, 65, 85, 0.85) !important;
   border-color: rgba(203, 213, 225, 0.38) !important;
@@ -28265,19 +28289,31 @@ body:not(.theme-light) #modalCloudHub .btn-cloud-edit-item:hover:not(:disabled) 
 }
 
 #modalCloudHub .btn-cloud-share-item.is-link-active {
-  background: #f8fafc !important;
-  border-color: #cbd5e1 !important;
-  color: #0f172a !important;
+  background: #dbeafe !important;
+  border-color: #93c5fd !important;
+  color: #1d4ed8 !important;
+}
+
+#modalCloudHub .btn-cloud-share-item.is-link-active:hover:not(:disabled) {
+  background: #bfdbfe !important;
+  border-color: #60a5fa !important;
+  color: #1e40af !important;
 }
 
 body:not(.theme-light) #modalCloudHub .btn-cloud-share-item.is-link-active {
-  background: rgba(51, 65, 85, 0.78) !important;
-  border-color: rgba(203, 213, 225, 0.34) !important;
-  color: #f8fafc !important;
+  background: rgba(59, 130, 246, 0.26) !important;
+  border-color: rgba(96, 165, 250, 0.5) !important;
+  color: #93c5fd !important;
+}
+
+body:not(.theme-light) #modalCloudHub .btn-cloud-share-item.is-link-active:hover:not(:disabled) {
+  background: rgba(59, 130, 246, 0.38) !important;
+  border-color: rgba(147, 197, 253, 0.68) !important;
+  color: #dbeafe !important;
 }
 
 #modalCloudHub .btn-cloud-share-item.is-popover-open,
-#modalCloudHub .btn-cloud-share-item.is-copied-flash,
+#modalCloudHub .btn-cloud-share-item.is-popover-open:hover:not(:disabled),
 #modalCloudHub .btn-cloud-share-item.is-loading {
   background: #0f172a !important;
   border-color: #0f172a !important;
@@ -28286,11 +28322,26 @@ body:not(.theme-light) #modalCloudHub .btn-cloud-share-item.is-link-active {
 }
 
 body:not(.theme-light) #modalCloudHub .btn-cloud-share-item.is-popover-open,
-body:not(.theme-light) #modalCloudHub .btn-cloud-share-item.is-copied-flash,
+body:not(.theme-light) #modalCloudHub .btn-cloud-share-item.is-popover-open:hover:not(:disabled),
 body:not(.theme-light) #modalCloudHub .btn-cloud-share-item.is-loading {
   background: #f8fafc !important;
   border-color: #f8fafc !important;
   color: #0f172a !important;
+}
+
+#modalCloudHub .btn-cloud-share-item.is-copied-flash,
+#modalCloudHub .btn-cloud-share-item.is-copied-flash:hover:not(:disabled) {
+  background: #ecfdf5 !important;
+  border-color: rgba(5, 150, 105, 0.42) !important;
+  color: #059669 !important;
+  transition: none !important;
+}
+
+body:not(.theme-light) #modalCloudHub .btn-cloud-share-item.is-copied-flash,
+body:not(.theme-light) #modalCloudHub .btn-cloud-share-item.is-copied-flash:hover:not(:disabled) {
+  background: rgba(16, 185, 129, 0.24) !important;
+  border-color: rgba(52, 211, 153, 0.48) !important;
+  color: #34d399 !important;
 }
 
 #modalCloudHub .cloud-login-empty-icon {
