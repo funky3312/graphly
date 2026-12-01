@@ -7253,7 +7253,15 @@
       const shortHorizAssist = (dist < 28 && Math.abs(dy) <= (sh.snapped === 'horizontal' ? 2.5 : 2.0) && Math.abs(dx) >= 7.0);
       const shortVertAssist = (dist < 28 && Math.abs(dx) <= (sh.snapped === 'vertical' ? 2.5 : 2.0) && Math.abs(dy) >= 7.0);
 
-      if (absAngle < horizThresh || absAngle > (180 - horizThresh) || shortHorizAssist) {
+      const bypassCardAngleSnap = Boolean(
+        this.useMagneticSnap === false ||
+        this.isAltPressed ||
+        (this._lastPointerEvent && this._lastPointerEvent.altKey)
+      );
+
+      if (bypassCardAngleSnap) {
+        sh.snapped = null;
+      } else if (absAngle < horizThresh || absAngle > (180 - horizThresh) || shortHorizAssist) {
         endY = sStartY;
         sh.snapped = 'horizontal';
       } else if (Math.abs(absAngle - 90) < vertThresh || shortVertAssist) {

@@ -5234,6 +5234,85 @@
       }
     }, { passive: false });
 
+    this._refreshLiveQuickShapeModifier = () => {
+      if (this._isDraggingArcEditHandle && this._lastArcHandleRawScreen) {
+        const pendingArcMod = (typeof this._getActivePendingArcEditStroke === 'function')
+          ? this._getActivePendingArcEditStroke()
+          : null;
+        const metaMod = pendingArcMod ? this._ensureArcEndpointsMeta(pendingArcMod) : null;
+        if (pendingArcMod && metaMod && typeof this._computeArcShapeFromScreenHandle === 'function') {
+          const isBoardArcMod = (pendingArcMod.target || 'board') === 'board';
+          const s1 = isBoardArcMod ? this.boardToScreen(metaMod.start.x, metaMod.start.y) : this.mathToScreen(metaMod.start.x, metaMod.start.y);
+          const s2 = isBoardArcMod ? this.boardToScreen(metaMod.end.x, metaMod.end.y) : this.mathToScreen(metaMod.end.x, metaMod.end.y);
+          const prevET = pendingArcMod.shape && Array.isArray(pendingArcMod.shape.endTrack) ? pendingArcMod.shape.endTrack : undefined;
+          const prevAT = pendingArcMod.shape && Array.isArray(pendingArcMod.shape.arcTrack) ? pendingArcMod.shape.arcTrack : undefined;
+          const arcResMod = this._computeArcShapeFromScreenHandle(s1, s2, this._lastArcHandleRawScreen, isBoardArcMod, metaMod.p, Boolean(this.isAltPressed || this.useMagneticSnap === false));
+          if (arcResMod && arcResMod.shape) {
+            if (prevET) arcResMod.shape.endTrack = prevET;
+            if (prevAT) arcResMod.shape.arcTrack = prevAT;
+            pendingArcMod.shape = arcResMod.shape;
+            this._arcEditSnapKind = arcResMod.snapKind || 'arc';
+            this._arcEditLabel = arcResMod.label || '';
+            this.requestRender();
+          }
+        }
+        return;
+      }
+      if (
+        this.isDrawingInk &&
+        this.currentInkStroke &&
+        this._inkHoldDetected &&
+        this.currentInkStroke.shape
+      ) {
+        if (
+          this.currentInkStroke._isQuickShapeStroke &&
+          this.currentInkStroke._instantShapeType &&
+          this._shiftLineStartScreen &&
+          (this._quickShapeRawMoveScreen || this._quickShapeLastScreen) &&
+          typeof this._computeInstantMainShape === 'function'
+        ) {
+          const rawCur = this._quickShapeRawMoveScreen || this._quickShapeLastScreen;
+          const isBoardMod = (this.currentInkStroke.target || 'board') === 'board';
+          let effCur = rawCur;
+          let snappedMod = null;
+          if (!this.isAltPressed && typeof this._findNearestQuickShapeAnchor === 'function') {
+            const candMod = this._findNearestQuickShapeAnchor(rawCur, { altKey: false }, this.currentInkStroke);
+            if (candMod && Math.hypot(candMod.x - this._shiftLineStartScreen.x, candMod.y - this._shiftLineStartScreen.y) >= 3.0) {
+              snappedMod = candMod;
+              effCur = { x: candMod.x, y: candMod.y };
+            }
+          }
+          this._activeShapeEndSnap = snappedMod;
+          this._quickShapeLastScreen = { x: effCur.x, y: effCur.y };
+          const prevTrackMod = this.currentInkStroke.shape ? this.currentInkStroke.shape.endTrack : undefined;
+          const prevSnapMod = this.currentInkStroke.shape ? this.currentInkStroke.shape.snapped : null;
+          const shapePMod = (typeof this.currentInkStroke.shapePressure === 'number') ? this.currentInkStroke.shapePressure : 0.5;
+          const nextShapeMod = this._computeInstantMainShape(
+            this.currentInkStroke._instantShapeType,
+            this._shiftLineStartScreen,
+            effCur,
+            isBoardMod,
+            Boolean(this.isShiftPressed),
+            Boolean(this.isCtrlPressed),
+            shapePMod,
+            prevSnapMod,
+            Boolean(snappedMod),
+            Boolean(this.isAltPressed)
+          );
+          if (nextShapeMod) {
+            if (Array.isArray(prevTrackMod)) nextShapeMod.endTrack = prevTrackMod;
+            this.currentInkStroke.shape = nextShapeMod;
+            this.requestRender();
+          }
+          return;
+        }
+        if (this._lastMoveEventScreenPos && typeof this._updateHeldShape === 'function') {
+          this._updateHeldShape(this._lastMoveEventScreenPos, Boolean(this.isAltPressed));
+          this.requestRender();
+        }
+      }
+    };
+
     // 키보드 단축키: 개인 맞춤 단축키 엔진(handleCustomShortcutKeyDown), 스페이스/쉬프트 팬 이동, ESC 복귀, 방향키 미세조정
     window.addEventListener('keydown', (e) => {
       if (e.defaultPrevented) return;
@@ -5382,81 +5461,8 @@
       }
 
       const refreshLiveQuickShapeModifier = () => {
-        if (this._isDraggingArcEditHandle && this._lastArcHandleRawScreen) {
-          const pendingArcMod = (typeof this._getActivePendingArcEditStroke === 'function')
-            ? this._getActivePendingArcEditStroke()
-            : null;
-          const metaMod = pendingArcMod ? this._ensureArcEndpointsMeta(pendingArcMod) : null;
-          if (pendingArcMod && metaMod && typeof this._computeArcShapeFromScreenHandle === 'function') {
-            const isBoardArcMod = (pendingArcMod.target || 'board') === 'board';
-            const s1 = isBoardArcMod ? this.boardToScreen(metaMod.start.x, metaMod.start.y) : this.mathToScreen(metaMod.start.x, metaMod.start.y);
-            const s2 = isBoardArcMod ? this.boardToScreen(metaMod.end.x, metaMod.end.y) : this.mathToScreen(metaMod.end.x, metaMod.end.y);
-            const prevET = pendingArcMod.shape && Array.isArray(pendingArcMod.shape.endTrack) ? pendingArcMod.shape.endTrack : undefined;
-            const prevAT = pendingArcMod.shape && Array.isArray(pendingArcMod.shape.arcTrack) ? pendingArcMod.shape.arcTrack : undefined;
-            const arcResMod = this._computeArcShapeFromScreenHandle(s1, s2, this._lastArcHandleRawScreen, isBoardArcMod, metaMod.p, Boolean(this.isAltPressed || this.useMagneticSnap === false));
-            if (arcResMod && arcResMod.shape) {
-              if (prevET) arcResMod.shape.endTrack = prevET;
-              if (prevAT) arcResMod.shape.arcTrack = prevAT;
-              pendingArcMod.shape = arcResMod.shape;
-              this._arcEditSnapKind = arcResMod.snapKind || 'arc';
-              this._arcEditLabel = arcResMod.label || '';
-              this.requestRender();
-            }
-          }
-          return;
-        }
-        if (
-          this.isDrawingInk &&
-          this.currentInkStroke &&
-          this._inkHoldDetected &&
-          this.currentInkStroke.shape
-        ) {
-          if (
-            this.currentInkStroke._isQuickShapeStroke &&
-            this.currentInkStroke._instantShapeType &&
-            this._shiftLineStartScreen &&
-            (this._quickShapeRawMoveScreen || this._quickShapeLastScreen) &&
-            typeof this._computeInstantMainShape === 'function'
-          ) {
-            const rawCur = this._quickShapeRawMoveScreen || this._quickShapeLastScreen;
-            const isBoardMod = (this.currentInkStroke.target || 'board') === 'board';
-            let effCur = rawCur;
-            let snappedMod = null;
-            if (!this.isAltPressed && typeof this._findNearestQuickShapeAnchor === 'function') {
-              const candMod = this._findNearestQuickShapeAnchor(rawCur, { altKey: false }, this.currentInkStroke);
-              if (candMod && Math.hypot(candMod.x - this._shiftLineStartScreen.x, candMod.y - this._shiftLineStartScreen.y) >= 3.0) {
-                snappedMod = candMod;
-                effCur = { x: candMod.x, y: candMod.y };
-              }
-            }
-            this._activeShapeEndSnap = snappedMod;
-            this._quickShapeLastScreen = { x: effCur.x, y: effCur.y };
-            const prevTrackMod = this.currentInkStroke.shape ? this.currentInkStroke.shape.endTrack : undefined;
-            const prevSnapMod = this.currentInkStroke.shape ? this.currentInkStroke.shape.snapped : null;
-            const shapePMod = (typeof this.currentInkStroke.shapePressure === 'number') ? this.currentInkStroke.shapePressure : 0.5;
-            const nextShapeMod = this._computeInstantMainShape(
-              this.currentInkStroke._instantShapeType,
-              this._shiftLineStartScreen,
-              effCur,
-              isBoardMod,
-              Boolean(this.isShiftPressed),
-              Boolean(this.isCtrlPressed),
-              shapePMod,
-              prevSnapMod,
-              Boolean(snappedMod),
-              Boolean(this.isAltPressed)
-            );
-            if (nextShapeMod) {
-              if (Array.isArray(prevTrackMod)) nextShapeMod.endTrack = prevTrackMod;
-              this.currentInkStroke.shape = nextShapeMod;
-              this.requestRender();
-            }
-            return;
-          }
-          if (this._lastMoveEventScreenPos && typeof this._updateHeldShape === 'function') {
-            this._updateHeldShape(this._lastMoveEventScreenPos, Boolean(this.isAltPressed));
-            this.requestRender();
-          }
+        if (typeof this._refreshLiveQuickShapeModifier === 'function') {
+          this._refreshLiveQuickShapeModifier();
         }
       };
 
@@ -13143,6 +13149,7 @@
     }
 
     const PAD = hasPdfBoard ? 14 : Math.max(12, Math.round(36 * safeBz));
+    const PAD_BOTTOM = hasPdfBoard ? 14 : (isBoardMode ? Math.max(24, Math.round(72 * safeBz)) : PAD);
     const viewerOverlayEl = (typeof document !== 'undefined') ? document.getElementById('smartNoteViewerOverlay') : null;
     const isViewerSnapActive = Boolean(viewerOverlayEl && viewerOverlayEl.style.display !== 'none');
     const baseW = (isViewerSnapActive && this._restoredAuthorStageW >= 800)
@@ -13155,7 +13162,7 @@
     const contentLeft = Math.floor(minX - PAD);
     const contentTop = Math.floor(minY - PAD);
     const contentRight = Math.ceil(maxX + PAD);
-    const contentBottom = Math.ceil(maxY + PAD);
+    const contentBottom = Math.ceil(maxY + PAD_BOTTOM);
 
     // 🌟 [통PDF 모드(hasPdfBoard)]: A4 세로 PDF 페이지(및 페이지 밖 필기/카드) 영역에 딱 맞춰 크롭하여
     //    모바일 세로 화면에서도 좌우 불필요한 모니터 여백 없이 100% 꽉 차게 보이도록 처리!

@@ -6446,7 +6446,7 @@
           let nextX = Math.round(initX + dx);
           let nextY = Math.round(initY + dy);
           let snapStep = null;
-          if (stampSnapCtx && !e.altKey) {
+          if (stampSnapCtx && this.useMagneticSnap !== false && !e.altKey) {
             snapStep = this._computeGraphStampSnapStep(stampSnapCtx, dx, dy);
             if (snapStep.snappedX) nextX = Math.round(snapStep.finalWidgetCanvasX);
             if (snapStep.snappedY) nextY = Math.round(snapStep.finalWidgetCanvasY);
@@ -6463,7 +6463,7 @@
           let nextBaseX = Math.round(initX + (dx / dScale));
           let nextBaseY = Math.round(initY + (dy / dScale));
           let snapStep = null;
-          if (stampSnapCtx && !e.altKey) {
+          if (stampSnapCtx && this.useMagneticSnap !== false && !e.altKey) {
             snapStep = this._computeGraphStampSnapStep(stampSnapCtx, dx, dy);
             if (snapStep.snappedX) {
               const exactBX = this.screenToBoard(snapStep.finalWidgetCanvasX, 0).x;
@@ -6637,6 +6637,9 @@
           if (this._activeCardResizeEl === el) this._activeCardResizeEl = null;
           this.finalizePipCardResize(cardItem, finishedStart, false);
           this.scheduleBakePipGraphCardToImg(cardItem);
+          if (wasResizeMoved && typeof this._scheduleSettledCardHiDpiRefresh === 'function') {
+            this._scheduleSettledCardHiDpiRefresh();
+          }
           const isCancel = Boolean(e && e.type === 'pointercancel');
           const tapX = (e && typeof e.clientX === 'number') ? e.clientX : (finishedStart ? finishedStart.startX : 0);
           const tapY = (e && typeof e.clientY === 'number') ? e.clientY : (finishedStart ? finishedStart.startY : 0);
@@ -7665,7 +7668,7 @@
             let nextX = Math.round(initialBaseX + dx);
             let nextY = Math.round(initialBaseY + dy);
             let snapStep = null;
-            if (stampSnapCtx && !e.altKey) {
+            if (stampSnapCtx && this.useMagneticSnap !== false && !e.altKey) {
               snapStep = this._computeGraphStampSnapStep(stampSnapCtx, dx, dy);
               if (snapStep.snappedX) nextX = Math.round(snapStep.finalWidgetCanvasX);
               if (snapStep.snappedY) nextY = Math.round(snapStep.finalWidgetCanvasY);
@@ -7682,7 +7685,7 @@
             let nextBaseX = Math.round(initialBaseX + (dx / dScale));
             let nextBaseY = Math.round(initialBaseY + (dy / dScale));
             let snapStep = null;
-            if (stampSnapCtx && !e.altKey) {
+            if (stampSnapCtx && this.useMagneticSnap !== false && !e.altKey) {
               snapStep = this._computeGraphStampSnapStep(stampSnapCtx, dx, dy);
               if (snapStep.snappedX) {
                 const exactBX = this.screenToBoard(snapStep.finalWidgetCanvasX, 0).x;
@@ -7861,6 +7864,9 @@
           if (this._activeCardResizeEl === widget) this._activeCardResizeEl = null;
           this.finalizePipCardResize('primary', finishedStart, false);
           this.scheduleBakePipGraphCardToImg('primary');
+          if (wasResizeMoved && typeof this._scheduleSettledCardHiDpiRefresh === 'function') {
+            this._scheduleSettledCardHiDpiRefresh();
+          }
           const isCancel = Boolean(e && e.type === 'pointercancel');
           const tapX = (e && typeof e.clientX === 'number') ? e.clientX : (finishedStart ? finishedStart.startX : 0);
           const tapY = (e && typeof e.clientY === 'number') ? e.clientY : (finishedStart ? finishedStart.startY : 0);
@@ -9678,6 +9684,9 @@
     capturePipCardResizeStart(cardRef, e) {
       const { widget, isPrimary } = this._getPipCardWidgetAndSnapRaw(cardRef);
       if (!widget) return null;
+      if (this._activeCardLasso && this._activeCardLasso.widgetEl === widget && typeof this.clearCardLassoSelection === 'function') {
+        this.clearCardLassoSelection();
+      }
       this._ensurePipCardInkMathCoords(cardRef);
       const bodyEl = isPrimary ? document.getElementById('graphCardBody') : widget.querySelector('.problem-card-body');
       const aspect = isPrimary ? (this.graphCardAspect || 0.82) : (cardRef.aspect || 0.82);
@@ -9770,8 +9779,9 @@
         } else {
           snap.xSpan = startState.startXSpan;
           snap.ySpan = startState.startYSpan;
-          snap.panX = startState.startPanX * (newW / Math.max(1, startState.startW));
-          snap.panY = startState.startPanY * (newH / Math.max(1, startState.startH));
+          const lockedScaleH = newH / Math.max(1, startState.startH);
+          snap.panX = startState.startPanX * (this.lockAspect ? lockedScaleH : (newW / Math.max(1, startState.startW)));
+          snap.panY = startState.startPanY * lockedScaleH;
         }
         snap._pipCardW = newW;
         snap._pipCardH = newH;
@@ -9794,7 +9804,7 @@
 
       // 🌟 [iPad 120Hz 리사이즈 패스트패스]:
       // 1) 카드 위에 필기 획이 0개일 때는 빈 필기/레이저 <canvas> 백킹스토어(IOSurface) 재할당과 getBoundingClientRect() 리플로우를 100% 생략!
-      // 2) 필기 획이 있는 경우에만 수학 좌표 재투영 및 레이아웃 무측정(_skipLayoutMeasureOnce) 인플레이스 재렌더링 수행!
+      // 2) 필기 획이 있는 경우 논리 해상도(_logicalW/_logicalH/_renderDpr)를 매 프레임 동기화하고 수학 좌표 재투영 인플레이스 재렌더링 수행!
       const strokes = this._getPipCardInkStrokesArray(cardRef);
       const hasCardInk = Boolean(strokes && strokes.length > 0);
       const inkCanvas = isPrimary
@@ -9802,18 +9812,24 @@
         : (bodyEl ? bodyEl.querySelector('.problem-card-canvas') : null);
 
       if (hasCardInk) {
-        const dpr = this.getCanvasDpr();
+        const dpr = this._getEffectiveCardRenderDpr(widget, newW, newH);
         const tw = Math.round(newW * dpr);
         const th = Math.round(newH * dpr);
-        if (inkCanvas && (inkCanvas.width !== tw || inkCanvas.height !== th)) {
-          inkCanvas.width = tw;
-          inkCanvas.height = th;
+        if (inkCanvas) {
+          inkCanvas._logicalW = newW;
+          inkCanvas._logicalH = newH;
+          inkCanvas._renderDpr = dpr;
+          if (inkCanvas.width !== tw || inkCanvas.height !== th) {
+            inkCanvas.width = tw;
+            inkCanvas.height = th;
+          }
+          if (!isPrimary) {
+            inkCanvas._needsSizeSync = false;
+            inkCanvas._skipLayoutMeasureOnce = true;
+          }
         }
-        if (inkCanvas && !isPrimary) {
-          inkCanvas._needsSizeSync = false;
-          inkCanvas._skipLayoutMeasureOnce = true;
-        }
-        if (!isLocked) {
+        const hasLiveVectorGraphs = Boolean(snap && !snap.isNAxisStudioCard && Array.isArray(snap.graphs) && snap.graphs.length > 0);
+        if (hasLiveVectorGraphs) {
           // _reprojectPipCardInkFromMathCoords 내부에서 renderGraphCardCanvas / _renderCardInkCanvas 1회 자동 호출!
           this._reprojectPipCardInkFromMathCoords(cardRef, newW, newH);
         } else if (isPrimary) {
@@ -9866,7 +9882,30 @@
           snap.panY = startState.startPanY;
           snap._pipCardW = revW;
           snap._pipCardH = revH;
-          if (!startState.isLocked) {
+          const revStrokes = this._getPipCardInkStrokesArray(cardRef);
+          const hasRevInk = Boolean(revStrokes && revStrokes.length > 0);
+          const revInkCvs = isPrimary
+            ? document.getElementById('graphCardCanvas')
+            : (bodyEl ? bodyEl.querySelector('.problem-card-canvas') : null);
+          if (hasRevInk && revInkCvs) {
+            const revDpr = this._getEffectiveCardRenderDpr(widget, revW, revH);
+            const rtw = Math.round(revW * revDpr);
+            const rth = Math.round(revH * revDpr);
+            revInkCvs._logicalW = revW;
+            revInkCvs._logicalH = revH;
+            revInkCvs._renderDpr = revDpr;
+            if (revInkCvs.width !== rtw || revInkCvs.height !== rth) {
+              revInkCvs.width = rtw;
+              revInkCvs.height = rth;
+            }
+            if (!isPrimary) {
+              revInkCvs._needsSizeSync = false;
+              revInkCvs._skipLayoutMeasureOnce = true;
+            }
+          } else if (revInkCvs && !isPrimary) {
+            revInkCvs._needsSizeSync = true;
+          }
+          if (hasRevInk && !snap.isNAxisStudioCard && Array.isArray(snap.graphs) && snap.graphs.length > 0) {
             this._reprojectPipCardInkFromMathCoords(cardRef, revW, revH);
           }
         }

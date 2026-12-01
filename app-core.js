@@ -3359,6 +3359,9 @@ class GraphApp {
     if (chkPinchZoom) chkPinchZoom.checked = (this.enableTwoFingerPinchZoom !== false);
     const chkSnap = document.getElementById('chkMagneticSnap');
     if (chkSnap) chkSnap.checked = Boolean(this.useMagneticSnap);
+    if (typeof document !== 'undefined' && document.body) {
+      document.body.classList.toggle('magnetic-snap-off', !this.useMagneticSnap);
+    }
     const chkGuides = document.getElementById('chkGuides');
     if (chkGuides) chkGuides.checked = Boolean(this.showGuides);
     const chkGridNumbers = document.getElementById('chkGridNumbers');
@@ -5051,6 +5054,10 @@ class GraphApp {
   toggleMagneticSnap(forceState) {
     this.useMagneticSnap = typeof forceState === 'boolean' ? forceState : !this.useMagneticSnap;
 
+    if (typeof document !== 'undefined' && document.body) {
+      document.body.classList.toggle('magnetic-snap-off', !this.useMagneticSnap);
+    }
+
     const btnSnap = document.getElementById('btnQuickSnap');
     if (btnSnap) {
       btnSnap.classList.toggle('active', this.useMagneticSnap);
@@ -5063,6 +5070,12 @@ class GraphApp {
     }
 
     if (!this.useMagneticSnap) {
+      this.axisSnapActiveX = false;
+      this.axisSnapActiveY = false;
+      this.snapActiveX = false;
+      this.snapActiveY = false;
+      this.symmetrySnapActive = false;
+      this.snappedPoints = [];
       this._hoverShapeSnapAnchor = null;
       this._quickShapeHoverSuppressGate = null;
       if (typeof this._clearQuickShapeSnapPulse === 'function') {
@@ -5070,6 +5083,13 @@ class GraphApp {
       } else {
         this._shapeSnapPulse = null;
       }
+    }
+
+    if (typeof this._refreshLiveQuickShapeModifier === 'function') {
+      this._refreshLiveQuickShapeModifier();
+    }
+    if (typeof this.renderQuickShapeOverlay === 'function') {
+      this.renderQuickShapeOverlay();
     }
 
     if (this.useMagneticSnap) {
