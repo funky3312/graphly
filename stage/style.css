@@ -104,7 +104,8 @@ body:not(.ios-top-guard-active)::before {
 /* 아이패드 홈 화면 웹앱(PWA)에서는 작동하지 않는 전체화면 버튼 자동 숨김 */
 body.ios-standalone-pwa #btnFullscreen,
 body.ios-standalone-pwa #btnQuickFullscreen,
-body.ios-standalone-pwa #btnViewerFullscreen {
+body.ios-standalone-pwa #btnViewerFullscreen,
+body.ios-standalone-pwa #btnAudioSyncFullscreen {
   display: none !important;
 }
 
@@ -15125,7 +15126,8 @@ body.theme-light #audioSyncFloatingBar .audio-btn-skip10:hover {
   color: #0f172a !important;
 }
 
-/* 좌측 배속(1.0x) & 우측 돌아가기 알약 칩 */
+/* 좌측 전체화면(⛶) · 배속(1.0x) & 우측 돌아가기 알약 칩 */
+#audioSyncFloatingBar #btnAudioSyncFullscreen,
 #audioSyncFloatingBar #btnAudioSyncSpeed,
 #audioSyncFloatingBar #btnAudioBackToViewer {
   height: 30px !important;
@@ -15142,17 +15144,31 @@ body.theme-light #audioSyncFloatingBar .audio-btn-skip10:hover {
   transition: background 0.14s ease, transform 0.12s ease !important;
 }
 
+#audioSyncFloatingBar #btnAudioSyncFullscreen {
+  width: 30px !important;
+  min-width: 30px !important;
+  padding: 0 !important;
+  border-radius: 50% !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+#audioSyncFloatingBar #btnAudioSyncFullscreen:hover,
 #audioSyncFloatingBar #btnAudioSyncSpeed:hover,
 #audioSyncFloatingBar #btnAudioBackToViewer:hover {
   background: rgba(255, 255, 255, 0.16) !important;
   color: #ffffff !important;
 }
 
+#audioSyncFloatingBar #btnAudioSyncFullscreen:active,
 #audioSyncFloatingBar #btnAudioSyncSpeed:active,
 #audioSyncFloatingBar #btnAudioBackToViewer:active {
   transform: scale(0.95);
 }
 
+body.theme-light #audioSyncFloatingBar #btnAudioSyncFullscreen,
 body.theme-light #audioSyncFloatingBar #btnAudioSyncSpeed,
 body.theme-light #audioSyncFloatingBar #btnAudioBackToViewer {
   background: rgba(15, 23, 42, 0.06) !important;
@@ -15160,6 +15176,7 @@ body.theme-light #audioSyncFloatingBar #btnAudioBackToViewer {
   color: #0f172a !important;
 }
 
+body.theme-light #audioSyncFloatingBar #btnAudioSyncFullscreen:hover,
 body.theme-light #audioSyncFloatingBar #btnAudioSyncSpeed:hover,
 body.theme-light #audioSyncFloatingBar #btnAudioBackToViewer:hover {
   background: rgba(15, 23, 42, 0.11) !important;
@@ -15233,6 +15250,12 @@ body.theme-light #audioHairlineProgress .audio-hairline-fill {
     width: 30px !important;
     height: 30px !important;
     min-width: 30px !important;
+  }
+
+  #audioSyncFloatingBar #btnAudioSyncFullscreen {
+    width: 28px !important;
+    height: 28px !important;
+    min-width: 28px !important;
   }
 
   #audioSyncFloatingBar #btnAudioSyncSpeed,

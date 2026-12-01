@@ -9629,7 +9629,7 @@
           this._pendingSlideAudioFinalizers = [];
         }
         if (typeof this.stopAudioPlayback === 'function') this.stopAudioPlayback(false);
-        if (typeof this.exitStudentAudioVideoOnlyMode === 'function') this.exitStudentAudioVideoOnlyMode();
+        if (typeof this.exitStudentAudioVideoOnlyMode === 'function') this.exitStudentAudioVideoOnlyMode({ skipHistoryBack: true });
         if (this.audioPlayerEl) {
           try {
             this.audioPlayerEl.pause();
@@ -15228,7 +15228,7 @@
         this._setSmartViewerCarouselAnimating(false);
       }
       if (typeof this.exitStudentAudioVideoOnlyMode === 'function') {
-        this.exitStudentAudioVideoOnlyMode();
+        this.exitStudentAudioVideoOnlyMode({ skipHistoryBack: true });
       }
       if (typeof this._clearSmartViewerAutoHide === 'function') {
         this._clearSmartViewerAutoHide(true);
@@ -19208,10 +19208,24 @@
       }, { capture: true });
 
       // 1.5차 방어: 마우스 측면 뒤로가기 · Alt+← · 아이패드/카톡 좌측 끝 스와이프 뒤로가기 실수 즉시 흡수!
+      // + 스마트 뷰어 동영상 모드 중 안드로이드 뒤로가기 제스처 시 창 닫힘 대신 스마트 뷰어(노트)로 안전 복귀!
       window.addEventListener('popstate', () => {
+        const nowTs = (typeof performance !== 'undefined') ? performance.now() : Date.now();
+        if (this._suppressStudentVideoPopstateUntilMs && nowTs < this._suppressStudentVideoPopstateUntilMs) {
+          this._suppressStudentVideoPopstateUntilMs = 0;
+          return;
+        }
+        this._suppressStudentVideoPopstateUntilMs = 0;
         if (this._isNavigatingForTossPayment || this._suppressPopstateGuardOnce) return;
+        if (this.isStudentAudioVideoOnlyMode) {
+          this._studentVideoHistoryArmed = false;
+          if (typeof this.returnToSmartViewerFromStudentVideo === 'function') {
+            this.returnToSmartViewerFromStudentVideo({ fromPopstate: true });
+          }
+          return;
+        }
         if (this._isAutoBackupBypassedContext()) return;
-        if (this._isSmartNoteViewerOverlayOpen() || this.isStudentAudioVideoOnlyMode) return;
+        if (this._isSmartNoteViewerOverlayOpen()) return;
         if (!this.hasUnsavedWorkToProtect()) {
           this._backNavGuardArmed = false;
           return;
@@ -27761,11 +27775,39 @@
       }, 1100);
     }
 
+    _pushStudentVideoHistorySync() {
+      if (this.isStudentAudioVideoOnlyMode || this._studentVideoHistoryArmed) return;
+      if (typeof window === 'undefined' || !window.history || typeof window.history.pushState !== 'function') return;
+      try {
+        const curState = (window.history.state && typeof window.history.state === 'object') ? window.history.state : {};
+        window.history.pushState({ ...curState, _graphlyStudentVideo: 1 }, document.title, window.location.href);
+        this._studentVideoHistoryArmed = true;
+      } catch (_) { }
+    }
+
+    _consumeStudentVideoHistoryIfNeeded({ skipHistoryBack = false } = {}) {
+      const wasArmed = Boolean(this._studentVideoHistoryArmed);
+      this._studentVideoHistoryArmed = false;
+      if (skipHistoryBack) return;
+      if (typeof window === 'undefined' || !window.history) return;
+      const hasVideoState = Boolean(window.history.state && window.history.state._graphlyStudentVideo === 1);
+      if (!wasArmed && !hasVideoState) return;
+      if (typeof window.history.back === 'function') {
+        this._suppressStudentVideoPopstateUntilMs = ((typeof performance !== 'undefined') ? performance.now() : Date.now()) + 450;
+        try {
+          window.history.back();
+        } catch (_) {
+          this._suppressStudentVideoPopstateUntilMs = 0;
+        }
+      }
+    }
+
     async enterStudentAudioVideoOnlyMode(pkg, autoPlay = false, options = null) {
       if (!pkg) {
         this._clearSharedViewerBooting();
         return;
       }
+      this._pushStudentVideoHistorySync();
       this._clearSmartViewerAutoHide(true);
       this._hideSmartViewerFloatingPageToast();
       try {
@@ -27895,16 +27937,26 @@
         }
         this.syncLessonPlaylistNavBarUI();
       } finally {
+        if (!this.isStudentAudioVideoOnlyMode) {
+          this._consumeStudentVideoHistoryIfNeeded();
+        }
         this._clearSharedViewerBooting();
       }
     }
 
-    exitStudentAudioVideoOnlyMode() {
+    exitStudentAudioVideoOnlyMode(options = null) {
+      const fromPopstate = Boolean(options && options.fromPopstate);
+      const skipHistoryBack = Boolean(options && options.skipHistoryBack);
       this.hideAudioLectureEndingOverlay();
       if (!this.isAudioRecording && typeof this._releaseAudioRecordWakeLock === 'function') {
         this._releaseAudioRecordWakeLock();
       }
       const wasStudentVideo = Boolean(this.isStudentAudioVideoOnlyMode);
+      if (fromPopstate) {
+        this._studentVideoHistoryArmed = false;
+      } else if (wasStudentVideo || this._studentVideoHistoryArmed) {
+        this._consumeStudentVideoHistoryIfNeeded({ skipHistoryBack });
+      }
       const savedUi = this._savedUiStateBeforeStudentVideo || null;
       this._savedUiStateBeforeStudentVideo = null;
       this.isStudentAudioVideoOnlyMode = false;

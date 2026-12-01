@@ -86,6 +86,7 @@
       const btnSeekBack10 = document.getElementById('btnAudioSeekBack10');
       const btnSeekFwd10 = document.getElementById('btnAudioSeekFwd10');
       const scrubber = document.getElementById('audioSyncScrubber');
+      const btnAudioFs = document.getElementById('btnAudioSyncFullscreen');
       const btnSpeed = document.getElementById('btnAudioSyncSpeed');
       const btnZoomReset = document.getElementById('btnAudioReplayZoomReset');
       const btnShowFinalNote = document.getElementById('btnAudioShowFinalNote');
@@ -284,6 +285,20 @@
         window.addEventListener('touchcancel', onScrubEnd, { passive: true });
         window.addEventListener('blur', onScrubEnd, { passive: true });
       }
+
+      if (btnAudioFs) {
+        btnAudioFs.onclick = (e) => {
+          e.stopPropagation();
+          this.toggleAudioPlayerFullscreen();
+        };
+      }
+      if (!this._audioFsSyncListenerBound) {
+        this._audioFsSyncListenerBound = true;
+        const onAudioFsChange = () => this._syncAudioPlayerFullscreenBtnUI();
+        document.addEventListener('fullscreenchange', onAudioFsChange);
+        document.addEventListener('webkitfullscreenchange', onAudioFsChange);
+      }
+      this._syncAudioPlayerFullscreenBtnUI();
 
       if (btnSpeed) {
         const speeds = [1.0, 1.25, 1.5, 2.0, 0.8];
@@ -633,26 +648,7 @@
       if (btnBackToViewer) {
         btnBackToViewer.onclick = async (e) => {
           e.stopPropagation();
-          const curIdx = (this.isLessonPlaylistActive && typeof this.lessonPlaylistIndex === 'number')
-            ? this.lessonPlaylistIndex
-            : (this._viewerSlideIdx || 0);
-          const curPlayMs = Number(this.audioPlayCurrentMs) || 0;
-          const totalDurMs = Number(this.audioSyncData && this.audioSyncData.durationMs) || 0;
-          const endingOv = document.getElementById('viewerAudioEndingOverlay');
-          const isEndingShown = Boolean(endingOv && endingOv.style.display !== 'none');
-          if (!isEndingShown && curPlayMs >= 800 && (totalDurMs <= 0 || curPlayMs < totalDurMs - 1200)) {
-            this._setViewerSavedPlayMs(curIdx, curPlayMs);
-          } else {
-            this._setViewerSavedPlayMs(curIdx, 0);
-          }
-          this.stopAudioPlayback(true);
-          this.exitStudentAudioVideoOnlyMode();
-          if (this._viewerPkg && Array.isArray(this._viewerPkg.playlistSlides) && this._viewerPkg.playlistSlides.length > 0) {
-            this._viewerPkg.currentIndex = Math.max(0, Math.min(this._viewerPkg.playlistSlides.length - 1, curIdx));
-            await this.openSmartNoteViewer(this._viewerPkg, true);
-          } else {
-            await this.openCurrentWorkspaceInSmartViewer();
-          }
+          await this.returnToSmartViewerFromStudentVideo({ fromPopstate: false });
         };
       }
 
@@ -7026,7 +7022,114 @@
         const hairlineEl = document.getElementById('audioHairlineProgress');
         if (hairlineEl) hairlineEl.classList.remove('is-active');
       }
+      this._syncAudioPlayerFullscreenBtnUI();
       this._syncAudioCenterPlayPauseUI();
+    }
+
+    _canUseAudioPlayerFullscreen() {
+      if (typeof document === 'undefined' || !document.documentElement) return false;
+      if (document.body && document.body.classList.contains('ios-standalone-pwa')) return false;
+      const docEl = document.documentElement;
+      return Boolean(typeof docEl.requestFullscreen === 'function' || typeof docEl.webkitRequestFullscreen === 'function');
+    }
+
+    _syncAudioPlayerFullscreenBtnUI() {
+      const btnFs = document.getElementById('btnAudioSyncFullscreen');
+      if (!btnFs) return;
+      if (!this._canUseAudioPlayerFullscreen()) {
+        btnFs.style.display = 'none';
+        return;
+      }
+      btnFs.style.display = 'inline-flex';
+      const isFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+      const icEnter = document.getElementById('iconAudioFsEnter');
+      const icExit = document.getElementById('iconAudioFsExit');
+      if (icEnter) icEnter.style.display = isFs ? 'none' : '';
+      if (icExit) icExit.style.display = isFs ? '' : 'none';
+      btnFs.title = isFs ? '전체화면 종료' : '전체화면';
+      btnFs.setAttribute('aria-label', isFs ? '전체화면 종료' : '전체화면');
+    }
+
+    toggleAudioPlayerFullscreen() {
+      if (!this._canUseAudioPlayerFullscreen()) return;
+      const docEl = document.documentElement;
+      const isFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+      const revertFsUiOnReject = () => {
+        const actualFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+        if (typeof this.syncFullscreenButtonUI === 'function') {
+          this.syncFullscreenButtonUI(actualFs);
+        }
+        this._syncAudioPlayerFullscreenBtnUI();
+      };
+      if (!isFs) {
+        if (typeof this.syncFullscreenButtonUI === 'function') {
+          this.syncFullscreenButtonUI(true);
+        }
+        try {
+          if (typeof docEl.requestFullscreen === 'function') {
+            const p = docEl.requestFullscreen({ navigationUI: 'hide' });
+            if (p && typeof p.catch === 'function') {
+              p.catch(() => {
+                try {
+                  const p2 = docEl.requestFullscreen();
+                  if (p2 && typeof p2.catch === 'function') p2.catch(revertFsUiOnReject);
+                } catch (_) {
+                  revertFsUiOnReject();
+                }
+              });
+            }
+          } else if (typeof docEl.webkitRequestFullscreen === 'function') {
+            docEl.webkitRequestFullscreen();
+          }
+        } catch (_) {
+          revertFsUiOnReject();
+        }
+      } else {
+        if (typeof this.syncFullscreenButtonUI === 'function') {
+          this.syncFullscreenButtonUI(false);
+        }
+        try {
+          if (typeof document.exitFullscreen === 'function') {
+            const p = document.exitFullscreen();
+            if (p && typeof p.catch === 'function') p.catch(revertFsUiOnReject);
+          } else if (typeof document.webkitExitFullscreen === 'function') {
+            document.webkitExitFullscreen();
+          }
+        } catch (_) {
+          revertFsUiOnReject();
+        }
+      }
+      this._syncAudioPlayerFullscreenBtnUI();
+      this.showAudioPlayerBarTemporarily(2800);
+    }
+
+    async returnToSmartViewerFromStudentVideo({ fromPopstate = false } = {}) {
+      if (this._isReturningFromStudentVideo) return;
+      this._isReturningFromStudentVideo = true;
+      try {
+        const curIdx = (this.isLessonPlaylistActive && typeof this.lessonPlaylistIndex === 'number')
+          ? this.lessonPlaylistIndex
+          : (this._viewerSlideIdx || 0);
+        const curPlayMs = Number(this.audioPlayCurrentMs) || 0;
+        const totalDurMs = Number(this.audioSyncData && this.audioSyncData.durationMs) || 0;
+        const endingOv = document.getElementById('viewerAudioEndingOverlay');
+        const isEndingShown = Boolean(endingOv && endingOv.style.display !== 'none');
+        if (!isEndingShown && curPlayMs >= 800 && (totalDurMs <= 0 || curPlayMs < totalDurMs - 1200)) {
+          this._setViewerSavedPlayMs(curIdx, curPlayMs);
+        } else {
+          this._setViewerSavedPlayMs(curIdx, 0);
+        }
+        this.stopAudioPlayback(true);
+        this.exitStudentAudioVideoOnlyMode({ fromPopstate: Boolean(fromPopstate) });
+        if (this._viewerPkg && Array.isArray(this._viewerPkg.playlistSlides) && this._viewerPkg.playlistSlides.length > 0) {
+          this._viewerPkg.currentIndex = Math.max(0, Math.min(this._viewerPkg.playlistSlides.length - 1, curIdx));
+          await this.openSmartNoteViewer(this._viewerPkg, true);
+        } else {
+          await this.openCurrentWorkspaceInSmartViewer();
+        }
+      } finally {
+        this._isReturningFromStudentVideo = false;
+      }
     }
 
     toggleAudioPlayPauseByUserGesture(options = null) {
@@ -12065,45 +12168,54 @@
       const targetSlide = this._viewerPkg.playlistSlides[slideIdx];
       const hasTargetAudio = Boolean(targetSlide && targetSlide.audioSyncData && (Number(targetSlide.audioSyncData.durationMs) > 0 || targetSlide.audioSyncData._isLazyAudioStub));
       if (!hasTargetAudio) return;
+      if (typeof this._pushStudentVideoHistorySync === 'function') {
+        this._pushStudentVideoHistorySync();
+      }
       this._unlockAudioPlayerForMobileGesture(true);
-      const btnWatch = document.getElementById('btnViewerWatchVideo');
-      const lblWatch = document.getElementById('lblViewerWatchVideo') || (btnWatch ? btnWatch.querySelector('span') : null);
-      const prevLabel = lblWatch ? lblWatch.textContent : '영상보기';
-      if (typeof this._ensureCloudShareAudioLoaded === 'function' && (this._viewerPkg._hasLazyAudio || (targetSlide.audioSyncData && targetSlide.audioSyncData._isLazyAudioStub))) {
-        if (btnWatch) btnWatch.disabled = true;
-        if (lblWatch) lblWatch.textContent = '불러옴…';
-        try {
-          await this._ensureCloudShareAudioLoaded(this._viewerPkg);
-        } finally {
-          if (lblWatch) lblWatch.textContent = prevLabel || '영상보기';
-          if (btnWatch) {
-            const curViewSlide = (this._viewerPkg && Array.isArray(this._viewerPkg.playlistSlides))
-              ? this._viewerPkg.playlistSlides[this._viewerSlideIdx || 0]
-              : null;
-            const hasCurAud = Boolean(curViewSlide && curViewSlide.audioSyncData && (Number(curViewSlide.audioSyncData.durationMs) > 0 || curViewSlide.audioSyncData._isLazyAudioStub));
-            btnWatch.disabled = !hasCurAud;
-            btnWatch.setAttribute('aria-disabled', hasCurAud ? 'false' : 'true');
+      try {
+        const btnWatch = document.getElementById('btnViewerWatchVideo');
+        const lblWatch = document.getElementById('lblViewerWatchVideo') || (btnWatch ? btnWatch.querySelector('span') : null);
+        const prevLabel = lblWatch ? lblWatch.textContent : '영상보기';
+        if (typeof this._ensureCloudShareAudioLoaded === 'function' && (this._viewerPkg._hasLazyAudio || (targetSlide.audioSyncData && targetSlide.audioSyncData._isLazyAudioStub))) {
+          if (btnWatch) btnWatch.disabled = true;
+          if (lblWatch) lblWatch.textContent = '불러옴…';
+          try {
+            await this._ensureCloudShareAudioLoaded(this._viewerPkg);
+          } finally {
+            if (lblWatch) lblWatch.textContent = prevLabel || '영상보기';
+            if (btnWatch) {
+              const curViewSlide = (this._viewerPkg && Array.isArray(this._viewerPkg.playlistSlides))
+                ? this._viewerPkg.playlistSlides[this._viewerSlideIdx || 0]
+                : null;
+              const hasCurAud = Boolean(curViewSlide && curViewSlide.audioSyncData && (Number(curViewSlide.audioSyncData.durationMs) > 0 || curViewSlide.audioSyncData._isLazyAudioStub));
+              btnWatch.disabled = !hasCurAud;
+              btnWatch.setAttribute('aria-disabled', hasCurAud ? 'false' : 'true');
+            }
           }
         }
-      }
-      const postLoadSlide = this._viewerPkg && this._viewerPkg.playlistSlides ? this._viewerPkg.playlistSlides[slideIdx] : null;
-      if (postLoadSlide && postLoadSlide.audioSyncData && postLoadSlide.audioSyncData._isLazyAudioStub) {
-        if (typeof this.showImportantAlertModal === 'function') {
-          this.showImportantAlertModal({
-            title: '영상 불러오기 실패',
-            descHtml: '네트워크 연결이 불안정하여 해설 영상 데이터를 불러오지 못했습니다.<br>연결 상태를 확인한 뒤 다시 시도해 주세요.',
-            isDanger: true
-          });
+        const postLoadSlide = this._viewerPkg && this._viewerPkg.playlistSlides ? this._viewerPkg.playlistSlides[slideIdx] : null;
+        if (postLoadSlide && postLoadSlide.audioSyncData && postLoadSlide.audioSyncData._isLazyAudioStub) {
+          if (typeof this.showImportantAlertModal === 'function') {
+            this.showImportantAlertModal({
+              title: '영상 불러오기 실패',
+              descHtml: '네트워크 연결이 불안정하여 해설 영상 데이터를 불러오지 못했습니다.<br>연결 상태를 확인한 뒤 다시 시도해 주세요.',
+              isDanger: true
+            });
+          }
+          return;
         }
-        return;
+        const resolvedStartMs = (typeof startMs === 'number' && Number.isFinite(startMs))
+          ? startMs
+          : this._getViewerSavedPlayMs(slideIdx);
+        await this.enterStudentAudioVideoOnlyMode({
+          ...this._viewerPkg,
+          currentIndex: slideIdx
+        }, true, { startMs: resolvedStartMs, mode });
+      } finally {
+        if (!this.isStudentAudioVideoOnlyMode && typeof this._consumeStudentVideoHistoryIfNeeded === 'function') {
+          this._consumeStudentVideoHistoryIfNeeded();
+        }
       }
-      const resolvedStartMs = (typeof startMs === 'number' && Number.isFinite(startMs))
-        ? startMs
-        : this._getViewerSavedPlayMs(slideIdx);
-      await this.enterStudentAudioVideoOnlyMode({
-        ...this._viewerPkg,
-        currentIndex: slideIdx
-      }, true, { startMs: resolvedStartMs, mode });
     }
 
     // ============================================================================
