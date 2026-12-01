@@ -12490,6 +12490,16 @@
             baseTitle: '텍스트'
           },
           {
+            id: 'graph_toggle_magnetic_snap',
+            category: 'graph',
+            categoryLabel: '그래프 · 수학 도구',
+            name: '자석 스냅 켜기 / 끄기',
+            desc: '극점·축·도형 마그네틱 자석 스냅 전환 (Alt: 누르는 동안 임시 해제)',
+            defaultKey: 'M',
+            buttonIds: ['btnQuickSnap', 'lblSettingMagneticSnap'],
+            baseTitle: '자석 스냅'
+          },
+          {
             id: 'graph_toggle_intersections',
             category: 'graph',
             categoryLabel: '그래프 · 수학 도구',
@@ -13386,6 +13396,13 @@
         const hasOtherCustomCtrlS = Object.keys(result).some(id => id !== 'sys_open_export' && String(result[id] || '').trim().toUpperCase() === 'CTRL+S');
         if (hasOtherCustomCtrlS) {
           result.sys_open_export = '';
+        }
+      }
+      // [신규 자석 스냅 단축키 기본값('M') 기존 커스텀 계정 충돌 방지]: 이미 다른 기능에 'M'을 직접 지정해 둔 계정은 기존 설정을 100% 보존
+      if (!Object.prototype.hasOwnProperty.call(src, 'graph_toggle_magnetic_snap') && String(result.graph_toggle_magnetic_snap || '').toUpperCase() === 'M') {
+        const hasOtherCustomM = Object.keys(result).some(id => id !== 'graph_toggle_magnetic_snap' && String(result[id] || '').trim().toUpperCase() === 'M');
+        if (hasOtherCustomM) {
+          result.graph_toggle_magnetic_snap = '';
         }
       }
       return result;
@@ -15398,6 +15415,20 @@
         }
         case 'graph_toggle_text': {
           this.toggleTextToolMode();
+          return true;
+        }
+        case 'graph_toggle_magnetic_snap': {
+          if (e && e.repeat) return true;
+          this.toggleMagneticSnap();
+          if (typeof this.scheduleSaveUserPreferences === 'function') {
+            this.scheduleSaveUserPreferences();
+          }
+          if (!this.isAudioRecording) {
+            this.showToast(
+              this.useMagneticSnap ? '🧲 자석 스냅 켜짐' : '🧲 자석 스냅 꺼짐',
+              { important: true, durationMs: 1200 }
+            );
+          }
           return true;
         }
         case 'graph_toggle_intersections': {

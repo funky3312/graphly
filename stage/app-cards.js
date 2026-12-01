@@ -6499,7 +6499,7 @@
           let nextX = Math.round(initX + dx);
           let nextY = Math.round(initY + dy);
           let snapStep = null;
-          if (stampSnapCtx && !e.altKey) {
+          if (stampSnapCtx && this.useMagneticSnap !== false && !e.altKey) {
             snapStep = this._computeGraphStampSnapStep(stampSnapCtx, dx, dy);
             if (snapStep.snappedX) nextX = Math.round(snapStep.finalWidgetCanvasX);
             if (snapStep.snappedY) nextY = Math.round(snapStep.finalWidgetCanvasY);
@@ -6516,7 +6516,7 @@
           let nextBaseX = Math.round(initX + (dx / dScale));
           let nextBaseY = Math.round(initY + (dy / dScale));
           let snapStep = null;
-          if (stampSnapCtx && !e.altKey) {
+          if (stampSnapCtx && this.useMagneticSnap !== false && !e.altKey) {
             snapStep = this._computeGraphStampSnapStep(stampSnapCtx, dx, dy);
             if (snapStep.snappedX) {
               const exactBX = this.screenToBoard(snapStep.finalWidgetCanvasX, 0).x;
@@ -7724,7 +7724,7 @@
             let nextX = Math.round(initialBaseX + dx);
             let nextY = Math.round(initialBaseY + dy);
             let snapStep = null;
-            if (stampSnapCtx && !e.altKey) {
+            if (stampSnapCtx && this.useMagneticSnap !== false && !e.altKey) {
               snapStep = this._computeGraphStampSnapStep(stampSnapCtx, dx, dy);
               if (snapStep.snappedX) nextX = Math.round(snapStep.finalWidgetCanvasX);
               if (snapStep.snappedY) nextY = Math.round(snapStep.finalWidgetCanvasY);
@@ -7741,7 +7741,7 @@
             let nextBaseX = Math.round(initialBaseX + (dx / dScale));
             let nextBaseY = Math.round(initialBaseY + (dy / dScale));
             let snapStep = null;
-            if (stampSnapCtx && !e.altKey) {
+            if (stampSnapCtx && this.useMagneticSnap !== false && !e.altKey) {
               snapStep = this._computeGraphStampSnapStep(stampSnapCtx, dx, dy);
               if (snapStep.snappedX) {
                 const exactBX = this.screenToBoard(snapStep.finalWidgetCanvasX, 0).x;
