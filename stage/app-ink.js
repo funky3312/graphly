@@ -710,26 +710,30 @@
     getDefaultIpadInkTuneConfig() {
       // 현행 아이패드 '표준(standard)' 상태와 100.000% 일치하는 순정 기준값
       return {
-        streamlineWeight: 0.06,      // 실시간 스트림라인 텐션 강도 (0.00 ~ 0.24)
-        streamlineDecayDist: 9.0,    // 빠른 획 스트림라인 자동 해제 거리 px (6.0 ~ 22.0)
-        jitterDamp: 0.00,            // 전진 무지연(0ms) 좌우 미세 진동 감쇠율 (0.00 ~ 0.55)
-        jitterMaxLatPx: 2.6,         // 좌우 미세 진동 감쇠 최대 허용 폭 px (1.2 ~ 4.5)
-        minRawDistPen: 0.50,         // 칠판 펜 최소 점 간격 px (0.35 ~ 1.20)
-        minCardDistPen: 0.48,        // 카드 펜 최소 점 간격 px (0.35 ~ 1.10)
-        touchDownSettleDist: 0.80,   // 첫 착지 유리 미끄러짐 흡수 반경 px (0.00 ~ 2.20)
-        touchDownHookMaxLen: 0.0,    // 입필 시작 갈고리 절제 길이 px (0.0 ~ 4.5)
-        useUpEventPos: true,         // 펜 뗄 때(pointerup) 좌표 반영 여부 (false면 마지막 move에서 깔끔 마감)
+        streamlineWeight: 0.06,      // 실시간 스트림라인 텐션 강도 (0.00 ~ 0.70)
+        streamlineDecayDist: 9.0,    // 빠른 획 스트림라인 자동 해제 거리 px (9.0 ~ 110.0)
+        jitterDamp: 0.00,            // 전진 무지연(0ms) 좌우 미세 진동 감쇠율 (0.00 ~ 0.75)
+        jitterMaxLatPx: 2.6,         // 좌우 미세 진동 감쇠 최대 허용 폭 px (1.5 ~ 12.0)
+        cleanEntryGuard: false,      // 첫 획 콩알(중복 캡) 제거 & 고필압 착지 비빔 흡수 가드
+        cleanExitGuard: false,       // 펜 뗄 때 필압급락 꺾임 차단 & 마지막 삐침 꼬리 역절삭 + 직진 수렴
+        minRawDistPen: 0.50,         // 칠판 펜 최소 점 간격 px (0.35 ~ 1.40)
+        minCardDistPen: 0.48,        // 카드 펜 최소 점 간격 px (0.35 ~ 1.25)
+        touchDownSettleDist: 0.80,   // 첫 착지 유리 미끄러짐 흡수 반경 px (0.00 ~ 3.00)
+        touchDownHookMaxLen: 0.0,    // 입필 시작 갈고리 절제 길이 px (0.0 ~ 9.0)
+        forwardGuardMaxDist: 1.65,   // 제자리 역주행 스파이크 반경 px
+        forwardGuardMinCos: -0.38,   // 제자리 역주행 코사인 하한
+        useUpEventPos: true,         // 펜 뗄 때(pointerup) 좌표 반영 여부 (false면 공중 좌표 원천 무시)
         tailExtendRatio: 0.80,       // 칠판 종필 꼬리 연장 비율 (0.00 ~ 1.00)
         cardTailExtendRatio: 0.84,   // 카드 종필 꼬리 연장 비율 (0.00 ~ 1.00)
         tailMaxCapPx: 24.0,          // 종필 점프 차단 상한 거리 px (3.0 ~ 24.0)
-        kickMaxDist: 4.5,            // 종필 꺾임(삐침) 검사 반경 px (2.0 ~ 18.0)
+        kickMaxDist: 4.5,            // 종필 꺾임(삐침) 검사 반경 px (2.0 ~ 24.0)
         kickMinCos: 0.55,            // 종필 꺾임 차단 코사인 민감도 (0.20 ~ 0.94)
-        lowPressCap: 0.11,           // 주행 끝 저필압 리프트오프 컷 필압 상한 (0.00 ~ 0.26)
-        lowPressMaxDist: 4.0,        // 주행 끝 저필압 컷 거리 상한 px (2.0 ~ 8.0)
-        lowPressMinCos: 0.58,        // 주행 끝 저필압 컷 코사인 민감도 (0.00 ~ 0.90)
+        lowPressCap: 0.11,           // 주행 끝 저필압 리프트오프 컷 필압 상한 (0.00 ~ 0.30)
+        lowPressMaxDist: 4.0,        // 주행 끝 저필압 컷 거리 상한 px (2.0 ~ 24.0)
+        lowPressMinCos: 0.58,        // 주행 끝 저필압 컷 코사인 민감도 (0.00 ~ 0.92)
         uniformBallpen: false,       // 100% 균일 두께 볼펜 여부 (true면 앞·뒤 테이퍼 없음)
         ballpenEntryRatio: 0.62,     // 볼펜 시작 두께 비율 (0.35 ~ 1.00)
-        ballpenMinRampPx: 2.2,       // 볼펜 본선 두께 도달 거리 px (1.0 ~ 6.0)
+        ballpenMinRampPx: 2.2,       // 볼펜 본선 두께 도달 거리 px (1.0 ~ 6.5)
         ballpenRampFactor: 0.58,     // 볼펜 두께 비례 램프 계수
         ballpenExitRatio: 0.46,      // 볼펜 끝단 두께 비율 (0.35 ~ 1.00)
         fountainMinF: 0.28,          // 만년필 최소 두께 배율 (0.15 ~ 0.65)
@@ -746,129 +750,143 @@
       return {
         lv0_raw: {
           stepBadge: '0단계',
-          label: '날것 최소 (현재 [약함])',
-          tag: '스트림라인 0% · 횡다림질 0% · 볼펜끝 46%',
-          desc: '보정을 거의 끈 애플펜슬 생좌표 직결 상태 (종이질감 필름 + 정자체 기준선)',
+          label: '순정 날것 (보정 OFF 비교용)',
+          tag: '텐션 0% · 다림질 0% · 입종필 가드 OFF',
+          desc: '아무 보정도 걸지 않은 애플펜슬 원시 생좌표 (아래 3·4단계와 비교해 보세요!)',
           values: {
             ...base,
             streamlineWeight: 0.00,
             streamlineDecayDist: 9.0,
-            jitterDamp: 0.00
+            jitterDamp: 0.00,
+            cleanEntryGuard: false,
+            cleanExitGuard: false
           }
         },
         lv1_cur_std: {
           stepBadge: '1단계',
-          label: '현재 표준 (비교 기준선)',
-          tag: '스트림라인 6% · 현행 종필(80%) · 볼펜끝 46%',
-          desc: '현재 아이패드 기본 상태 — 반응성은 빠르나 펜 뗄 때 끝 삐침이 남을 수 있음',
+          label: '기존 표준 (현행 6% 약보정)',
+          tag: '텐션 6% (9px 해제) · 현행 입종필 그대로',
+          desc: '현재 본서버 기본 상태 — 빠른 속도에서 보정이 풀리며 첫 점 콩알·끝 삐침이 남을 수 있음',
           values: { ...base }
         },
         lv2_goodnotes_clean: {
-          stepBadge: '2단계 ⭐추천',
-          label: '단정 밸런스 (새 [표준] 추천)',
-          tag: '텐션 8% + 횡다림질 24% + 끝삐침 차단 + 끝두께 70%',
-          desc: '빠른 수식 속필 지연 0ms는 그대로 지키면서 사선 잔떨림과 날리는 끝꼬리만 싹 정돈!',
+          stepBadge: '2단계 ⭐',
+          label: '클린 단정 (텐션 24% + 뭉침·삐침 제거)',
+          tag: '텐션 24% + 횡다림질 32% + 첫획 콩알·입종필 삐침 제거',
+          desc: '속필 반응성은 빠릿하게 유지하면서 첫 획 뭉침·시작 갈고리·끝 삐침을 깔끔히 도려내는 세팅',
           values: {
             ...base,
-            streamlineWeight: 0.08,
-            streamlineDecayDist: 11.5,
-            jitterDamp: 0.24,
-            jitterMaxLatPx: 2.4,
-            minRawDistPen: 0.58,
-            minCardDistPen: 0.54,
-            touchDownSettleDist: 0.95,
-            touchDownHookMaxLen: 0.0,
-            useUpEventPos: true,
-            tailExtendRatio: 0.35,
-            cardTailExtendRatio: 0.38,
-            tailMaxCapPx: 8.5,
-            kickMaxDist: 12.0,
-            kickMinCos: 0.78,
-            lowPressCap: 0.14,
-            lowPressMaxDist: 4.8,
-            lowPressMinCos: 0.72,
-            uniformBallpen: false,
-            ballpenEntryRatio: 0.68,
-            ballpenMinRampPx: 2.2,
-            ballpenExitRatio: 0.70,
-            fountainMinF: 0.32,
-            fountainMaxF: 1.52,
-            fountainUpDecay: 0.74,
-            brushMinF: 0.16,
-            brushMaxF: 2.15,
-            brushUpDecay: 0.64
-          }
-        },
-        lv3_smooth_pro: {
-          stepBadge: '3단계 ⭐추천',
-          label: '매끈 다림질 (새 [강함] 추천 A)',
-          tag: '텐션 13% + 횡다림질 35% + pointerup 0% + 끝두께 78%',
-          desc: '강화유리(생액정) 미끄러짐 억제 · 펜 들 때 공중 꼬리 원천 차단 + 매끄러운 곡선 다림질',
-          values: {
-            ...base,
-            streamlineWeight: 0.13,
-            streamlineDecayDist: 14.5,
-            jitterDamp: 0.35,
-            jitterMaxLatPx: 2.8,
-            minRawDistPen: 0.72,
-            minCardDistPen: 0.65,
-            touchDownSettleDist: 1.10,
-            touchDownHookMaxLen: 1.8,
+            streamlineWeight: 0.24,
+            streamlineDecayDist: 48.0,
+            jitterDamp: 0.32,
+            jitterMaxLatPx: 5.2,
+            cleanEntryGuard: true,
+            cleanExitGuard: true,
+            minRawDistPen: 0.65,
+            minCardDistPen: 0.58,
+            touchDownSettleDist: 1.45,
+            touchDownHookMaxLen: 6.2,
+            forwardGuardMaxDist: 3.2,
+            forwardGuardMinCos: 0.10,
             useUpEventPos: false,
             tailExtendRatio: 0.00,
             cardTailExtendRatio: 0.00,
-            tailMaxCapPx: 6.5,
+            tailMaxCapPx: 8.0,
             kickMaxDist: 14.0,
-            kickMinCos: 0.82,
-            lowPressCap: 0.15,
-            lowPressMaxDist: 5.5,
+            kickMinCos: 0.76,
+            lowPressCap: 0.20,
+            lowPressMaxDist: 16.0,
             lowPressMinCos: 0.76,
             uniformBallpen: false,
-            ballpenEntryRatio: 0.74,
-            ballpenMinRampPx: 2.0,
-            ballpenExitRatio: 0.78,
-            fountainMinF: 0.36,
+            ballpenEntryRatio: 0.46,
+            ballpenMinRampPx: 3.6,
+            ballpenExitRatio: 0.66,
+            fountainMinF: 0.32,
             fountainMaxF: 1.50,
+            fountainUpDecay: 0.76,
+            brushMinF: 0.16,
+            brushMaxF: 2.10,
+            brushUpDecay: 0.68
+          }
+        },
+        lv3_smooth_pro: {
+          stepBadge: '3단계 ⭐강추',
+          label: '쫀득 강보정 (텐션 42% · 노타빌리티급)',
+          tag: '텐션 42% + 횡다림질 48% + 입·종필 뭉침·삐침 완전절삭',
+          desc: '쓰는 즉시 펜촉을 쫀득하게 확 잡아주며 대각선·곡선이 매끈해지고 앞·뒤 삐침이 사라집니다!',
+          values: {
+            ...base,
+            streamlineWeight: 0.42,
+            streamlineDecayDist: 68.0,
+            jitterDamp: 0.48,
+            jitterMaxLatPx: 7.0,
+            cleanEntryGuard: true,
+            cleanExitGuard: true,
+            minRawDistPen: 0.78,
+            minCardDistPen: 0.68,
+            touchDownSettleDist: 1.75,
+            touchDownHookMaxLen: 7.4,
+            forwardGuardMaxDist: 3.6,
+            forwardGuardMinCos: 0.15,
+            useUpEventPos: false,
+            tailExtendRatio: 0.00,
+            cardTailExtendRatio: 0.00,
+            tailMaxCapPx: 7.0,
+            kickMaxDist: 16.0,
+            kickMinCos: 0.80,
+            lowPressCap: 0.22,
+            lowPressMaxDist: 18.0,
+            lowPressMinCos: 0.80,
+            uniformBallpen: false,
+            ballpenEntryRatio: 0.44,
+            ballpenMinRampPx: 3.8,
+            ballpenExitRatio: 0.70,
+            fountainMinF: 0.36,
+            fountainMaxF: 1.48,
             fountainUpDecay: 0.82,
             brushMinF: 0.19,
-            brushMaxF: 2.10,
-            brushUpDecay: 0.74
+            brushMaxF: 2.08,
+            brushUpDecay: 0.75
           }
         },
         lv4_uniform_max: {
-          stepBadge: '4단계',
-          label: '강한 보정 & 균일 볼펜 ([강함] 추천 B)',
-          tag: '텐션 18% + 횡다림질 45% + 100% 균일 볼펜',
-          desc: '굿노트 순정 볼펜처럼 앞·뒤 뾰족함 없는 100% 균일 굵기 + 가장 묵직하고 강한 흔들림 보정',
+          stepBadge: '4단계 🔥최강',
+          label: '초강력 보정 (텐션 58% · tldraw급)',
+          tag: '텐션 58% + 횡다림질 62% + 입·종필 최대절삭',
+          desc: '미끄러운 생유리 위에서 흘려 써도 묵직한 고무줄 텐션으로 활자 곡선처럼 쫙 펴주는 최대 보정!',
           values: {
             ...base,
-            streamlineWeight: 0.18,
-            streamlineDecayDist: 17.5,
-            jitterDamp: 0.45,
-            jitterMaxLatPx: 3.2,
-            minRawDistPen: 0.85,
-            minCardDistPen: 0.76,
-            touchDownSettleDist: 1.25,
-            touchDownHookMaxLen: 2.6,
+            streamlineWeight: 0.58,
+            streamlineDecayDist: 95.0,
+            jitterDamp: 0.62,
+            jitterMaxLatPx: 9.0,
+            cleanEntryGuard: true,
+            cleanExitGuard: true,
+            minRawDistPen: 0.92,
+            minCardDistPen: 0.80,
+            touchDownSettleDist: 2.00,
+            touchDownHookMaxLen: 8.4,
+            forwardGuardMaxDist: 4.0,
+            forwardGuardMinCos: 0.20,
             useUpEventPos: false,
             tailExtendRatio: 0.00,
             cardTailExtendRatio: 0.00,
             tailMaxCapPx: 6.0,
-            kickMaxDist: 16.0,
-            kickMinCos: 0.85,
-            lowPressCap: 0.16,
-            lowPressMaxDist: 6.0,
-            lowPressMinCos: 0.80,
-            uniformBallpen: true,
-            ballpenEntryRatio: 0.85,
-            ballpenMinRampPx: 1.8,
-            ballpenExitRatio: 0.90,
+            kickMaxDist: 18.0,
+            kickMinCos: 0.84,
+            lowPressCap: 0.24,
+            lowPressMaxDist: 20.0,
+            lowPressMinCos: 0.82,
+            uniformBallpen: false,
+            ballpenEntryRatio: 0.44,
+            ballpenMinRampPx: 4.0,
+            ballpenExitRatio: 0.74,
             fountainMinF: 0.40,
-            fountainMaxF: 1.48,
+            fountainMaxF: 1.46,
             fountainUpDecay: 0.88,
             brushMinF: 0.22,
-            brushMaxF: 2.05,
-            brushUpDecay: 0.80
+            brushMaxF: 2.02,
+            brushUpDecay: 0.82
           }
         }
       };
@@ -881,9 +899,12 @@
         this._activeIpadTunePresetKey = 'lv1_cur_std';
         return state;
       }
-      let loadedPreset = 'lv1_cur_std';
+      try { localStorage.removeItem('graphly_ipad_inktune_v1'); } catch (_) { }
+      const presets = this.getIpadInkTunePresets();
+      let loadedPreset = 'lv3_smooth_pro';
+      Object.assign(state, presets.lv3_smooth_pro.values);
       try {
-        const raw = localStorage.getItem('graphly_ipad_inktune_v1');
+        const raw = localStorage.getItem('graphly_ipad_inktune_v2');
         if (raw) {
           const parsed = JSON.parse(raw);
           if (parsed && typeof parsed === 'object') {
@@ -926,7 +947,7 @@
       }
       if (persist && this.isIpadInkTuneModeActive()) {
         try {
-          localStorage.setItem('graphly_ipad_inktune_v1', JSON.stringify({
+          localStorage.setItem('graphly_ipad_inktune_v2', JSON.stringify({
             presetKey: this._activeIpadTunePresetKey || 'custom',
             values: this._ipadInkTuneState
           }));
@@ -984,17 +1005,17 @@
       const wx = sx - pBx;
       const wy = sy - pBy;
       const lenW = Math.hypot(wx, wy);
-      if (!(lenW >= 0.12 && lenW <= 15.0)) return { x: sx, y: sy };
+      if (!(lenW >= 0.12 && lenW <= 36.0)) return { x: sx, y: sy };
       const ux = dxPrev / lenPrev;
       const uy = dyPrev / lenPrev;
       const fwd = wx * ux + wy * uy;
       const cosTheta = fwd / lenW;
-      if (!(cosTheta > 0.50)) return { x: sx, y: sy };
+      if (!(cosTheta > 0.45)) return { x: sx, y: sy };
       const lat = ux * wy - uy * wx; // signed perpendicular offset along (-uy, ux)
       const maxLat = Math.max(0.8, (inkProfile && inkProfile.jitterMaxLatPx) || 2.6);
       const absLat = Math.abs(lat);
       if (absLat >= maxLat) return { x: sx, y: sy };
-      const effDamp = Math.min(0.65, damp * (1 - absLat / maxLat) * ((cosTheta - 0.50) / 0.50));
+      const effDamp = Math.min(0.78, damp * (1 - absLat / maxLat) * ((cosTheta - 0.45) / 0.55));
       if (!(effDamp > 0.002)) return { x: sx, y: sy };
       const newLat = lat * (1 - effDamp);
       return {
@@ -1039,12 +1060,14 @@
           minCardDistMouse: 1.1,
           touchDownSettleDist: tune ? tune.touchDownSettleDist : defs.touchDownSettleDist,
           touchDownHookMaxLen: tune ? tune.touchDownHookMaxLen : defs.touchDownHookMaxLen,
-          forwardGuardMaxDist: 1.65,     // 1.65px 이내 제자리·모서리 역주행 센서 튐(점 뭉침) 차단
-          forwardGuardMinCos: -0.38,
+          forwardGuardMaxDist: tune ? tune.forwardGuardMaxDist : defs.forwardGuardMaxDist,
+          forwardGuardMinCos: tune ? tune.forwardGuardMinCos : defs.forwardGuardMinCos,
           streamlineWeight: ipadStreamline,
           streamlineDecayDist: ipadDecay,
           jitterDamp: tune ? tune.jitterDamp : 0.00,
           jitterMaxLatPx: tune ? tune.jitterMaxLatPx : defs.jitterMaxLatPx,
+          cleanEntryGuard: tune ? Boolean(tune.cleanEntryGuard) : false,
+          cleanExitGuard: tune ? Boolean(tune.cleanExitGuard) : false,
           useUpEventPos: tune ? Boolean(tune.useUpEventPos) : defs.useUpEventPos,
           tailExtendRatio: tune ? tune.tailExtendRatio : defs.tailExtendRatio,
           cardTailExtendRatio: tune ? tune.cardTailExtendRatio : defs.cardTailExtendRatio,
@@ -11666,7 +11689,8 @@
             rawStepDist < inkProfile.touchDownSettleDist
           ) {
             const rawPress0 = (typeof ev.pressure === 'number') ? ev.pressure : 0.5;
-            if (rawPress0 <= 0.24 && stroke.points[0]) {
+            const settlePressCap = inkProfile.cleanEntryGuard ? 0.78 : 0.24;
+            if (rawPress0 <= settlePressCap && stroke.points[0]) {
               const sx0 = lastRaw.x * 0.55 + rawPxX * 0.45;
               const sy0 = lastRaw.y * 0.55 + rawPxY * 0.45;
               stroke.points[0].nx = Math.max(0, Math.min(1, sx0 / rw));
@@ -11689,7 +11713,7 @@
               if (rawStepDist < inkProfile.forwardGuardMaxDist && cosAngle < inkProfile.forwardGuardMinCos) {
                 continue;
               }
-              // 펜을 떼는 순간 압력이 거의 0으로 빠지며 옆/뒤로 튀는 리프트오프 삐침 차단 (PC 정상 끝획 잘림 방지)
+              // 펜을 떼는 순간 압력이 거의 0으로 빠지거나 급락하며 옆/뒤로 튀는 리프트오프 삐침 차단 (PC 정상 끝획 잘림 방지)
               const lowPressCap = (typeof inkProfile.lowPressCap === 'number')
                 ? inkProfile.lowPressCap
                 : ((inkProfile.deviceType === 'ipad') ? 0.11 : 0.07);
@@ -11699,7 +11723,19 @@
               const lowPressMinCos = (typeof inkProfile.lowPressMinCos === 'number')
                 ? inkProfile.lowPressMinCos
                 : ((inkProfile.deviceType === 'ipad') ? 0.58 : 0.34);
-              if (e.pointerType === 'pen' && lowPressCap > 0 && rawPressSample > 0 && rawPressSample <= lowPressCap && rawStepDist < lowPressMaxDist && cosAngle < lowPressMinCos) {
+              const prevAcceptedP = (typeof stroke._lastAcceptedRawP === 'number') ? stroke._lastAcceptedRawP : 0;
+              const isSuddenPressDrop = Boolean(
+                inkProfile.cleanExitGuard &&
+                prevAcceptedP >= 0.20 &&
+                rawPressSample > 0 &&
+                rawPressSample < prevAcceptedP * 0.60
+              );
+              if (
+                e.pointerType === 'pen' &&
+                rawStepDist < lowPressMaxDist &&
+                cosAngle < lowPressMinCos &&
+                ((lowPressCap > 0 && rawPressSample > 0 && rawPressSample <= lowPressCap) || isSuddenPressDrop)
+              ) {
                 continue;
               }
             }
@@ -11755,9 +11791,11 @@
         const moveRawDist = lastRaw ? Math.hypot(rawPxX - lastRaw.x, rawPxY - lastRaw.y) : 0;
         stroke._prevRawPx = lastRaw ? { x: lastRaw.x, y: lastRaw.y } : { x: rawPxX, y: rawPxY };
         stroke._lastRawPx = { x: rawPxX, y: rawPxY };
+        stroke._lastCleanMoveRawPx = { x: rawPxX, y: rawPxY };
         stroke._inPlaceStreamlined = true;
 
         const rawP = (typeof ev.pressure === 'number') ? ev.pressure : 0.5;
+        stroke._lastAcceptedRawP = rawP;
         if (rawP > 0 && Math.abs(rawP - 0.5) > 0.01) stroke._hasHwP = true;
 
         const dtMs = (evTs > 0 && typeof stroke._lastAcceptedTs === 'number' && stroke._lastAcceptedTs > 0)
@@ -11902,12 +11940,59 @@
         return;
       }
 
+      const kickMaxDist = (typeof tailInkProfile.kickMaxDist === 'number') ? tailInkProfile.kickMaxDist : 4.5;
+      const kickMinCos = (typeof tailInkProfile.kickMinCos === 'number') ? tailInkProfile.kickMinCos : 0.55;
+      if (!stroke.isHighlighter && tailInkProfile.cleanExitGuard && stroke.points.length >= 3) {
+        const pA = stroke.points[stroke.points.length - 3];
+        const pB = stroke.points[stroke.points.length - 2];
+        const pC = stroke.points[stroke.points.length - 1];
+        const vxAB = (pB.nx - pA.nx) * rw;
+        const vyAB = (pB.ny - pA.ny) * rh;
+        const vxBC = (pC.nx - pB.nx) * rw;
+        const vyBC = (pC.ny - pB.ny) * rh;
+        const lenAB = Math.hypot(vxAB, vyAB);
+        const lenBC = Math.hypot(vxBC, vyBC);
+        if (lenAB >= 0.45 && lenBC > 1e-4 && lenBC <= kickMaxDist) {
+          const cosBC = (vxAB * vxBC + vyAB * vyBC) / (lenAB * lenBC);
+          if (cosBC < kickMinCos) {
+            pC.nx = (pB.nx + pC.nx) * 0.5;
+            pC.ny = (pB.ny + pC.ny) * 0.5;
+            return;
+          }
+        }
+      }
+
       if (rawEnd && stroke.points.length >= 1) {
         const isIpadTail = (tailInkProfile.deviceType === 'ipad');
         const cardExtendRatio = (typeof tailInkProfile.cardTailExtendRatio === 'number')
           ? tailInkProfile.cardTailExtendRatio
           : (isIpadTail ? 0.84 : 0.82);
         if (!stroke.isHighlighter && stroke.points.length >= 2 && cardExtendRatio <= 0.01) {
+          if (tailInkProfile.cleanExitGuard && tailInkProfile.streamlineWeight >= 0.16 && stroke._lastCleanMoveRawPx) {
+            const lastPtS = stroke.points[stroke.points.length - 1];
+            const prevPtS = stroke.points[stroke.points.length - 2];
+            const lxS = lastPtS.nx * rw, lyS = lastPtS.ny * rh;
+            const pxS = prevPtS.nx * rw, pyS = prevPtS.ny * rh;
+            const cdx = stroke._lastCleanMoveRawPx.x - lxS;
+            const cdy = stroke._lastCleanMoveRawPx.y - lyS;
+            const cDist = Math.hypot(cdx, cdy);
+            const vLen = Math.hypot(lxS - pxS, lyS - pyS);
+            if (cDist >= 0.8 && cDist <= 24.0 && vLen >= 0.4) {
+              const cosCatch = ((lxS - pxS) * cdx + (lyS - pyS) * cdy) / (vLen * cDist);
+              if (cosCatch >= 0.75) {
+                let pCatch = (typeof lastPtS.p === 'number') ? lastPtS.p : 0.5;
+                const curSt = stroke.penStyle || 'ballpen';
+                if (curSt === 'fountain') pCatch = Math.max(0.10, pCatch * (tailInkProfile.fountainUpDecay ?? 0.75));
+                else if (curSt === 'brush') pCatch = Math.max(0.06, pCatch * (tailInkProfile.brushUpDecay ?? 0.65));
+                stroke.points.push({
+                  nx: Math.max(0, Math.min(1, (lxS + cdx * 0.68) / rw)),
+                  ny: Math.max(0, Math.min(1, (lyS + cdy * 0.68) / rh)),
+                  p: pCatch,
+                  t: recT !== undefined ? recT : lastPtS.t
+                });
+              }
+            }
+          }
           return;
         }
         const lastPt = stroke.points[stroke.points.length - 1];
@@ -11915,8 +12000,6 @@
         const lastY = lastPt.ny * rh;
         const tailDist = Math.hypot(rawEnd.x - lastX, rawEnd.y - lastY);
         let isLiftOffKick = false;
-        const kickMaxDist = (typeof tailInkProfile.kickMaxDist === 'number') ? tailInkProfile.kickMaxDist : 4.5;
-        const kickMinCos = (typeof tailInkProfile.kickMinCos === 'number') ? tailInkProfile.kickMinCos : 0.55;
         const tailMaxCapPx = (typeof tailInkProfile.tailMaxCapPx === 'number') ? tailInkProfile.tailMaxCapPx : 24.0;
         if (!stroke.isHighlighter && stroke.points.length >= 2) {
           if (tailDist > tailMaxCapPx) {
@@ -11963,7 +12046,13 @@
       const isRealHw = (typeof hasHwP === 'boolean')
         ? hasHwP
         : (typeof rawP === 'number' && rawP > 0 && Math.abs(rawP - 0.5) > 0.01);
+      const prof = this.getDeviceInkProfile();
       if (isRealHw) {
+        if (prof && prof.cleanEntryGuard) {
+          if (penStyle === 'brush') return Math.max(0.10, Math.min(0.22, rawP * 0.48));
+          if (penStyle === 'fountain') return Math.max(0.16, Math.min(0.32, rawP * 0.60));
+          return rawP;
+        }
         if (penStyle === 'brush') return Math.max(0.12, rawP * 0.65);
         if (penStyle === 'fountain') return Math.max(0.20, rawP * 0.78);
         return rawP;
@@ -12580,12 +12669,13 @@
       const hadLiveFirstHalf = Boolean(stroke._drewLiveFirstHalf);
       const liveProf = this.getDeviceInkProfile();
       const inkProf = this._getEffectiveRenderInkProfile();
+      const hookWinPx = Math.max(5.2, (liveProf.touchDownHookMaxLen || 0) + 1.4);
       const deferL2HookWindow = (
         L === 2 &&
         !isFinalTail &&
         !stroke._pcFairer &&
         liveProf.touchDownHookMaxLen > 0 &&
-        Math.hypot(screenPts[1].x - screenPts[0].x, screenPts[1].y - screenPts[0].y) <= 5.2
+        Math.hypot(screenPts[1].x - screenPts[0].x, screenPts[1].y - screenPts[0].y) <= hookWinPx
       );
       if (deferL2HookWindow) return;
 
@@ -13088,6 +13178,9 @@
 
     _drawLiveEntryCapCore(pt0, stroke = this.currentInkStroke) {
       if (!pt0 || !stroke || stroke.isHighlighter || stroke.isDashed || stroke.isShape || !this.ctx) return;
+      const liveEntryProf = this.getDeviceInkProfile();
+      // 첫 획 콩알(중복 캡) & 유리면 시작 갈고리 절제 활성 시: pointerdown 즉시 캡은 보류하고 첫 이동에서 단일 원추로 깔끔 진입 (단점 클릭은 pointerup에서 100% 찍힘)
+      if (liveEntryProf.cleanEntryGuard && liveEntryProf.touchDownHookMaxLen > 0) return;
       const ctx = this.ctx;
       const isBoardInk = (stroke.target || 'board') === 'board';
       const zoomRatio = this._getInkStrokeScaleRatio(stroke, isBoardInk);
@@ -17807,11 +17900,19 @@
             <button type="button" class="itune-adv-toggle" id="btnItuneAdvToggle">⚙️ 세부 수치 직접 보기 · 미세조정 ▾</button>
             <div class="itune-adv-box" id="ituneAdvBox">
               <label class="itune-chk-row">
+                <span>첫획 콩알 뭉침 · 입필 삐침 제거</span>
+                <input type="checkbox" id="ituneChkCleanEntry">
+              </label>
+              <label class="itune-chk-row">
+                <span>끝획 리프트오프 삐침 역절삭</span>
+                <input type="checkbox" id="ituneChkCleanExit">
+              </label>
+              <label class="itune-chk-row">
                 <span>펜 뗄 때(pointerup) 좌표 사용</span>
                 <input type="checkbox" id="ituneChkUpPos">
               </label>
               <label class="itune-chk-row">
-                <span>100% 균일 두께 볼펜 (앞뒤 뾰족함 OFF)</span>
+                <span>100% 균일 두께 볼펜 (앞뒤 테이퍼 OFF)</span>
                 <input type="checkbox" id="ituneChkUniformBp">
               </label>
               <div id="ituneSlidersMount" style="display:flex;flex-direction:column;gap:7px;"></div>
@@ -17862,17 +17963,18 @@
         };
       });
 
-      // 세부 슬라이더 정의 (핵심 체감 항목 정예화)
+      // 세부 슬라이더 정의 (핵심 체감 항목 정예화 — tldraw/프로크리에이트급 70% 텐션까지 확장)
       const sliderDefs = [
-        { key: 'streamlineWeight', label: '스트림라인 텐션 강도', min: 0.00, max: 0.24, step: 0.01, fmt: v => `${Math.round(v * 100)}% (${v.toFixed(2)})` },
-        { key: 'jitterDamp', label: '좌우 미세진동 다림질 (무지연)', min: 0.00, max: 0.55, step: 0.01, fmt: v => `${Math.round(v * 100)}% (${v.toFixed(2)})` },
-        { key: 'tailExtendRatio', label: '종필 꼬리 연장률', min: 0.00, max: 1.00, step: 0.05, fmt: v => v.toFixed(2) },
-        { key: 'kickMaxDist', label: '종필 삐침 차단 검사반경', min: 2.0, max: 18.0, step: 0.5, fmt: v => `${v.toFixed(1)}px` },
-        { key: 'kickMinCos', label: '종필 삐침 차단 민감도(cos)', min: 0.20, max: 0.94, step: 0.02, fmt: v => v.toFixed(2) },
-        { key: 'lowPressCap', label: '주행 끝 저필압 튐 컷', min: 0.00, max: 0.26, step: 0.01, fmt: v => v.toFixed(2) },
-        { key: 'touchDownHookMaxLen', label: '입필 시작 갈고리 절제', min: 0.0, max: 4.5, step: 0.2, fmt: v => `${v.toFixed(1)}px` },
+        { key: 'streamlineWeight', label: '스트림라인 텐션 강도', min: 0.00, max: 0.70, step: 0.02, fmt: v => `${Math.round(v * 100)}%` },
+        { key: 'streamlineDecayDist', label: '텐션 유지 거리 (클수록 안 풀림)', min: 9.0, max: 110.0, step: 3.0, fmt: v => `${Math.round(v)}px` },
+        { key: 'jitterDamp', label: '좌우 미세진동 다림질', min: 0.00, max: 0.75, step: 0.02, fmt: v => `${Math.round(v * 100)}%` },
+        { key: 'touchDownHookMaxLen', label: '시작 갈고리(입필 삐침) 절제', min: 0.0, max: 9.0, step: 0.3, fmt: v => `${v.toFixed(1)}px` },
+        { key: 'touchDownSettleDist', label: '첫 착지 뭉침 흡수 반경', min: 0.0, max: 2.8, step: 0.1, fmt: v => `${v.toFixed(1)}px` },
+        { key: 'kickMaxDist', label: '끝 삐침 차단 검사반경', min: 2.0, max: 22.0, step: 0.5, fmt: v => `${v.toFixed(1)}px` },
+        { key: 'kickMinCos', label: '끝 삐침 차단 민감도(cos)', min: 0.20, max: 0.94, step: 0.02, fmt: v => v.toFixed(2) },
+        { key: 'lowPressCap', label: '주행 끝 저필압 튐 컷', min: 0.00, max: 0.30, step: 0.01, fmt: v => v.toFixed(2) },
+        { key: 'ballpenEntryRatio', label: '볼펜 시작 두께 (낮추면 무콩알)', min: 0.35, max: 1.00, step: 0.02, fmt: v => `${Math.round(v * 100)}%` },
         { key: 'ballpenExitRatio', label: '볼펜 끝단 두께 비율', min: 0.35, max: 1.00, step: 0.02, fmt: v => `${Math.round(v * 100)}%` },
-        { key: 'ballpenEntryRatio', label: '볼펜 시작 두께 비율', min: 0.35, max: 1.00, step: 0.02, fmt: v => `${Math.round(v * 100)}%` },
         { key: 'fountainUpDecay', label: '만년필 종필 두께 유지율', min: 0.30, max: 1.00, step: 0.04, fmt: v => `${Math.round(v * 100)}%` },
         { key: 'brushUpDecay', label: '붓펜 종필 두께 유지율', min: 0.25, max: 1.00, step: 0.05, fmt: v => `${Math.round(v * 100)}%` }
       ];
@@ -17904,8 +18006,18 @@
         slidersMount.appendChild(row);
       });
 
+      const chkCleanEntry = panel.querySelector('#ituneChkCleanEntry');
+      const chkCleanExit = panel.querySelector('#ituneChkCleanExit');
       const chkUpPos = panel.querySelector('#ituneChkUpPos');
       const chkUniformBp = panel.querySelector('#ituneChkUniformBp');
+      chkCleanEntry.addEventListener('change', () => {
+        this.applyIpadInkTuneValues({ cleanEntryGuard: Boolean(chkCleanEntry.checked) }, 'custom', true);
+        syncTunerUIFromState();
+      });
+      chkCleanExit.addEventListener('change', () => {
+        this.applyIpadInkTuneValues({ cleanExitGuard: Boolean(chkCleanExit.checked) }, 'custom', true);
+        syncTunerUIFromState();
+      });
       chkUpPos.addEventListener('change', () => {
         this.applyIpadInkTuneValues({ useUpEventPos: Boolean(chkUpPos.checked) }, 'custom', true);
         syncTunerUIFromState();
@@ -17968,6 +18080,8 @@
         Object.entries(presetCardEls).forEach(([k, el]) => {
           el.classList.toggle('active', k === activeKey);
         });
+        chkCleanEntry.checked = Boolean(st.cleanEntryGuard);
+        chkCleanExit.checked = Boolean(st.cleanExitGuard);
         chkUpPos.checked = Boolean(st.useUpEventPos);
         chkUniformBp.checked = Boolean(st.uniformBallpen);
         Object.entries(sliderRefs).forEach(([k, ref]) => {

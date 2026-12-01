@@ -1933,6 +1933,8 @@
         this._lastInkScreenPos = { x: effDownPos.x, y: effDownPos.y };
         this._prevRawInkScreenPos = null;
         this._lastRawInkScreenPos = { x: effDownPos.x, y: effDownPos.y };
+        this._lastCleanMoveRawPos = null;
+        this._lastAcceptedRawP = 0;
         this._lastMoveEventScreenPos = { x: effDownPos.x, y: effDownPos.y };
         const downTs = (typeof e.timeStamp === 'number' && e.timeStamp > 0) ? e.timeStamp : null;
         this._lastInkSampleTs = downTs;
@@ -2842,7 +2844,8 @@
                 rawDist < inkProfile.touchDownSettleDist
               ) {
                 const rawPress0 = (typeof ev.pressure === 'number') ? ev.pressure : 0.5;
-                if (rawPress0 <= 0.24 && this._liveBezierScreenPts && this._liveBezierScreenPts.length === 1) {
+                const settlePressCap = inkProfile.cleanEntryGuard ? 0.78 : 0.24;
+                if (rawPress0 <= settlePressCap && this._liveBezierScreenPts && this._liveBezierScreenPts.length === 1) {
                   const sx0 = lastRaw.x * 0.55 + pPos.x * 0.45;
                   const sy0 = lastRaw.y * 0.55 + pPos.y * 0.45;
                   this._lastRawInkScreenPos = { x: sx0, y: sy0 };
@@ -2873,7 +2876,7 @@
                   if (rawDist < inkProfile.forwardGuardMaxDist && cosAngle < inkProfile.forwardGuardMinCos) {
                     continue;
                   }
-                  // 펜을 화면에서 떼는 찰나 압력이 거의 0으로 빠지며 옆/뒤로 튀는 리프트오프 삐침 차단 (PC 정상 끝획 잘림 방지)
+                  // 펜을 화면에서 떼는 찰나 압력이 거의 0으로 빠지거나 급락하며 옆/뒤로 튀는 리프트오프 삐침 차단 (PC 정상 끝획 잘림 방지)
                   const lowPressCap = (typeof inkProfile.lowPressCap === 'number')
                     ? inkProfile.lowPressCap
                     : ((inkProfile.deviceType === 'ipad') ? 0.11 : 0.07);
@@ -2883,7 +2886,19 @@
                   const lowPressMinCos = (typeof inkProfile.lowPressMinCos === 'number')
                     ? inkProfile.lowPressMinCos
                     : ((inkProfile.deviceType === 'ipad') ? 0.58 : 0.34);
-                  if (e.pointerType === 'pen' && lowPressCap > 0 && rawPressSample > 0 && rawPressSample <= lowPressCap && rawDist < lowPressMaxDist && cosAngle < lowPressMinCos) {
+                  const prevAccP = this._lastAcceptedRawP || 0;
+                  const isSuddenPressDrop = Boolean(
+                    inkProfile.cleanExitGuard &&
+                    prevAccP >= 0.20 &&
+                    rawPressSample > 0 &&
+                    rawPressSample < prevAccP * 0.60
+                  );
+                  if (
+                    e.pointerType === 'pen' &&
+                    rawDist < lowPressMaxDist &&
+                    cosAngle < lowPressMinCos &&
+                    ((lowPressCap > 0 && rawPressSample > 0 && rawPressSample <= lowPressCap) || isSuddenPressDrop)
+                  ) {
                     continue;
                   }
                 }
@@ -2943,6 +2958,7 @@
             const moveStepDist = lastRaw ? Math.hypot(pPos.x - lastRaw.x, pPos.y - lastRaw.y) : 0;
             this._prevRawInkScreenPos = lastRaw ? { x: lastRaw.x, y: lastRaw.y } : { x: pPos.x, y: pPos.y };
             this._lastRawInkScreenPos = { x: pPos.x, y: pPos.y };
+            this._lastCleanMoveRawPos = { x: pPos.x, y: pPos.y };
 
             let rawPressure = 0.5;
             if (typeof ev.pressure === 'number' && ev.pressure > 0) {
@@ -2951,6 +2967,7 @@
                 this._strokeHasRealPressure = true;
               }
             }
+            this._lastAcceptedRawP = rawPressure;
             const curPenStyle = (this.currentInkStroke && this.currentInkStroke.penStyle) || this.inkPenStyle || 'ballpen';
             const ptCount = this.currentInkStroke && this.currentInkStroke.points ? this.currentInkStroke.points.length : 1;
             const dtMs = (evTs > 0 && typeof this._lastInkAcceptedTs === 'number' && this._lastInkAcceptedTs > 0)
@@ -4290,13 +4307,75 @@
             const extendRatio = (typeof upInkProfile.tailExtendRatio === 'number')
               ? upInkProfile.tailExtendRatio
               : (isIpadUp ? 0.80 : 0.75);
-            const skipMultiPtTail = (!this.currentInkStroke.isHighlighter && this._liveBezierScreenPts.length >= 2 && extendRatio <= 0.01);
-            const lastSmoothed = this._liveBezierScreenPts[this._liveBezierScreenPts.length - 1];
-            const tailDist = skipMultiPtTail ? 0 : Math.hypot(rawEnd.x - lastSmoothed.x, rawEnd.y - lastSmoothed.y);
-            let isLiftOffKick = false;
             const kickMaxDist = (typeof upInkProfile.kickMaxDist === 'number') ? upInkProfile.kickMaxDist : 4.5;
             const kickMinCos = (typeof upInkProfile.kickMinCos === 'number') ? upInkProfile.kickMinCos : 0.55;
             const tailMaxCapPx = (typeof upInkProfile.tailMaxCapPx === 'number') ? upInkProfile.tailMaxCapPx : 24.0;
+
+            // ✂️ [종필 마지막 move 삐침 역절삭]: 이미 들어온 마지막 점(pC)이 꺾인 리프트오프 꼬리이면 아직 안 그려진 mid2->pC 대신 mid2에서 깔끔 마감!
+            let trimmedLastKick = false;
+            if (!this.currentInkStroke.isHighlighter && upInkProfile.cleanExitGuard && this._liveBezierScreenPts.length >= 3) {
+              const bLen = this._liveBezierScreenPts.length;
+              const pA = this._liveBezierScreenPts[bLen - 3];
+              const pB = this._liveBezierScreenPts[bLen - 2];
+              const pC = this._liveBezierScreenPts[bLen - 1];
+              const vxAB = pB.x - pA.x, vyAB = pB.y - pA.y;
+              const vxBC = pC.x - pB.x, vyBC = pC.y - pB.y;
+              const lenAB = Math.hypot(vxAB, vyAB);
+              const lenBC = Math.hypot(vxBC, vyBC);
+              if (lenAB >= 0.45 && lenBC > 1e-4 && lenBC <= kickMaxDist) {
+                const cosBC = (vxAB * vxBC + vyAB * vyBC) / (lenAB * lenBC);
+                if (cosBC < kickMinCos) {
+                  const mx2 = (pB.x + pC.x) * 0.5;
+                  const my2 = (pB.y + pC.y) * 0.5;
+                  pC.x = mx2;
+                  pC.y = my2;
+                  const sPts = this.currentInkStroke.points;
+                  if (Array.isArray(sPts) && sPts.length >= 1) {
+                    const wMid2 = (this.currentInkStroke.target === 'graph')
+                      ? this.screenToMath(mx2, my2)
+                      : this.screenToBoard(mx2, my2);
+                    sPts[sPts.length - 1].x = wMid2.x;
+                    sPts[sPts.length - 1].y = wMid2.y;
+                  }
+                  trimmedLastKick = true;
+                }
+              }
+            }
+
+            let skipMultiPtTail = Boolean(trimmedLastKick || (!this.currentInkStroke.isHighlighter && this._liveBezierScreenPts.length >= 2 && extendRatio <= 0.01));
+            let effRawEnd = rawEnd;
+
+            // 강한 스트림라인(>=16%) 사용 시 짧은 획이 짧아지지 않도록, 공중 upPos가 아닌 '검증된 마지막 이동 좌표'로 직진 수렴 보정!
+            if (
+              !trimmedLastKick &&
+              skipMultiPtTail &&
+              !this.currentInkStroke.isHighlighter &&
+              upInkProfile.cleanExitGuard &&
+              upInkProfile.streamlineWeight >= 0.16 &&
+              this._lastCleanMoveRawPos &&
+              this._liveBezierScreenPts.length >= 2
+            ) {
+              const curLast = this._liveBezierScreenPts[this._liveBezierScreenPts.length - 1];
+              const curPrev = this._liveBezierScreenPts[this._liveBezierScreenPts.length - 2];
+              const cdx = this._lastCleanMoveRawPos.x - curLast.x;
+              const cdy = this._lastCleanMoveRawPos.y - curLast.y;
+              const cDist = Math.hypot(cdx, cdy);
+              const vLen = Math.hypot(curLast.x - curPrev.x, curLast.y - curPrev.y);
+              if (cDist >= 0.8 && cDist <= 26.0 && vLen >= 0.4) {
+                const cosCatch = ((curLast.x - curPrev.x) * cdx + (curLast.y - curPrev.y) * cdy) / (vLen * cDist);
+                if (cosCatch >= 0.75) {
+                  effRawEnd = {
+                    x: curLast.x + cdx * 0.68,
+                    y: curLast.y + cdy * 0.68
+                  };
+                  skipMultiPtTail = false;
+                }
+              }
+            }
+
+            const lastSmoothed = this._liveBezierScreenPts[this._liveBezierScreenPts.length - 1];
+            const tailDist = skipMultiPtTail ? 0 : Math.hypot(effRawEnd.x - lastSmoothed.x, effRawEnd.y - lastSmoothed.y);
+            let isLiftOffKick = false;
             if (!skipMultiPtTail && !this.currentInkStroke.isHighlighter && this._liveBezierScreenPts.length >= 2) {
               if (tailDist > tailMaxCapPx) {
                 isLiftOffKick = true;
@@ -4306,7 +4385,7 @@
                 const vyPrev = lastSmoothed.y - prevEndPt.y;
                 const lenPrev = Math.hypot(vxPrev, vyPrev);
                 if (lenPrev > 0.35 && tailDist > 1e-4) {
-                  const cosTail = (vxPrev * (rawEnd.x - lastSmoothed.x) + vyPrev * (rawEnd.y - lastSmoothed.y)) / (lenPrev * tailDist);
+                  const cosTail = (vxPrev * (effRawEnd.x - lastSmoothed.x) + vyPrev * (effRawEnd.y - lastSmoothed.y)) / (lenPrev * tailDist);
                   if (cosTail < kickMinCos) isLiftOffKick = true;
                 }
               }
@@ -4315,10 +4394,11 @@
               ? (isIpadUp ? 0.55 : 1.85)
               : 0.15;
             if (!skipMultiPtTail && tailDist >= minTailDist && !isLiftOffKick) {
-              const isShortFullExtend = (this._liveBezierScreenPts.length <= 2 && extendRatio >= 0.79);
-              const tailKeep = Math.max(0, Math.min(1, 1 - extendRatio));
-              const endX = (this.currentInkStroke.isHighlighter || isShortFullExtend || tailKeep === 0) ? rawEnd.x : (lastSmoothed.x * tailKeep + rawEnd.x * (1 - tailKeep));
-              const endY = (this.currentInkStroke.isHighlighter || isShortFullExtend || tailKeep === 0) ? rawEnd.y : (lastSmoothed.y * tailKeep + rawEnd.y * (1 - tailKeep));
+              const effRatio = (effRawEnd !== rawEnd) ? 1.0 : extendRatio;
+              const isShortFullExtend = (this._liveBezierScreenPts.length <= 2 && effRatio >= 0.79);
+              const tailKeep = Math.max(0, Math.min(1, 1 - effRatio));
+              const endX = (this.currentInkStroke.isHighlighter || isShortFullExtend || tailKeep === 0) ? effRawEnd.x : (lastSmoothed.x * tailKeep + effRawEnd.x * (1 - tailKeep));
+              const endY = (this.currentInkStroke.isHighlighter || isShortFullExtend || tailKeep === 0) ? effRawEnd.y : (lastSmoothed.y * tailKeep + effRawEnd.y * (1 - tailKeep));
               let p = this._lastPressure || 0.5;
               if (curPenStyle === 'fountain') {
                 const fDecay = (typeof upInkProfile.fountainUpDecay === 'number') ? upInkProfile.fountainUpDecay : 0.55;
@@ -4354,6 +4434,8 @@
         this._inkHoldDetected = false;
         this._prevRawInkScreenPos = null;
         this._lastRawInkScreenPos = null;
+        this._lastCleanMoveRawPos = null;
+        this._lastAcceptedRawP = 0;
         this._lastMoveEventScreenPos = null;
         this._lastInkSampleTs = null;
         this._lastInkAcceptedTs = null;
