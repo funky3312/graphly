@@ -9884,7 +9884,8 @@
             inkCanvas._skipLayoutMeasureOnce = true;
           }
         }
-        if (snap && !snap.isNAxisStudioCard) {
+        const hasLiveVectorGraphs = Boolean(snap && !snap.isNAxisStudioCard && Array.isArray(snap.graphs) && snap.graphs.length > 0);
+        if (hasLiveVectorGraphs) {
           // _reprojectPipCardInkFromMathCoords 내부에서 renderGraphCardCanvas / _renderCardInkCanvas 1회 자동 호출!
           this._reprojectPipCardInkFromMathCoords(cardRef, newW, newH);
         } else if (isPrimary) {
@@ -9892,12 +9893,8 @@
         } else if (typeof widget._renderCardInkCanvas === 'function') {
           widget._renderCardInkCanvas();
         }
-      } else if (inkCanvas) {
-        inkCanvas._logicalW = newW;
-        inkCanvas._logicalH = newH;
-        if (!isPrimary) {
-          inkCanvas._needsSizeSync = true;
-        }
+      } else if (inkCanvas && !isPrimary) {
+        inkCanvas._needsSizeSync = true;
       }
 
       if (widget._cardLaserState && widget._cardLaserState.strokes && widget._cardLaserState.strokes.length > 0 && typeof widget._syncCardLaserSize === 'function') {
@@ -9941,17 +9938,30 @@
           snap.panY = startState.startPanY;
           snap._pipCardW = revW;
           snap._pipCardH = revH;
+          const revStrokes = this._getPipCardInkStrokesArray(cardRef);
+          const hasRevInk = Boolean(revStrokes && revStrokes.length > 0);
           const revInkCvs = isPrimary
             ? document.getElementById('graphCardCanvas')
             : (bodyEl ? bodyEl.querySelector('.problem-card-canvas') : null);
-          if (revInkCvs) {
+          if (hasRevInk && revInkCvs) {
             const revDpr = this._getEffectiveCardRenderDpr(widget, revW, revH);
+            const rtw = Math.round(revW * revDpr);
+            const rth = Math.round(revH * revDpr);
             revInkCvs._logicalW = revW;
             revInkCvs._logicalH = revH;
             revInkCvs._renderDpr = revDpr;
-            if (!isPrimary) revInkCvs._needsSizeSync = true;
+            if (revInkCvs.width !== rtw || revInkCvs.height !== rth) {
+              revInkCvs.width = rtw;
+              revInkCvs.height = rth;
+            }
+            if (!isPrimary) {
+              revInkCvs._needsSizeSync = false;
+              revInkCvs._skipLayoutMeasureOnce = true;
+            }
+          } else if (revInkCvs && !isPrimary) {
+            revInkCvs._needsSizeSync = true;
           }
-          if (!snap.isNAxisStudioCard) {
+          if (hasRevInk && !snap.isNAxisStudioCard && Array.isArray(snap.graphs) && snap.graphs.length > 0) {
             this._reprojectPipCardInkFromMathCoords(cardRef, revW, revH);
           }
         }
