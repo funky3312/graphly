@@ -605,14 +605,97 @@
     }
 
     /**
+     * ✍️ [기기별 독립 3단계 필기 보정 (약함: low / 표준: standard / 강함: high)]
+     * - 클라우드 계정과 분리하여 각 기기(집 타블렛 · 학원 전자칠판 · 아이패드)의 localStorage에 독립 유지됩니다.
+     * - 초기 호출 순서와 무관하게 getInkSmoothingLevel() 내부에서 즉시 지연 로드(Lazy Init)합니다.
+     */
+    getInkSmoothingLevel() {
+      if (this._inkSmoothingLevel === 'low' || this._inkSmoothingLevel === 'standard' || this._inkSmoothingLevel === 'high') {
+        return this._inkSmoothingLevel;
+      }
+      let loaded = 'standard';
+      try {
+        const raw = localStorage.getItem('graphly_ink_smooth_level_v1');
+        if (raw === 'low' || raw === 'standard' || raw === 'high') {
+          loaded = raw;
+        }
+      } catch (_) { }
+      this._inkSmoothingLevel = loaded;
+      return loaded;
+    }
+
+    setInkSmoothingLevel(level = 'standard', showMsg = true, persist = true) {
+      const validLevel = (level === 'low' || level === 'standard' || level === 'high') ? level : 'standard';
+      this._inkSmoothingLevel = validLevel;
+      if (persist) {
+        try {
+          localStorage.setItem('graphly_ink_smooth_level_v1', validLevel);
+        } catch (_) { }
+      }
+      this._inkProfileCache = null;
+      this.getDeviceInkProfile();
+
+      if (typeof document !== 'undefined') {
+        document.querySelectorAll('.ink-smooth-level-chip').forEach(btn => {
+          const isMatch = (btn.dataset.smoothLevel === validLevel);
+          btn.classList.toggle('active', isMatch);
+          btn.setAttribute('aria-pressed', isMatch ? 'true' : 'false');
+        });
+      }
+
+      if (showMsg && typeof this.showToast === 'function') {
+        const labels = {
+          low: '✍️ 필기 보정: 약함',
+          standard: '✍️ 필기 보정: 표준',
+          high: '✍️ 필기 보정: 강함'
+        };
+        this.showToast(labels[validLevel] || '✍️ 필기 보정 변경');
+      }
+      return validLevel;
+    }
+
+    initInkSmoothingLevelSetting() {
+      try {
+        localStorage.removeItem('graphly_pc_inktune_v1');
+      } catch (_) { }
+      const savedLevel = this.getInkSmoothingLevel();
+      this.setInkSmoothingLevel(savedLevel, false, false);
+
+      if (typeof document !== 'undefined') {
+        document.querySelectorAll('.ink-smooth-level-chip').forEach(btn => {
+          btn.onclick = (e) => {
+            e.stopPropagation();
+            const targetLevel = btn.dataset.smoothLevel;
+            if (targetLevel) {
+              this.setInkSmoothingLevel(targetLevel, true, true);
+            }
+          };
+        });
+      }
+
+      if (!this._inkSmoothStorageBound && typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+        this._inkSmoothStorageBound = true;
+        window.addEventListener('storage', (ev) => {
+          if (ev && ev.key === 'graphly_ink_smooth_level_v1') {
+            this.setInkSmoothingLevel(ev.newValue || 'standard', false, false);
+          }
+        });
+      }
+    }
+
+    /**
      * 🎛️ [PC(액정타블렛·전자칠판) vs 아이패드(iPadOS WebKit) 이원화 필기 프로파일]
      * - PC와 아이패드의 샘플 수집 방식·보정치·감도를 완벽히 분리하여, 한쪽 기기 튜닝이 다른 기기에 절대 영향을 주지 않도록 관리합니다.
      */
     getDeviceInkProfile() {
       if (this._inkProfileCache) return this._inkProfileCache;
+      const smoothLevel = this.getInkSmoothingLevel();
       if (this.isIOSOrIPad()) {
+        const ipadStreamline = (smoothLevel === 'low') ? 0.00 : ((smoothLevel === 'high') ? 0.12 : 0.06);
+        const ipadDecay = (smoothLevel === 'high') ? 12.0 : 9.0; // 항상 양수(>0)로 고정하여 stepD=0 시 0/0 NaN 원천 차단
         this._inkProfileCache = {
           deviceType: 'ipad',
+          smoothLevel,
           useCoalescedEvents: (() => {
             try { return localStorage.getItem('graphly_ipad_coalesced') === '1'; } catch (_) { return false; }
           })(),
@@ -629,15 +712,62 @@
           touchDownHookMaxLen: 0,        // 5.2px 입필 출력 대기 봉인 영구 해제 (칼같은 첫 반응성 유지)
           forwardGuardMaxDist: 1.65,     // 1.65px 이내 제자리·모서리 역주행 센서 튐(점 뭉침) 차단
           forwardGuardMinCos: -0.38,
-          streamlineWeight: 0.06,        // 굿노트식 6% 초미세 잔떨림 정돈 (작은 수식 결 정돈)
-          streamlineDecayDist: 9.0       // 9px 이상 빠른 획에서는 보정치 즉시 0.00% 자동 해제 (무지연 추종)
+          streamlineWeight: ipadStreamline,
+          streamlineDecayDist: ipadDecay
         };
         return this._inkProfileCache;
       }
+
+      const pcLevelMap = {
+        low: {
+          coalescedMergeMaxSpan: 1.4,
+          pcFairStepPen: 1.95,
+          pcFairStepMouse: 2.10,
+          pcFairCardStepPen: 1.65,
+          pcFairCardStepMouse: 1.80,
+          pcStreamlinePen: 0.00,
+          pcStreamlineMouse: 0.00,
+          pcStreamlineDecay: 16.0,
+          pcGaussianBlend: 0.00,
+          pcCornerPinDev: 0.34,
+          pcCornerExemptCos: 0.68,
+          pcMaxSpanDist: 11.5
+        },
+        standard: {
+          coalescedMergeMaxSpan: 1.75,
+          pcFairStepPen: 2.30,
+          pcFairStepMouse: 2.65,
+          pcFairCardStepPen: 1.88,
+          pcFairCardStepMouse: 2.18,
+          pcStreamlinePen: 0.05,
+          pcStreamlineMouse: 0.12,
+          pcStreamlineDecay: 15.0,
+          pcGaussianBlend: 0.24,
+          pcCornerPinDev: 0.52,
+          pcCornerExemptCos: 0.56,
+          pcMaxSpanDist: 14.5
+        },
+        high: {
+          coalescedMergeMaxSpan: 2.0,
+          pcFairStepPen: 2.55,
+          pcFairStepMouse: 2.95,
+          pcFairCardStepPen: 2.05,
+          pcFairCardStepMouse: 2.38,
+          pcStreamlinePen: 0.14,
+          pcStreamlineMouse: 0.22,
+          pcStreamlineDecay: 18.0,
+          pcGaussianBlend: 0.34,
+          pcCornerPinDev: 0.62,
+          pcCornerExemptCos: 0.50,
+          pcMaxSpanDist: 16.5
+        }
+      };
+      const tune = pcLevelMap[smoothLevel] || pcLevelMap.standard;
       this._inkProfileCache = {
         deviceType: 'pc',
+        smoothLevel,
         useCoalescedEvents: true,        // PC 액정타블렛 240Hz 서브 샘플 수집 (빠른 원·작은 곡선 제어점 보존)
-        coalescedMergeMaxSpan: 1.4,      // 펜이 거의 멈춘 초저속(<1.4px/frame) 제자리 코일 진동일 때만 프레임 내 가중 평균 병합
+        coalescedMergeMaxSpan: tune.coalescedMergeMaxSpan, // 펜이 거의 멈춘 초저속 제자리 코일 진동일 때만 프레임 내 가중 평균 병합
         uniformBallpen: false,           // 선명한 입필(64%) ➔ 2.1px 만에 본선 100% ➔ 힘 있는 종필(54%) 무구슬 마감
         ballpenEntryRatio: 0.64,         // 짧은 단획·첨자 앞머리가 가늘게 깎이지 않고 첫 점부터 또렷하게 착지
         ballpenMinRampPx: 2.1,           // 2.1px(약 1보폭) 만에 본선 100% 단일 stroke 패스트패스 진입
@@ -647,10 +777,17 @@
         minRawDistMouse: 0.85,           // 마우스/전자칠판 원시 최소 점 간격 (px)
         minCardDistPen: 0.40,            // 카드 내부 PC 액정타블렛 원시 최소 점 간격 (px)
         minCardDistMouse: 0.75,
-        pcFairStepPen: 1.95,             // 칠판 PC 2차 다항식 다림질 기준 등간격 리샘플 보폭 (px) — 6~12px 격자 물결 제거 최적 스팬
-        pcFairStepMouse: 2.10,
-        pcFairCardStepPen: 1.65,         // 카드 내부 작은 수식용 PC 2차 다항식 다림질 보폭 (px)
-        pcFairCardStepMouse: 1.80,
+        pcFairStepPen: tune.pcFairStepPen,             // 칠판 PC 2차 다항식 다림질 기준 등간격 리샘플 보폭 (px)
+        pcFairStepMouse: tune.pcFairStepMouse,
+        pcFairCardStepPen: tune.pcFairCardStepPen,     // 카드 내부 작은 수식용 PC 2차 다항식 다림질 보폭 (px)
+        pcFairCardStepMouse: tune.pcFairCardStepMouse,
+        pcStreamlinePen: tune.pcStreamlinePen,
+        pcStreamlineMouse: tune.pcStreamlineMouse,
+        pcStreamlineDecay: tune.pcStreamlineDecay,
+        pcGaussianBlend: tune.pcGaussianBlend,
+        pcCornerPinDev: tune.pcCornerPinDev,
+        pcCornerExemptCos: tune.pcCornerExemptCos,
+        pcMaxSpanDist: tune.pcMaxSpanDist,
         forwardGuardMaxDist: 1.5,        // 펜 정지 직전 1.5px 이내 미세 역주행 스파이크만 차단
         forwardGuardMinCos: -0.55,       // 직각·예각 글씨 꺾임은 100% 통과시키고 123° 이상 역방향 튐만 폐기
         streamlineWeight: 0.14,          // 형광펜/보조 경로용 표준 경량값
@@ -712,13 +849,31 @@
       }];
     }
 
-    _createPcStrokeFairer(minStep = 1.95) {
+    _createPcStrokeFairer(minStep = 1.95, pointerTypeHint = null) {
       const stepPx = Math.max(1.1, Number(minStep) || 1.95);
+      const prof = this.getDeviceInkProfile();
+      const rawPtrType = pointerTypeHint || this._activeDrawingPointerType || (this._lastPointerEvent && this._lastPointerEvent.pointerType) || 'pen';
+      const effPtrType = (rawPtrType === 'pen') ? 'pen' : 'mouse';
+
+      const slWeight = Math.max(0, Math.min(0.60, Number(effPtrType === 'pen' ? prof.pcStreamlinePen : prof.pcStreamlineMouse) || 0));
+      const slDecay = Math.max(0, Number(prof.pcStreamlineDecay) || 16.0);
+      const blend = Math.max(0, Math.min(0.85, Number(prof.pcGaussianBlend) || 0));
+      const exemptCos = (typeof prof.pcCornerExemptCos === 'number' && Number.isFinite(prof.pcCornerExemptCos)) ? prof.pcCornerExemptCos : 0.68;
+      const maxSpan = (typeof prof.pcMaxSpanDist === 'number' && Number.isFinite(prof.pcMaxSpanDist)) ? prof.pcMaxSpanDist : 11.5;
+      const pinDev = (typeof prof.pcCornerPinDev === 'number' && Number.isFinite(prof.pcCornerPinDev)) ? prof.pcCornerPinDev : 0.34;
+      const spanRelax = Math.max(0, 0.68 - exemptCos);
+      const minSpanCos3 = Math.max(0.52, 0.74 - spanRelax);
+      const minSpanCos2 = Math.max(0.30, 0.45 - spanRelax * 0.6);
+
       const buf = [];
       const rawHist = [];
       let segRaws = [];
       let emittedIdx = -1;
       let lastRaw = null;
+      let emaX = 0;
+      let emaY = 0;
+      let hasEma = false;
+      let lastRawInput = null;
 
       const findBackAnchor = (fromRawIdx, minDist = 1.25) => {
         const origin = rawHist[fromRawIdx];
@@ -756,7 +911,7 @@
             const mCos = (mx1 * mx2 + my1 * my2) / (md1 * md2);
             const lCross = lx1 * ly2 - ly1 * lx2;
             const mCross = mx1 * my2 - my1 * mx2;
-            if (lCos < 0.72 && mCos < 0.68 && lCross * mCross > 0) {
+            if (lCos < exemptCos + 0.04 && mCos < exemptCos && lCross * mCross > 0) {
               return { x: pt.x, y: pt.y, p: pt.p, t: pt.t };
             }
           }
@@ -780,10 +935,10 @@
 
           if (r >= 2) {
             // 급가속/급감속 비대칭 보폭 또는 작은 글자 굴곡·변곡(r=3: >42°, r=2: >63°) 과스팬 평탄화 보호
-            if (dL > 11.5 || dR > 11.5) break;
+            if (dL > maxSpan || dR > maxSpan) break;
             if (Math.max(dL, dR) > Math.min(dL, dR) * 2.35 + 2.5) break;
             const spanCos = (vx1 * vx2 + vy1 * vy2) / (dL * dR);
-            const minSpanCos = (r === 3) ? 0.74 : 0.45;
+            const minSpanCos = (r === 3) ? minSpanCos3 : minSpanCos2;
             if (spanCos < minSpanCos) break;
           } else {
             const turnCos = (vx1 * vx2 + vy1 * vy2) / (dL * dR);
@@ -797,18 +952,42 @@
         if (usableR === 3) {
           const m3 = buf[idx - 3], m2 = buf[idx - 2], m1 = buf[idx - 1];
           const p1 = buf[idx + 1], p2 = buf[idx + 2], p3 = buf[idx + 3];
-          fx = (-2 * (m3.x + p3.x) + 3 * (m2.x + p2.x) + 6 * (m1.x + p1.x) + 7 * pt.x) / 21;
-          fy = (-2 * (m3.y + p3.y) + 3 * (m2.y + p2.y) + 6 * (m1.y + p1.y) + 7 * pt.y) / 21;
+          const sgX = (-2 * (m3.x + p3.x) + 3 * (m2.x + p2.x) + 6 * (m1.x + p1.x) + 7 * pt.x) / 21;
+          const sgY = (-2 * (m3.y + p3.y) + 3 * (m2.y + p2.y) + 6 * (m1.y + p1.y) + 7 * pt.y) / 21;
+          if (blend > 0.001) {
+            const gaX = (1 * (m3.x + p3.x) + 3 * (m2.x + p2.x) + 6 * (m1.x + p1.x) + 6 * pt.x) / 26;
+            const gaY = (1 * (m3.y + p3.y) + 3 * (m2.y + p2.y) + 6 * (m1.y + p1.y) + 6 * pt.y) / 26;
+            fx = sgX * (1 - blend) + gaX * blend;
+            fy = sgY * (1 - blend) + gaY * blend;
+          } else {
+            fx = sgX;
+            fy = sgY;
+          }
         } else if (usableR === 2) {
           const m2 = buf[idx - 2], m1 = buf[idx - 1];
           const p1 = buf[idx + 1], p2 = buf[idx + 2];
-          fx = (-3 * (m2.x + p2.x) + 12 * (m1.x + p1.x) + 17 * pt.x) / 35;
-          fy = (-3 * (m2.y + p2.y) + 12 * (m1.y + p1.y) + 17 * pt.y) / 35;
+          const sgX = (-3 * (m2.x + p2.x) + 12 * (m1.x + p1.x) + 17 * pt.x) / 35;
+          const sgY = (-3 * (m2.y + p2.y) + 12 * (m1.y + p1.y) + 17 * pt.y) / 35;
+          if (blend > 0.001) {
+            const gaX = (1 * (m2.x + p2.x) + 4 * (m1.x + p1.x) + 6 * pt.x) / 16;
+            const gaY = (1 * (m2.y + p2.y) + 4 * (m1.y + p1.y) + 6 * pt.y) / 16;
+            fx = sgX * (1 - blend) + gaX * blend;
+            fy = sgY * (1 - blend) + gaY * blend;
+          } else {
+            fx = sgX;
+            fy = sgY;
+          }
         } else if (usableR === 1) {
           const m1 = buf[idx - 1];
           const p1 = buf[idx + 1];
-          fx = 0.16 * (m1.x + p1.x) + 0.68 * pt.x;
-          fy = 0.16 * (m1.y + p1.y) + 0.68 * pt.y;
+          if (blend > 0.001) {
+            const wSide = 0.16 + 0.12 * blend;
+            fx = wSide * (m1.x + p1.x) + (1 - 2 * wSide) * pt.x;
+            fy = wSide * (m1.y + p1.y) + (1 - 2 * wSide) * pt.y;
+          } else {
+            fx = 0.16 * (m1.x + p1.x) + 0.68 * pt.x;
+            fy = 0.16 * (m1.y + p1.y) + 0.68 * pt.y;
+          }
         }
 
         let fp = pt.p;
@@ -891,7 +1070,7 @@
           const perpDev = cLen > 0.25
             ? Math.abs(cdx * (cand.y - startPt.y) - cdy * (cand.x - startPt.x)) / cLen
             : dFromStart;
-          const minPerpDev = isSharpTurn ? 0.34 : 0.36;
+          const minPerpDev = isSharpTurn ? pinDev : (pinDev + 0.02);
           if (perpDev >= minPerpDev && perpDev * (1 - cosTurn) > bestScore) {
             bestScore = perpDev * (1 - cosTurn);
             bestIdx = i;
@@ -906,6 +1085,65 @@
         }
       };
 
+      const resolveEmaCandidate = (rawPos) => {
+        if (!rawPos || !Number.isFinite(rawPos.x) || !Number.isFinite(rawPos.y)) {
+          return lastRaw;
+        }
+        if (slWeight > 0.001 && hasEma) {
+          if (
+            lastRawInput &&
+            Math.abs(rawPos.x - lastRawInput.x) < 1e-3 &&
+            Math.abs(rawPos.y - lastRawInput.y) < 1e-3
+          ) {
+            return { x: emaX, y: emaY };
+          }
+          const dEma = Math.hypot(rawPos.x - emaX, rawPos.y - emaY);
+          const effW = slDecay > 0 ? (slWeight * Math.max(0, 1 - dEma / slDecay)) : slWeight;
+          if (effW > 0.002) {
+            return {
+              x: rawPos.x * (1 - effW) + emaX * effW,
+              y: rawPos.y * (1 - effW) + emaY * effW
+            };
+          }
+        }
+        return rawPos;
+      };
+
+      const resolveHoldOrFinishPos = (rawX, rawY) => {
+        if (!(slWeight > 0.001 && hasEma)) {
+          return { x: rawX, y: rawY };
+        }
+        const dxEnd = rawX - emaX;
+        const dyEnd = rawY - emaY;
+        const distEnd = Math.hypot(dxEnd, dyEnd);
+        let isLiftOffKick = false;
+        if (distEnd > 1e-4 && distEnd < 4.5) {
+          const backRef = findBackAnchor(rawHist.length - 1, 1.20) || (buf.length >= 2 ? buf[buf.length - 2] : null);
+          if (backRef) {
+            const vxPrev = emaX - backRef.x;
+            const vyPrev = emaY - backRef.y;
+            const lenPrev = Math.hypot(vxPrev, vyPrev);
+            if (lenPrev > 0.35) {
+              const cosEnd = (vxPrev * dxEnd + vyPrev * dyEnd) / (lenPrev * distEnd);
+              if (cosEnd < 0.55) {
+                isLiftOffKick = true;
+              }
+            }
+          }
+        }
+        if (isLiftOffKick) {
+          return { x: emaX, y: emaY };
+        }
+        if (distEnd > 1e-4) {
+          const catchup = Math.max(0.75, Math.min(1.0, 1 - slWeight * 0.35));
+          return {
+            x: emaX + dxEnd * catchup,
+            y: emaY + dyEnd * catchup
+          };
+        }
+        return { x: rawX, y: rawY };
+      };
+
       return {
         start(x, y, p, t) {
           buf.length = 0;
@@ -916,13 +1154,32 @@
           buf.push({ x, y, p, t, pinned: true });
           emittedIdx = 0;
           lastRaw = { x, y, p, t };
+          emaX = x;
+          emaY = y;
+          hasEma = true;
+          lastRawInput = { x, y };
         },
 
-        pushRaw(x, y, p, t) {
+        pushRaw(rawX, rawY, p, t) {
           if (buf.length === 0) {
-            this.start(x, y, p, t);
+            this.start(rawX, rawY, p, t);
             return [];
           }
+
+          let x = rawX;
+          let y = rawY;
+          if (slWeight > 0.001 && hasEma) {
+            const dEma = Math.hypot(rawX - emaX, rawY - emaY);
+            const effW = slDecay > 0 ? (slWeight * Math.max(0, 1 - dEma / slDecay)) : slWeight;
+            if (effW > 0.002) {
+              x = rawX * (1 - effW) + emaX * effW;
+              y = rawY * (1 - effW) + emaY * effW;
+            }
+          }
+          emaX = x;
+          emaY = y;
+          hasEma = true;
+          lastRawInput = { x: rawX, y: rawY };
 
           if (!lastRaw || Math.hypot(x - lastRaw.x, y - lastRaw.y) >= 0.05) {
             // 1) 리샘플 보폭 이내에 숨어 있는 급격한 꼭짓점('7, ㄱ, ㄴ, ㄹ, 4' — 감속 2~5샘플 회전 포함) 정밀 Pin 고정
@@ -962,7 +1219,7 @@
 
         peekLiveTipPoints(rawPos, rawP) {
           if (buf.length === 0) return [];
-          const cand = (rawPos && Number.isFinite(rawPos.x) && Number.isFinite(rawPos.y)) ? rawPos : lastRaw;
+          const cand = resolveEmaCandidate(rawPos);
           const baseIdx = Math.max(0, emittedIdx - 2);
           const local = [];
           for (let i = baseIdx; i < buf.length; i++) {
@@ -1007,9 +1264,22 @@
               const vx1 = pt.x - m2.x, vy1 = pt.y - m2.y;
               const vx2 = p2.x - pt.x, vy2 = p2.y - pt.y;
               const dL = Math.hypot(vx1, vy1), dR = Math.hypot(vx2, vy2);
-              if (dL >= 0.05 && dR >= 0.05 && dL <= 11.5 && dR <= 11.5 && ((vx1 * vx2 + vy1 * vy2) / (dL * dR)) >= 0.45) {
-                fx = (-3 * (m2.x + p2.x) + 12 * (m1.x + p1.x) + 17 * pt.x) / 35;
-                fy = (-3 * (m2.y + p2.y) + 12 * (m1.y + p1.y) + 17 * pt.y) / 35;
+              if (dL >= 0.05 && dR >= 0.05 && dL <= maxSpan && dR <= maxSpan && ((vx1 * vx2 + vy1 * vy2) / (dL * dR)) >= minSpanCos2) {
+                const sgX = (-3 * (m2.x + p2.x) + 12 * (m1.x + p1.x) + 17 * pt.x) / 35;
+                const sgY = (-3 * (m2.y + p2.y) + 12 * (m1.y + p1.y) + 17 * pt.y) / 35;
+                if (blend > 0.001) {
+                  const gaX = (1 * (m2.x + p2.x) + 4 * (m1.x + p1.x) + 6 * pt.x) / 16;
+                  const gaY = (1 * (m2.y + p2.y) + 4 * (m1.y + p1.y) + 6 * pt.y) / 16;
+                  fx = sgX * (1 - blend) + gaX * blend;
+                  fy = sgY * (1 - blend) + gaY * blend;
+                } else {
+                  fx = sgX;
+                  fy = sgY;
+                }
+              } else if (blend > 0.001) {
+                const wSide = 0.16 + 0.12 * blend;
+                fx = wSide * (m1.x + p1.x) + (1 - 2 * wSide) * pt.x;
+                fy = wSide * (m1.y + p1.y) + (1 - 2 * wSide) * pt.y;
               } else {
                 fx = 0.16 * (m1.x + p1.x) + 0.68 * pt.x;
                 fy = 0.16 * (m1.y + p1.y) + 0.68 * pt.y;
@@ -1020,8 +1290,14 @@
               const vx2 = p1.x - pt.x, vy2 = p1.y - pt.y;
               const dL = Math.hypot(vx1, vy1), dR = Math.hypot(vx2, vy2);
               if (dL >= 0.05 && dR >= 0.05 && ((vx1 * vx2 + vy1 * vy2) / (dL * dR)) >= 0.35) {
-                fx = 0.16 * (m1.x + p1.x) + 0.68 * pt.x;
-                fy = 0.16 * (m1.y + p1.y) + 0.68 * pt.y;
+                if (blend > 0.001) {
+                  const wSide = 0.16 + 0.12 * blend;
+                  fx = wSide * (m1.x + p1.x) + (1 - 2 * wSide) * pt.x;
+                  fy = wSide * (m1.y + p1.y) + (1 - 2 * wSide) * pt.y;
+                } else {
+                  fx = 0.16 * (m1.x + p1.x) + 0.68 * pt.x;
+                  fy = 0.16 * (m1.y + p1.y) + 0.68 * pt.y;
+                }
               }
             }
             out.push({ x: fx, y: fy, p: pt.p });
@@ -1036,7 +1312,9 @@
             const pt = buf[i];
             out.push({ x: pt.x, y: pt.y, p: pt.p, t: pt.t });
           }
-          const cand = (rawPos && Number.isFinite(rawPos.x) && Number.isFinite(rawPos.y)) ? rawPos : lastRaw;
+          const cand = (rawPos && Number.isFinite(rawPos.x) && Number.isFinite(rawPos.y))
+            ? resolveHoldOrFinishPos(rawPos.x, rawPos.y)
+            : lastRaw;
           if (cand) {
             const ref = out.length > 0 ? out[out.length - 1] : buf[buf.length - 1];
             if (ref && Math.hypot(cand.x - ref.x, cand.y - ref.y) >= 0.40) {
@@ -1049,8 +1327,11 @@
         finish(endX, endY, endP, endT) {
           if (buf.length === 0) return [];
           const prelimLast = buf[buf.length - 1];
-          const fx = (Number.isFinite(endX)) ? endX : (lastRaw ? lastRaw.x : prelimLast.x);
-          const fy = (Number.isFinite(endY)) ? endY : (lastRaw ? lastRaw.y : prelimLast.y);
+          const rawFx = (Number.isFinite(endX)) ? endX : (lastRaw ? lastRaw.x : prelimLast.x);
+          const rawFy = (Number.isFinite(endY)) ? endY : (lastRaw ? lastRaw.y : prelimLast.y);
+          const endResolved = resolveHoldOrFinishPos(rawFx, rawFy);
+          const fx = endResolved.x;
+          const fy = endResolved.y;
           const fp = (typeof endP === 'number' && !Number.isNaN(endP)) ? endP : (lastRaw ? lastRaw.p : prelimLast.p);
           const ft = (endT !== undefined) ? endT : (lastRaw ? lastRaw.t : prelimLast.t);
 
@@ -9030,6 +9311,9 @@
         };
       });
 
+      // [⚙️ 설정] 패널 내 기기별 필기 보정(약함/표준/강함) 버튼 및 로컬 동기화 바인딩
+      this.initInkSmoothingLevelSetting();
+
       if (!dock || !handle) return;
 
       let isDraggingDock = false;
@@ -10967,7 +11251,7 @@
         events = this._selectPcCoalescedEvents(e, inkProfile);
         if (!stroke.isHighlighter && !stroke._pcFairer && typeof this._createPcStrokeFairer === 'function') {
           const fairStep = (e.pointerType === 'pen') ? (inkProfile.pcFairCardStepPen || 1.65) : (inkProfile.pcFairCardStepMouse || 1.80);
-          stroke._pcFairer = this._createPcStrokeFairer(fairStep);
+          stroke._pcFairer = this._createPcStrokeFairer(fairStep, e.pointerType);
           const p0 = stroke.points[0];
           if (p0) {
             stroke._pcFairer.start(p0.nx * rw, p0.ny * rh, p0.p, p0.t);

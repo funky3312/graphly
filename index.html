@@ -37,7 +37,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=STIX+Two+Text:ital,wght@0,400..700;1,400..700&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261201_295">
+  <link rel="stylesheet" href="style.css?v=20261202_296">
   <script>
     (function () {
       try {
@@ -532,6 +532,18 @@
                     <button type="button" class="vf-chip ink-dock-pos-chip" data-dock-pos="left">왼쪽</button>
                     <button type="button" class="vf-chip ink-dock-pos-chip active" data-dock-pos="bottom">아래</button>
                     <button type="button" class="vf-chip ink-dock-pos-chip" data-dock-pos="right">오른쪽</button>
+                  </div>
+                </div>
+
+                <!-- 섹션 0-0b: 필기 보정 강도 (기기별 독립 로컬 설정: 약함 / 표준 / 강함) -->
+                <div class="setting-toggle-item setting-inline-dock-row" id="rowInkSmoothLevelGroup">
+                  <div class="setting-text-wrap">
+                    <span class="setting-name">필기 보정</span>
+                  </div>
+                  <div class="vf-aspect-chips ink-smooth-level-chips" id="inkSmoothLevelGroup" role="group" aria-label="필기 보정 강도">
+                    <button type="button" class="vf-chip ink-smooth-level-chip" data-smooth-level="low" aria-pressed="false" title="보정 최소화 · 빠른 필기 직결">약함</button>
+                    <button type="button" class="vf-chip ink-smooth-level-chip active" data-smooth-level="standard" aria-pressed="true" title="기본 표준 보정">표준</button>
+                    <button type="button" class="vf-chip ink-smooth-level-chip" data-smooth-level="high" aria-pressed="false" title="손떨림 · 미끄러짐 강한 보정">강함</button>
                   </div>
                 </div>
 
@@ -1805,6 +1817,9 @@
         </div>
       </div>
 
+      <!-- 🔴 영상 녹화 시작 큐 전용: 칠판 사방 선명 테두리(상단 3.5px 강조 · 1.15초 브리딩 후 자동 소거 · 필기/영상 무간섭) -->
+      <div id="audioRecStartEdgeCue" class="audio-rec-start-edge-cue" aria-hidden="true"></div>
+
       <!-- 🖥️ [PC 스크린 판서 - 필기바만 표시 모드 전용]: 우상단 단독 종료(✕) 버튼 -->
       <button type="button" id="btnExitScreenAnnotate" class="quick-fab-btn screen-annotate-exit-fab"
         style="display: none;" title="스크린 판서 종료 (ESC)">
@@ -3052,6 +3067,20 @@
       <!-- 2단: 3구역 대칭 트랜스포트 (좌: 배속 단독 / 정중앙 50%: ↺10 · ▶/⏸ · ↻10 / 우: 돌아가기) -->
       <div class="audio-player-transport-row">
         <div class="audio-transport-zone-left">
+          <button type="button" id="btnAudioSyncFullscreen" class="audio-sync-btn audio-btn-fs" title="전체화면">
+            <svg id="iconAudioFsEnter" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="15 3 21 3 21 9" />
+              <polyline points="9 21 3 21 3 15" />
+              <line x1="21" y1="3" x2="14" y2="10" />
+              <line x1="3" y1="21" x2="10" y2="14" />
+            </svg>
+            <svg id="iconAudioFsExit" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="display: none;" aria-hidden="true">
+              <polyline points="4 14 10 14 10 20" />
+              <polyline points="20 10 14 10 14 4" />
+              <line x1="14" y1="10" x2="21" y2="3" />
+              <line x1="3" y1="21" x2="10" y2="14" />
+            </svg>
+          </button>
           <button type="button" id="btnAudioSyncSpeed" class="audio-sync-btn audio-btn-speed" title="재생 배속 변경">1.0x</button>
           <button type="button" id="btnAudioReplayZoomReset" class="audio-sync-btn audio-btn-zoom"
             style="display: none !important;" title="배율 초기화">100%</button>
@@ -4505,15 +4534,15 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js" defer></script>
-  <script src="engine.js?v=20261201_295"></script>
-  <script src="app-core.js?v=20261201_295"></script>
-  <script src="app-ink.js?v=20261201_295"></script>
-  <script src="app-pdf.js?v=20261201_295"></script>
-  <script src="app-cards.js?v=20261201_295"></script>
-  <script src="app-cloud.js?v=20261201_295"></script>
-  <script src="app-canvas.js?v=20261201_295"></script>
-  <script src="app-toolkit.js?v=20261201_295"></script>
-  <script src="app.js?v=20261201_295"></script>
+  <script src="engine.js?v=20261202_296"></script>
+  <script src="app-core.js?v=20261202_296"></script>
+  <script src="app-ink.js?v=20261202_296"></script>
+  <script src="app-pdf.js?v=20261202_296"></script>
+  <script src="app-cards.js?v=20261202_296"></script>
+  <script src="app-cloud.js?v=20261202_296"></script>
+  <script src="app-canvas.js?v=20261202_296"></script>
+  <script src="app-toolkit.js?v=20261202_296"></script>
+  <script src="app.js?v=20261202_296"></script>
 
   <!-- [📐 수학 시각화 도구 선택 모달 (하위 호환 숨김 유지용 DOM — 좌측 서랍 #panelToolkit으로 일원화됨)] -->
   <div id="modalMathToolkitLauncher" class="n-axis-studio-backdrop math-toolkit-backdrop" style="display: none;">
@@ -4757,7 +4786,7 @@
       </div>
     </div>
   </div>
-  <script src="app-intro.js?v=20261201_295"></script>
+  <script src="app-intro.js?v=20261202_296"></script>
 
   <script>
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
