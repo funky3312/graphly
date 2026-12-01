@@ -6400,11 +6400,46 @@
       this.audioTimeline.push(entry);
     }
 
+    _clearAudioRecStartEdgeCue() {
+      if (this._audioRecEdgeCueTimer) {
+        clearTimeout(this._audioRecEdgeCueTimer);
+        this._audioRecEdgeCueTimer = null;
+      }
+      const el = typeof document !== 'undefined' ? document.getElementById('audioRecStartEdgeCue') : null;
+      if (el) {
+        el.classList.remove('is-active');
+      }
+    }
+
+    _triggerAudioRecStartEdgeCue() {
+      this._clearAudioRecStartEdgeCue();
+      if (typeof document === 'undefined') return;
+      const body = document.body;
+      if (
+        body && (
+          body.classList.contains('student-mode') ||
+          body.classList.contains('student-audio-video-only') ||
+          body.classList.contains('audio-replay-active') ||
+          body.classList.contains('screen-annotate-mode')
+        )
+      ) {
+        return;
+      }
+      const el = document.getElementById('audioRecStartEdgeCue');
+      if (!el) return;
+      void el.offsetWidth;
+      el.classList.add('is-active');
+      this._audioRecEdgeCueTimer = setTimeout(() => {
+        this._audioRecEdgeCueTimer = null;
+        el.classList.remove('is-active');
+      }, 1180);
+    }
+
     async startAudioRecording(options = {}) {
       if (this._stoppingAudioRecordingPromise) {
         try { await this._stoppingAudioRecordingPromise; } catch (e) { }
       }
-      if (this.isAudioRecording || this._isStartingAudioRecording) return;
+      if (this.isAudioRecording || this._isStartingAudioRecording || this.isScreenAnnotateMode || this.isPdfModalOpen) return;
       this._isStartingAudioRecording = true;
       try {
         // 단일 수업 노트 클라우드/공유 상한(150MB) 보호를 위한 누적 용량 사전 안내 가드 (125MB 도달 시 안내 -> 60분 풀타임 +20MB 녹화 후에도 덮어쓰기 100% 보장)
@@ -6609,6 +6644,9 @@
         }, 200);
 
         this.syncAudioRecordUI();
+        if (this.isAudioRecording && !this.isAudioRecordPaused) {
+          this._triggerAudioRecStartEdgeCue();
+        }
         if (!this._hadActiveMicInSession && !this.isAudioMicMuted) {
           this.showToast('⚠️ 마이크 권한이 없거나 장치를 찾을 수 없어 [무음(필기만)]으로 녹화됩니다.');
         } else {
@@ -6759,6 +6797,7 @@
         this._slideDirty = true;
         this.saveCurrentSlideIntoPlaylist();
       }
+      this._clearAudioRecStartEdgeCue();
       this.syncAudioRecordUI();
 
       // 4) 백그라운드 비동기 오디오 인코더 마감(최대 3000ms) 및 segUid 정밀 주입
@@ -15418,16 +15457,19 @@
           return false;
         }
         case 'sys_record_toggle': {
+          if (e && e.repeat) return true;
           if (this.isAudioRecording) {
             this._isAudioRecMenuOpen = false;
             this.togglePauseAudioRecording();
           } else {
+            if (this.isScreenAnnotateMode || this.isPdfModalOpen) return false;
             this._isAudioRecMenuOpen = false;
             this.startAudioRecording();
           }
           return true;
         }
         case 'sys_record_stop': {
+          if (e && e.repeat) return true;
           if (this.isAudioRecording) {
             this._isAudioRecMenuOpen = false;
             this.stopAudioRecording();
