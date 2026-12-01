@@ -13376,6 +13376,7 @@
     }
 
     const PAD = hasPdfBoard ? 14 : Math.max(12, Math.round(36 * safeBz));
+    const PAD_BOTTOM = hasPdfBoard ? 14 : (isBoardMode ? Math.max(24, Math.round(72 * safeBz)) : PAD);
     const viewerOverlayEl = (typeof document !== 'undefined') ? document.getElementById('smartNoteViewerOverlay') : null;
     const isViewerSnapActive = Boolean(viewerOverlayEl && viewerOverlayEl.style.display !== 'none');
     const baseW = (isViewerSnapActive && this._restoredAuthorStageW >= 800)
@@ -13388,7 +13389,7 @@
     const contentLeft = Math.floor(minX - PAD);
     const contentTop = Math.floor(minY - PAD);
     const contentRight = Math.ceil(maxX + PAD);
-    const contentBottom = Math.ceil(maxY + PAD);
+    const contentBottom = Math.ceil(maxY + PAD_BOTTOM);
 
     // 🌟 [통PDF 모드(hasPdfBoard)]: A4 세로 PDF 페이지(및 페이지 밖 필기/카드) 영역에 딱 맞춰 크롭하여
     //    모바일 세로 화면에서도 좌우 불필요한 모니터 여백 없이 100% 꽉 차게 보이도록 처리!
