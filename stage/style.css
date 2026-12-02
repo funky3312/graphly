@@ -25011,6 +25011,25 @@ body:not(.theme-light) #panelPiecewise .setting-toggle-item:hover {
   text-overflow: clip !important;
 }
 
+#panelStyle #rowInkSmoothLevelGroup {
+  margin: 0 0 6px !important;
+}
+
+#panelStyle #rowInkSmoothLevelGroup .single-line-slider-label {
+  padding-left: 8px !important;
+  width: 56px !important;
+  white-space: nowrap !important;
+}
+
+#panelStyle #inkSmoothLevelGroup {
+  display: grid !important;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  gap: 4px !important;
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  margin-top: 0 !important;
+}
+
 #panelStyle .ink-size-preview-row {
   flex: 1 1 auto !important;
   min-width: 0 !important;
@@ -33109,8 +33128,7 @@ body:not(.theme-light) #panelSettings .settings-top-dl-sub strong {
   margin-bottom: 4px !important;
 }
 
-#panelSettings .setting-inline-dock-row #inkDockPositionGroup,
-#panelSettings .setting-inline-dock-row #inkSmoothLevelGroup {
+#panelSettings .setting-inline-dock-row #inkDockPositionGroup {
   display: inline-grid !important;
   grid-template-columns: repeat(3, minmax(40px, auto)) !important;
   gap: 3px !important;
@@ -33123,7 +33141,6 @@ body:not(.theme-light) #panelSettings .settings-top-dl-sub strong {
 }
 
 #panelSettings .setting-inline-dock-row #inkDockPositionGroup .vf-chip,
-#panelSettings .setting-inline-dock-row #inkSmoothLevelGroup .vf-chip,
 #panelSettings .setting-inline-dock-row #hideUiKeepGroup .vf-chip {
   min-height: 21px !important;
   height: 21px !important;
