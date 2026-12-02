@@ -1161,6 +1161,7 @@
       // 화면 캔버스에는 끝단 꼬리(Final Tail)만 즉시 마감하고 _bakeCanvas 동기화는 유휴 타이머로 위임합니다!
       if (
         canUseIncrementalLivePen &&
+        !activeStroke._postRefined &&
         commitStroke &&
         canvas._liveActiveStroke === activeStroke &&
         canvas._displaySyncedGeoSig === geoSig &&
@@ -4735,6 +4736,9 @@
         if (e.pointerType === 'touch' && this.isStylusPalmRejectionActive()) return;
         if (e.button && e.button !== 0) return;
 
+        if (this._isNudgingLassoWithArrows && typeof this.finishLassoArrowNudgeSession === 'function') {
+          this.finishLassoArrowNudgeSession({ force: true, skipRender: true });
+        }
         if (typeof this._finishLassoFlipAnimImmediate === 'function') {
           this._finishLassoFlipAnimImmediate();
         }
@@ -10362,7 +10366,12 @@
       if (!e || e.ctrlKey || e.metaKey || e.altKey) return false;
       if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Escape', 'Tab', 'Delete', 'Backspace'].includes(e.key)) return false;
 
-      if ((e.key === 'Delete' || e.key === 'Backspace') && this._activeCardLasso && Array.isArray(this._activeCardLasso.selectedStrokes) && this._activeCardLasso.selectedStrokes.length > 0) {
+      if (
+        ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Escape', 'Delete', 'Backspace'].includes(e.key) &&
+        this._activeCardLasso &&
+        Array.isArray(this._activeCardLasso.selectedStrokes) &&
+        this._activeCardLasso.selectedStrokes.length > 0
+      ) {
         return false;
       }
 

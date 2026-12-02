@@ -1610,6 +1610,9 @@
         }
         // [🪢 올가미(Lasso) 툴 인터랙션]
         if (this.activeInkTool === 'lasso') {
+          if (this._isNudgingLassoWithArrows && typeof this.finishLassoArrowNudgeSession === 'function') {
+            this.finishLassoArrowNudgeSession({ force: true, skipRender: true });
+          }
           this._pendingLassoMove = null;
           this._lassoDragSprite = null;
           if (this._lassoFlipAnim && typeof this._finishLassoFlipAnimImmediate === 'function') {
@@ -1958,8 +1961,18 @@
         }
         this._pcMainStrokeFairer = null;
         this._ipadMainStrokeGuard = null;
+        this._ipadLivePostSession = null;
+        const downInkProfile = this.getDeviceInkProfile();
+        const useIpadPostOverlay = Boolean(
+          downInkProfile &&
+          downInkProfile.deviceType === 'ipad' &&
+          downInkProfile.usePostStrokeRefine &&
+          !isHighlighterStroke &&
+          !isDashedStroke &&
+          !isShiftLine &&
+          typeof this.renderIpadLiveActiveStroke === 'function'
+        );
         if (!isHighlighterStroke && !isShiftLine) {
-          const downInkProfile = this.getDeviceInkProfile();
           if (downInkProfile.deviceType === 'pc' && typeof this._createPcStrokeFairer === 'function') {
             const fairStep = (e.pointerType === 'pen') ? (downInkProfile.pcFairStepPen || 1.95) : (downInkProfile.pcFairStepMouse || 2.10);
             this._pcMainStrokeFairer = this._createPcStrokeFairer(fairStep);
@@ -1995,9 +2008,10 @@
             ? [{ x: effM.x, y: effM.y, p: pressure, t: recT0 }]
             : [{ x: bPt0.x, y: bPt0.y, p: pressure, t: recT0 }]
         };
+        const downPtNow = (typeof performance !== 'undefined' && typeof performance.now === 'function') ? performance.now() : Date.now();
         try {
           Object.defineProperty(this.currentInkStroke, '_ptTimes', {
-            value: [(typeof performance !== 'undefined' && typeof performance.now === 'function') ? performance.now() : Date.now()],
+            value: [downPtNow],
             writable: true,
             configurable: true,
             enumerable: false
@@ -2005,6 +2019,21 @@
         } catch (_) { }
         if (typeof this._attachInkTuneSnapIfActive === 'function') {
           this._attachInkTuneSnapIfActive(this.currentInkStroke);
+        }
+        if (useIpadPostOverlay) {
+          const rawDownP0 = (typeof e.pressure === 'number' && e.pressure > 0) ? e.pressure : 0.5;
+          this._ipadLivePostSession = {
+            active: true,
+            stroke: this.currentInkStroke,
+            rawPts: [{
+              x: effDownPos.x,
+              y: effDownPos.y,
+              p: pressure,
+              rawP: rawDownP0,
+              t: recT0,
+              ptTime: downPtNow
+            }]
+          };
         }
         this.inkStrokes.push(this.currentInkStroke);
         if (isShiftLine) {
@@ -2067,6 +2096,8 @@
         this._startInkHoldTimer();
         if (isHighlighterStroke || isDashedStroke) {
           this.render();
+        } else if (useIpadPostOverlay && this._liveBezierScreenPts && this._liveBezierScreenPts[0]) {
+          this.renderIpadLiveActiveStroke(this._liveBezierScreenPts, null, this.currentInkStroke);
         } else if (typeof this.drawLiveEntryCap === 'function' && this._liveBezierScreenPts && this._liveBezierScreenPts[0]) {
           this.drawLiveEntryCap(this._liveBezierScreenPts[0], this.currentInkStroke);
         }
@@ -2937,11 +2968,21 @@
                   this._lastInkScreenPos = { x: sx0, y: sy0 };
                   this._liveBezierScreenPts[0].x = sx0;
                   this._liveBezierScreenPts[0].y = sy0;
+                  if (this._ipadLivePostSession && this._ipadLivePostSession.active && this._ipadLivePostSession.rawPts && this._ipadLivePostSession.rawPts.length === 1) {
+                    this._ipadLivePostSession.rawPts[0].x = sx0;
+                    this._ipadLivePostSession.rawPts[0].y = sy0;
+                    if (rawPress0 > (this._ipadLivePostSession.rawPts[0].rawP || 0)) {
+                      this._ipadLivePostSession.rawPts[0].rawP = rawPress0;
+                    }
+                  }
                   const c0 = (this.currentInkStroke.target === 'graph')
                     ? this.screenToMath(sx0, sy0)
                     : this.screenToBoard(sx0, sy0);
                   this.currentInkStroke.points[0].x = c0.x;
                   this.currentInkStroke.points[0].y = c0.y;
+                  if (this._ipadLivePostSession && this._ipadLivePostSession.active && typeof this.renderIpadLiveActiveStroke === 'function') {
+                    this.renderIpadLiveActiveStroke(this._liveBezierScreenPts, null, this.currentInkStroke);
+                  }
                 }
                 continue;
               }
@@ -3133,16 +3174,33 @@
               const bPt = this.screenToBoard(sx, sy);
               this.currentInkStroke.points.push({ x: bPt.x, y: bPt.y, p: pressure, t: recTMove });
             }
+            const movePtNow = (typeof performance !== 'undefined' && typeof performance.now === 'function') ? performance.now() : Date.now();
             if (Array.isArray(this.currentInkStroke._ptTimes)) {
-              this.currentInkStroke._ptTimes.push((typeof performance !== 'undefined' && typeof performance.now === 'function') ? performance.now() : Date.now());
+              this.currentInkStroke._ptTimes.push(movePtNow);
+            }
+            if (this._ipadLivePostSession && this._ipadLivePostSession.active && Array.isArray(this._ipadLivePostSession.rawPts)) {
+              this._ipadLivePostSession.rawPts.push({
+                x: sx,
+                y: sy,
+                p: pressure,
+                rawP: rawPressure,
+                t: recTMove,
+                ptTime: movePtNow
+              });
             }
             addedPoints++;
 
             this._liveBezierScreenPts.push({ x: sx, y: sy, p: pressure });
 
-            if (!this.currentInkStroke.isHighlighter) {
+            if (!this.currentInkStroke.isHighlighter && !(this._ipadLivePostSession && this._ipadLivePostSession.active)) {
               this.drawLiveBezierStep(this._liveBezierScreenPts, this.currentInkStroke, false);
             }
+          }
+          if (addedPoints > 0 && this._ipadLivePostSession && this._ipadLivePostSession.active && this.currentInkStroke && !this.currentInkStroke.isHighlighter && !this.currentInkStroke.isDashed && typeof this.renderIpadLiveActiveStroke === 'function') {
+            const predPts = (typeof this._extractPredictedPenScreenPts === 'function')
+              ? this._extractPredictedPenScreenPts(e, getPos, this._liveBezierScreenPts, this._lastPressure, inkProfile)
+              : null;
+            this.renderIpadLiveActiveStroke(this._liveBezierScreenPts, predPts, this.currentInkStroke);
           }
           if (rawAcceptedOnPc && inkProfile.deviceType === 'pc' && !this.currentInkStroke.isHighlighter && this._pcMainStrokeFairer && typeof this._pcMainStrokeFairer.peekLiveTipPoints === 'function') {
             const tipPts = this._pcMainStrokeFairer.peekLiveTipPoints(this._lastRawInkScreenPos, this._lastPressure);
@@ -4358,11 +4416,29 @@
           }
         }
         this._restoreLiveTipPatch();
+        const hadIpadLivePostSession = Boolean(this._ipadLivePostSession && this._ipadLivePostSession.active);
+        const ipadPostRawPts = hadIpadLivePostSession ? this._ipadLivePostSession.rawPts : null;
+        this._ipadLivePostSession = null;
+        if (hadIpadLivePostSession && typeof this._clearIpadLiveInkOverlay === 'function') {
+          this._clearIpadLiveInkOverlay(false);
+        }
+        let finishedViaIpadPostRefine = false;
         if (!this._inkHoldDetected && this.currentInkStroke && !this.currentInkStroke.isShape && this._lastRawInkScreenPos && this._liveBezierScreenPts && this._liveBezierScreenPts.length >= 1) {
           const rawEnd = this._lastRawInkScreenPos;
           const curPenStyle = this.currentInkStroke.penStyle || 'ballpen';
           const upInkProfile = this.getDeviceInkProfile();
-          if (upInkProfile.deviceType === 'pc' && !this.currentInkStroke.isHighlighter && this._pcMainStrokeFairer) {
+          if (hadIpadLivePostSession && !this.currentInkStroke.isHighlighter && !this.currentInkStroke.isDashed && typeof this._applyIpadPostStrokeRefinement === 'function') {
+            const recTUp = this.isAudioRecording ? this.getAudioRecordElapsedMs() : undefined;
+            if (recTUp !== undefined && Array.isArray(ipadPostRawPts) && ipadPostRawPts.length > 0) {
+              ipadPostRawPts[ipadPostRawPts.length - 1].t = recTUp;
+              this.currentInkStroke.tEnd = recTUp;
+            }
+            const refinedLivePts = this._applyIpadPostStrokeRefinement(this.currentInkStroke, ipadPostRawPts, upInkProfile);
+            if (refinedLivePts && refinedLivePts.length >= 1) {
+              this._liveBezierScreenPts = refinedLivePts;
+            }
+            finishedViaIpadPostRefine = true;
+          } else if (upInkProfile.deviceType === 'pc' && !this.currentInkStroke.isHighlighter && this._pcMainStrokeFairer) {
             let p = this._lastPressure || 0.5;
             if (curPenStyle === 'fountain') {
               p = Math.max(0.10, p * 0.55);
@@ -4804,7 +4880,9 @@
               this.render();
               return;
             }
-            if (this._liveBezierScreenPts && this._liveBezierScreenPts.length >= 1) {
+            if (finishedViaIpadPostRefine && typeof this._renderCompletedMainStrokeDirect === 'function') {
+              this._renderCompletedMainStrokeDirect(finishedStroke);
+            } else if (this._liveBezierScreenPts && this._liveBezierScreenPts.length >= 1) {
               this.drawLiveBezierStep(this._liveBezierScreenPts, finishedStroke, true);
             } else {
               this.renderSingleStroke(this.ctx, finishedStroke, null, false);
@@ -5765,7 +5843,23 @@
           this.closePdfModal();
           return;
         }
-        if (this.isInkMode && ((this.selectedInkStrokes && this.selectedInkStrokes.length > 0) || (this.selectedTextLabels && this.selectedTextLabels.length > 0))) {
+        const isEscLassoBlocked = Boolean(
+          (typeof this._hasBlockingTopModalOpen === 'function' && this._hasBlockingTopModalOpen()) ||
+          this.activeEditingTextId ||
+          this.activeEditingLabel ||
+          (typeof document !== 'undefined' && document.body && document.body.classList.contains('viewer-graph-touch-mode'))
+        );
+        if (!isEscLassoBlocked && this.isInkMode && this._activeCardLasso && Array.isArray(this._activeCardLasso.selectedStrokes) && this._activeCardLasso.selectedStrokes.length > 0) {
+          e.preventDefault();
+          if (typeof this._finishLassoFlipAnimImmediate === 'function') {
+            this._finishLassoFlipAnimImmediate();
+          }
+          if (typeof this.clearCardLassoSelection === 'function') {
+            this.clearCardLassoSelection();
+          }
+          return;
+        }
+        if (!isEscLassoBlocked && this.isInkMode && ((this.selectedInkStrokes && this.selectedInkStrokes.length > 0) || (this.selectedTextLabels && this.selectedTextLabels.length > 0))) {
           e.preventDefault();
           if (typeof this._finishLassoFlipAnimImmediate === 'function') {
             this._finishLassoFlipAnimImmediate();
@@ -5838,6 +5932,38 @@
             return;
           }
         }
+      }
+
+      const isLassoKeyBlocked = Boolean(
+        (typeof this._hasBlockingTopModalOpen === 'function' && this._hasBlockingTopModalOpen()) ||
+        this.activeEditingTextId ||
+        this.activeEditingLabel ||
+        (typeof document !== 'undefined' && document.body && document.body.classList.contains('viewer-graph-touch-mode'))
+      );
+
+      if (
+        this._isNudgingLassoWithArrows &&
+        !['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Shift'].includes(e.key) &&
+        typeof this.finishLassoArrowNudgeSession === 'function'
+      ) {
+        this.finishLassoArrowNudgeSession({ force: true, skipRender: true });
+      }
+
+      // 🪢 [올가미 선택 영역(메인 칠판·좌표평면·통PDF·카드 내부) 키보드 방향키(↑↓←→) 미세조정 최우선]
+      if (
+        !isInput &&
+        !isLassoKeyBlocked &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key) &&
+        typeof this._hasActiveAnyLassoSelection === 'function' &&
+        this._hasActiveAnyLassoSelection() &&
+        typeof this.nudgeActiveLassoSelectionByArrow === 'function' &&
+        this.nudgeActiveLassoSelectionByArrow(e.key, Boolean(e.shiftKey))
+      ) {
+        e.preventDefault();
+        return;
       }
 
       // 🪟 [창모드 그래프 카드 핸들/곡선 선택 중 키보드 방향키(↑↓←→) 미세조정 & Tab 핸들 전환 & Escape 해제 최우선]
@@ -6210,6 +6336,13 @@
           }
         }
       }
+      if (
+        ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key) &&
+        (this._isNudgingLassoWithArrows || (this._pressedLassoArrowKeys && this._pressedLassoArrowKeys.size > 0)) &&
+        typeof this.finishLassoArrowNudgeSession === 'function'
+      ) {
+        this.finishLassoArrowNudgeSession({ releasedKey: e.key });
+      }
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key) && this._pipArrowModifiedCardRef) {
         const modifiedRef = this._pipArrowModifiedCardRef;
         this._pipArrowModifiedCardRef = null;
@@ -6238,6 +6371,12 @@
     });
 
     window.addEventListener('blur', () => {
+      if (
+        (this._isNudgingLassoWithArrows || (this._pressedLassoArrowKeys && this._pressedLassoArrowKeys.size > 0)) &&
+        typeof this.finishLassoArrowNudgeSession === 'function'
+      ) {
+        this.finishLassoArrowNudgeSession({ force: true });
+      }
       this.isSpacePressed = false;
       this.isShiftPressed = false;
       this.isCtrlPressed = false;
@@ -6660,6 +6799,9 @@
     if (this.isPdfModalOpen && !isExport && !this._isRenderingGraphSnapshot && targetCtx === this.ctx) return;
     if (!isExport && !this._isRenderingGraphSnapshot && targetCtx === this.ctx) {
       this._hasLiveTipPatch = false;
+      if (!this.isDrawingInk && this._ipadLiveOverlayDirtyRect && typeof this._clearIpadLiveInkOverlay === 'function') {
+        this._clearIpadLiveInkOverlay(false);
+      }
       if (this._pendingLassoMove) {
         this._applyPendingLassoInteractionStep();
       }
