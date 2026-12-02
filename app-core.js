@@ -1004,11 +1004,49 @@ class GraphApp {
       entry.snapshot &&
       entry.snapshot.restorePlaylist === true
     );
+    const cloneVal = (typeof this._fastCloneSlideValue === 'function')
+      ? (v) => this._fastCloneSlideValue(v)
+      : (v) => JSON.parse(JSON.stringify(v));
     return slidesArr.map((sl) => {
       if (!sl || typeof sl !== 'object') return sl;
-      const cloned = (typeof this._fastCloneSlideValue === 'function')
-        ? this._fastCloneSlideValue(sl)
-        : JSON.parse(JSON.stringify(sl));
+      const savedAud = (sl.audioSyncData && typeof sl.audioSyncData === 'object') ? sl.audioSyncData : null;
+      let sharedAud = null;
+      if (savedAud) {
+        sharedAud = { ...savedAud };
+        if (Array.isArray(savedAud.audioSegments)) {
+          sharedAud.audioSegments = savedAud.audioSegments.map((seg) => (
+            (seg && typeof seg === 'object' && (seg.audioDataUrl || !seg.segUid)) ? { ...seg } : seg
+          ));
+        }
+        if (savedAud._expanded) {
+          try {
+            Object.defineProperty(sharedAud, '_expanded', {
+              value: true,
+              writable: true,
+              configurable: true,
+              enumerable: false
+            });
+          } catch (_) { }
+        }
+      }
+      const cloned = {};
+      const keys = Object.keys(sl);
+      for (let i = 0; i < keys.length; i++) {
+        const k = keys[i];
+        if (
+          k === '_runtimeUndoStack' ||
+          k === '_runtimeRedoStack' ||
+          k === '_inkLruId' ||
+          k === '_viewerBlobUrl' ||
+          k === '_viewerPaperBlobUrl' ||
+          k === '_viewerPaperCanvas' ||
+          k === '_viewerPaperRenderPromise' ||
+          k === '_viewerDynamicSnapGenerated'
+        ) {
+          continue;
+        }
+        cloned[k] = (k === 'audioSyncData') ? sharedAud : cloneVal(sl[k]);
+      }
       if (Array.isArray(sl._runtimeUndoStack)) {
         try {
           Object.defineProperty(cloned, '_runtimeUndoStack', {
