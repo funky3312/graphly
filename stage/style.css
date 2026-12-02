@@ -15990,6 +15990,9 @@ body:not(.theme-light) .win-move-menu-search-input {
   min-height: 0;
   overflow-y: auto;
   overflow-x: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y pan-x;
+  -webkit-overflow-scrolling: touch;
   scrollbar-gutter: stable;
   display: flex;
   flex-direction: column;
@@ -16273,6 +16276,8 @@ body:not(.theme-light) .cloud-explorer-splitter::after {
   min-height: 0;
   overflow-y: auto;
   overflow-x: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y pan-x;
   -webkit-overflow-scrolling: touch;
   display: flex;
   flex-direction: column;
@@ -16679,16 +16684,19 @@ body:not(.theme-light) #modalCloudHub .cloud-item-rename-cancel {
   color: #cbd5e1 !important;
 }
 
-/* 우측 폴더 + 파일 리스트 컨테이너 (초슬림 5px 스크롤바) */
+/* 우측 폴더 + 파일 리스트 컨테이너 (클릭·드래그 판정 강화 스크롤바) */
 .cloud-item-list.cloud-explorer-file-list {
   flex: 1 !important;
   min-height: 0 !important;
   max-height: none !important;
   overflow-y: auto !important;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
   display: flex;
   flex-direction: column;
   gap: 2px !important;
-  padding: 6px 10px !important;
+  padding: 6px 6px 6px 10px !important;
 }
 
 .cloud-item-list.cloud-explorer-file-list::-webkit-scrollbar {
@@ -27987,36 +27995,79 @@ body:not(.theme-light) #modalPromoBannerSettings .promo-viewer-preview-btn:hover
   z-index: 12000 !important;
 }
 
+#modalCloudHub #myLibraryList::-webkit-scrollbar {
+  width: 14px;
+  height: 6px;
+}
+
 #modalCloudHub #cloudFolderChipBar::-webkit-scrollbar,
-#modalCloudHub #myLibraryList::-webkit-scrollbar,
 #modalCloudHub .win-move-menu-list::-webkit-scrollbar {
-  width: 6px;
+  width: 10px;
   height: 6px;
 }
 
 #modalCloudHub #cloudFolderChipBar::-webkit-scrollbar-track,
 #modalCloudHub #myLibraryList::-webkit-scrollbar-track,
 #modalCloudHub .win-move-menu-list::-webkit-scrollbar-track {
-  background: transparent;
+  background-color: transparent;
+}
+
+#modalCloudHub #myLibraryList::-webkit-scrollbar-track:hover {
+  background-color: rgba(148, 163, 184, 0.1);
+}
+
+body:not(.theme-light) #modalCloudHub #myLibraryList::-webkit-scrollbar-track:hover {
+  background-color: rgba(148, 163, 184, 0.08);
 }
 
 #modalCloudHub #cloudFolderChipBar::-webkit-scrollbar-thumb,
 #modalCloudHub #myLibraryList::-webkit-scrollbar-thumb,
 #modalCloudHub .win-move-menu-list::-webkit-scrollbar-thumb {
-  background: rgba(100, 116, 139, 0.34);
+  background-color: rgba(100, 116, 139, 0.42);
   border-radius: 999px;
+}
+
+#modalCloudHub #myLibraryList::-webkit-scrollbar-thumb:vertical {
+  border: 3px solid transparent;
+  background-clip: padding-box;
+  min-height: 40px;
+}
+
+#modalCloudHub #cloudFolderChipBar::-webkit-scrollbar-thumb:vertical,
+#modalCloudHub .win-move-menu-list::-webkit-scrollbar-thumb:vertical {
+  border: 2px solid transparent;
+  background-clip: padding-box;
+  min-height: 36px;
 }
 
 #modalCloudHub #cloudFolderChipBar::-webkit-scrollbar-thumb:hover,
 #modalCloudHub #myLibraryList::-webkit-scrollbar-thumb:hover,
 #modalCloudHub .win-move-menu-list::-webkit-scrollbar-thumb:hover {
-  background: rgba(71, 85, 105, 0.56);
+  background-color: rgba(71, 85, 105, 0.65);
+}
+
+#modalCloudHub #cloudFolderChipBar::-webkit-scrollbar-thumb:active,
+#modalCloudHub #myLibraryList::-webkit-scrollbar-thumb:active,
+#modalCloudHub .win-move-menu-list::-webkit-scrollbar-thumb:active {
+  background-color: rgba(51, 65, 85, 0.82);
 }
 
 body:not(.theme-light) #modalCloudHub #cloudFolderChipBar::-webkit-scrollbar-thumb,
 body:not(.theme-light) #modalCloudHub #myLibraryList::-webkit-scrollbar-thumb,
 body:not(.theme-light) #modalCloudHub .win-move-menu-list::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.32);
+  background-color: rgba(148, 163, 184, 0.38);
+}
+
+body:not(.theme-light) #modalCloudHub #cloudFolderChipBar::-webkit-scrollbar-thumb:hover,
+body:not(.theme-light) #modalCloudHub #myLibraryList::-webkit-scrollbar-thumb:hover,
+body:not(.theme-light) #modalCloudHub .win-move-menu-list::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(148, 163, 184, 0.6);
+}
+
+body:not(.theme-light) #modalCloudHub #cloudFolderChipBar::-webkit-scrollbar-thumb:active,
+body:not(.theme-light) #modalCloudHub #myLibraryList::-webkit-scrollbar-thumb:active,
+body:not(.theme-light) #modalCloudHub .win-move-menu-list::-webkit-scrollbar-thumb:active {
+  background-color: rgba(203, 213, 225, 0.78);
 }
 
 /* 1-A. 헤더 아이콘 배지 & 카운트 필 */
