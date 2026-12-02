@@ -13,7 +13,6 @@
   <meta property="og:site_name" content="Graphly">
   <meta property="og:title" content="Graphly — 스마트 노트">
   <meta property="og:description" content="필기노트와 영상을 링크 하나로">
-  <meta property="og:url" content="https://graphly.net/">
   <meta property="og:image" content="https://graphly.net/og-image.png?v=20261118_175">
   <meta property="og:image:type" content="image/png">
   <meta property="og:image:width" content="1200">
@@ -37,12 +36,15 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=STIX+Two+Text:ital,wght@0,400..700;1,400..700&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261202_298">
+  <link rel="stylesheet" href="style.css?v=20261202_299">
   <script>
     (function () {
       try {
         var h = window.location.hash || '';
-        if (/(?:#|&)(?:cloud|share|student)=/.test(h)) {
+        var q = window.location.search || '';
+        var hasHashShare = /(?:#|&)(?:cloud|share|student)=/.test(h);
+        var hasQueryShare = /(?:\?|&)(?:s|cloud)=[A-Za-z0-9_-]{6,64}(?:&|$)/.test(q) || /(?:\?|&)(?:share|student)=[^&]+/.test(q);
+        if (hasHashShare || hasQueryShare) {
           document.documentElement.classList.add('shared-viewer-booting');
           window.__graphlyBootVeilTimer = setTimeout(function () {
             document.documentElement.classList.remove('shared-viewer-booting');
@@ -535,18 +537,6 @@
                   </div>
                 </div>
 
-                <!-- 섹션 0-0b: 필기 보정 강도 (기기별 독립 로컬 설정: 약함 / 표준 / 강함) -->
-                <div class="setting-toggle-item setting-inline-dock-row" id="rowInkSmoothLevelGroup">
-                  <div class="setting-text-wrap">
-                    <span class="setting-name">필기 보정</span>
-                  </div>
-                  <div class="vf-aspect-chips ink-smooth-level-chips" id="inkSmoothLevelGroup" role="group" aria-label="필기 보정 강도">
-                    <button type="button" class="vf-chip ink-smooth-level-chip" data-smooth-level="low" aria-pressed="false" title="보정 최소화 · 빠른 필기 직결">약함</button>
-                    <button type="button" class="vf-chip ink-smooth-level-chip active" data-smooth-level="standard" aria-pressed="true" title="기본 표준 보정">표준</button>
-                    <button type="button" class="vf-chip ink-smooth-level-chip" data-smooth-level="high" aria-pressed="false" title="손떨림 · 미끄러짐 강한 보정">강함</button>
-                  </div>
-                </div>
-
                 <!-- 섹션 0-1: 메뉴 숨김(H) 시 화면에 유지할 UI 개별 토글 (둘 다 OFF = 전체 숨김) -->
                 <div class="setting-toggle-item setting-inline-dock-row" id="rowHideUiKeepGroup">
                   <div class="setting-text-wrap">
@@ -957,7 +947,7 @@
                     <span>펜 · 굵기</span>
                   </div>
                   <div class="ink-pen-style-grid" id="inkPenStyleGroup"
-                    style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-bottom: 8px;">
+                    style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-bottom: 5px;">
                     <button type="button" class="vf-chip ink-pen-style-chip active" data-pen-style="ballpen"
                       style="padding-left: 2px; padding-right: 2px; font-size: 11.5px;">볼펜</button>
                     <button type="button" class="vf-chip ink-pen-style-chip" data-pen-style="flat"
@@ -966,6 +956,16 @@
                       style="padding-left: 2px; padding-right: 2px; font-size: 11.5px;">만년필</button>
                     <button type="button" class="vf-chip ink-pen-style-chip" data-pen-style="brush"
                       style="padding-left: 2px; padding-right: 2px; font-size: 11.5px;">붓펜</button>
+                  </div>
+
+                  <!-- 필기 보정 강도 (기기별 독립 로컬 설정: 약함 / 표준 / 강함) -->
+                  <div class="style-compact-inline-row" id="rowInkSmoothLevelGroup">
+                    <span class="single-line-slider-label">필기 보정</span>
+                    <div class="vf-aspect-chips ink-smooth-level-chips" id="inkSmoothLevelGroup" role="group" aria-label="필기 보정 강도">
+                      <button type="button" class="vf-chip ink-smooth-level-chip" data-smooth-level="low" aria-pressed="false" title="보정 최소화 · 빠른 필기 직결">약함</button>
+                      <button type="button" class="vf-chip ink-smooth-level-chip active" data-smooth-level="standard" aria-pressed="true" title="기본 표준 보정">표준</button>
+                      <button type="button" class="vf-chip ink-smooth-level-chip" data-smooth-level="high" aria-pressed="false" title="손떨림 · 미끄러짐 강한 보정">강함</button>
+                    </div>
                   </div>
 
                   <div class="single-line-slider-list">
@@ -3903,19 +3903,15 @@
 
               <div class="pricing-premium-exclusive-box">
                 <div class="pricing-exclusive-title">
-                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"
-                    stroke-linecap="round" stroke-linejoin="round">
+                  <svg width="10.5" height="10.5" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                    stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
                     <polygon
                       points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2">
                     </polygon>
                   </svg>
-                  <span>PREMIUM 전용 혜택</span>
+                  <span>PREMIUM</span>
                 </div>
                 <div class="pricing-exclusive-item">
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
-                    stroke-linecap="round" stroke-linejoin="round">
-                    <polyline points="20 6 9 17 4 12"></polyline>
-                  </svg>
                   <span>뷰어 시작 · 종료 홍보배너</span>
                 </div>
               </div>
@@ -3926,6 +3922,28 @@
               <span id="lblPlanPremiumSelectState" class="pricing-card-select-cta">선택하기</span>
             </div>
           </div>
+        </div>
+
+        <!-- 우측 Premium 하단 단체 도입 문의 (공식 카카오톡 상담 채널 연결) -->
+        <div class="pricing-b2b-row">
+          <a id="btnPricingB2bKakaoInquiry" href="https://pf.kakao.com/_qNxgNX/chat" target="_blank"
+            rel="noopener noreferrer" class="pricing-b2b-inquiry-bar" title="카카오톡 채널로 학원 · 학교 · 기업 단체 도입 문의하기"
+            aria-label="학원 학교 기업 단체 도입 문의 (카카오톡 연결)">
+            <span class="b2b-bar-title-group">
+              <span class="b2b-kakao-mini-dot" aria-hidden="true">
+                <svg width="11.5" height="11.5" viewBox="0 0 24 24" fill="none">
+                  <ellipse cx="12" cy="11.3" rx="9.2" ry="7.4" fill="#3C1E1E" />
+                  <path d="M7.2 16.2L6.0 20.3C5.9 20.7 6.3 20.9 6.7 20.6L10.5 17.6Z" fill="#3C1E1E" />
+                </svg>
+              </span>
+              <span class="b2b-bar-title">학원 · 학교 · 기업 단체 도입 문의</span>
+              <svg class="b2b-ext-arrow" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="7" y1="17" x2="17" y2="7"></line>
+                <polyline points="7 7 17 7 17 17"></polyline>
+              </svg>
+            </span>
+          </a>
         </div>
       </div>
 
@@ -4534,15 +4552,15 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js" defer></script>
-  <script src="engine.js?v=20261202_298"></script>
-  <script src="app-core.js?v=20261202_298"></script>
-  <script src="app-ink.js?v=20261202_298"></script>
-  <script src="app-pdf.js?v=20261202_298"></script>
-  <script src="app-cards.js?v=20261202_298"></script>
-  <script src="app-cloud.js?v=20261202_298"></script>
-  <script src="app-canvas.js?v=20261202_298"></script>
-  <script src="app-toolkit.js?v=20261202_298"></script>
-  <script src="app.js?v=20261202_298"></script>
+  <script src="engine.js?v=20261202_299"></script>
+  <script src="app-core.js?v=20261202_299"></script>
+  <script src="app-ink.js?v=20261202_299"></script>
+  <script src="app-pdf.js?v=20261202_299"></script>
+  <script src="app-cards.js?v=20261202_299"></script>
+  <script src="app-cloud.js?v=20261202_299"></script>
+  <script src="app-canvas.js?v=20261202_299"></script>
+  <script src="app-toolkit.js?v=20261202_299"></script>
+  <script src="app.js?v=20261202_299"></script>
 
   <!-- [📐 수학 시각화 도구 선택 모달 (하위 호환 숨김 유지용 DOM — 좌측 서랍 #panelToolkit으로 일원화됨)] -->
   <div id="modalMathToolkitLauncher" class="n-axis-studio-backdrop math-toolkit-backdrop" style="display: none;">
@@ -4786,7 +4804,7 @@
       </div>
     </div>
   </div>
-  <script src="app-intro.js?v=20261202_298"></script>
+  <script src="app-intro.js?v=20261202_299"></script>
 
   <script>
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {

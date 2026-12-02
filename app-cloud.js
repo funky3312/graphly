@@ -925,6 +925,8 @@
         });
       }
 
+      this._initCloudExplorerScrollGuards();
+
       try {
         const savedSort = localStorage.getItem('graphly_cloud_sort_mode_v1');
         this._cloudExplorerSortMode = (savedSort === 'name') ? 'name' : 'recent';
@@ -1948,6 +1950,7 @@
         inpCloudTitle.value = prefillTitle;
       }
       modalCloud.classList.add('show');
+      this._resetCloudExplorerScrollOnNextRender = true;
       this._syncModalVisualViewportKeyboard();
       this.syncCloudAuthUI();
       this.renderMyLibraryList();
@@ -5141,10 +5144,42 @@
 
     _isSharedUrlViewActive() {
       if (this._initialSharedCloudPkg || this._initialSharedData) return true;
-      if (typeof window !== 'undefined' && window.location && typeof window.location.hash === 'string') {
-        if (/(?:#|&)(?:cloud|share|student)=/.test(window.location.hash)) return true;
+      if (typeof window !== 'undefined' && window.location) {
+        if (typeof window.location.hash === 'string' && /(?:#|&)(?:cloud|share|student)=/.test(window.location.hash)) {
+          return true;
+        }
+        if (typeof window.location.search === 'string') {
+          if (/(?:\?|&)(?:s|cloud)=[A-Za-z0-9_-]{6,64}(?:&|$)/.test(window.location.search)) return true;
+          if (/(?:\?|&)(?:share|student)=[^&]+/.test(window.location.search)) return true;
+        }
       }
       return false;
+    }
+
+    _stripShareUrlParamsOnly() {
+      if (typeof window === 'undefined' || !window.location || !window.history || !window.history.replaceState) return;
+      let nextSearch = window.location.search || '';
+      if (nextSearch) {
+        try {
+          const params = new URLSearchParams(nextSearch);
+          let mutated = false;
+          ['s', 'cloud', 'share', 'student', 'view', 'vault'].forEach((k) => {
+            if (params.has(k)) {
+              params.delete(k);
+              mutated = true;
+            }
+          });
+          if (mutated) {
+            const qs = params.toString();
+            nextSearch = qs ? `?${qs}` : '';
+          }
+        } catch (_) { }
+      }
+      const curHash = window.location.hash || '';
+      const nextHash = /(?:#|&)(?:cloud|share|student)=/i.test(curHash) ? '' : curHash;
+      if (nextSearch !== (window.location.search || '') || nextHash !== curHash) {
+        window.history.replaceState({}, document.title, window.location.pathname + nextSearch + nextHash);
+      }
     }
 
     _clearSharedViewerBooting() {
@@ -6344,7 +6379,7 @@
             this._persistActiveCloudUserSession();
             this.syncCloudAuthUI();
             this.syncProPricingModalUI();
-            this.renderMyLibraryList();
+            this._requestBackgroundCloudLibraryRefresh();
             this.renderFuncList();
             if (typeof this.renderInkClipsPopover === 'function') this.renderInkClipsPopover();
             if (typeof this.syncAudioRecordUI === 'function') this.syncAudioRecordUI();
@@ -6398,7 +6433,7 @@
         } finally {
           if (this._syncingSubUid === targetUid) {
             this._syncingSubUid = '';
-            this.renderMyLibraryList();
+            this._requestBackgroundCloudLibraryRefresh();
           }
         }
       }
@@ -6947,7 +6982,7 @@
             }
             this.syncCloudAuthUI();
             this.syncProPricingModalUI();
-            this.renderMyLibraryList();
+            this._requestBackgroundCloudLibraryRefresh();
             this.renderFuncList();
             if (typeof this.renderInkClipsPopover === 'function') this.renderInkClipsPopover();
             if (typeof this.syncAudioRecordUI === 'function') this.syncAudioRecordUI();
@@ -9684,9 +9719,7 @@
         });
         document.body.classList.remove('viewer-graph-touch-mode', 'student-mode');
         this._viewerPkg = this._initialSharedCloudPkg = this._initialSharedData = null;
-        if (typeof window !== 'undefined' && window.location && /(?:#|&)(?:cloud|share|student)=/.test(window.location.hash || '') && window.history && window.history.replaceState) {
-          window.history.replaceState({}, document.title, window.location.pathname + window.location.search);
-        }
+        this._stripShareUrlParamsOnly();
 
         if (this._deferredIdbSaveTimer) {
           clearTimeout(this._deferredIdbSaveTimer);
@@ -15378,15 +15411,7 @@
         this._invalidateShareModalLinkCache();
       }
       this._syncWorkspaceTitleInputs('');
-      if (
-        typeof window !== 'undefined' &&
-        window.location &&
-        /(?:#|&)(?:cloud|share|student)=/.test(window.location.hash || '') &&
-        window.history &&
-        window.history.replaceState
-      ) {
-        window.history.replaceState({}, document.title, window.location.pathname + window.location.search);
-      }
+      this._stripShareUrlParamsOnly();
     }
 
     _ensureStandardVisibleEditorUI(activateBoardInkBar = true) {
@@ -16768,7 +16793,7 @@
         }
 
         this.syncExportCloudFolderSelect();
-        this.renderMyLibraryList();
+        this._requestBackgroundCloudLibraryRefresh();
         } catch (e) { }
         return this.myLibraryCache;
       })().finally(() => {
@@ -17227,6 +17252,8 @@
 
       if (listEl) {
         listEl.addEventListener('scroll', () => {
+          const nowT = (typeof performance !== 'undefined' && typeof performance.now === 'function') ? performance.now() : Date.now();
+          if (nowT < (this._restoringCloudListScrollUntil || 0)) return;
           if (this._activeCloudSharePopoverItemId) {
             this.closeCloudItemSharePopover();
           }
@@ -17527,7 +17554,7 @@
       // 1) 동일 옵션(filterSig)에 대해 이미 유효한 영구 링크 또는 만료 전 공유 링크가 있으면 0.00초 즉시 재복사·QR저장 (서버 호출·차감 0!)
       const existingShareId = this._getActiveCloudItemShareId(cacheTarget, effFilter);
       if (existingShareId) {
-        const shareUrl = `${base}#cloud=${existingShareId}`;
+        const shareUrl = `${base}?s=${existingShareId}`;
         const mapEntry = (cacheTarget._shareLinksMap && cacheTarget._shareLinksMap[filterSig]) || null;
         const isPermExisting = this.isPremiumSubscriber() && Boolean(
           (mapEntry && (mapEntry.isPermanent || mapEntry.permShortId)) ||
@@ -17595,7 +17622,7 @@
         // 타 기기에서 이미 발급해 둔 활성/영구 공유 주소표가 선병합으로 발견되면 중복 티켓 차감 없이 즉시 재사용
         const syncedExistingShareId = this._getActiveCloudItemShareId(cacheTarget, effFilter);
         if (syncedExistingShareId) {
-          const syncedShareUrl = `${base}#cloud=${syncedExistingShareId}`;
+          const syncedShareUrl = `${base}?s=${syncedExistingShareId}`;
           const mapEntry = (cacheTarget._shareLinksMap && cacheTarget._shareLinksMap[filterSig]) || null;
           const isPermSynced = this.isPremiumSubscriber() && Boolean(
             (mapEntry && (mapEntry.isPermanent || mapEntry.permShortId)) ||
@@ -17707,7 +17734,7 @@
         let premUntilMs = isPerm
           ? (Number(this._subStateMeta && (this._subStateMeta.premiumExpiresAt || this._subStateMeta.expiresAt)) || (nowMs + 31 * 24 * 60 * 60 * 1000))
           : 0;
-        let shortId = 's' + nowMs.toString(36) + this._generateSecureRandomAlphaNum(10);
+        let shortId = 's' + this._generateSecureRandomAlphaNum(10);
         const effOwnerUid = (!isGuest && this.cloudUser && this.cloudUser.uid)
           ? this.cloudUser.uid
           : this._getOrCreateGuestShareDeviceId();
@@ -17978,7 +18005,7 @@
           } catch (_) { }
         }
 
-        const shareUrl = `${base}#cloud=${shortId}`;
+        const shareUrl = `${base}?s=${shortId}`;
         let copied = false;
         if (wantQr) {
           this._downloadQrCodePngForUrl(shareUrl, cacheTarget.title || item.title, effFilter);
@@ -18024,7 +18051,163 @@
       }
     }
 
+    _initCloudExplorerScrollGuards() {
+      if (this._cloudExplorerScrollGuardsBound || typeof window === 'undefined' || typeof document === 'undefined') return;
+      this._cloudExplorerScrollGuardsBound = true;
+      this._isHoldingCloudScrollbar = false;
+      this._cloudScrollbarHoldDeadline = 0;
+      this._cloudListScrollActiveUntil = 0;
+      this._suppressCloudListClearClickUntil = 0;
+
+      const getNow = () => (typeof performance !== 'undefined' && typeof performance.now === 'function')
+        ? performance.now()
+        : Date.now();
+
+      const isEventOnNativeScrollbar = (el, e) => {
+        if (!el || !e) return false;
+        const rect = el.getBoundingClientRect();
+        if (!rect || rect.width <= 0 || rect.height <= 0) return false;
+        const hasVScroll = el.scrollHeight > el.clientHeight + 1;
+        const hasHScroll = el.scrollWidth > el.clientWidth + 1;
+        const onRightBar = hasVScroll && typeof e.clientX === 'number' &&
+          e.clientX >= (rect.left + el.clientWidth - 2) && e.clientX <= (rect.right + 4);
+        const onBottomBar = hasHScroll && typeof e.clientY === 'number' &&
+          e.clientY >= (rect.top + el.clientHeight - 2) && e.clientY <= (rect.bottom + 4);
+        return Boolean(onRightBar || onBottomBar);
+      };
+
+      const releaseScrollbarHold = () => {
+        if (!this._isHoldingCloudScrollbar) return;
+        this._isHoldingCloudScrollbar = false;
+        this._cloudScrollbarHoldDeadline = 0;
+        if (this._pendingCloudBgRefreshAfterScroll) {
+          this._scheduleDeferredCloudBgRender(80);
+        }
+      };
+
+      const bindScrollablePane = (el) => {
+        if (!el || el._cloudScrollGuardBound) return;
+        el._cloudScrollGuardBound = true;
+        const onDown = (e) => {
+          if (e && typeof e.button === 'number' && e.button !== 0) return;
+          const now = getNow();
+          if (isEventOnNativeScrollbar(el, e)) {
+            this._isHoldingCloudScrollbar = true;
+            this._cloudScrollbarHoldDeadline = now + 2400;
+            this._cloudListScrollActiveUntil = Math.max(this._cloudListScrollActiveUntil || 0, now + 600);
+            this._suppressCloudListClearClickUntil = now + 900;
+          }
+        };
+        el.addEventListener('pointerdown', onDown, { passive: true });
+        el.addEventListener('mousedown', onDown, { passive: true });
+        el.addEventListener('scroll', () => {
+          const now = getNow();
+          if (now < (this._restoringCloudListScrollUntil || 0)) return;
+          this._cloudListScrollActiveUntil = now + 380;
+          if (this._isHoldingCloudScrollbar) {
+            this._cloudScrollbarHoldDeadline = now + 1800;
+            this._suppressCloudListClearClickUntil = now + 650;
+          }
+        }, { passive: true });
+      };
+
+      bindScrollablePane(document.getElementById('myLibraryList'));
+      bindScrollablePane(document.getElementById('cloudFolderChipBar'));
+
+      window.addEventListener('pointerup', releaseScrollbarHold, { passive: true, capture: true });
+      window.addEventListener('mouseup', releaseScrollbarHold, { passive: true, capture: true });
+      window.addEventListener('pointercancel', releaseScrollbarHold, { passive: true, capture: true });
+      window.addEventListener('blur', releaseScrollbarHold, { passive: true });
+      window.addEventListener('pointermove', (e) => {
+        if (this._isHoldingCloudScrollbar && typeof e.buttons === 'number' && e.buttons === 0) {
+          releaseScrollbarHold();
+        }
+      }, { passive: true });
+    }
+
+    _isCloudListScrollActiveNow() {
+      const now = (typeof performance !== 'undefined' && typeof performance.now === 'function')
+        ? performance.now()
+        : Date.now();
+      if (this._isHoldingCloudScrollbar) {
+        if (now < (this._cloudScrollbarHoldDeadline || 0)) return true;
+        this._isHoldingCloudScrollbar = false;
+        this._cloudScrollbarHoldDeadline = 0;
+      }
+      return now < (this._cloudListScrollActiveUntil || 0);
+    }
+
+    _scheduleDeferredCloudBgRender(delayMs = 240) {
+      this._pendingCloudBgRefreshAfterScroll = true;
+      if (this._deferredCloudBgRenderTimer) {
+        clearTimeout(this._deferredCloudBgRenderTimer);
+      }
+      this._deferredCloudBgRenderTimer = setTimeout(() => {
+        this._deferredCloudBgRenderTimer = null;
+        if (!this._pendingCloudBgRefreshAfterScroll) return;
+        this._pendingCloudBgRefreshAfterScroll = false;
+        this._requestBackgroundCloudLibraryRefresh();
+      }, Math.max(60, Number(delayMs) || 240));
+    }
+
+    _computeCloudLibraryViewSignature() {
+      if (!this.cloudUser || !this.cloudUser.uid) return 'GUEST';
+      const curUid = String(this.cloudUser.uid);
+      const quota = typeof this.getCurrentTierQuota === 'function'
+        ? this.getCurrentTierQuota()
+        : { tier: 'free', maxCloudBytes: 100 * 1024 * 1024, maxCloudLabel: '100 MB' };
+      const subInfo = typeof this.getSubscriptionRemainingInfo === 'function'
+        ? this.getSubscriptionRemainingInfo()
+        : null;
+      const isInitialSubPending = Boolean(
+        this._syncingSubUid === curUid &&
+        this._subSyncedOnceUid !== curUid &&
+        !(typeof this._readStoredSubStateForUid === 'function' && this._readStoredSubStateForUid(curUid))
+      );
+      const usedBytes = typeof this.getUserCloudLibraryTotalBytes === 'function'
+        ? this.getUserCloudLibraryTotalBytes()
+        : 0;
+      const foldersSig = this.getCloudFoldersList().join('\u0001');
+      const items = (this.myLibraryCache || []).filter(it => this._isOwnedByCurrentCloudUser(it));
+      const itemsSig = items.map(it => {
+        const shCnt = typeof this._countActiveCloudItemShares === 'function' ? this._countActiveCloudItemShares(it) : 0;
+        const ts = typeof this._getCloudItemEffectiveTimestamp === 'function' ? this._getCloudItemEffectiveTimestamp(it) : 0;
+        return `${it.id}\t${it.title || ''}\t${it.folder || ''}\t${Number(it.byteSize) || 0}\t${ts}\t${shCnt}\t${it.linkedShareId || ''}`;
+      }).join('\n');
+      const activeFolder = String(this._activeCloudFolder || '');
+      const q = String(this._cloudLibrarySearchQuery || '').trim();
+      const sortMode = String(this._cloudExplorerSortMode || 'recent');
+      const subSig = `${quota.tier}|${quota.maxCloudBytes}|${usedBytes}|${isInitialSubPending ? 1 : 0}|${subInfo ? subInfo.remainingDays : 0}|${subInfo ? (subInfo.formattedDate || '') : ''}`;
+      return `${curUid}::${subSig}::${activeFolder}::${q}::${sortMode}::${foldersSig}::${itemsSig}`;
+    }
+
+    _requestBackgroundCloudLibraryRefresh() {
+      const modalCloud = (typeof document !== 'undefined') ? document.getElementById('modalCloudHub') : null;
+      if (!modalCloud || !modalCloud.classList.contains('show')) {
+        this._lastRenderedCloudLibraryViewSig = '';
+        this._pendingCloudBgRefreshAfterScroll = false;
+        return;
+      }
+      const nextSig = this._computeCloudLibraryViewSignature();
+      if (this._lastRenderedCloudLibraryViewSig && nextSig === this._lastRenderedCloudLibraryViewSig) {
+        this._pendingCloudBgRefreshAfterScroll = false;
+        return;
+      }
+      if (this._isCloudListScrollActiveNow() || this._renamingCloudFolderPath || this._renamingCloudItemId) {
+        this._scheduleDeferredCloudBgRender(240);
+        return;
+      }
+      this._pendingCloudBgRefreshAfterScroll = false;
+      this.renderMyLibraryList();
+    }
+
     renderMyLibraryList() {
+      if (this._deferredCloudBgRenderTimer) {
+        clearTimeout(this._deferredCloudBgRenderTimer);
+        this._deferredCloudBgRenderTimer = null;
+      }
+      this._pendingCloudBgRefreshAfterScroll = false;
+
       const listEl = document.getElementById('myLibraryList');
       const badgeEl = document.getElementById('badgeMyLibraryCount');
       const toolbarEl = document.getElementById('cloudExplorerAddressToolbar');
@@ -18040,6 +18223,9 @@
       const lblCurrentPath = document.getElementById('lblCloudExplorerCurrentPath');
 
       if (!this.cloudUser || !this.cloudUser.uid) {
+        this._resetCloudExplorerScrollOnNextRender = false;
+        this._lastRenderedCloudExplorerScrollCtx = '';
+        this._lastRenderedCloudLibraryViewSig = 'GUEST';
         if (badgeEl) badgeEl.textContent = '0';
         if (toolbarEl) toolbarEl.style.display = 'none';
         if (searchWrap) searchWrap.style.display = 'none';
@@ -18261,6 +18447,15 @@
 
       this._syncCloudExplorerSortButtonUI();
       const isNameSort = (this._cloudExplorerSortMode === 'name');
+      const q = String(this._cloudLibrarySearchQuery || '').trim();
+      const wasModalFreshOpen = Boolean(this._resetCloudExplorerScrollOnNextRender);
+      this._resetCloudExplorerScrollOnNextRender = false;
+      const scrollCtxKey = `${this.cloudUser.uid}|${activeFolder}|${q}|${isNameSort ? 'name' : 'recent'}`;
+      const shouldResetListScroll = Boolean(wasModalFreshOpen || this._lastRenderedCloudExplorerScrollCtx !== scrollCtxKey);
+      this._lastRenderedCloudExplorerScrollCtx = scrollCtxKey;
+      const prevTreeScrollTop = (!wasModalFreshOpen && chipBar) ? chipBar.scrollTop : 0;
+      const prevTreeScrollLeft = (!wasModalFreshOpen && chipBar) ? chipBar.scrollLeft : 0;
+      const prevListScrollTop = (!shouldResetListScroll && listEl) ? listEl.scrollTop : 0;
 
       // 3. 좌측 폴더 트리 사이드바 렌더링
       if (!this._collapsedCloudFolders) {
@@ -18386,9 +18581,14 @@
           this.renderMyLibraryList();
         };
         chipBar.appendChild(allRecentNode);
+        if (!wasModalFreshOpen && (prevTreeScrollTop > 0 || prevTreeScrollLeft > 0)) {
+          chipBar.scrollTop = prevTreeScrollTop;
+          chipBar.scrollLeft = prevTreeScrollLeft;
+        }
       }
 
       if (!listEl) return;
+      this._restoringCloudListScrollUntil = ((typeof performance !== 'undefined' && typeof performance.now === 'function') ? performance.now() : Date.now()) + 100;
       listEl.innerHTML = '';
 
       // 내 PC 탐색기에서 우측 파일 목록으로 .graphly 파일을 여러 개 드래그 앤 드롭하면 현재 열린 폴더에 즉시 업로드
@@ -18412,7 +18612,6 @@
         this.uploadLocalGraphlyFilesToCloud(e.dataTransfer.files, saveTargetFolder);
       };
 
-      const q = String(this._cloudLibrarySearchQuery || '').trim();
       const matchLibSearch = (targetStr) => {
         if (typeof this.matchesSmartKoreanSearch === 'function') {
           return this.matchesSmartKoreanSearch(targetStr, q);
@@ -18493,6 +18692,12 @@
 
       listEl.onclick = (e) => {
         if (e.target === listEl) {
+          const nowT = (typeof performance !== 'undefined' && typeof performance.now === 'function') ? performance.now() : Date.now();
+          if (nowT < (this._suppressCloudListClearClickUntil || 0)) return;
+          const r = listEl.getBoundingClientRect();
+          if (r && r.width > 0 && typeof e.clientX === 'number' && e.clientX >= (r.left + listEl.clientWidth - 2)) {
+            return;
+          }
           this._selectedCloudExplorerKeys.clear();
           syncAllRowSelectionsInPlace();
         }
@@ -18666,8 +18871,10 @@
         emptyDiv.className = 'cloud-empty-msg';
         emptyDiv.innerHTML = q ? `검색 결과가 없습니다.` : `이 폴더가 비어 있습니다.`;
         listEl.appendChild(emptyDiv);
+        listEl.scrollTop = 0;
         this._syncCloudExplorerSelectionButtons();
         this.updateSelectedPlaylistCount();
+        this._lastRenderedCloudLibraryViewSig = this._computeCloudLibraryViewSignature();
         return;
       }
 
@@ -18826,6 +19033,17 @@
         listEl.appendChild(row);
       });
 
+      this._restoringCloudListScrollUntil = ((typeof performance !== 'undefined' && typeof performance.now === 'function') ? performance.now() : Date.now()) + 100;
+      if (shouldResetListScroll) {
+        listEl.scrollTop = 0;
+      } else if (prevListScrollTop > 0) {
+        listEl.scrollTop = prevListScrollTop;
+      }
+      const justSavedRowEl = listEl.querySelector('.win-explorer-row.is-just-saved-row');
+      if (justSavedRowEl && typeof justSavedRowEl.scrollIntoView === 'function') {
+        try { justSavedRowEl.scrollIntoView({ block: 'nearest' }); } catch (_) { }
+      }
+
       if (this._activeCloudSharePopoverItemId) {
         const stillVisible = filteredItems.some(it => it && it.id === this._activeCloudSharePopoverItemId) &&
           this._renamingCloudItemId !== this._activeCloudSharePopoverItemId;
@@ -18840,6 +19058,7 @@
 
       this._syncCloudExplorerSelectionButtons();
       this.updateSelectedPlaylistCount();
+      this._lastRenderedCloudLibraryViewSig = this._computeCloudLibraryViewSignature();
     }
 
     updateSelectedPlaylistCount() {
@@ -20364,6 +20583,7 @@
       const hash = (typeof window !== 'undefined' && window.location) ? String(window.location.hash || '') : '';
       const search = (typeof window !== 'undefined' && window.location) ? String(window.location.search || '') : '';
       if (/(?:#|&)(?:cloud|share|student)=/i.test(hash)) return;
+      if (/(?:\?|&)(?:s|cloud)=[A-Za-z0-9_-]{6,64}(?:&|$)/.test(search) || /(?:\?|&)(?:share|student)=[^&]+/i.test(search)) return;
       if (/paymentStatus=/i.test(search) || this._pendingAuthRedirectReturn || this._bootPaymentConfirmScheduled) return;
       try {
         if (localStorage.getItem('graphly_pending_payment_confirm_v1')) return;
@@ -24642,8 +24862,13 @@
         return norm(pkg._viewerShareUrl);
       }
       if (typeof window !== 'undefined' && window.location) {
-        const hashAndSearch = String(window.location.hash || '') + String(window.location.search || '');
-        if (/(?:^|[#?&])(?:cloud|share|student)=[^&]+/i.test(hashAndSearch)) {
+        const hash = String(window.location.hash || '');
+        const search = String(window.location.search || '');
+        if (
+          /(?:^|[#&])(?:cloud|share|student)=[^&]+/i.test(hash) ||
+          /(?:\?|&)(?:s|cloud)=[A-Za-z0-9_-]{6,64}(?:&|$)/.test(search) ||
+          /(?:\?|&)(?:share|student)=[^&]+/i.test(search)
+        ) {
           return norm(String(window.location.href || ''));
         }
       }
@@ -25172,7 +25397,7 @@
         : (Number(quota.shareExpiryDays) > 0 ? Number(quota.shareExpiryDays) : 3);
       const expiresAtMs = nowMs + expDays * 24 * 60 * 60 * 1000;
       const randPart = this._generateSecureRandomAlphaNum(10);
-      const shortId = 's' + nowMs.toString(36) + randPart;
+      const shortId = 's' + randPart;
       const effOwnerUid = (!isGuest && this.cloudUser && this.cloudUser.uid)
         ? this.cloudUser.uid
         : this._getOrCreateGuestShareDeviceId();
@@ -25494,7 +25719,7 @@
           if (freshToken) {
             if (downgradedToGuest && !isReuse) {
               this._lockShareUploadTicketOnServer(activeShortId).catch(() => { });
-              activeShortId = 's' + Date.now().toString(36) + this._generateSecureRandomAlphaNum(10);
+              activeShortId = 's' + this._generateSecureRandomAlphaNum(10);
               activeEditKey = this._getOrCreateSessionOwnerEditKey(activeShortId);
             }
             res = await postTicketReq(freshToken, activeShortId, activeEditKey, isReuse);
@@ -26131,16 +26356,16 @@
       </div>
     `;
       document.body.appendChild(overlay);
+      const closePermModal = () => {
+        if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+        this._severSharedLinkSessionCompletely();
+      };
       const btnClose = overlay.querySelector('#btnClosePermShareLockModal');
       if (btnClose) {
-        btnClose.onclick = () => {
-          if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
-        };
+        btnClose.onclick = closePermModal;
       }
       overlay.onclick = (e) => {
-        if (e.target === overlay && overlay.parentNode) {
-          overlay.parentNode.removeChild(overlay);
-        }
+        if (e.target === overlay) closePermModal();
       };
     }
 
@@ -26177,16 +26402,16 @@
       </div>
     `;
       document.body.appendChild(overlay);
+      const closeLimitModal = () => {
+        if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+        this._severSharedLinkSessionCompletely();
+      };
       const btnClose = overlay.querySelector('#btnCloseShareViewLimitModal');
       if (btnClose) {
-        btnClose.onclick = () => {
-          if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
-        };
+        btnClose.onclick = closeLimitModal;
       }
       overlay.onclick = (e) => {
-        if (e.target === overlay && overlay.parentNode) {
-          overlay.parentNode.removeChild(overlay);
-        }
+        if (e.target === overlay) closeLimitModal();
       };
     }
 
@@ -26260,6 +26485,7 @@
       const closeModal = () => {
         window.removeEventListener('keydown', onKeyDown, true);
         if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+        this._severSharedLinkSessionCompletely();
       };
       const onKeyDown = (e) => {
         if (e.key === 'Escape' || e.key === 'Enter') {
@@ -32785,8 +33011,10 @@
           if (typeof closingPkg.id === 'string' && /^s[a-z0-9]+/i.test(closingPkg.id)) {
             originShortId = closingPkg.id;
           } else if (typeof window !== 'undefined' && window.location) {
+            const qm = String(window.location.search || '').match(/(?:\?|&)(?:s|cloud)=([A-Za-z0-9_-]{6,64})(?:&|$)/);
             const hm = String(window.location.hash || '').match(/cloud=([A-Za-z0-9_-]+)/);
-            if (hm && hm[1]) originShortId = hm[1];
+            if (qm && qm[1]) originShortId = qm[1];
+            else if (hm && hm[1]) originShortId = hm[1];
           }
           const hasAnyAudioInOrigin = slidesForCheck.some(
             s => Boolean(s && s.audioSyncData && (Number(s.audioSyncData.durationMs) > 0 || s.audioSyncData._isLazyAudioStub))
