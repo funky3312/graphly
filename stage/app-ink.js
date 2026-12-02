@@ -1445,7 +1445,7 @@
       }
       const nowT = Date.now();
       const isPenDrawingNow = Boolean(
-        (this.isDrawingInk || this.isStylusDrawing || this.isLassoSelecting || this.isDrawingSticker) &&
+        (this.isDrawingInk || this.isStylusDrawing || this.isLassoSelecting || this.isDrawingSticker || this.draggedHandleIdx !== null || this.isDraggingCurve) &&
         this._activeDrawingPointerType === 'pen'
       );
       const isWithinPenGuard = Boolean(
@@ -3139,12 +3139,14 @@
       this.syncPenDashUI();
       this.syncQuickShapeUI();
       this.syncQuickPillRemoteUI();
-      this.syncCurveContextBar();
       if (tool !== 'select') {
         // 🌟 [대표님 기획]: 펜/형광펜/지우개/레이저 버튼을 누르는 즉시 그래프 조작 핸들러 및 분할선 조작 즉시 해제 및 프리징!
         this.selectedHandleIdx = null;
         this.isCurveSelected = false;
         this.selectedPwBoundaryIdx = null;
+        if (this.canvas && this.canvas.classList) {
+          this.canvas.classList.remove('is-hover-curve-handle');
+        }
         if (this.pulseAnimId) {
           cancelAnimationFrame(this.pulseAnimId);
           this.pulseAnimId = null;
@@ -3166,6 +3168,7 @@
           if (container) container.classList.remove('text-tool-active');
         }
       }
+      this.syncCurveContextBar();
 
       if (!this.isInkMode && (tool === 'pen' || tool === 'highlighter' || tool === 'eraser' || tool === 'lasso' || tool === 'laser' || tool === 'sticker' || tool === 'select')) {
         this.toggleInkMode(true);
@@ -3215,7 +3218,7 @@
         this.lassoRotateStart = null;
         this.lassoPoints = [];
         if (this.canvas && this.canvas.classList) {
-          this.canvas.classList.remove('is-hover-selection', 'is-hover-resize-nwse', 'is-hover-resize-nesw', 'is-hover-rotate', 'is-rotating');
+          this.canvas.classList.remove('is-hover-selection', 'is-hover-curve-handle', 'is-hover-resize-nwse', 'is-hover-resize-nesw', 'is-hover-rotate', 'is-rotating');
         }
         if (this._lassoExcludedBakeSet) {
           this._lassoExcludedBakeSet = null;
@@ -7757,7 +7760,7 @@
         this._inkBakeDirty = true;
       }
       if (this.canvas && this.canvas.classList) {
-        this.canvas.classList.remove('is-hover-selection', 'is-hover-resize-nwse', 'is-hover-resize-nesw', 'is-hover-rotate', 'is-rotating');
+        this.canvas.classList.remove('is-hover-selection', 'is-hover-curve-handle', 'is-hover-resize-nwse', 'is-hover-resize-nesw', 'is-hover-rotate', 'is-rotating');
       }
       this.syncLassoActionBarUI();
     }
@@ -7912,7 +7915,7 @@
       this.lassoRotateStart = null;
       this._lassoExcludedBakeSet = null;
       if (this.canvas && this.canvas.classList) {
-        this.canvas.classList.remove('is-hover-resize-nwse', 'is-hover-resize-nesw', 'is-hover-rotate', 'is-rotating');
+        this.canvas.classList.remove('is-hover-curve-handle', 'is-hover-resize-nwse', 'is-hover-resize-nesw', 'is-hover-rotate', 'is-rotating');
       }
 
       if (forceClear) {

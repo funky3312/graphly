@@ -6077,7 +6077,7 @@
           const cCls = this.canvas && this.canvas.classList;
           const cCur = (this.canvas && this.canvas.style && this.canvas.style.cursor) || '';
           if (this.isRotatingLassoSelection || (cCls && cCls.contains('is-rotating')) || cCur === 'grabbing') return 'grabbing';
-          if ((cCls && cCls.contains('is-hover-rotate')) || cCur === 'grab') return 'grab';
+          if ((cCls && (cCls.contains('is-hover-rotate') || cCls.contains('is-hover-curve-handle'))) || cCur === 'grab') return 'grab';
           if ((cCls && cCls.contains('is-hover-resize-nwse')) || cCur === 'nwse-resize') return 'nwse-resize';
           if ((cCls && cCls.contains('is-hover-resize-nesw')) || cCur === 'nesw-resize') return 'nesw-resize';
           if (this.isDraggingLassoSelection || (cCls && cCls.contains('is-hover-selection')) || cCur === 'move') return 'move';
@@ -15581,6 +15581,9 @@
             const targetIdx = this.activeGraphIdx;
             this.selectedHandleIdx = null;
             this.isCurveSelected = false;
+            if (this.canvas && this.canvas.classList) {
+              this.canvas.classList.remove('is-hover-curve-handle', 'is-hover-selection');
+            }
             this.removeGraph(targetIdx);
             return true;
           }

@@ -2393,12 +2393,28 @@ class GraphApp {
           prevH: this._restoredAuthorStageH
         });
       }
+      const prevWasCurveSelected = Boolean(this.isCurveSelected);
       if (!this._isApplyingAudioTimelineState && typeof this._rebindLassoSelectionAfterHistoryRestore === 'function') {
         this._rebindLassoSelectionAfterHistoryRestore(Boolean(this._isDeserializingSlide));
       }
 
+      const hasRestoredLassoSel = Boolean(
+        (this.selectedInkStrokes && this.selectedInkStrokes.length > 0) ||
+        (this.selectedTextLabels && this.selectedTextLabels.length > 0)
+      );
+      const canKeepLassoCurveSel = Boolean(
+        !this._isDeserializingSlide &&
+        this.isInkMode &&
+        this.activeInkTool === 'lasso' &&
+        prevWasCurveSelected &&
+        !hasRestoredLassoSel
+      );
+      const shouldAutoSelectCurve = Boolean(
+        !hasRestoredLassoSel &&
+        (!this.isInkMode || this.activeInkTool === 'select' || canKeepLassoCurveSel)
+      );
       this.selectedHandleIdx = null;
-      this.isCurveSelected = this.graphs.length > 0;
+      this.isCurveSelected = shouldAutoSelectCurve && this.graphs.length > 0;
       this.syncControls();
       this.renderLayerList();
       this.renderFuncList();
