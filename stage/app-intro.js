@@ -27,8 +27,13 @@
     function isSharedOrSpecialEntryUrl() {
       try {
         if (document.documentElement.classList.contains('shared-viewer-booting')) return true;
-        const combined = (window.location.hash || '') + '&' + (window.location.search || '');
+        const hash = window.location.hash || '';
+        const search = window.location.search || '';
+        const combined = hash + '&' + search;
         if (/(?:#|&|\?)(?:cloud|share|student|view|paymentKey|orderId|auth)=/i.test(combined)) {
+          return true;
+        }
+        if (/(?:\?|&)s=[A-Za-z0-9_-]{6,64}(?:&|$)/.test(search)) {
           return true;
         }
         if (window._isPureSharedViewerSession) return true;

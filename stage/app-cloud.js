@@ -5141,10 +5141,42 @@
 
     _isSharedUrlViewActive() {
       if (this._initialSharedCloudPkg || this._initialSharedData) return true;
-      if (typeof window !== 'undefined' && window.location && typeof window.location.hash === 'string') {
-        if (/(?:#|&)(?:cloud|share|student)=/.test(window.location.hash)) return true;
+      if (typeof window !== 'undefined' && window.location) {
+        if (typeof window.location.hash === 'string' && /(?:#|&)(?:cloud|share|student)=/.test(window.location.hash)) {
+          return true;
+        }
+        if (typeof window.location.search === 'string') {
+          if (/(?:\?|&)(?:s|cloud)=[A-Za-z0-9_-]{6,64}(?:&|$)/.test(window.location.search)) return true;
+          if (/(?:\?|&)(?:share|student)=[^&]+/.test(window.location.search)) return true;
+        }
       }
       return false;
+    }
+
+    _stripShareUrlParamsOnly() {
+      if (typeof window === 'undefined' || !window.location || !window.history || !window.history.replaceState) return;
+      let nextSearch = window.location.search || '';
+      if (nextSearch) {
+        try {
+          const params = new URLSearchParams(nextSearch);
+          let mutated = false;
+          ['s', 'cloud', 'share', 'student', 'view', 'vault'].forEach((k) => {
+            if (params.has(k)) {
+              params.delete(k);
+              mutated = true;
+            }
+          });
+          if (mutated) {
+            const qs = params.toString();
+            nextSearch = qs ? `?${qs}` : '';
+          }
+        } catch (_) { }
+      }
+      const curHash = window.location.hash || '';
+      const nextHash = /(?:#|&)(?:cloud|share|student)=/i.test(curHash) ? '' : curHash;
+      if (nextSearch !== (window.location.search || '') || nextHash !== curHash) {
+        window.history.replaceState({}, document.title, window.location.pathname + nextSearch + nextHash);
+      }
     }
 
     _clearSharedViewerBooting() {
@@ -9684,9 +9716,7 @@
         });
         document.body.classList.remove('viewer-graph-touch-mode', 'student-mode');
         this._viewerPkg = this._initialSharedCloudPkg = this._initialSharedData = null;
-        if (typeof window !== 'undefined' && window.location && /(?:#|&)(?:cloud|share|student)=/.test(window.location.hash || '') && window.history && window.history.replaceState) {
-          window.history.replaceState({}, document.title, window.location.pathname + window.location.search);
-        }
+        this._stripShareUrlParamsOnly();
 
         if (this._deferredIdbSaveTimer) {
           clearTimeout(this._deferredIdbSaveTimer);
@@ -15378,15 +15408,7 @@
         this._invalidateShareModalLinkCache();
       }
       this._syncWorkspaceTitleInputs('');
-      if (
-        typeof window !== 'undefined' &&
-        window.location &&
-        /(?:#|&)(?:cloud|share|student)=/.test(window.location.hash || '') &&
-        window.history &&
-        window.history.replaceState
-      ) {
-        window.history.replaceState({}, document.title, window.location.pathname + window.location.search);
-      }
+      this._stripShareUrlParamsOnly();
     }
 
     _ensureStandardVisibleEditorUI(activateBoardInkBar = true) {
@@ -17527,7 +17549,7 @@
       // 1) 동일 옵션(filterSig)에 대해 이미 유효한 영구 링크 또는 만료 전 공유 링크가 있으면 0.00초 즉시 재복사·QR저장 (서버 호출·차감 0!)
       const existingShareId = this._getActiveCloudItemShareId(cacheTarget, effFilter);
       if (existingShareId) {
-        const shareUrl = `${base}#cloud=${existingShareId}`;
+        const shareUrl = `${base}?s=${existingShareId}`;
         const mapEntry = (cacheTarget._shareLinksMap && cacheTarget._shareLinksMap[filterSig]) || null;
         const isPermExisting = this.isPremiumSubscriber() && Boolean(
           (mapEntry && (mapEntry.isPermanent || mapEntry.permShortId)) ||
@@ -17595,7 +17617,7 @@
         // 타 기기에서 이미 발급해 둔 활성/영구 공유 주소표가 선병합으로 발견되면 중복 티켓 차감 없이 즉시 재사용
         const syncedExistingShareId = this._getActiveCloudItemShareId(cacheTarget, effFilter);
         if (syncedExistingShareId) {
-          const syncedShareUrl = `${base}#cloud=${syncedExistingShareId}`;
+          const syncedShareUrl = `${base}?s=${syncedExistingShareId}`;
           const mapEntry = (cacheTarget._shareLinksMap && cacheTarget._shareLinksMap[filterSig]) || null;
           const isPermSynced = this.isPremiumSubscriber() && Boolean(
             (mapEntry && (mapEntry.isPermanent || mapEntry.permShortId)) ||
@@ -17707,7 +17729,7 @@
         let premUntilMs = isPerm
           ? (Number(this._subStateMeta && (this._subStateMeta.premiumExpiresAt || this._subStateMeta.expiresAt)) || (nowMs + 31 * 24 * 60 * 60 * 1000))
           : 0;
-        let shortId = 's' + nowMs.toString(36) + this._generateSecureRandomAlphaNum(10);
+        let shortId = 's' + this._generateSecureRandomAlphaNum(10);
         const effOwnerUid = (!isGuest && this.cloudUser && this.cloudUser.uid)
           ? this.cloudUser.uid
           : this._getOrCreateGuestShareDeviceId();
@@ -17978,7 +18000,7 @@
           } catch (_) { }
         }
 
-        const shareUrl = `${base}#cloud=${shortId}`;
+        const shareUrl = `${base}?s=${shortId}`;
         let copied = false;
         if (wantQr) {
           this._downloadQrCodePngForUrl(shareUrl, cacheTarget.title || item.title, effFilter);
@@ -20364,6 +20386,7 @@
       const hash = (typeof window !== 'undefined' && window.location) ? String(window.location.hash || '') : '';
       const search = (typeof window !== 'undefined' && window.location) ? String(window.location.search || '') : '';
       if (/(?:#|&)(?:cloud|share|student)=/i.test(hash)) return;
+      if (/(?:\?|&)(?:s|cloud)=[A-Za-z0-9_-]{6,64}(?:&|$)/.test(search) || /(?:\?|&)(?:share|student)=[^&]+/i.test(search)) return;
       if (/paymentStatus=/i.test(search) || this._pendingAuthRedirectReturn || this._bootPaymentConfirmScheduled) return;
       try {
         if (localStorage.getItem('graphly_pending_payment_confirm_v1')) return;
@@ -24642,8 +24665,13 @@
         return norm(pkg._viewerShareUrl);
       }
       if (typeof window !== 'undefined' && window.location) {
-        const hashAndSearch = String(window.location.hash || '') + String(window.location.search || '');
-        if (/(?:^|[#?&])(?:cloud|share|student)=[^&]+/i.test(hashAndSearch)) {
+        const hash = String(window.location.hash || '');
+        const search = String(window.location.search || '');
+        if (
+          /(?:^|[#&])(?:cloud|share|student)=[^&]+/i.test(hash) ||
+          /(?:\?|&)(?:s|cloud)=[A-Za-z0-9_-]{6,64}(?:&|$)/.test(search) ||
+          /(?:\?|&)(?:share|student)=[^&]+/i.test(search)
+        ) {
           return norm(String(window.location.href || ''));
         }
       }
@@ -25172,7 +25200,7 @@
         : (Number(quota.shareExpiryDays) > 0 ? Number(quota.shareExpiryDays) : 3);
       const expiresAtMs = nowMs + expDays * 24 * 60 * 60 * 1000;
       const randPart = this._generateSecureRandomAlphaNum(10);
-      const shortId = 's' + nowMs.toString(36) + randPart;
+      const shortId = 's' + randPart;
       const effOwnerUid = (!isGuest && this.cloudUser && this.cloudUser.uid)
         ? this.cloudUser.uid
         : this._getOrCreateGuestShareDeviceId();
@@ -25494,7 +25522,7 @@
           if (freshToken) {
             if (downgradedToGuest && !isReuse) {
               this._lockShareUploadTicketOnServer(activeShortId).catch(() => { });
-              activeShortId = 's' + Date.now().toString(36) + this._generateSecureRandomAlphaNum(10);
+              activeShortId = 's' + this._generateSecureRandomAlphaNum(10);
               activeEditKey = this._getOrCreateSessionOwnerEditKey(activeShortId);
             }
             res = await postTicketReq(freshToken, activeShortId, activeEditKey, isReuse);
@@ -26131,16 +26159,16 @@
       </div>
     `;
       document.body.appendChild(overlay);
+      const closePermModal = () => {
+        if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+        this._severSharedLinkSessionCompletely();
+      };
       const btnClose = overlay.querySelector('#btnClosePermShareLockModal');
       if (btnClose) {
-        btnClose.onclick = () => {
-          if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
-        };
+        btnClose.onclick = closePermModal;
       }
       overlay.onclick = (e) => {
-        if (e.target === overlay && overlay.parentNode) {
-          overlay.parentNode.removeChild(overlay);
-        }
+        if (e.target === overlay) closePermModal();
       };
     }
 
@@ -26177,16 +26205,16 @@
       </div>
     `;
       document.body.appendChild(overlay);
+      const closeLimitModal = () => {
+        if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+        this._severSharedLinkSessionCompletely();
+      };
       const btnClose = overlay.querySelector('#btnCloseShareViewLimitModal');
       if (btnClose) {
-        btnClose.onclick = () => {
-          if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
-        };
+        btnClose.onclick = closeLimitModal;
       }
       overlay.onclick = (e) => {
-        if (e.target === overlay && overlay.parentNode) {
-          overlay.parentNode.removeChild(overlay);
-        }
+        if (e.target === overlay) closeLimitModal();
       };
     }
 
@@ -26260,6 +26288,7 @@
       const closeModal = () => {
         window.removeEventListener('keydown', onKeyDown, true);
         if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+        this._severSharedLinkSessionCompletely();
       };
       const onKeyDown = (e) => {
         if (e.key === 'Escape' || e.key === 'Enter') {
@@ -32785,8 +32814,10 @@
           if (typeof closingPkg.id === 'string' && /^s[a-z0-9]+/i.test(closingPkg.id)) {
             originShortId = closingPkg.id;
           } else if (typeof window !== 'undefined' && window.location) {
+            const qm = String(window.location.search || '').match(/(?:\?|&)(?:s|cloud)=([A-Za-z0-9_-]{6,64})(?:&|$)/);
             const hm = String(window.location.hash || '').match(/cloud=([A-Za-z0-9_-]+)/);
-            if (hm && hm[1]) originShortId = hm[1];
+            if (qm && qm[1]) originShortId = qm[1];
+            else if (hm && hm[1]) originShortId = hm[1];
           }
           const hasAnyAudioInOrigin = slidesForCheck.some(
             s => Boolean(s && s.audioSyncData && (Number(s.audioSyncData.durationMs) > 0 || s.audioSyncData._isLazyAudioStub))

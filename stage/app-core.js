@@ -8240,10 +8240,13 @@ class GraphApp {
       if (!path.endsWith('/')) path += '/';
       path = path.replace(/\/{2,}/g, '/');
       let keptSearch = '';
-      if (u.search && /(?:^|[?&])(?:cloud|share|student)=/i.test(u.search)) {
+      if (u.search && /(?:^|[?&])(?:s|cloud|share|student)=/i.test(u.search)) {
         const kept = new URLSearchParams();
-        ['cloud', 'share', 'student'].forEach((k) => {
-          if (u.searchParams.has(k)) kept.set(k, u.searchParams.get(k));
+        ['s', 'cloud', 'share', 'student'].forEach((k) => {
+          if (!u.searchParams.has(k)) return;
+          const v = String(u.searchParams.get(k) || '').trim();
+          if (k === 's' && !/^[A-Za-z0-9_-]{6,64}$/.test(v)) return;
+          if (v) kept.set(k, v);
         });
         const qs = kept.toString();
         if (qs) keptSearch = `?${qs}`;
@@ -8251,8 +8254,8 @@ class GraphApp {
       return `${origin}${path}${keptSearch}${u.hash || ''}`;
     } catch (_) {
       return trimmed
-        .replace(/^https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(?::\d+)?(?:\/[^#\s]*)?/i, 'https://graphly.net/')
-        .replace(/(\/pro\/?)(?=(?:\?[^#\s]*)?#(cloud|share|student)=)/gi, '/');
+        .replace(/^https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(?::\d+)?(?:\/[^?#\s]*)?/i, 'https://graphly.net/')
+        .replace(/(\/pro\/?)(?=(?:\?(?:s|cloud|share|student)=|\?[^#\s]*#(?:cloud|share|student)=|#(?:cloud|share|student)=))/gi, '/');
     }
   }
 
@@ -8580,7 +8583,7 @@ class GraphApp {
         try {
           const shortId = await this.createCloudSharePackage(this.exportScope, this.exportFilter);
           if (shortId) {
-            const cloudUrl = `${baseUrl}#cloud=${shortId}`;
+            const cloudUrl = `${baseUrl}?s=${shortId}`;
             cachedCloudShareUrl = cloudUrl;
             if (inputShare) inputShare.value = cloudUrl;
             if (inputStudent) inputStudent.value = cloudUrl;
@@ -9135,10 +9138,43 @@ class GraphApp {
     }
   }
 
-  // --- [URL 해시에서 상태 복원 및 스마트 판서 이미지 뷰어 자동 진입 엔진 (#cloud= & #share=)] ---
+  // --- [URL 쿼리(?s=) 및 해시(#cloud= & #share=)에서 상태 복원 및 스마트 판서 이미지 뷰어 자동 진입 엔진] ---
   checkUrlHashForState() {
-    const hash = window.location.hash;
-    if (!hash) return;
+    const hash = window.location.hash || '';
+    const search = window.location.search || '';
+    if (!hash && !search) return;
+
+    if (search) {
+      let queryShortId = '';
+      let queryStudent = false;
+      try {
+        const params = new URLSearchParams(search);
+        const rawS = (params.get('s') || params.get('cloud') || '').trim();
+        if (/^[A-Za-z0-9_-]{6,64}$/.test(rawS)) {
+          queryShortId = rawS;
+        }
+        const stuVal = (params.get('student') || '').trim().toLowerCase();
+        queryStudent = (stuVal === '1' || stuVal === 'true');
+      } catch (_) {
+        const qm = search.match(/(?:\?|&)(?:s|cloud)=([A-Za-z0-9_-]{6,64})(?:&|$)/);
+        if (qm && qm[1]) queryShortId = qm[1];
+        queryStudent = /(?:\?|&)student=(?:1|true)(?:&|$)/i.test(search);
+      }
+      if (queryShortId) {
+        const isStudent = queryStudent || hash.includes('student=1') || hash.includes('student=true');
+        this._isPureSharedViewerSession = true;
+        this._sharedEnteredEditCleanState = null;
+        this.restoreFromCloudShareId(queryShortId, isStudent);
+        return;
+      }
+    }
+
+    if (!hash) {
+      if (typeof this._clearSharedViewerBooting === 'function') {
+        this._clearSharedViewerBooting();
+      }
+      return;
+    }
 
     if (hash.includes('cloud=')) {
       const m = hash.match(/cloud=([A-Za-z0-9_-]+)/);
