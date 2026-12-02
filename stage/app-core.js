@@ -8778,6 +8778,23 @@ class GraphApp {
       };
     }
 
+    const showAndSyncShareModalDOM = () => {
+      const hasLiveGraphs = this.graphs && this.graphs.length > 0;
+      const hasBackupGraphs = this._coveredGraphStateBackup && this._coveredGraphStateBackup.graphs && this._coveredGraphStateBackup.graphs.length > 0;
+      if (!hasLiveGraphs && hasBackupGraphs) {
+        const origGraphs = this.graphs;
+        this.graphs = this._coveredGraphStateBackup.graphs;
+        syncFilterAndInvalidateCache();
+        this.graphs = origGraphs;
+      } else {
+        syncFilterAndInvalidateCache();
+      }
+      if (typeof this.syncExportCloudFolderSelect === 'function') {
+        this.syncExportCloudFolderSelect();
+      }
+      if (modal) modal.classList.add('show');
+    };
+
     const openModal = (defaultScope = null) => {
       if (typeof this._blockActionDuringAudioRecording === 'function' && this._blockActionDuringAudioRecording()) return;
       this.exportRangeSpec = '';
@@ -8795,26 +8812,38 @@ class GraphApp {
         includeInk: true,
         includeAudio: true
       };
-      const hasLiveGraphs = this.graphs && this.graphs.length > 0;
-      const hasBackupGraphs = this._coveredGraphStateBackup && this._coveredGraphStateBackup.graphs && this._coveredGraphStateBackup.graphs.length > 0;
-      if (!hasLiveGraphs && hasBackupGraphs) {
-        const origGraphs = this.graphs;
-        this.graphs = this._coveredGraphStateBackup.graphs;
-        syncFilterAndInvalidateCache();
-        this.graphs = origGraphs;
-      } else {
-        syncFilterAndInvalidateCache();
+      showAndSyncShareModalDOM();
+    };
+
+    const reopenModalPreservingState = () => {
+      if (typeof this._blockActionDuringAudioRecording === 'function' && this._blockActionDuringAudioRecording()) return;
+      if (!this.exportFilter || typeof this.exportFilter !== 'object') {
+        this.exportFilter = {
+          includeProblem: true,
+          includeGraph: true,
+          includeInk: true,
+          includeAudio: true
+        };
       }
-      if (typeof this.syncExportCloudFolderSelect === 'function') {
-        this.syncExportCloudFolderSelect();
+      if (this.exportScope === 'range' && !String(this.exportRangeSpec || '').trim()) {
+        const allSlides = this._getActiveSlidesForExport('수업 노트');
+        this.exportScope = (allSlides && allSlides.length > 1) ? 'all' : 'current';
       }
-      if (modal) modal.classList.add('show');
+      if (inpScopeRange && inpScopeRange.value !== String(this.exportRangeSpec || '')) {
+        inpScopeRange.value = String(this.exportRangeSpec || '');
+      }
+      showAndSyncShareModalDOM();
     };
 
     this._openShareModalWithCloudPackage = openModal;
+    this._reopenShareModalPreservingState = reopenModalPreservingState;
 
     const closeModal = () => {
+      this._returnToShareModalAfterCloudSave = false;
       if (modal) modal.classList.remove('show');
+      if (typeof this._syncModalVisualViewportKeyboard === 'function') {
+        this._syncModalVisualViewportKeyboard();
+      }
     };
 
     if (btnOpen) btnOpen.onclick = () => openModal();
@@ -9060,7 +9089,7 @@ class GraphApp {
           : (this._lastShareModalDeckTitle || '');
         const modalShare = document.getElementById('modalShare');
         if (modalShare) modalShare.classList.remove('show');
-        this._returnToShareModalAfterCloudSave = false;
+        this._returnToShareModalAfterCloudSave = true;
         this._pendingExportCloudFilter = useFullOriginal
           ? null
           : {

@@ -5817,12 +5817,24 @@
               newFolderRow.style.display = 'none';
               return;
             }
-            this._returnToShareModalAfterCloudSave = false;
-            this._pendingExportCloudFilter = null;
-            if (typeof this.closeCloudItemSharePopover === 'function') {
-              this.closeCloudItemSharePopover();
+            if (this._renamingCloudFolderPath || this._renamingCloudItemId) {
+              this._renamingCloudFolderPath = null;
+              this._renamingCloudItemId = null;
+              if (typeof this.renderMyLibraryList === 'function') {
+                this.renderMyLibraryList();
+              }
+              return;
             }
-            modalCloud.classList.remove('show');
+            if (typeof this.closeCloudHubModal === 'function') {
+              this.closeCloudHubModal({ restoreShareModalIfFromExport: true });
+            } else {
+              this._returnToShareModalAfterCloudSave = false;
+              this._pendingExportCloudFilter = null;
+              if (typeof this.closeCloudItemSharePopover === 'function') {
+                this.closeCloudItemSharePopover();
+              }
+              modalCloud.classList.remove('show');
+            }
             return;
           }
           const modalShare = document.getElementById('modalShare');
