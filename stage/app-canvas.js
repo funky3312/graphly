@@ -1997,9 +1997,6 @@
             enumerable: false
           });
         } catch (_) { }
-        if (typeof this._attachInkTuneSnapIfActive === 'function') {
-          this._attachInkTuneSnapIfActive(this.currentInkStroke);
-        }
         this.inkStrokes.push(this.currentInkStroke);
         if (isShiftLine) {
           const startCoord = isGraphTarget ? { x: effM.x, y: effM.y } : { x: bPt0.x, y: bPt0.y };
@@ -2879,10 +2876,10 @@
                   // 펜을 화면에서 떼는 찰나 압력이 거의 0으로 빠지며 옆/뒤로 튀는 리프트오프 삐침 차단 (PC 정상 끝획 잘림 방지)
                   const lowPressCap = (typeof inkProfile.lowPressCap === 'number')
                     ? inkProfile.lowPressCap
-                    : ((inkProfile.deviceType === 'ipad') ? 0.11 : 0.07);
+                    : ((inkProfile.deviceType === 'ipad') ? 0.12 : 0.07);
                   const lowPressMaxDist = (typeof inkProfile.lowPressMaxDist === 'number')
                     ? inkProfile.lowPressMaxDist
-                    : ((inkProfile.deviceType === 'ipad') ? 4.0 : 3.2);
+                    : ((inkProfile.deviceType === 'ipad') ? 5.0 : 3.2);
                   const lowPressMinCos = (typeof inkProfile.lowPressMinCos === 'number')
                     ? inkProfile.lowPressMinCos
                     : ((inkProfile.deviceType === 'ipad') ? 0.58 : 0.34);
@@ -4181,7 +4178,9 @@
           if (upPos && Number.isFinite(upPos.x) && Number.isFinite(upPos.y)) {
             quickUpScreenPos = { x: upPos.x, y: upPos.y };
             const preUpProfile = this.getDeviceInkProfile();
+            const isMouseUp = Boolean(e && e.pointerType === 'mouse');
             const isFreeMultiPtPen = Boolean(
+              !isMouseUp &&
               !this._inkHoldDetected &&
               this.currentInkStroke &&
               !this.currentInkStroke._isShiftLine &&
@@ -4284,7 +4283,8 @@
             }
           } else {
             const isIpadUp = (upInkProfile.deviceType === 'ipad');
-            const noAirTail = Boolean(!this.currentInkStroke.isHighlighter && upInkProfile.useUpEventPos === false);
+            const isMouseUp = Boolean(e && e.pointerType === 'mouse');
+            const noAirTail = Boolean(!isMouseUp && !this.currentInkStroke.isHighlighter && upInkProfile.useUpEventPos === false);
             const skipMultiPtTail = Boolean(noAirTail && this._liveBezierScreenPts.length >= 2);
             const lastSmoothed = this._liveBezierScreenPts[this._liveBezierScreenPts.length - 1];
             const tailDist = skipMultiPtTail ? 0 : Math.hypot(rawEnd.x - lastSmoothed.x, rawEnd.y - lastSmoothed.y);

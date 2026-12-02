@@ -426,8 +426,7 @@
         '#modalMathToolkitLauncher',
         '#wrapStealthRecordDot',
         '#panelAudioRecordActions',
-        '#panelStealthRecordActions',
-        '#ipadInkTunePanel'
+        '#panelStealthRecordActions'
       ];
       menuContainerSelectors.forEach(sel => {
         const el = document.querySelector(sel);
@@ -560,8 +559,7 @@
         el.closest('[role="button"]') ||
         el.closest('.modal-overlay') ||
         el.closest('.card-btn') ||
-        el.closest('.slide-num-chip') ||
-        el.closest('#ipadInkTunePanel')
+        el.closest('.slide-num-chip')
       );
       if (isExplicitMenu) return true;
 
@@ -634,17 +632,6 @@
           localStorage.setItem('graphly_ink_smooth_level_v1', validLevel);
         } catch (_) { }
       }
-      if (this.isIpadInkTuneModeActive() && !this._suppressTuneLevelSync && typeof this.getIpadInkTunePresets === 'function') {
-        const presetMap = { low: 'level_low', standard: 'level_standard', high: 'level_high' };
-        const pKey = presetMap[validLevel];
-        const presets = this.getIpadInkTunePresets();
-        if (pKey && presets && presets[pKey]) {
-          this.applyIpadInkTuneValues(presets[pKey].values, pKey, persist);
-          if (typeof this._syncIpadTunerPanelUI === 'function') {
-            this._syncIpadTunerPanelUI();
-          }
-        }
-      }
       this._inkProfileCache = null;
       this.getDeviceInkProfile();
 
@@ -669,7 +656,15 @@
 
     initInkSmoothingLevelSetting() {
       try {
-        localStorage.removeItem('graphly_pc_inktune_v1');
+        [
+          'graphly_pc_inktune_v1',
+          'graphly_ipad_inktune_v1',
+          'graphly_ipad_inktune_v2',
+          'graphly_ipad_inktune_v3',
+          'graphly_ipad_inktune_v4',
+          'graphly_ipad_inktune_v5',
+          'graphly_ipad_inktune_v6'
+        ].forEach(k => localStorage.removeItem(k));
       } catch (_) { }
       const savedLevel = this.getInkSmoothingLevel();
       this.setInkSmoothingLevel(savedLevel, false, false);
@@ -697,282 +692,60 @@
     }
 
     /**
-     * 🎛️ [아이패드 순정 직결 필기 보정 비교 튜너 v6 (?inktune=1 전용 완전 격리)]
-     * - 후보정·점 절삭·별도 오버레이 0개! 본서버(v299) 순정 직접 드로잉 파이프라인 그대로 구동하여 글자 소실·랙 0.000%.
-     * - 100% 균일 두께 볼펜 + 첫점 안쪽 캡(콩알 중첩 방지) + pointerup 공중 좌표 미연장 + 0% / 5% / 10% 초경량 텐션 비교.
-     */
-    isIpadInkTuneModeActive() {
-      if (this._cachedIpadInkTuneActive !== undefined) {
-        return this._cachedIpadInkTuneActive;
-      }
-      if (typeof window === 'undefined' || !window.location) {
-        this._cachedIpadInkTuneActive = false;
-        return false;
-      }
-      const qs = String(window.location.search || '');
-      if (/[?&]sa_isolated=1(?:&|$)/.test(qs)) {
-        this._cachedIpadInkTuneActive = false;
-        return false;
-      }
-      this._cachedIpadInkTuneActive = /[?&]inktune(?:=1|=true|&|$)/i.test(qs);
-      return this._cachedIpadInkTuneActive;
-    }
-
-    getDefaultIpadInkTuneConfig() {
-      // 현행 본서버(v299) 아이패드 순정 상태와 100.000% 일치하는 기준값
-      return {
-        uniformBallpen: false,       // true: 굿노트 스타일 100% 균일 두께 볼펜 (시작·끝 굵기 변화 0%)
-        cleanEntryCap: false,        // true: 0ms 첫점 캡을 본선 외곽 0.6px 안쪽으로 넣어 첫획 테두리 중첩(콩알) 제거
-        useUpEventPos: true,         // false: 펜 뗄 때(pointerup) Safari 공중 이탈 좌표를 연장하지 않고 접촉 끝점에서 마감
-        streamlineWeight: 0.06,      // 실시간 초경량 텐션 강도 (약함 0.00 / 표준 0.05 / 강함 0.10)
-        streamlineDecayDist: 9.0,    // 빠른 필기 시 텐션 자동 해제 거리 px
-        lowPressCap: 0.11,           // 펜 떼는 찰나 압력 0 근처 옆 꺾임 1점 무시 상한 (0.00 = 완전 끔)
-        lowPressMaxDist: 4.0,
-        lowPressMinCos: 0.58,
-        minRawDistPen: 0.50,
-        minCardDistPen: 0.48,
-        touchDownSettleDist: 0.80,
-        touchDownHookMaxLen: 0.0,
-        forwardGuardMaxDist: 1.65,
-        forwardGuardMinCos: -0.38,
-        ballpenEntryRatio: 0.62,
-        ballpenMinRampPx: 2.2,
-        ballpenRampFactor: 0.58,
-        ballpenExitRatio: 0.46,
-        fountainMinF: 0.28,
-        fountainMaxF: 1.52,
-        brushMinF: 0.13,
-        brushMaxF: 2.15
-      };
-    }
-
-    getIpadInkTunePresets() {
-      const base = this.getDefaultIpadInkTuneConfig();
-      return {
-        pure_v299: {
-          stepBadge: '① 본섭 순정',
-          label: '현재 본서버 그대로 (비교 기준)',
-          tag: '테이퍼 볼펜(62%→46%) · 공중 끝점 연장 ON · 텐션 6%',
-          desc: '현재 정식 서버 상태 그대로입니다. 시작 굵기 변화와 펜 뗄 때 공중 좌표 연장이 켜져 있는 기준선입니다.',
-          values: { ...base }
-        },
-        level_low: {
-          stepBadge: '② 보정 [약함]',
-          label: '애플 순정 메모 스타일 (보정 0%)',
-          tag: '굿노트 균일 볼펜 · 공중 끝점 미연장 · 텐션 0% (지연 0ms)',
-          desc: '좌표 보정을 아예 0%로 끄고 내 손끝 날것 그대로 즉시 그립니다. 균일 두께 볼펜과 공중 끝점 미연장만 적용됩니다.',
-          values: {
-            ...base,
-            uniformBallpen: true,
-            cleanEntryCap: true,
-            useUpEventPos: false,
-            streamlineWeight: 0.00,
-            streamlineDecayDist: 9.0,
-            lowPressCap: 0.12,
-            lowPressMaxDist: 5.0
-          }
-        },
-        level_standard: {
-          stepBadge: '③ 보정 [표준] ⭐추천',
-          label: '굿노트 일반 필기 밸런스 (텐션 5%)',
-          tag: '굿노트 균일 볼펜 · 공중 끝점 미연장 · 초경량 텐션 5%',
-          desc: '랙 체감이 전혀 없는 초경량 5% 텐션으로 생유리 미세 잔떨림만 살짝 잡아주며, 빠르게 쓸 땐 자동으로 0% 직결됩니다.',
-          values: {
-            ...base,
-            uniformBallpen: true,
-            cleanEntryCap: true,
-            useUpEventPos: false,
-            streamlineWeight: 0.05,
-            streamlineDecayDist: 9.0,
-            lowPressCap: 0.12,
-            lowPressMaxDist: 5.0
-          }
-        },
-        level_high: {
-          stepBadge: '④ 보정 [강함]',
-          label: '차분한 판서 · 밑줄 (텐션 10%)',
-          tag: '굿노트 균일 볼펜 · 공중 끝점 미연장 · 텐션 10% (고속 자동해제)',
-          desc: '굿노트 권장 상단(~15% 체감) 수준으로 천천히 큰 판서나 분수선을 그을 때 흔들림을 잡아주고 빠른 글씨는 자동 해제됩니다.',
-          values: {
-            ...base,
-            uniformBallpen: true,
-            cleanEntryCap: true,
-            useUpEventPos: false,
-            streamlineWeight: 0.10,
-            streamlineDecayDist: 11.0,
-            lowPressCap: 0.13,
-            lowPressMaxDist: 5.5
-          }
-        }
-      };
-    }
-
-    _loadActiveIpadInkTuneState() {
-      const defs = this.getDefaultIpadInkTuneConfig();
-      const state = { ...defs };
-      if (!this.isIpadInkTuneModeActive()) {
-        this._activeIpadTunePresetKey = 'pure_v299';
-        return state;
-      }
-      try {
-        localStorage.removeItem('graphly_ipad_inktune_v1');
-        localStorage.removeItem('graphly_ipad_inktune_v2');
-        localStorage.removeItem('graphly_ipad_inktune_v3');
-        localStorage.removeItem('graphly_ipad_inktune_v4');
-        localStorage.removeItem('graphly_ipad_inktune_v5');
-      } catch (_) { }
-      const presets = this.getIpadInkTunePresets();
-      let loadedPreset = 'level_standard';
-      Object.assign(state, presets.level_standard.values);
-      try {
-        const raw = localStorage.getItem('graphly_ipad_inktune_v6');
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (parsed && typeof parsed === 'object') {
-            const src = (parsed.values && typeof parsed.values === 'object') ? parsed.values : parsed;
-            for (const k of Object.keys(defs)) {
-              if (typeof defs[k] === 'boolean') {
-                if (typeof src[k] === 'boolean') state[k] = src[k];
-              } else {
-                const v = Number(src[k]);
-                if (Number.isFinite(v)) state[k] = v;
-              }
-            }
-            if (typeof parsed.presetKey === 'string' && parsed.presetKey && (presets[parsed.presetKey] || parsed.presetKey === 'custom')) {
-              loadedPreset = parsed.presetKey;
-            }
-          }
-        }
-      } catch (_) { }
-      this._activeIpadTunePresetKey = loadedPreset;
-      return state;
-    }
-
-    applyIpadInkTuneValues(patch = {}, presetKey = null, persist = true) {
-      if (!this._ipadInkTuneState) {
-        this._ipadInkTuneState = this._loadActiveIpadInkTuneState();
-      }
-      const defs = this.getDefaultIpadInkTuneConfig();
-      for (const k of Object.keys(patch)) {
-        if (Object.prototype.hasOwnProperty.call(defs, k)) {
-          if (typeof defs[k] === 'boolean') {
-            this._ipadInkTuneState[k] = Boolean(patch[k]);
-          } else {
-            const v = Number(patch[k]);
-            if (Number.isFinite(v)) this._ipadInkTuneState[k] = v;
-          }
-        }
-      }
-      if (presetKey !== null) {
-        this._activeIpadTunePresetKey = presetKey;
-      }
-      if (persist && this.isIpadInkTuneModeActive()) {
-        try {
-          localStorage.setItem('graphly_ipad_inktune_v6', JSON.stringify({
-            presetKey: this._activeIpadTunePresetKey || 'custom',
-            values: this._ipadInkTuneState
-          }));
-        } catch (_) { }
-      }
-      const levelFromPreset = (this._activeIpadTunePresetKey === 'level_low')
-        ? 'low'
-        : ((this._activeIpadTunePresetKey === 'level_high')
-          ? 'high'
-          : ((this._activeIpadTunePresetKey === 'level_standard') ? 'standard' : null));
-      if (levelFromPreset && this._inkSmoothingLevel !== levelFromPreset) {
-        this._suppressTuneLevelSync = true;
-        try {
-          this.setInkSmoothingLevel(levelFromPreset, false, persist);
-        } finally {
-          this._suppressTuneLevelSync = false;
-        }
-      }
-      this._inkProfileCache = null;
-      return this.getDeviceInkProfile();
-    }
-
-    _captureCurrentInkRenderSnap() {
-      const prof = this.getDeviceInkProfile();
-      return {
-        deviceType: prof.deviceType,
-        cleanEntryCap: Boolean(prof.cleanEntryCap),
-        uniformBallpen: Boolean(prof.uniformBallpen),
-        ballpenEntryRatio: prof.ballpenEntryRatio,
-        ballpenMinRampPx: prof.ballpenMinRampPx,
-        ballpenRampFactor: prof.ballpenRampFactor,
-        ballpenExitRatio: prof.ballpenExitRatio,
-        fountainMinF: prof.fountainMinF,
-        fountainMaxF: prof.fountainMaxF,
-        brushMinF: prof.brushMinF,
-        brushMaxF: prof.brushMaxF
-      };
-    }
-
-    _attachInkTuneSnapIfActive(stroke) {
-      if (!stroke || !this.isIpadInkTuneModeActive()) return;
-      try {
-        Object.defineProperty(stroke, '_inkTuneSnap', {
-          value: this._captureCurrentInkRenderSnap(),
-          writable: true,
-          configurable: true,
-          enumerable: false
-        });
-      } catch (_) { }
-    }
-
-    _getEffectiveRenderInkProfile() {
-      return this._activeRenderTuneSnap || this.getDeviceInkProfile();
-    }
-
-    /**
      * 🎛️ [PC(액정타블렛·전자칠판) vs 아이패드(iPadOS WebKit) 이원화 필기 프로파일]
      * - PC와 아이패드의 샘플 수집 방식·보정치·감도를 완벽히 분리하여, 한쪽 기기 튜닝이 다른 기기에 절대 영향을 주지 않도록 관리합니다.
      */
     getDeviceInkProfile() {
       if (this._inkProfileCache) return this._inkProfileCache;
       const smoothLevel = this.getInkSmoothingLevel();
-      const tuneMode = this.isIpadInkTuneModeActive();
-      if (this.isIOSOrIPad() || tuneMode) {
-        const defs = this.getDefaultIpadInkTuneConfig();
-        const tune = tuneMode
-          ? (this._ipadInkTuneState || (this._ipadInkTuneState = this._loadActiveIpadInkTuneState()))
-          : null;
-        const ipadStreamline = tune
-          ? tune.streamlineWeight
-          : ((smoothLevel === 'low') ? 0.00 : ((smoothLevel === 'high') ? 0.12 : 0.06));
-        const ipadDecay = Math.max(1.0, tune
-          ? tune.streamlineDecayDist
-          : ((smoothLevel === 'high') ? 12.0 : 9.0)); // 항상 양수(>0)로 고정하여 stepD=0 시 0/0 NaN 원천 차단
+      if (this.isIOSOrIPad()) {
+        const ipadLevelMap = {
+          low: {
+            streamlineWeight: 0.00,
+            streamlineDecayDist: 9.0,
+            lowPressCap: 0.12,
+            lowPressMaxDist: 5.0
+          },
+          standard: {
+            streamlineWeight: 0.05,
+            streamlineDecayDist: 9.0,
+            lowPressCap: 0.12,
+            lowPressMaxDist: 5.0
+          },
+          high: {
+            streamlineWeight: 0.10,
+            streamlineDecayDist: 11.0,
+            lowPressCap: 0.13,
+            lowPressMaxDist: 5.5
+          }
+        };
+        const ipadTune = ipadLevelMap[smoothLevel] || ipadLevelMap.standard;
         this._inkProfileCache = {
           deviceType: 'ipad',
           smoothLevel,
           useCoalescedEvents: (() => {
             try { return localStorage.getItem('graphly_ipad_coalesced') === '1'; } catch (_) { return false; }
           })(),
-          uniformBallpen: tune ? Boolean(tune.uniformBallpen) : defs.uniformBallpen,
-          cleanEntryCap: tune ? Boolean(tune.cleanEntryCap) : defs.cleanEntryCap,
-          useUpEventPos: tune ? Boolean(tune.useUpEventPos) : defs.useUpEventPos,
-          ballpenEntryRatio: tune ? tune.ballpenEntryRatio : defs.ballpenEntryRatio,
-          ballpenMinRampPx: tune ? tune.ballpenMinRampPx : defs.ballpenMinRampPx,
-          ballpenRampFactor: tune ? tune.ballpenRampFactor : defs.ballpenRampFactor,
-          ballpenExitRatio: tune ? tune.ballpenExitRatio : defs.ballpenExitRatio,
-          minRawDistPen: tune ? tune.minRawDistPen : defs.minRawDistPen,
+          uniformBallpen: true,          // 굿노트 스타일 100% 균일 두께 볼펜 (시작·끝 굵기 변화 0%, 단일 베지어 패스트패스)
+          cleanEntryCap: true,           // 0ms 입필 캡을 본선 외곽 안쪽으로 넣어 첫점 테두리 중첩(구슬) 제거
+          useUpEventPos: false,          // 펜 뗄 때(pointerup) Safari 공중 호버 좌표를 연장하지 않고 실접촉 끝점에서 마감
+          ballpenEntryRatio: 0.62,
+          ballpenMinRampPx: 2.2,
+          ballpenRampFactor: 0.58,
+          ballpenExitRatio: 0.46,
+          minRawDistPen: 0.50,           // 정지 센서 노이즈 차단 + 소수점·단획 보존
           minRawDistMouse: 1.4,
-          minCardDistPen: tune ? tune.minCardDistPen : defs.minCardDistPen,
+          minCardDistPen: 0.48,
           minCardDistMouse: 1.1,
-          touchDownSettleDist: tune ? tune.touchDownSettleDist : defs.touchDownSettleDist,
-          touchDownHookMaxLen: tune ? tune.touchDownHookMaxLen : defs.touchDownHookMaxLen,
-          forwardGuardMaxDist: tune ? tune.forwardGuardMaxDist : defs.forwardGuardMaxDist,
-          forwardGuardMinCos: tune ? tune.forwardGuardMinCos : defs.forwardGuardMinCos,
-          streamlineWeight: ipadStreamline,
-          streamlineDecayDist: ipadDecay,
-          lowPressCap: tune ? tune.lowPressCap : defs.lowPressCap,
-          lowPressMaxDist: tune ? tune.lowPressMaxDist : defs.lowPressMaxDist,
-          lowPressMinCos: tune ? tune.lowPressMinCos : defs.lowPressMinCos,
-          fountainMinF: tune ? tune.fountainMinF : defs.fountainMinF,
-          fountainMaxF: tune ? tune.fountainMaxF : defs.fountainMaxF,
-          brushMinF: tune ? tune.brushMinF : defs.brushMinF,
-          brushMaxF: tune ? tune.brushMaxF : defs.brushMaxF
+          touchDownSettleDist: 0.80,     // 0.8px 미만 초미세 유리 착지 미끄러짐만 흡수 (실제 필기 이동은 0ms 즉시 발사)
+          touchDownHookMaxLen: 0,        // 5.2px 입필 출력 대기 봉인 영구 해제 (칼같은 첫 반응성 유지)
+          forwardGuardMaxDist: 1.65,     // 1.65px 이내 제자리·모서리 역주행 센서 튐(점 뭉침) 차단
+          forwardGuardMinCos: -0.38,
+          lowPressCap: ipadTune.lowPressCap,
+          lowPressMaxDist: ipadTune.lowPressMaxDist,
+          lowPressMinCos: 0.58,
+          streamlineWeight: ipadTune.streamlineWeight,
+          streamlineDecayDist: ipadTune.streamlineDecayDist
         };
         return this._inkProfileCache;
       }
@@ -1050,24 +823,7 @@
         forwardGuardMaxDist: 1.5,        // 펜 정지 직전 1.5px 이내 미세 역주행 스파이크만 차단
         forwardGuardMinCos: -0.55,       // 직각·예각 글씨 꺾임은 100% 통과시키고 123° 이상 역방향 튐만 폐기
         streamlineWeight: 0.14,          // 형광펜/보조 경로용 표준 경량값
-        streamlineDecayDist: 15.0,
-        jitterDamp: 0.00,
-        jitterMaxLatPx: 2.6,
-        useUpEventPos: true,
-        tailExtendRatio: 0.75,
-        cardTailExtendRatio: 0.82,
-        tailMaxCapPx: 24.0,
-        kickMaxDist: 4.5,
-        kickMinCos: 0.55,
-        lowPressCap: 0.07,
-        lowPressMaxDist: 3.2,
-        lowPressMinCos: 0.34,
-        fountainMinF: 0.28,
-        fountainMaxF: 1.52,
-        fountainUpDecay: 0.55,
-        brushMinF: 0.13,
-        brushMaxF: 2.15,
-        brushUpDecay: 0.45
+        streamlineDecayDist: 15.0
       };
       return this._inkProfileCache;
     }
@@ -9911,9 +9667,6 @@
 
       // [⚙️ 설정] 패널 내 기기별 필기 보정(약함/표준/강함) 버튼 및 로컬 동기화 바인딩
       this.initInkSmoothingLevelSetting();
-      if (this.isIpadInkTuneModeActive() && typeof this.initIpadInkTunerUI === 'function') {
-        this.initIpadInkTunerUI();
-      }
 
       if (!dock || !handle) return;
 
@@ -11737,9 +11490,6 @@
       document.querySelectorAll('.ink-pen-style-chip').forEach(chip => {
         chip.classList.toggle('active', chip.dataset.penStyle === styleKey);
       });
-      if (typeof this._syncIpadTunerPenStyleChips === 'function') {
-        this._syncIpadTunerPenStyleChips();
-      }
       if (typeof this.scheduleSaveUserPreferences === 'function') {
         this.scheduleSaveUserPreferences();
       }
@@ -11764,22 +11514,17 @@
       // 힘주어 누르는 몸통(maxFactor)은 훨씬 더 넓게 벌어져, 별도의 세부 슬라이더 없이도
       // [볼펜 ➔ 납작펜 ➔ 만년필 ➔ 붓펜] 전환 및 글씨 크기 확대 시 극적인 필감 차이를 체감할 수 있습니다!
       const sizeRatio = Math.max(0, Math.min(1.0, (baseSize - 3.5) / 8.5));
-      const rProf = this._getEffectiveRenderInkProfile();
       if (penStyle === 'fountain') {
         // ✒️ 만년필: 단정한 닙 탄성 — 날렵한 삐침(0.24x~0.28x) ~ 힘준 획(1.52x~1.72x, 약 6~7배 다이나믹 레인지)
-        const baseMinF = (typeof rProf.fountainMinF === 'number') ? rProf.fountainMinF : 0.28;
-        const baseMaxF = (typeof rProf.fountainMaxF === 'number') ? rProf.fountainMaxF : 1.52;
-        const minF = Math.max(0.10, baseMinF - 0.04 * sizeRatio);
-        const maxF = baseMaxF + 0.20 * sizeRatio;
+        const minF = 0.28 - 0.04 * sizeRatio;
+        const maxF = 1.52 + 0.20 * sizeRatio;
         const factor = minF + (maxF - minF) * Math.pow(clampedP, 0.80);
         return Math.max(0.48, baseSize * factor);
       }
       if (penStyle === 'brush') {
         // 🖌️ 붓펜: 모필(붓털) 탄성 — 바늘 끝 삐침(0.08x~0.13x) ~ 묵직한 붓 획(2.15x~2.85x, 최대 30배 다이나믹 레인지!)
-        const baseMinF = (typeof rProf.brushMinF === 'number') ? rProf.brushMinF : 0.13;
-        const baseMaxF = (typeof rProf.brushMaxF === 'number') ? rProf.brushMaxF : 2.15;
-        const minF = Math.max(0.04, baseMinF - 0.05 * sizeRatio);
-        const maxF = baseMaxF + 0.70 * sizeRatio;
+        const minF = 0.13 - 0.05 * sizeRatio;
+        const maxF = 2.15 + 0.70 * sizeRatio;
         const factor = minF + (maxF - minF) * Math.pow(clampedP, 1.25);
         return Math.max(0.32, baseSize * factor);
       }
@@ -11927,10 +11672,10 @@
               // 펜을 떼는 순간 압력이 거의 0으로 빠지며 옆/뒤로 튀는 리프트오프 삐침 차단 (PC 정상 끝획 잘림 방지)
               const lowPressCap = (typeof inkProfile.lowPressCap === 'number')
                 ? inkProfile.lowPressCap
-                : ((inkProfile.deviceType === 'ipad') ? 0.11 : 0.07);
+                : ((inkProfile.deviceType === 'ipad') ? 0.12 : 0.07);
               const lowPressMaxDist = (typeof inkProfile.lowPressMaxDist === 'number')
                 ? inkProfile.lowPressMaxDist
-                : ((inkProfile.deviceType === 'ipad') ? 4.0 : 3.2);
+                : ((inkProfile.deviceType === 'ipad') ? 5.0 : 3.2);
               const lowPressMinCos = (typeof inkProfile.lowPressMinCos === 'number')
                 ? inkProfile.lowPressMinCos
                 : ((inkProfile.deviceType === 'ipad') ? 0.58 : 0.34);
@@ -12096,10 +11841,11 @@
       const rw = Math.max(1, w || (rect && rect.width) || 430);
       const rh = Math.max(1, h || (rect && rect.height) || 353);
       const tailInkProfile = this.getDeviceInkProfile();
+      const isMouseUp = Boolean(e && e.pointerType === 'mouse');
 
       let rawEnd = stroke._lastRawPx || null;
       const isCancelOrZero = !e || e.type === 'pointercancel' || (e.clientX === 0 && e.clientY === 0);
-      const noAirTail = Boolean(!stroke.isHighlighter && tailInkProfile.useUpEventPos === false);
+      const noAirTail = Boolean(!isMouseUp && !stroke.isHighlighter && tailInkProfile.useUpEventPos === false);
       if (noAirTail && stroke.points.length >= 2) {
         return;
       }
@@ -12235,7 +11981,7 @@
     // 기기 프로파일별 시작 비율(PC 0.36x / iPad 0.62x)에서 rampLen까지 1.00x로 매끄럽게 증가시켜,
     // 뒤따르는 본선(1.00x round cap)의 반지름(0.50*lineW)이 입필 끝단 밖으로 절대 역돌출하지 않도록 수학적으로 보장합니다.
     _ballpenRampLen(lineW) {
-      const prof = this._getEffectiveRenderInkProfile();
+      const prof = this.getDeviceInkProfile();
       const minPx = (typeof prof.ballpenMinRampPx === 'number') ? prof.ballpenMinRampPx : 2.8;
       const factor = (typeof prof.ballpenRampFactor === 'number') ? prof.ballpenRampFactor : 0.85;
       return Math.max(minPx, lineW * factor);
@@ -12244,14 +11990,14 @@
     _ballpenWidthAtArc(lineW, arcS) {
       const rampLen = this._ballpenRampLen(lineW);
       if (arcS >= rampLen) return lineW;
-      const prof = this._getEffectiveRenderInkProfile();
+      const prof = this.getDeviceInkProfile();
       const entryRatio = (typeof prof.ballpenEntryRatio === 'number') ? prof.ballpenEntryRatio : 0.36;
       const t = Math.max(0, arcS / rampLen);
       return Math.max(0.65, lineW * (entryRatio + (1.0 - entryRatio) * t));
     }
 
     _ballpenExitWidth(lineW) {
-      const prof = this._getEffectiveRenderInkProfile();
+      const prof = this.getDeviceInkProfile();
       const exitRatio = (typeof prof.ballpenExitRatio === 'number') ? prof.ballpenExitRatio : 0.44;
       return Math.max(0.65, lineW * exitRatio);
     }
@@ -12523,7 +12269,7 @@
             ctx.moveTo(p0.x, p0.y);
             ctx.lineTo(p1.x, p1.y);
             ctx.stroke();
-          } else if (this._getEffectiveRenderInkProfile().uniformBallpen || lineW <= 2.4) {
+          } else if (this.getDeviceInkProfile().uniformBallpen || lineW <= 2.4) {
             ctx.lineWidth = lineW;
             ctx.beginPath();
             ctx.moveTo(p0.x, p0.y);
@@ -12596,7 +12342,7 @@
               }
             }
           }
-          const devProf = this._getEffectiveRenderInkProfile();
+          const devProf = this.getDeviceInkProfile();
           if (!hasMotion) {
             ctx.beginPath();
             ctx.arc(pts[0].x / nibX, pts[0].y / nibY, lineW / 2, 0, Math.PI * 2);
@@ -12761,20 +12507,6 @@
 
     // 🌟 [서브프레임 0.00ms 즉각 잉크 타격]: requestAnimationFrame 대기조차 없이 pointermove 즉시 캔버스에 증분 캡슐을 박아넣어 펜 끝 지연 0ms 달성!
     drawLiveBezierStep(screenPts, stroke = this.currentInkStroke, isFinalTail = false) {
-      if (stroke && stroke._inkTuneSnap) {
-        const prevSnap = this._activeRenderTuneSnap;
-        this._activeRenderTuneSnap = stroke._inkTuneSnap;
-        try {
-          this._drawLiveBezierStepCore(screenPts, stroke, isFinalTail);
-        } finally {
-          this._activeRenderTuneSnap = prevSnap;
-        }
-        return;
-      }
-      this._drawLiveBezierStepCore(screenPts, stroke, isFinalTail);
-    }
-
-    _drawLiveBezierStepCore(screenPts, stroke = this.currentInkStroke, isFinalTail = false) {
       if (!stroke || stroke.isHighlighter || stroke.isDashed || !this.ctx || !screenPts || screenPts.length === 0) return;
       const ctx = this.ctx;
       const isBoardInk = (stroke.target || 'board') === 'board';
@@ -12801,15 +12533,13 @@
       const nibY = isFlatNib ? 0.68 : 1.0;
 
       const hadLiveFirstHalf = Boolean(stroke._drewLiveFirstHalf);
-      const liveProf = this.getDeviceInkProfile();
-      const inkProf = this._getEffectiveRenderInkProfile();
-      const hookWinPx = Math.max(5.2, (liveProf.touchDownHookMaxLen || 0) + 1.4);
+      const inkProf = this.getDeviceInkProfile();
       const deferL2HookWindow = (
         L === 2 &&
         !isFinalTail &&
         !stroke._pcFairer &&
-        liveProf.touchDownHookMaxLen > 0 &&
-        Math.hypot(screenPts[1].x - screenPts[0].x, screenPts[1].y - screenPts[0].y) <= hookWinPx
+        inkProf.touchDownHookMaxLen > 0 &&
+        Math.hypot(screenPts[1].x - screenPts[0].x, screenPts[1].y - screenPts[0].y) <= 5.2
       );
       if (deferL2HookWindow) return;
 
@@ -13297,20 +13027,6 @@
     // pointerdown 순간 본선 시작 반경(w0 * 0.5)과 정확히 일치하는 시작 캡을 즉시 찍어 0ms 첫 반응을 제공하고,
     // 직후 L >= 2 본선이 이어질 때 시작 round cap 내부에 100% 무돌출로 흡수됩니다.
     drawLiveEntryCap(pt0, stroke = this.currentInkStroke) {
-      if (stroke && stroke._inkTuneSnap) {
-        const prevSnap = this._activeRenderTuneSnap;
-        this._activeRenderTuneSnap = stroke._inkTuneSnap;
-        try {
-          this._drawLiveEntryCapCore(pt0, stroke);
-        } finally {
-          this._activeRenderTuneSnap = prevSnap;
-        }
-        return;
-      }
-      this._drawLiveEntryCapCore(pt0, stroke);
-    }
-
-    _drawLiveEntryCapCore(pt0, stroke = this.currentInkStroke) {
       if (!pt0 || !stroke || stroke.isHighlighter || stroke.isDashed || stroke.isShape || !this.ctx) return;
       const ctx = this.ctx;
       const isBoardInk = (stroke.target || 'board') === 'board';
@@ -13322,7 +13038,7 @@
       const dpr = (typeof this.getCanvasDpr === 'function') ? this.getCanvasDpr() : (window.devicePixelRatio || 1);
       const p0 = (typeof pt0.p === 'number' && !isNaN(pt0.p)) ? pt0.p : 0.5;
       const lineW = this.computePenStyleWidth(baseSize, p0, penStyle);
-      const devProf = this._getEffectiveRenderInkProfile();
+      const devProf = this.getDeviceInkProfile();
       const useUniformBallpen = Boolean(penStyle === 'ballpen' && devProf.uniformBallpen);
       const minEntryCapW = (devProf.deviceType === 'pc') ? 0.58 : 0.75;
       const capW = (penStyle === 'ballpen')
@@ -14986,20 +14702,6 @@
     }
 
     renderSingleStroke(targetCtx, stroke, forceColor = null, isLiveDrawing = false) {
-      if (stroke && stroke._inkTuneSnap) {
-        const prevSnap = this._activeRenderTuneSnap;
-        this._activeRenderTuneSnap = stroke._inkTuneSnap;
-        try {
-          this._renderSingleStrokeCore(targetCtx, stroke, forceColor, isLiveDrawing);
-        } finally {
-          this._activeRenderTuneSnap = prevSnap;
-        }
-        return;
-      }
-      this._renderSingleStrokeCore(targetCtx, stroke, forceColor, isLiveDrawing);
-    }
-
-    _renderSingleStrokeCore(targetCtx, stroke, forceColor = null, isLiveDrawing = false) {
       if (!stroke || !stroke.points || stroke.points.length === 0) return;
       if (stroke.isGraphStamp && stroke.graphStamp) {
         this._renderGraphStampStroke(targetCtx, stroke);
@@ -17709,621 +17411,6 @@
       this._invalidateInkOverview();
       this._inkBakeDirty = true;
       this.render();
-    }
-
-    initIpadInkTunerUI() {
-      if (typeof document === 'undefined' || !document.body) return;
-      if (document.getElementById('ipadInkTunePanel')) return;
-      if (!this.isIpadInkTuneModeActive()) return;
-
-      // 1) 동적 스타일 주입 (style.css 0B 무접촉 & Safari 120Hz 저하 주범 backdrop-filter 블러 완전 제거!)
-      if (!document.getElementById('ipadInkTuneStyle')) {
-        const styleEl = document.createElement('style');
-        styleEl.id = 'ipadInkTuneStyle';
-        styleEl.textContent = `
-          #ipadInkTunePanel {
-            position: fixed;
-            top: 60px;
-            right: 16px;
-            width: 326px;
-            max-width: calc(100vw - 24px);
-            z-index: 99990;
-            background: rgba(15, 23, 42, 0.98);
-            color: #f8fafc;
-            border: 1px solid rgba(148, 163, 184, 0.32);
-            border-radius: 14px;
-            box-shadow: 0 14px 32px rgba(2, 6, 23, 0.45);
-            font-family: -apple-system, BlinkMacSystemFont, "Pretendard", "Segoe UI", sans-serif;
-            user-select: none;
-            -webkit-user-select: none;
-          }
-          #ipadInkTunePanel.is-collapsed {
-            width: auto;
-            min-width: 184px;
-          }
-          #ipadInkTunePanel.is-collapsed .itune-body-wrap {
-            display: none !important;
-          }
-          .itune-header {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 8px;
-            padding: 10px 12px;
-            border-bottom: 1px solid rgba(148, 163, 184, 0.16);
-            cursor: grab;
-            touch-action: none;
-          }
-          #ipadInkTunePanel.is-collapsed .itune-header {
-            border-bottom: none;
-            padding: 8px 11px;
-          }
-          .itune-title-group {
-            display: flex;
-            flex-direction: column;
-            gap: 2px;
-            min-width: 0;
-          }
-          .itune-title {
-            font-size: 13px;
-            font-weight: 700;
-            letter-spacing: -0.02em;
-            color: #f8fafc;
-            white-space: nowrap;
-          }
-          .itune-dev-badge {
-            font-size: 10.5px;
-            font-weight: 600;
-            color: #38bdf8;
-          }
-          .itune-collapse-btn {
-            flex-shrink: 0;
-            height: 26px;
-            padding: 0 9px;
-            border-radius: 7px;
-            border: 1px solid rgba(148, 163, 184, 0.32);
-            background: #1e293b;
-            color: #e2e8f0;
-            font-size: 11.5px;
-            font-weight: 700;
-            cursor: pointer;
-            touch-action: manipulation;
-          }
-          .itune-scroll-body {
-            max-height: min(70vh, 580px);
-            overflow-y: auto;
-            -webkit-overflow-scrolling: touch;
-            touch-action: pan-y;
-            padding: 10px 11px 11px;
-            display: flex;
-            flex-direction: column;
-            gap: 9px;
-          }
-          .itune-sec-label {
-            font-size: 11px;
-            font-weight: 700;
-            color: #94a3b8;
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-          }
-          .itune-pen-row {
-            display: grid;
-            grid-template-columns: repeat(4, 1fr);
-            gap: 5px;
-          }
-          .itune-pen-chip {
-            padding: 6px 4px;
-            border-radius: 8px;
-            border: 1px solid rgba(148, 163, 184, 0.24);
-            background: #1e293b;
-            color: #cbd5e1;
-            font-size: 11px;
-            font-weight: 600;
-            cursor: pointer;
-            touch-action: manipulation;
-            text-align: center;
-          }
-          .itune-pen-chip.active {
-            background: rgba(56, 189, 248, 0.22);
-            border-color: #38bdf8;
-            color: #ffffff;
-          }
-          .itune-preset-list {
-            display: flex;
-            flex-direction: column;
-            gap: 6px;
-          }
-          .itune-preset-card {
-            display: flex;
-            flex-direction: column;
-            align-items: flex-start;
-            gap: 3px;
-            width: 100%;
-            text-align: left;
-            padding: 8px 10px;
-            border-radius: 10px;
-            border: 1px solid rgba(148, 163, 184, 0.22);
-            background: #1e293b;
-            color: #e2e8f0;
-            cursor: pointer;
-            touch-action: manipulation;
-            transition: border-color 0.12s ease, background 0.12s ease;
-          }
-          .itune-preset-card.active {
-            background: rgba(37, 99, 235, 0.32);
-            border-color: #60a5fa;
-            box-shadow: inset 0 0 0 1px rgba(96, 165, 250, 0.45);
-          }
-          .itune-preset-top {
-            display: flex;
-            align-items: center;
-            gap: 6px;
-            width: 100%;
-          }
-          .itune-step-pill {
-            font-size: 10px;
-            font-weight: 800;
-            padding: 2px 6px;
-            border-radius: 999px;
-            background: rgba(148, 163, 184, 0.22);
-            color: #e2e8f0;
-            flex-shrink: 0;
-          }
-          .itune-preset-card.is-star .itune-step-pill {
-            background: rgba(250, 204, 21, 0.22);
-            color: #fde047;
-          }
-          .itune-preset-card.active .itune-step-pill {
-            background: #3b82f6;
-            color: #ffffff;
-          }
-          .itune-preset-name {
-            font-size: 12px;
-            font-weight: 700;
-            color: #f8fafc;
-          }
-          .itune-preset-tag {
-            font-size: 10.5px;
-            font-weight: 600;
-            color: #93c5fd;
-            line-height: 1.3;
-          }
-          .itune-preset-desc {
-            font-size: 10.5px;
-            color: #94a3b8;
-            line-height: 1.35;
-          }
-          .itune-adv-toggle {
-            width: 100%;
-            padding: 6px 8px;
-            border-radius: 8px;
-            border: 1px dashed rgba(148, 163, 184, 0.3);
-            background: rgba(2, 6, 23, 0.6);
-            color: #cbd5e1;
-            font-size: 11px;
-            font-weight: 600;
-            cursor: pointer;
-            touch-action: manipulation;
-          }
-          .itune-adv-box {
-            display: none;
-            flex-direction: column;
-            gap: 7px;
-            padding: 8px 9px;
-            border-radius: 9px;
-            background: rgba(2, 6, 23, 0.55);
-            border: 1px solid rgba(148, 163, 184, 0.18);
-          }
-          .itune-adv-box.is-open {
-            display: flex;
-          }
-          .itune-ctrl-row {
-            display: flex;
-            flex-direction: column;
-            gap: 3px;
-          }
-          .itune-ctrl-head {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            font-size: 11px;
-            color: #cbd5e1;
-          }
-          .itune-ctrl-val {
-            font-variant-numeric: tabular-nums;
-            font-weight: 700;
-            color: #38bdf8;
-          }
-          .itune-slider {
-            width: 100%;
-            margin: 0;
-            accent-color: #38bdf8;
-            touch-action: pan-x;
-          }
-          .itune-chk-row {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            font-size: 11px;
-            color: #e2e8f0;
-            padding: 2px 0;
-          }
-          .itune-actions {
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 6px;
-          }
-          .itune-act-btn {
-            padding: 7px 8px;
-            border-radius: 8px;
-            border: 1px solid rgba(148, 163, 184, 0.28);
-            background: #1e293b;
-            color: #f1f5f9;
-            font-size: 11.5px;
-            font-weight: 700;
-            cursor: pointer;
-            touch-action: manipulation;
-          }
-          .itune-copy-btn {
-            grid-column: 1 / -1;
-            padding: 8px 10px;
-            border-radius: 9px;
-            border: 1px solid #38bdf8;
-            background: linear-gradient(135deg, #0284c7, #2563eb);
-            color: #ffffff;
-            font-size: 12px;
-            font-weight: 800;
-            cursor: pointer;
-            touch-action: manipulation;
-          }
-          .itune-copy-out {
-            width: 100%;
-            box-sizing: border-box;
-            padding: 5px 7px;
-            border-radius: 6px;
-            border: 1px solid rgba(148, 163, 184, 0.28);
-            background: #020617;
-            color: #bae6fd;
-            font-size: 10.5px;
-            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-            user-select: text;
-            -webkit-user-select: text;
-          }
-        `;
-        document.head.appendChild(styleEl);
-      }
-
-      this._ipadInkTuneState = this._loadActiveIpadInkTuneState();
-      this._inkProfileCache = null;
-      this.getDeviceInkProfile();
-
-      const presets = this.getIpadInkTunePresets();
-      const isRealIpad = this.isIOSOrIPad();
-
-      const panel = document.createElement('div');
-      panel.id = 'ipadInkTunePanel';
-      panel.innerHTML = `
-        <div class="itune-header" id="ituneDragHeader">
-          <div class="itune-title-group">
-            <span class="itune-title">⚡ 아이패드 순정 직결 잉크튠 v6</span>
-            <span class="itune-dev-badge">${isRealIpad ? '📱 후보정·점절삭 0% · 균일 볼펜 + 초경량 텐션 비교' : '💻 PC 시연 · 후보정·점절삭 0% · 균일 볼펜 + 초경량 텐션'}</span>
-          </div>
-          <button type="button" class="itune-collapse-btn" id="btnItuneCollapse">접기 −</button>
-        </div>
-        <div class="itune-body-wrap">
-          <div class="itune-scroll-body">
-            <div id="ituneBranchStatBar" style="display:flex;align-items:center;justify-content:space-between;padding:6px 9px;border-radius:8px;background:rgba(16,185,129,0.14);border:1px solid rgba(52,211,153,0.34);font-size:11px;font-weight:700;color:#a7f3d0;">
-              <span id="ituneLatencyBadge">⚡ 순정 직접 드로잉 · 후보정 0%</span>
-              <span id="ituneBranchStatVal">텐션 5%</span>
-            </div>
-
-            <div class="itune-sec-label">
-              <span>1. 펜 종류 전환</span>
-              <span style="font-weight:500;color:#64748b;">볼펜(균일) 기본</span>
-            </div>
-            <div class="itune-pen-row" id="itunePenStyleRow">
-              <button type="button" class="itune-pen-chip" data-pstyle="ballpen">볼펜</button>
-              <button type="button" class="itune-pen-chip" data-pstyle="flat">납작펜</button>
-              <button type="button" class="itune-pen-chip" data-pstyle="fountain">만년필</button>
-              <button type="button" class="itune-pen-chip" data-pstyle="brush">붓펜</button>
-            </div>
-
-            <div class="itune-sec-label" style="margin-top:2px;">
-              <span>2. 단계별 시필 (약함 0% · 표준 5% · 강함 10%)</span>
-            </div>
-            <div class="itune-preset-list" id="itunePresetList"></div>
-
-            <button type="button" class="itune-adv-toggle" id="btnItuneAdvToggle">⚙️ 세부 수치 직접 조절 ▾</button>
-            <div class="itune-adv-box" id="ituneAdvBox">
-              <label class="itune-chk-row">
-                <span>100% 균일 두께 볼펜 (굿노트 볼펜)</span>
-                <input type="checkbox" id="ituneChkUniformBp">
-              </label>
-              <label class="itune-chk-row">
-                <span>첫점 안쪽 캡 (시작 콩알 중첩 제거)</span>
-                <input type="checkbox" id="ituneChkCleanEntry">
-              </label>
-              <label class="itune-chk-row">
-                <span>펜 뗄 때 공중 끝점 미연장 (끝 꼬리 방지)</span>
-                <input type="checkbox" id="ituneChkNoAirTail">
-              </label>
-              <div id="ituneSlidersMount" style="display:flex;flex-direction:column;gap:7px;"></div>
-            </div>
-
-            <div class="itune-actions">
-              <button type="button" class="itune-act-btn" id="btnItuneUndo">↩ 실행취소</button>
-              <button type="button" class="itune-act-btn" id="btnItuneClear">🧹 칠판 비우기</button>
-              <button type="button" class="itune-copy-btn" id="btnItuneCopy">📋 선택한 모드 & 수치 복사</button>
-            </div>
-            <input type="text" class="itune-copy-out" id="ituneCopyOutput" readonly placeholder="복사 버튼을 누르면 여기에 현재 세팅 코드가 표시됩니다">
-          </div>
-        </div>
-      `;
-
-      // 캔버스 이벤트 전파 완전 차단 (내부 스크롤·슬라이더 기본 동작은 보존)
-      ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'touchstart', 'touchmove', 'touchend', 'wheel', 'mousedown', 'click', 'dblclick', 'keydown'].forEach(evName => {
-        panel.addEventListener(evName, (ev) => {
-          ev.stopPropagation();
-        }, { passive: true });
-      });
-
-      document.body.appendChild(panel);
-
-      const statValEl = panel.querySelector('#ituneBranchStatVal');
-      const latBadgeEl = panel.querySelector('#ituneLatencyBadge');
-      const syncStatusBanner = () => {
-        const st = this._ipadInkTuneState || this.getDefaultIpadInkTuneConfig();
-        if (latBadgeEl) {
-          latBadgeEl.textContent = st.uniformBallpen
-            ? (st.useUpEventPos === false ? '⚡ 균일 볼펜 · 공중꼬리 차단' : '⚡ 균일 볼펜 · 공중꼬리 허용')
-            : '⚪ 본섭 테이퍼 볼펜';
-        }
-        if (statValEl) {
-          statValEl.textContent = `텐션 ${Math.round((Number(st.streamlineWeight) || 0) * 100)}%`;
-        }
-      };
-
-      // 펜 스타일 동기화
-      this._syncIpadTunerPenStyleChips = () => {
-        const curStyle = this.inkPenStyle || 'ballpen';
-        panel.querySelectorAll('.itune-pen-chip').forEach(btn => {
-          btn.classList.toggle('active', btn.dataset.pstyle === curStyle);
-        });
-      };
-      this._syncIpadTunerPenStyleChips();
-
-      panel.querySelectorAll('.itune-pen-chip').forEach(btn => {
-        btn.onclick = (ev) => {
-          ev.stopPropagation();
-          const st = btn.dataset.pstyle;
-          if (!this.isInkMode && typeof this.toggleInkMode === 'function') {
-            this.toggleInkMode(true);
-          }
-          if (this.activeInkTool !== 'pen' && typeof this.setActiveInkTool === 'function') {
-            this.setActiveInkTool('pen');
-          }
-          if (st && typeof this.setInkPenStyle === 'function') {
-            this.setInkPenStyle(st, true);
-          }
-          this._syncIpadTunerPenStyleChips();
-        };
-      });
-
-      // 핵심 세부 슬라이더 정의 (굿노트 일반 필기 권장 0~15% 중심)
-      const sliderDefs = [
-        { key: 'streamlineWeight', label: '실시간 미세 텐션 (약함 0% · 표준 5% · 강함 10%)', min: 0.00, max: 0.18, step: 0.01, fmt: v => `${Math.round(v * 100)}%` },
-        { key: 'streamlineDecayDist', label: '빠른 필기 텐션 자동 해제 거리', min: 6.0, max: 16.0, step: 0.5, fmt: v => `${v.toFixed(1)}px` },
-        { key: 'lowPressCap', label: '끝 저압 삐침 무시 상한 (0.00=완전 끔 · 기본 0.12)', min: 0.00, max: 0.20, step: 0.01, fmt: v => v.toFixed(2) },
-        { key: 'ballpenEntryRatio', label: '(테이퍼 볼펜 시) 시작 두께 비율', min: 0.32, max: 1.00, step: 0.02, fmt: v => `${Math.round(v * 100)}%` },
-        { key: 'ballpenExitRatio', label: '(테이퍼 볼펜 시) 끝단 두께 비율', min: 0.40, max: 1.00, step: 0.02, fmt: v => `${Math.round(v * 100)}%` }
-      ];
-
-      const slidersMount = panel.querySelector('#ituneSlidersMount');
-      const sliderRefs = {};
-      sliderDefs.forEach(def => {
-        const row = document.createElement('div');
-        row.className = 'itune-ctrl-row';
-        row.innerHTML = `
-          <div class="itune-ctrl-head">
-            <span>${def.label}</span>
-            <span class="itune-ctrl-val" data-val-for="${def.key}"></span>
-          </div>
-          <input type="range" class="itune-slider" min="${def.min}" max="${def.max}" step="${def.step}">
-        `;
-        const inp = row.querySelector('input');
-        const valEl = row.querySelector('.itune-ctrl-val');
-        sliderRefs[def.key] = { inp, valEl, def };
-        inp.addEventListener('input', () => {
-          const num = parseFloat(inp.value);
-          this.applyIpadInkTuneValues({ [def.key]: num }, 'custom', true);
-          syncTunerUIFromState();
-        });
-        slidersMount.appendChild(row);
-      });
-
-      const chkUniformBp = panel.querySelector('#ituneChkUniformBp');
-      const chkCleanEntry = panel.querySelector('#ituneChkCleanEntry');
-      const chkNoAirTail = panel.querySelector('#ituneChkNoAirTail');
-
-      chkUniformBp.addEventListener('change', () => {
-        this.applyIpadInkTuneValues({ uniformBallpen: Boolean(chkUniformBp.checked) }, 'custom', true);
-        syncTunerUIFromState();
-      });
-      chkCleanEntry.addEventListener('change', () => {
-        this.applyIpadInkTuneValues({ cleanEntryCap: Boolean(chkCleanEntry.checked) }, 'custom', true);
-        syncTunerUIFromState();
-      });
-      chkNoAirTail.addEventListener('change', () => {
-        this.applyIpadInkTuneValues({ useUpEventPos: !chkNoAirTail.checked }, 'custom', true);
-        syncTunerUIFromState();
-      });
-
-      // 프리셋 카드 렌더링
-      const presetListEl = panel.querySelector('#itunePresetList');
-      const presetCardEls = {};
-      Object.entries(presets).forEach(([pKey, pCfg]) => {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        const isStar = pCfg.stepBadge.includes('⭐');
-        btn.className = 'itune-preset-card' + (isStar ? ' is-star' : '');
-        btn.innerHTML = `
-          <div class="itune-preset-top">
-            <span class="itune-step-pill">${pCfg.stepBadge}</span>
-            <span class="itune-preset-name">${pCfg.label}</span>
-          </div>
-          <div class="itune-preset-tag">${pCfg.tag}</div>
-          <div class="itune-preset-desc">${pCfg.desc}</div>
-        `;
-        btn.onclick = (ev) => {
-          ev.stopPropagation();
-          if (!this.isInkMode && typeof this.toggleInkMode === 'function') {
-            this.toggleInkMode(true);
-          }
-          if (this.activeInkTool !== 'pen' && typeof this.setActiveInkTool === 'function') {
-            this.setActiveInkTool('pen');
-          }
-          this.applyIpadInkTuneValues(pCfg.values, pKey, true);
-          syncTunerUIFromState();
-          if (typeof this.showToast === 'function') {
-            this.showToast(`⚡ [${pCfg.stepBadge}] 적용됨`);
-          }
-        };
-        presetCardEls[pKey] = btn;
-        presetListEl.appendChild(btn);
-      });
-
-      const copyOutInp = panel.querySelector('#ituneCopyOutput');
-      const buildExportString = () => {
-        const st = this._ipadInkTuneState || this.getDefaultIpadInkTuneConfig();
-        const pKey = this._activeIpadTunePresetKey || 'custom';
-        const pLabel = presets[pKey] ? `${presets[pKey].stepBadge} ${presets[pKey].label}` : '사용자 미세조정(custom)';
-        return JSON.stringify({
-          selectedPreset: pKey,
-          selectedLabel: pLabel,
-          penStyleTested: this.inkPenStyle || 'ballpen',
-          values: st
-        });
-      };
-
-      const syncTunerUIFromState = () => {
-        const st = this._ipadInkTuneState || this.getDefaultIpadInkTuneConfig();
-        const activeKey = this._activeIpadTunePresetKey || 'custom';
-        Object.entries(presetCardEls).forEach(([k, el]) => {
-          el.classList.toggle('active', k === activeKey);
-        });
-        chkUniformBp.checked = Boolean(st.uniformBallpen);
-        chkCleanEntry.checked = Boolean(st.cleanEntryCap);
-        chkNoAirTail.checked = (st.useUpEventPos === false);
-        Object.entries(sliderRefs).forEach(([k, ref]) => {
-          const val = Number(st[k]);
-          if (Number.isFinite(val)) {
-            ref.inp.value = String(val);
-            ref.valEl.textContent = ref.def.fmt(val);
-          }
-        });
-        syncStatusBanner();
-        if (copyOutInp) {
-          copyOutInp.value = buildExportString();
-        }
-      };
-      this._syncIpadTunerPanelUI = syncTunerUIFromState;
-      syncTunerUIFromState();
-
-      // 접기/펼치기 & 세부 아코디언
-      const collapseBtn = panel.querySelector('#btnItuneCollapse');
-      collapseBtn.onclick = (ev) => {
-        ev.stopPropagation();
-        const collapsed = panel.classList.toggle('is-collapsed');
-        collapseBtn.textContent = collapsed ? '열기 +' : '접기 −';
-      };
-
-      const advToggle = panel.querySelector('#btnItuneAdvToggle');
-      const advBox = panel.querySelector('#ituneAdvBox');
-      advToggle.onclick = (ev) => {
-        ev.stopPropagation();
-        const open = advBox.classList.toggle('is-open');
-        advToggle.textContent = open ? '⚙️ 세부 수치 접기 ▴' : '⚙️ 세부 수치 직접 조절 ▾';
-      };
-
-      // 하단 액션 버튼
-      panel.querySelector('#btnItuneUndo').onclick = (ev) => {
-        ev.stopPropagation();
-        if (typeof this.undo === 'function') this.undo();
-      };
-      panel.querySelector('#btnItuneClear').onclick = (ev) => {
-        ev.stopPropagation();
-        if (typeof this.clearAllInk === 'function') this.clearAllInk();
-      };
-      panel.querySelector('#btnItuneCopy').onclick = async (ev) => {
-        ev.stopPropagation();
-        const payload = buildExportString();
-        if (copyOutInp) {
-          copyOutInp.value = payload;
-          try { copyOutInp.focus(); copyOutInp.select(); } catch (_) { }
-        }
-        let copied = false;
-        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-          try {
-            await navigator.clipboard.writeText(payload);
-            copied = true;
-          } catch (_) { }
-        }
-        if (!copied && copyOutInp) {
-          try {
-            copyOutInp.select();
-            copied = Boolean(document.execCommand && document.execCommand('copy'));
-          } catch (_) { }
-        }
-        if (typeof this.showToast === 'function') {
-          this.showToast(copied
-            ? '✅ 선택한 단계와 수치가 클립보드에 복사되었습니다!'
-            : '📋 아래 텍스트창에 수치가 선택되었습니다. 복사해 주세요!');
-        }
-      };
-
-      // 상단 헤더 드래그 이동 (화면 밖 이탈 방지 클램프)
-      const dragHdr = panel.querySelector('#ituneDragHeader');
-      let dragging = false;
-      let dragPtrId = null;
-      let startX = 0, startY = 0, origLeft = 0, origTop = 0;
-      dragHdr.addEventListener('pointerdown', (ev) => {
-        if (ev.target && ev.target.closest && ev.target.closest('button')) return;
-        ev.preventDefault();
-        ev.stopPropagation();
-        const r = panel.getBoundingClientRect();
-        dragging = true;
-        dragPtrId = ev.pointerId;
-        startX = ev.clientX;
-        startY = ev.clientY;
-        origLeft = r.left;
-        origTop = r.top;
-        panel.style.right = 'auto';
-        panel.style.left = `${origLeft}px`;
-        panel.style.top = `${origTop}px`;
-        if (dragHdr.setPointerCapture) {
-          try { dragHdr.setPointerCapture(ev.pointerId); } catch (_) { }
-        }
-      });
-      dragHdr.addEventListener('pointermove', (ev) => {
-        if (!dragging || ev.pointerId !== dragPtrId) return;
-        ev.preventDefault();
-        ev.stopPropagation();
-        const vw = Math.max(320, window.innerWidth || 1024);
-        const vh = Math.max(240, window.innerHeight || 768);
-        const pw = panel.offsetWidth || 280;
-        const nextL = Math.max(8, Math.min(vw - Math.min(pw, 160) - 8, origLeft + (ev.clientX - startX)));
-        const nextT = Math.max(8, Math.min(vh - 54, origTop + (ev.clientY - startY)));
-        panel.style.left = `${Math.round(nextL)}px`;
-        panel.style.top = `${Math.round(nextT)}px`;
-      });
-      const endDrag = (ev) => {
-        if (!dragging || (ev && ev.pointerId !== undefined && ev.pointerId !== dragPtrId)) return;
-        dragging = false;
-        dragPtrId = null;
-      };
-      dragHdr.addEventListener('pointerup', endDrag);
-      dragHdr.addEventListener('pointercancel', endDrag);
     }
   }.prototype);
   delete _desc.constructor;

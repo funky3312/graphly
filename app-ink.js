@@ -656,7 +656,15 @@
 
     initInkSmoothingLevelSetting() {
       try {
-        localStorage.removeItem('graphly_pc_inktune_v1');
+        [
+          'graphly_pc_inktune_v1',
+          'graphly_ipad_inktune_v1',
+          'graphly_ipad_inktune_v2',
+          'graphly_ipad_inktune_v3',
+          'graphly_ipad_inktune_v4',
+          'graphly_ipad_inktune_v5',
+          'graphly_ipad_inktune_v6'
+        ].forEach(k => localStorage.removeItem(k));
       } catch (_) { }
       const savedLevel = this.getInkSmoothingLevel();
       this.setInkSmoothingLevel(savedLevel, false, false);
@@ -691,19 +699,40 @@
       if (this._inkProfileCache) return this._inkProfileCache;
       const smoothLevel = this.getInkSmoothingLevel();
       if (this.isIOSOrIPad()) {
-        const ipadStreamline = (smoothLevel === 'low') ? 0.00 : ((smoothLevel === 'high') ? 0.12 : 0.06);
-        const ipadDecay = (smoothLevel === 'high') ? 12.0 : 9.0; // 항상 양수(>0)로 고정하여 stepD=0 시 0/0 NaN 원천 차단
+        const ipadLevelMap = {
+          low: {
+            streamlineWeight: 0.00,
+            streamlineDecayDist: 9.0,
+            lowPressCap: 0.12,
+            lowPressMaxDist: 5.0
+          },
+          standard: {
+            streamlineWeight: 0.05,
+            streamlineDecayDist: 9.0,
+            lowPressCap: 0.12,
+            lowPressMaxDist: 5.0
+          },
+          high: {
+            streamlineWeight: 0.10,
+            streamlineDecayDist: 11.0,
+            lowPressCap: 0.13,
+            lowPressMaxDist: 5.5
+          }
+        };
+        const ipadTune = ipadLevelMap[smoothLevel] || ipadLevelMap.standard;
         this._inkProfileCache = {
           deviceType: 'ipad',
           smoothLevel,
           useCoalescedEvents: (() => {
             try { return localStorage.getItem('graphly_ipad_coalesced') === '1'; } catch (_) { return false; }
           })(),
-          uniformBallpen: false,         // 무지연 황금 테이퍼 활성 (시작 62% ➔ 본선 100% 1회 stroke ➔ 끝단 46% 무구슬 마감)
-          ballpenEntryRatio: 0.62,       // 본섭(36%)처럼 흐릿하지 않고 즉시 선명하게 찍히면서 시작 구슬 뭉침 차단
-          ballpenMinRampPx: 2.2,         // 2.2px(1~2샘플) 만에 본선 100% 단일 stroke 패스트패스 진입
+          uniformBallpen: true,          // 굿노트 스타일 100% 균일 두께 볼펜 (시작·끝 굵기 변화 0%, 단일 베지어 패스트패스)
+          cleanEntryCap: true,           // 0ms 입필 캡을 본선 외곽 안쪽으로 넣어 첫점 테두리 중첩(구슬) 제거
+          useUpEventPos: false,          // 펜 뗄 때(pointerup) Safari 공중 호버 좌표를 연장하지 않고 실접촉 끝점에서 마감
+          ballpenEntryRatio: 0.62,
+          ballpenMinRampPx: 2.2,
           ballpenRampFactor: 0.58,
-          ballpenExitRatio: 0.46,        // pointerup 마지막 1조각만 46%로 빼주어 주행 지연 0ms로 끝단 뭉침 완전 제거
+          ballpenExitRatio: 0.46,
           minRawDistPen: 0.50,           // 정지 센서 노이즈 차단 + 소수점·단획 보존
           minRawDistMouse: 1.4,
           minCardDistPen: 0.48,
@@ -712,8 +741,11 @@
           touchDownHookMaxLen: 0,        // 5.2px 입필 출력 대기 봉인 영구 해제 (칼같은 첫 반응성 유지)
           forwardGuardMaxDist: 1.65,     // 1.65px 이내 제자리·모서리 역주행 센서 튐(점 뭉침) 차단
           forwardGuardMinCos: -0.38,
-          streamlineWeight: ipadStreamline,
-          streamlineDecayDist: ipadDecay
+          lowPressCap: ipadTune.lowPressCap,
+          lowPressMaxDist: ipadTune.lowPressMaxDist,
+          lowPressMinCos: 0.58,
+          streamlineWeight: ipadTune.streamlineWeight,
+          streamlineDecayDist: ipadTune.streamlineDecayDist
         };
         return this._inkProfileCache;
       }
@@ -11324,10 +11356,16 @@
                 continue;
               }
               // 펜을 떼는 순간 압력이 거의 0으로 빠지며 옆/뒤로 튀는 리프트오프 삐침 차단 (PC 정상 끝획 잘림 방지)
-              const lowPressCap = (inkProfile.deviceType === 'ipad') ? 0.11 : 0.07;
-              const lowPressMaxDist = (inkProfile.deviceType === 'ipad') ? 4.0 : 3.2;
-              const lowPressMinCos = (inkProfile.deviceType === 'ipad') ? 0.58 : 0.34;
-              if (e.pointerType === 'pen' && rawPressSample > 0 && rawPressSample <= lowPressCap && rawStepDist < lowPressMaxDist && cosAngle < lowPressMinCos) {
+              const lowPressCap = (typeof inkProfile.lowPressCap === 'number')
+                ? inkProfile.lowPressCap
+                : ((inkProfile.deviceType === 'ipad') ? 0.12 : 0.07);
+              const lowPressMaxDist = (typeof inkProfile.lowPressMaxDist === 'number')
+                ? inkProfile.lowPressMaxDist
+                : ((inkProfile.deviceType === 'ipad') ? 5.0 : 3.2);
+              const lowPressMinCos = (typeof inkProfile.lowPressMinCos === 'number')
+                ? inkProfile.lowPressMinCos
+                : ((inkProfile.deviceType === 'ipad') ? 0.58 : 0.34);
+              if (lowPressCap > 0 && e.pointerType === 'pen' && rawPressSample > 0 && rawPressSample <= lowPressCap && rawStepDist < lowPressMaxDist && cosAngle < lowPressMinCos) {
                 continue;
               }
             }
@@ -11488,16 +11526,22 @@
       if (stroke.isShape || stroke._shapeHoldDetected) return;
       const rw = Math.max(1, w || (rect && rect.width) || 430);
       const rh = Math.max(1, h || (rect && rect.height) || 353);
+      const tailInkProfile = this.getDeviceInkProfile();
+      const isMouseUp = Boolean(e && e.pointerType === 'mouse');
 
       let rawEnd = stroke._lastRawPx || null;
       const isCancelOrZero = !e || e.type === 'pointercancel' || (e.clientX === 0 && e.clientY === 0);
+      const noAirTail = Boolean(!isMouseUp && !stroke.isHighlighter && tailInkProfile.useUpEventPos === false);
+      if (noAirTail && stroke.points.length >= 2) {
+        return;
+      }
       if (!isCancelOrZero && typeof e.clientX === 'number' && typeof e.clientY === 'number' && rect && rect.width > 0) {
         const endNx = Math.max(0, Math.min(1, (e.clientX - rect.left) / rw));
         const endNy = Math.max(0, Math.min(1, (e.clientY - rect.top) / rh));
         rawEnd = { x: endNx * rw, y: endNy * rh };
       }
 
-      if (this.getDeviceInkProfile().deviceType === 'pc' && stroke._pcFairer) {
+      if (tailInkProfile.deviceType === 'pc' && stroke._pcFairer) {
         const lastPt = stroke.points[stroke.points.length - 1];
         let p = (typeof stroke._lastMoveP === 'number') ? stroke._lastMoveP : ((typeof lastPt.p === 'number') ? lastPt.p : 0.5);
         const curPenStyle = stroke.penStyle || 'ballpen';
@@ -11523,7 +11567,7 @@
       }
 
       if (rawEnd && stroke.points.length >= 1) {
-        const isIpadTail = (this.getDeviceInkProfile().deviceType === 'ipad');
+        const isIpadTail = (tailInkProfile.deviceType === 'ipad');
         const lastPt = stroke.points[stroke.points.length - 1];
         const lastX = lastPt.nx * rw;
         const lastY = lastPt.ny * rh;
@@ -11531,14 +11575,18 @@
         let isLiftOffKick = false;
         const kickMaxDist = 4.5;
         const kickMinCos = 0.55;
-        if (!stroke.isHighlighter && stroke.points.length >= 2 && tailDist < kickMaxDist) {
-          const prevEndPt = stroke.points[stroke.points.length - 2];
-          const vxPrev = lastX - prevEndPt.nx * rw;
-          const vyPrev = lastY - prevEndPt.ny * rh;
-          const lenPrev = Math.hypot(vxPrev, vyPrev);
-          if (lenPrev > 0.35 && tailDist > 1e-4) {
-            const cosTail = (vxPrev * (rawEnd.x - lastX) + vyPrev * (rawEnd.y - lastY)) / (lenPrev * tailDist);
-            if (cosTail < kickMinCos) isLiftOffKick = true;
+        if (!stroke.isHighlighter) {
+          if (noAirTail && stroke.points.length === 1 && tailDist > 8.0) {
+            isLiftOffKick = true;
+          } else if (stroke.points.length >= 2 && tailDist < kickMaxDist) {
+            const prevEndPt = stroke.points[stroke.points.length - 2];
+            const vxPrev = lastX - prevEndPt.nx * rw;
+            const vyPrev = lastY - prevEndPt.ny * rh;
+            const lenPrev = Math.hypot(vxPrev, vyPrev);
+            if (lenPrev > 0.35 && tailDist > 1e-4) {
+              const cosTail = (vxPrev * (rawEnd.x - lastX) + vyPrev * (rawEnd.y - lastY)) / (lenPrev * tailDist);
+              if (cosTail < kickMinCos) isLiftOffKick = true;
+            }
           }
         }
         const minCardTailDist = (stroke.points.length === 1 && !stroke.isHighlighter)
@@ -12680,8 +12728,10 @@
       const useUniformBallpen = Boolean(penStyle === 'ballpen' && devProf.uniformBallpen);
       const minEntryCapW = (devProf.deviceType === 'pc') ? 0.58 : 0.75;
       const capW = (penStyle === 'ballpen')
-        ? (useUniformBallpen ? lineW * 0.96 : Math.max(minEntryCapW, this._ballpenWidthAtArc(lineW, 0) * 0.90))
-        : lineW * 0.92;
+        ? (useUniformBallpen
+          ? (devProf.cleanEntryCap ? Math.max(0.50, lineW - 1.2 / Math.max(1, dpr)) : lineW * 0.96)
+          : Math.max(minEntryCapW, this._ballpenWidthAtArc(lineW, 0) * 0.90))
+        : (devProf.cleanEntryCap ? Math.max(0.45, lineW - 1.2 / Math.max(1, dpr)) : lineW * 0.92);
       const isFlatNib = (penStyle === 'flat');
       const nibX = isFlatNib ? 1.38 : 1.0;
       const nibY = isFlatNib ? 0.68 : 1.0;

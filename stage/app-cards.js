@@ -364,20 +364,6 @@
     }
 
     _renderCardInkIncrementalSteps(ctx, stroke, w, h, dpr, sizeScale, fromCount, toCount, options = {}) {
-      if (stroke && stroke._inkTuneSnap) {
-        const prevSnap = this._activeRenderTuneSnap;
-        this._activeRenderTuneSnap = stroke._inkTuneSnap;
-        try {
-          this._renderCardInkIncrementalStepsCore(ctx, stroke, w, h, dpr, sizeScale, fromCount, toCount, options);
-        } finally {
-          this._activeRenderTuneSnap = prevSnap;
-        }
-        return;
-      }
-      this._renderCardInkIncrementalStepsCore(ctx, stroke, w, h, dpr, sizeScale, fromCount, toCount, options);
-    }
-
-    _renderCardInkIncrementalStepsCore(ctx, stroke, w, h, dpr, sizeScale, fromCount, toCount, options = {}) {
       if (!ctx || !stroke || !Array.isArray(stroke.points)) return;
       const pts = stroke.points;
       const endCount = Math.min(pts.length, toCount);
@@ -418,8 +404,8 @@
           const y0 = pt0.ny * h;
           const p0 = pt0.p !== undefined ? pt0.p : 0.5;
           const w0 = this.computePenStyleWidth(st.effBaseSize, p0, st.penStyle);
-          const rProf = this._getEffectiveRenderInkProfile();
-          const dotW = (!options.forceSingleDot && rProf && rProf.cleanEntryCap)
+          const devProf = this.getDeviceInkProfile();
+          const dotW = (!options.forceSingleDot && devProf && devProf.cleanEntryCap)
             ? Math.max(0.50, w0 - 1.2 / Math.max(1, dpr))
             : w0;
           ctx.beginPath();
@@ -479,20 +465,6 @@
     }
 
     _renderCardInkFinalTail(ctx, stroke, w, h, dpr, sizeScale, options = {}) {
-      if (stroke && stroke._inkTuneSnap) {
-        const prevSnap = this._activeRenderTuneSnap;
-        this._activeRenderTuneSnap = stroke._inkTuneSnap;
-        try {
-          this._renderCardInkFinalTailCore(ctx, stroke, w, h, dpr, sizeScale, options);
-        } finally {
-          this._activeRenderTuneSnap = prevSnap;
-        }
-        return;
-      }
-      this._renderCardInkFinalTailCore(ctx, stroke, w, h, dpr, sizeScale, options);
-    }
-
-    _renderCardInkFinalTailCore(ctx, stroke, w, h, dpr, sizeScale, options = {}) {
       if (!ctx || !stroke || !Array.isArray(stroke.points) || stroke.points.length < 2) return;
       const pts = stroke.points;
       const len = pts.length;
@@ -817,20 +789,6 @@
     }
 
     _renderSingleCardInkStroke(ctx, stroke, w, h, sizeScale, options = {}) {
-      if (stroke && stroke._inkTuneSnap) {
-        const prevSnap = this._activeRenderTuneSnap;
-        this._activeRenderTuneSnap = stroke._inkTuneSnap;
-        try {
-          this._renderSingleCardInkStrokeCore(ctx, stroke, w, h, sizeScale, options);
-        } finally {
-          this._activeRenderTuneSnap = prevSnap;
-        }
-        return;
-      }
-      this._renderSingleCardInkStrokeCore(ctx, stroke, w, h, sizeScale, options);
-    }
-
-    _renderSingleCardInkStrokeCore(ctx, stroke, w, h, sizeScale, options = {}) {
       if (!stroke || !stroke.points || stroke.points.length === 0) return;
       const applyStreamline = Boolean(options.applyStreamline);
       const st = this._resolveCardStrokeDrawStyle(stroke, sizeScale, options);
@@ -1175,7 +1133,7 @@
         }
         if (curPtCount >= 2) {
           this._renderCardInkFinalTail(ctx, activeStroke, w, h, dpr, sizeScale, options);
-        } else if (curPtCount === 1 && this._getEffectiveRenderInkProfile().cleanEntryCap) {
+        } else if (curPtCount === 1 && this.getDeviceInkProfile().cleanEntryCap) {
           this._renderCardInkIncrementalSteps(ctx, activeStroke, w, h, dpr, sizeScale, 0, 1, { ...options, forceSingleDot: true });
         }
         canvas._liveActiveStroke = null;
@@ -2734,9 +2692,6 @@
               enumerable: false
             });
           } catch (_) { }
-          if (typeof this._attachInkTuneSnapIfActive === 'function') {
-            this._attachInkTuneSnapIfActive(currentStroke);
-          }
           if (isShiftLine) {
             const shiftShapeP = this._initShiftLinePressure(
               currentStroke,
@@ -3949,9 +3904,6 @@
               enumerable: false
             });
           } catch (_) { }
-          if (typeof this._attachInkTuneSnapIfActive === 'function') {
-            this._attachInkTuneSnapIfActive(curExtraStroke);
-          }
           if (isShiftLine) {
             const shiftShapeP = this._initShiftLinePressure(
               curExtraStroke,
@@ -7331,9 +7283,6 @@
               enumerable: false
             });
           } catch (_) { }
-          if (typeof this._attachInkTuneSnapIfActive === 'function') {
-            this._attachInkTuneSnapIfActive(currentStroke);
-          }
           if (isShiftLine) {
             const shiftShapeP = this._initShiftLinePressure(
               currentStroke,

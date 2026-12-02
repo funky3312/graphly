@@ -2871,10 +2871,16 @@
                     continue;
                   }
                   // 펜을 화면에서 떼는 찰나 압력이 거의 0으로 빠지며 옆/뒤로 튀는 리프트오프 삐침 차단 (PC 정상 끝획 잘림 방지)
-                  const lowPressCap = (inkProfile.deviceType === 'ipad') ? 0.11 : 0.07;
-                  const lowPressMaxDist = (inkProfile.deviceType === 'ipad') ? 4.0 : 3.2;
-                  const lowPressMinCos = (inkProfile.deviceType === 'ipad') ? 0.58 : 0.34;
-                  if (e.pointerType === 'pen' && rawPressSample > 0 && rawPressSample <= lowPressCap && rawDist < lowPressMaxDist && cosAngle < lowPressMinCos) {
+                  const lowPressCap = (typeof inkProfile.lowPressCap === 'number')
+                    ? inkProfile.lowPressCap
+                    : ((inkProfile.deviceType === 'ipad') ? 0.12 : 0.07);
+                  const lowPressMaxDist = (typeof inkProfile.lowPressMaxDist === 'number')
+                    ? inkProfile.lowPressMaxDist
+                    : ((inkProfile.deviceType === 'ipad') ? 5.0 : 3.2);
+                  const lowPressMinCos = (typeof inkProfile.lowPressMinCos === 'number')
+                    ? inkProfile.lowPressMinCos
+                    : ((inkProfile.deviceType === 'ipad') ? 0.58 : 0.34);
+                  if (lowPressCap > 0 && e.pointerType === 'pen' && rawPressSample > 0 && rawPressSample <= lowPressCap && rawDist < lowPressMaxDist && cosAngle < lowPressMinCos) {
                     continue;
                   }
                 }
@@ -4168,7 +4174,21 @@
           const upPos = getPos(e.touches ? (e.changedTouches ? e.changedTouches[0] : e.touches[0]) : e);
           if (upPos && Number.isFinite(upPos.x) && Number.isFinite(upPos.y)) {
             quickUpScreenPos = { x: upPos.x, y: upPos.y };
-            this._lastRawInkScreenPos = { x: upPos.x, y: upPos.y };
+            const preUpProfile = this.getDeviceInkProfile();
+            const isMouseUp = Boolean(e && e.pointerType === 'mouse');
+            const isFreeMultiPtPen = Boolean(
+              !isMouseUp &&
+              !this._inkHoldDetected &&
+              this.currentInkStroke &&
+              !this.currentInkStroke._isShiftLine &&
+              !this.currentInkStroke.isShape &&
+              !this.currentInkStroke.isHighlighter &&
+              this._liveBezierScreenPts &&
+              this._liveBezierScreenPts.length >= 2
+            );
+            if (!isFreeMultiPtPen || preUpProfile.useUpEventPos !== false) {
+              this._lastRawInkScreenPos = { x: upPos.x, y: upPos.y };
+            }
             if (
               this._inkHoldDetected &&
               this.currentInkStroke &&
@@ -4260,25 +4280,32 @@
             }
           } else {
             const isIpadUp = (upInkProfile.deviceType === 'ipad');
+            const isMouseUp = Boolean(e && e.pointerType === 'mouse');
+            const noAirTail = Boolean(!isMouseUp && !this.currentInkStroke.isHighlighter && upInkProfile.useUpEventPos === false);
+            const skipMultiPtTail = Boolean(noAirTail && this._liveBezierScreenPts.length >= 2);
             const lastSmoothed = this._liveBezierScreenPts[this._liveBezierScreenPts.length - 1];
-            const tailDist = Math.hypot(rawEnd.x - lastSmoothed.x, rawEnd.y - lastSmoothed.y);
+            const tailDist = skipMultiPtTail ? 0 : Math.hypot(rawEnd.x - lastSmoothed.x, rawEnd.y - lastSmoothed.y);
             let isLiftOffKick = false;
             const kickMaxDist = 4.5;
             const kickMinCos = 0.55;
-            if (!this.currentInkStroke.isHighlighter && this._liveBezierScreenPts.length >= 2 && tailDist < kickMaxDist) {
-              const prevEndPt = this._liveBezierScreenPts[this._liveBezierScreenPts.length - 2];
-              const vxPrev = lastSmoothed.x - prevEndPt.x;
-              const vyPrev = lastSmoothed.y - prevEndPt.y;
-              const lenPrev = Math.hypot(vxPrev, vyPrev);
-              if (lenPrev > 0.35 && tailDist > 1e-4) {
-                const cosTail = (vxPrev * (rawEnd.x - lastSmoothed.x) + vyPrev * (rawEnd.y - lastSmoothed.y)) / (lenPrev * tailDist);
-                if (cosTail < kickMinCos) isLiftOffKick = true;
+            if (!skipMultiPtTail && !this.currentInkStroke.isHighlighter) {
+              if (noAirTail && this._liveBezierScreenPts.length === 1 && tailDist > 8.0) {
+                isLiftOffKick = true;
+              } else if (this._liveBezierScreenPts.length >= 2 && tailDist < kickMaxDist) {
+                const prevEndPt = this._liveBezierScreenPts[this._liveBezierScreenPts.length - 2];
+                const vxPrev = lastSmoothed.x - prevEndPt.x;
+                const vyPrev = lastSmoothed.y - prevEndPt.y;
+                const lenPrev = Math.hypot(vxPrev, vyPrev);
+                if (lenPrev > 0.35 && tailDist > 1e-4) {
+                  const cosTail = (vxPrev * (rawEnd.x - lastSmoothed.x) + vyPrev * (rawEnd.y - lastSmoothed.y)) / (lenPrev * tailDist);
+                  if (cosTail < kickMinCos) isLiftOffKick = true;
+                }
               }
             }
             const minTailDist = (this._liveBezierScreenPts.length === 1 && !this.currentInkStroke.isHighlighter)
               ? (isIpadUp ? 0.55 : 1.85)
               : 0.15;
-            if (tailDist >= minTailDist && !isLiftOffKick) {
+            if (!skipMultiPtTail && tailDist >= minTailDist && !isLiftOffKick) {
               const isShortStroke = (this._liveBezierScreenPts.length <= 2);
               const tailKeep = isIpadUp ? 0.20 : 0.25;
               const endX = (this.currentInkStroke.isHighlighter || isShortStroke || tailKeep === 0) ? rawEnd.x : (lastSmoothed.x * tailKeep + rawEnd.x * (1 - tailKeep));

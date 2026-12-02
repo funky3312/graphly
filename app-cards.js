@@ -404,8 +404,12 @@
           const y0 = pt0.ny * h;
           const p0 = pt0.p !== undefined ? pt0.p : 0.5;
           const w0 = this.computePenStyleWidth(st.effBaseSize, p0, st.penStyle);
+          const devProf = this.getDeviceInkProfile();
+          const dotW = (!options.forceSingleDot && devProf && devProf.cleanEntryCap)
+            ? Math.max(0.50, w0 - 1.2 / Math.max(1, dpr))
+            : w0;
           ctx.beginPath();
-          ctx.arc(x0 / st.nibX, y0 / st.nibY, w0 / 2, 0, Math.PI * 2);
+          ctx.arc(x0 / st.nibX, y0 / st.nibY, dotW / 2, 0, Math.PI * 2);
           ctx.fill();
         } else if (stepLen === 2) {
           const pt0 = pts[0];
@@ -1129,6 +1133,8 @@
         }
         if (curPtCount >= 2) {
           this._renderCardInkFinalTail(ctx, activeStroke, w, h, dpr, sizeScale, options);
+        } else if (curPtCount === 1 && this.getDeviceInkProfile().cleanEntryCap) {
+          this._renderCardInkIncrementalSteps(ctx, activeStroke, w, h, dpr, sizeScale, 0, 1, { ...options, forceSingleDot: true });
         }
         canvas._liveActiveStroke = null;
         canvas._liveRenderedPointCount = 0;
