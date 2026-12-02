@@ -3324,111 +3324,117 @@
     }
 
     async handleCloudExplorerOpenSelected() {
+      if (this._isOpeningCloudItemsInProgress) return;
       if (!this._selectedCloudExplorerKeys || this._selectedCloudExplorerKeys.size === 0) {
         this.showToast('📂 먼저 열려는 파일이나 폴더의 체크박스(☑)를 선택하거나 [열기] 버튼을 눌러주세요.');
         return;
       }
-      const keys = this._getOrderedSelectedCloudKeys();
-      const folderPaths = keys.filter(k => k.startsWith('folder:')).map(k => k.slice(7));
-      const fileIds = keys.filter(k => k.startsWith('file:')).map(k => k.slice(5));
-      const selectedFiles = fileIds
-        .map(id => (this.myLibraryCache || []).find(it => it && it.id === id))
-        .filter(Boolean);
+      this._isOpeningCloudItemsInProgress = true;
+      try {
+        const keys = Array.from(this._selectedCloudExplorerKeys);
+        const folderPaths = keys.filter(k => k.startsWith('folder:')).map(k => k.slice(7));
+        const fileIds = keys.filter(k => k.startsWith('file:')).map(k => k.slice(5));
+        const selectedFiles = fileIds
+          .map(id => (this.myLibraryCache || []).find(it => it && it.id === id))
+          .filter(Boolean);
 
-      if (selectedFiles.length === 0 && folderPaths.length > 0) {
-        const targetFolder = folderPaths[0];
-        this._activeCloudFolder = targetFolder;
-        this._selectedCloudExplorerKeys.clear();
-        if (!this._collapsedCloudFolders) this._collapsedCloudFolders = new Set();
-        this._collapsedCloudFolders.delete(targetFolder);
-        this.syncExportCloudFolderSelect();
-        this.renderMyLibraryList();
-        return;
-      }
+        if (selectedFiles.length === 0 && folderPaths.length > 0) {
+          const targetFolder = folderPaths[0];
+          this._activeCloudFolder = targetFolder;
+          this._selectedCloudExplorerKeys.clear();
+          if (!this._collapsedCloudFolders) this._collapsedCloudFolders = new Set();
+          this._collapsedCloudFolders.delete(targetFolder);
+          this.syncExportCloudFolderSelect();
+          this.renderMyLibraryList();
+          return;
+        }
 
-      if (selectedFiles.length > 0 && typeof this.isCloudLibraryOverQuotaLocked === 'function' && this.isCloudLibraryOverQuotaLocked(true)) {
-        return;
-      }
+        if (selectedFiles.length > 0 && typeof this.isCloudLibraryOverQuotaLocked === 'function' && this.isCloudLibraryOverQuotaLocked(true)) {
+          return;
+        }
 
-      if (selectedFiles.length === 1) {
-        await this.loadCloudItemToWorkspace(selectedFiles[0], true);
-        return;
-      }
+        if (selectedFiles.length === 1) {
+          await this.loadCloudItemToWorkspace(selectedFiles[0], true);
+          return;
+        }
 
-      if (selectedFiles.length >= 2) {
-        const canProceed = await this._confirmDiscardUnsavedBeforeFileOpen();
-        if (!canProceed) return;
-        const maxSlides = typeof this.getMaxLessonSlidesLimit === 'function' ? this.getMaxLessonSlidesLimit() : 100;
-        await this._withBatchPinnedPdfDocUids(async () => {
-          const combinedSlides = [];
-          let hasVaultLayerFailure = false;
-          let exceededMaxLimit = false;
-          for (const it of selectedFiles) {
-            const resolved = await this._resolveChunkedItem(it);
-            if (resolved && resolved._vaultLayerLoadFailed) {
-              hasVaultLayerFailure = true;
-              break;
-            }
-            if (Array.isArray(resolved.playlistSlides) && resolved.playlistSlides.length > 0) {
-              if (typeof this._pinSlidePdfDocUidsToBatchSet === 'function') {
-                this._pinSlidePdfDocUidsToBatchSet(resolved.playlistSlides);
+        if (selectedFiles.length >= 2) {
+          const canProceed = await this._confirmDiscardUnsavedBeforeFileOpen();
+          if (!canProceed) return;
+          const maxSlides = typeof this.getMaxLessonSlidesLimit === 'function' ? this.getMaxLessonSlidesLimit() : 100;
+          await this._withBatchPinnedPdfDocUids(async () => {
+            const combinedSlides = [];
+            let hasVaultLayerFailure = false;
+            let exceededMaxLimit = false;
+            for (const it of selectedFiles) {
+              const resolved = await this._resolveChunkedItem(it);
+              if (resolved && resolved._vaultLayerLoadFailed) {
+                hasVaultLayerFailure = true;
+                break;
               }
-              for (let sIdx = 0; sIdx < resolved.playlistSlides.length; sIdx++) {
+              if (Array.isArray(resolved.playlistSlides) && resolved.playlistSlides.length > 0) {
+                if (typeof this._pinSlidePdfDocUidsToBatchSet === 'function') {
+                  this._pinSlidePdfDocUidsToBatchSet(resolved.playlistSlides);
+                }
+                for (let sIdx = 0; sIdx < resolved.playlistSlides.length; sIdx++) {
+                  if (combinedSlides.length >= maxSlides) {
+                    exceededMaxLimit = true;
+                    break;
+                  }
+                  const sl = resolved.playlistSlides[sIdx];
+                  const cloneSlide = this._fastCloneSlideValue(sl);
+                  if (!cloneSlide.slideTitle) {
+                    cloneSlide.slideTitle = resolved.playlistSlides.length > 1
+                      ? `${resolved.title || '문항'} (${sIdx + 1})`
+                      : (resolved.title || `문항 ${combinedSlides.length + 1}`);
+                  }
+                  combinedSlides.push(cloneSlide);
+                }
+              } else if (resolved.slideData) {
+                if (typeof this._pinSlidePdfDocUidsToBatchSet === 'function') {
+                  this._pinSlidePdfDocUidsToBatchSet([resolved.slideData]);
+                }
                 if (combinedSlides.length >= maxSlides) {
                   exceededMaxLimit = true;
                   break;
                 }
-                const sl = resolved.playlistSlides[sIdx];
-                const cloneSlide = this._fastCloneSlideValue(sl);
-                if (!cloneSlide.slideTitle) {
-                  cloneSlide.slideTitle = resolved.playlistSlides.length > 1
-                    ? `${resolved.title || '문항'} (${sIdx + 1})`
-                    : (resolved.title || `문항 ${combinedSlides.length + 1}`);
-                }
+                const cloneSlide = this._fastCloneSlideValue(resolved.slideData);
+                cloneSlide.slideTitle = resolved.title || cloneSlide.slideTitle || `문항 ${combinedSlides.length + 1}`;
                 combinedSlides.push(cloneSlide);
               }
-            } else if (resolved.slideData) {
-              if (typeof this._pinSlidePdfDocUidsToBatchSet === 'function') {
-                this._pinSlidePdfDocUidsToBatchSet([resolved.slideData]);
-              }
-              if (combinedSlides.length >= maxSlides) {
-                exceededMaxLimit = true;
-                break;
-              }
-              const cloneSlide = this._fastCloneSlideValue(resolved.slideData);
-              cloneSlide.slideTitle = resolved.title || cloneSlide.slideTitle || `문항 ${combinedSlides.length + 1}`;
-              combinedSlides.push(cloneSlide);
+              if (exceededMaxLimit) break;
             }
-            if (exceededMaxLimit) break;
-          }
-          if (exceededMaxLimit) {
-            this.showToast(`⚠️ 한 번에 최대 ${maxSlides}문항까지만 열 수 있습니다. 선택 파일 수를 줄여 주세요.`);
-            return;
-          }
-          if (hasVaultLayerFailure || !combinedSlides.length) {
-            if (hasVaultLayerFailure && typeof this.showImportantAlertModal === 'function') {
-              this.showImportantAlertModal({
-                title: '노트 불러오기 실패',
-                descHtml: '네트워크 연결이 불안정하여 선택한 노트(또는 음성) 데이터를 완전히 불러오지 못했습니다.<br>원본 데이터 보호를 위해 열기를 중단했으니 연결 확인 후 다시 열어 주세요.',
-                isDanger: true
-              });
-            } else {
-              this.showToast('⚠️ 불러올 캔버스 데이터가 없습니다.');
+            if (exceededMaxLimit) {
+              this.showToast(`⚠️ 한 번에 최대 ${maxSlides}문항까지만 열 수 있습니다. 선택 파일 수를 줄여 주세요.`);
+              return;
             }
-            return;
-          }
-          if (this._checkAndBlockMixedLessonModeSlides(combinedSlides)) {
-            return;
-          }
-          await this._abortActiveRecordingBeforeWorkspaceReplace();
-          this._prepareDirectWorkspaceOpenBeforeLoad();
-          this._activeLoadedCloudLibraryMeta = null;
-          this.startLessonPlaylist(combinedSlides, 0);
-          const modalCloud = document.getElementById('modalCloudHub');
-          if (modalCloud) modalCloud.classList.remove('show');
-          this._finalizeDirectWorkspaceOpenAfterLoad();
-          this._markWorkspaceCleanBaseline();
-        });
+            if (hasVaultLayerFailure || !combinedSlides.length) {
+              if (hasVaultLayerFailure && typeof this.showImportantAlertModal === 'function') {
+                this.showImportantAlertModal({
+                  title: '노트 불러오기 실패',
+                  descHtml: '네트워크 연결이 불안정하여 선택한 노트(또는 음성) 데이터를 완전히 불러오지 못했습니다.<br>원본 데이터 보호를 위해 열기를 중단했으니 연결 확인 후 다시 열어 주세요.',
+                  isDanger: true
+                });
+              } else {
+                this.showToast('⚠️ 불러올 캔버스 데이터가 없습니다.');
+              }
+              return;
+            }
+            if (this._checkAndBlockMixedLessonModeSlides(combinedSlides)) {
+              return;
+            }
+            await this._abortActiveRecordingBeforeWorkspaceReplace();
+            this._prepareDirectWorkspaceOpenBeforeLoad();
+            this._activeLoadedCloudLibraryMeta = null;
+            this.startLessonPlaylist(combinedSlides, 0);
+            const modalCloud = document.getElementById('modalCloudHub');
+            if (modalCloud) modalCloud.classList.remove('show');
+            this._finalizeDirectWorkspaceOpenAfterLoad();
+            this._markWorkspaceCleanBaseline();
+          });
+        }
+      } finally {
+        this._isOpeningCloudItemsInProgress = false;
       }
     }
 
@@ -18758,9 +18764,10 @@
           const idxA = visKeys.indexOf(this._lastClickedCloudExplorerKey);
           const idxB = visKeys.indexOf(rowKey);
           if (idxA !== -1 && idxB !== -1) {
-            const [start, end] = idxA < idxB ? [idxA, idxB] : [idxB, idxA];
-            for (let i = start; i <= end; i++) {
+            const step = idxA <= idxB ? 1 : -1;
+            for (let i = idxA; ; i += step) {
               this._selectedCloudExplorerKeys.add(visKeys[i]);
+              if (i === idxB) break;
             }
           }
         } else if (e.ctrlKey || e.metaKey) {
