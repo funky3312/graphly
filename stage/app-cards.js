@@ -413,16 +413,17 @@
 
       for (let stepLen = startStep; stepLen <= endCount; stepLen++) {
         if (stepLen === 1) {
-          if (!options.forceSingleDot && this._getEffectiveRenderInkProfile().cleanEntryGuard) {
-            continue;
-          }
           const pt0 = pts[0];
           const x0 = pt0.nx * w;
           const y0 = pt0.ny * h;
           const p0 = pt0.p !== undefined ? pt0.p : 0.5;
           const w0 = this.computePenStyleWidth(st.effBaseSize, p0, st.penStyle);
+          const rProf = this._getEffectiveRenderInkProfile();
+          const dotW = (!options.forceSingleDot && rProf && rProf.cleanEntryCap)
+            ? Math.max(0.50, w0 - 1.2 / Math.max(1, dpr))
+            : w0;
           ctx.beginPath();
-          ctx.arc(x0 / st.nibX, y0 / st.nibY, w0 / 2, 0, Math.PI * 2);
+          ctx.arc(x0 / st.nibX, y0 / st.nibY, dotW / 2, 0, Math.PI * 2);
           ctx.fill();
         } else if (stepLen === 2) {
           const pt0 = pts[0];
@@ -1161,7 +1162,6 @@
       // 화면 캔버스에는 끝단 꼬리(Final Tail)만 즉시 마감하고 _bakeCanvas 동기화는 유휴 타이머로 위임합니다!
       if (
         canUseIncrementalLivePen &&
-        !activeStroke._postRefined &&
         commitStroke &&
         canvas._liveActiveStroke === activeStroke &&
         canvas._displaySyncedGeoSig === geoSig &&
@@ -1175,7 +1175,7 @@
         }
         if (curPtCount >= 2) {
           this._renderCardInkFinalTail(ctx, activeStroke, w, h, dpr, sizeScale, options);
-        } else if (curPtCount === 1 && this._getEffectiveRenderInkProfile().cleanEntryGuard) {
+        } else if (curPtCount === 1 && this._getEffectiveRenderInkProfile().cleanEntryCap) {
           this._renderCardInkIncrementalSteps(ctx, activeStroke, w, h, dpr, sizeScale, 0, 1, { ...options, forceSingleDot: true });
         }
         canvas._liveActiveStroke = null;
