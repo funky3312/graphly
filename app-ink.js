@@ -1445,7 +1445,7 @@
       }
       const nowT = Date.now();
       const isPenDrawingNow = Boolean(
-        (this.isDrawingInk || this.isStylusDrawing || this.isLassoSelecting || this.isDrawingSticker) &&
+        (this.isDrawingInk || this.isStylusDrawing || this.isLassoSelecting || this.isDrawingSticker || this.draggedHandleIdx !== null || this.isDraggingCurve) &&
         this._activeDrawingPointerType === 'pen'
       );
       const isWithinPenGuard = Boolean(
@@ -3139,12 +3139,14 @@
       this.syncPenDashUI();
       this.syncQuickShapeUI();
       this.syncQuickPillRemoteUI();
-      this.syncCurveContextBar();
       if (tool !== 'select') {
         // 🌟 [대표님 기획]: 펜/형광펜/지우개/레이저 버튼을 누르는 즉시 그래프 조작 핸들러 및 분할선 조작 즉시 해제 및 프리징!
         this.selectedHandleIdx = null;
         this.isCurveSelected = false;
         this.selectedPwBoundaryIdx = null;
+        if (this.canvas && this.canvas.classList) {
+          this.canvas.classList.remove('is-hover-curve-handle');
+        }
         if (this.pulseAnimId) {
           cancelAnimationFrame(this.pulseAnimId);
           this.pulseAnimId = null;
@@ -3166,6 +3168,7 @@
           if (container) container.classList.remove('text-tool-active');
         }
       }
+      this.syncCurveContextBar();
 
       if (!this.isInkMode && (tool === 'pen' || tool === 'highlighter' || tool === 'eraser' || tool === 'lasso' || tool === 'laser' || tool === 'sticker' || tool === 'select')) {
         this.toggleInkMode(true);
@@ -3184,6 +3187,9 @@
       }
 
       if (tool !== 'lasso') {
+        if (this._isNudgingLassoWithArrows && typeof this.finishLassoArrowNudgeSession === 'function') {
+          this.finishLassoArrowNudgeSession({ force: true, skipRender: true });
+        }
         if (this._lassoFlipAnim && typeof this._finishLassoFlipAnimImmediate === 'function') {
           this._finishLassoFlipAnimImmediate();
         }
@@ -3212,7 +3218,7 @@
         this.lassoRotateStart = null;
         this.lassoPoints = [];
         if (this.canvas && this.canvas.classList) {
-          this.canvas.classList.remove('is-hover-selection', 'is-hover-resize-nwse', 'is-hover-resize-nesw', 'is-hover-rotate', 'is-rotating');
+          this.canvas.classList.remove('is-hover-selection', 'is-hover-curve-handle', 'is-hover-resize-nwse', 'is-hover-resize-nesw', 'is-hover-rotate', 'is-rotating');
         }
         if (this._lassoExcludedBakeSet) {
           this._lassoExcludedBakeSet = null;
@@ -7732,6 +7738,9 @@
     }
 
     _clearMainLassoSelectionSilent() {
+      if (this._isNudgingLassoWithArrows && this._lassoArrowNudgeKind === 'main' && typeof this.finishLassoArrowNudgeSession === 'function') {
+        this.finishLassoArrowNudgeSession({ force: true, skipRender: true });
+      }
       this._cancelLassoFlipAnimVisualOnly();
       this.selectedInkStrokes = [];
       this.selectedTextLabels = [];
@@ -7751,7 +7760,7 @@
         this._inkBakeDirty = true;
       }
       if (this.canvas && this.canvas.classList) {
-        this.canvas.classList.remove('is-hover-selection', 'is-hover-resize-nwse', 'is-hover-resize-nesw', 'is-hover-rotate', 'is-rotating');
+        this.canvas.classList.remove('is-hover-selection', 'is-hover-curve-handle', 'is-hover-resize-nwse', 'is-hover-resize-nesw', 'is-hover-rotate', 'is-rotating');
       }
       this.syncLassoActionBarUI();
     }
@@ -7843,7 +7852,7 @@
           clearTimeout(this._lassoFlipAnim.timerId);
         }
         this._lassoFlipAnim = null;
-        if (!this.isDraggingLassoSelection && !this.isResizingLassoSelection && !this.isRotatingLassoSelection && this._lassoExcludedBakeSet) {
+        if (!this.isDraggingLassoSelection && !this.isResizingLassoSelection && !this.isRotatingLassoSelection && !this._isNudgingLassoWithArrows && this._lassoExcludedBakeSet) {
           this._lassoExcludedBakeSet = null;
           this._inkBakeDirty = true;
         }
@@ -7887,6 +7896,14 @@
 
     _rebindLassoSelectionAfterHistoryRestore(forceClear = false) {
       this._cancelLassoFlipAnimVisualOnly();
+      if (this._pressedLassoArrowKeys) {
+        this._pressedLassoArrowKeys.clear();
+      }
+      this._isNudgingLassoWithArrows = false;
+      this._lassoArrowNudgeKind = null;
+      this._lassoArrowPreSnap = null;
+      this._lassoArrowAccumScreenX = 0;
+      this._lassoArrowAccumScreenY = 0;
       this._pendingLassoMove = null;
       this._lassoDragSprite = null;
       this.isLassoSelecting = false;
@@ -7898,7 +7915,7 @@
       this.lassoRotateStart = null;
       this._lassoExcludedBakeSet = null;
       if (this.canvas && this.canvas.classList) {
-        this.canvas.classList.remove('is-hover-resize-nwse', 'is-hover-resize-nesw', 'is-hover-rotate', 'is-rotating');
+        this.canvas.classList.remove('is-hover-curve-handle', 'is-hover-resize-nwse', 'is-hover-resize-nesw', 'is-hover-rotate', 'is-rotating');
       }
 
       if (forceClear) {
@@ -8235,6 +8252,9 @@
     }
 
     flipSelectedLasso(dir = 'h') {
+      if (this._isNudgingLassoWithArrows && typeof this.finishLassoArrowNudgeSession === 'function') {
+        this.finishLassoArrowNudgeSession({ force: true, skipRender: true });
+      }
       const isHoriz = (dir !== 'v');
       this._finishLassoFlipAnimImmediate();
 
@@ -8407,6 +8427,9 @@
     }
 
     clearCardLassoSelection(skipRender = false) {
+      if (this._isNudgingLassoWithArrows && this._lassoArrowNudgeKind === 'card' && typeof this.finishLassoArrowNudgeSession === 'function') {
+        this.finishLassoArrowNudgeSession({ force: true, skipRender: true });
+      }
       const prev = this._activeCardLasso;
       if (prev && prev.flipAnim) {
         if (prev.flipAnim.rafId) cancelAnimationFrame(prev.flipAnim.rafId);
@@ -8859,6 +8882,9 @@
     }
 
     changeSelectedLassoColor(color) {
+      if (this._isNudgingLassoWithArrows && typeof this.finishLassoArrowNudgeSession === 'function') {
+        this.finishLassoArrowNudgeSession({ force: true, skipRender: true });
+      }
       const cl = this._activeCardLasso;
       if (cl && Array.isArray(cl.selectedStrokes) && cl.selectedStrokes.length > 0) {
         cl.selectedStrokes.forEach(s => {
@@ -8897,7 +8923,295 @@
       this.render();
     }
 
+    nudgeActiveLassoSelectionByArrow(key, shiftKey = false) {
+      if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(key)) return false;
+      if (!this.isInkMode || this.activeInkTool !== 'lasso') return false;
+      if (
+        this.isLassoSelecting ||
+        this.isDraggingLassoSelection ||
+        this.isResizingLassoSelection ||
+        this.isRotatingLassoSelection
+      ) {
+        return false;
+      }
+
+      const dirX = (key === 'ArrowRight') ? 1 : (key === 'ArrowLeft' ? -1 : 0);
+      const dirY = (key === 'ArrowDown') ? 1 : (key === 'ArrowUp' ? -1 : 0);
+      if (dirX === 0 && dirY === 0) return false;
+      const mathStep = shiftKey ? 0.2 : 0.04;
+
+      const cl = this._activeCardLasso;
+      if (
+        cl &&
+        cl.widgetEl &&
+        cl.widgetEl.style.display !== 'none' &&
+        Array.isArray(cl.selectedStrokes) &&
+        cl.selectedStrokes.length > 0
+      ) {
+        if (cl.isSelecting || cl.isDragging || cl.isResizing || cl.isRotating) return false;
+        if (this._isNudgingLassoWithArrows && this._lassoArrowNudgeKind === 'main') {
+          this.finishLassoArrowNudgeSession({ force: true, skipRender: true });
+        }
+        if (!this._pressedLassoArrowKeys) this._pressedLassoArrowKeys = new Set();
+        this._pressedLassoArrowKeys.add(key);
+
+        if (cl.flipAnim && typeof this._finishLassoFlipAnimImmediate === 'function') {
+          this._finishLassoFlipAnimImmediate(true);
+        }
+
+        const bodyEl = cl.widgetEl.querySelector('.problem-card-body') || cl.widgetEl;
+        const rect = (bodyEl && typeof bodyEl.getBoundingClientRect === 'function')
+          ? bodyEl.getBoundingClientRect()
+          : null;
+        const rw = Math.max(1, (rect && rect.width) || parseFloat(cl.widgetEl.style.width) || 400);
+        const rh = Math.max(1, (rect && rect.height) || (rw * 0.82));
+        let effCardSpanY = 5;
+        if (cl.widgetEl.classList.contains('graph-card-widget') && typeof this._getPipCardRefFromWidget === 'function') {
+          const cardRef = this._getPipCardRefFromWidget(cl.widgetEl);
+          const snap = (cardRef && typeof this._getMutablePipCardSnapshot === 'function')
+            ? this._getMutablePipCardSnapshot(cardRef)
+            : null;
+          if (snap) {
+            effCardSpanY = Math.max(0.05, (Number(snap.ySpan) || 5) / Math.max(0.05, Number(snap.zoomLevel) || 1.0));
+          }
+        }
+        const cardUnitPx = (rh * 0.5) / effCardSpanY;
+        const cardStepPx = mathStep * cardUnitPx;
+        const dnx = (dirX * cardStepPx) / rw;
+        const dny = (dirY * cardStepPx) / rh;
+
+        this._isNudgingLassoWithArrows = true;
+        this._lassoArrowNudgeKind = 'card';
+        cl.selectedStrokes.forEach(st => this.translateCardStrokeNorm(st, dnx, dny));
+        if (Array.isArray(cl.lassoPts)) {
+          cl.lassoPts.forEach(p => {
+            if (!p) return;
+            p.nx += dnx;
+            p.ny += dny;
+          });
+        }
+        cl.bboxNorm = this.computeCardStrokesNormBBox(cl.selectedStrokes);
+        if (cl.widgetEl.classList.contains('graph-card-widget') && typeof this._ensurePipCardInkMathCoordsByWidget === 'function') {
+          this._ensurePipCardInkMathCoordsByWidget(cl.widgetEl, true);
+        }
+        if (typeof cl.renderFn === 'function') cl.renderFn();
+        this.syncLassoActionBarUI();
+        if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+          try { this._recordAudioWorkspaceStateIfNeeded(false); } catch (_) { }
+        }
+        return true;
+      }
+
+      const hasStrokes = Array.isArray(this.selectedInkStrokes) && this.selectedInkStrokes.length > 0;
+      const hasTexts = Array.isArray(this.selectedTextLabels) && this.selectedTextLabels.length > 0;
+      if (!hasStrokes && !hasTexts) return false;
+
+      if (this._isNudgingLassoWithArrows && this._lassoArrowNudgeKind === 'card') {
+        this.finishLassoArrowNudgeSession({ force: true, skipRender: true });
+      }
+      if (!this._pressedLassoArrowKeys) this._pressedLassoArrowKeys = new Set();
+      this._pressedLassoArrowKeys.add(key);
+
+      if (this._lassoFlipAnim && typeof this._finishLassoFlipAnimImmediate === 'function') {
+        this._finishLassoFlipAnimImmediate(true);
+      }
+
+      if (!this._isNudgingLassoWithArrows || this._lassoArrowNudgeKind !== 'main') {
+        this._ensureLassoSelectionIds();
+        this._isNudgingLassoWithArrows = true;
+        this._lassoArrowNudgeKind = 'main';
+        this._lassoArrowPreSnap = this.getHistorySnapshot();
+        this._lassoArrowAccumScreenX = 0;
+        this._lassoArrowAccumScreenY = 0;
+        this._lassoDragSprite = null;
+        if (hasStrokes) {
+          this._lassoExcludedBakeSet = new Set(this.selectedInkStrokes);
+          this._inkBakeDirty = true;
+        }
+        if (this.isAudioRecording && typeof this._beginAudioLassoTransformOp === 'function') {
+          this._beginAudioLassoTransformOp('move', { startScreenX: 0, startScreenY: 0 });
+        }
+      }
+
+      const unitScale = Math.max(4, (typeof this.getCurrentMathUnitScale === 'function' ? this.getCurrentMathUnitScale() : 90) || 90);
+      const stepPx = mathStep * unitScale;
+      const deltaScreenX = dirX * stepPx;
+      const deltaScreenY = dirY * stepPx;
+      const m0 = this.screenToMath(0, 0);
+      const m1 = this.screenToMath(deltaScreenX, deltaScreenY);
+      const deltaX = m1.x - m0.x;
+      const deltaY = m1.y - m0.y;
+
+      if (hasStrokes) {
+        const bz = this.boardZoom || 1.0;
+        const deltaBoardX = deltaScreenX / bz;
+        const deltaBoardY = deltaScreenY / bz;
+        for (let si = 0; si < this.selectedInkStrokes.length; si++) {
+          const stroke = this.selectedInkStrokes[si];
+          if (!stroke) continue;
+          const isBoard = (stroke.target || 'board') === 'board';
+          const dx = isBoard ? deltaBoardX : deltaX;
+          const dy = isBoard ? deltaBoardY : deltaY;
+          if (stroke.shape) {
+            const sh = stroke.shape;
+            if (sh.type === 'line') {
+              sh.start.x += dx; sh.start.y += dy;
+              sh.end.x += dx; sh.end.y += dy;
+              if (sh.snapped) sh.snapped = null;
+            } else if (sh.type === 'circle' || sh.type === 'ellipse') {
+              sh.center.x += dx; sh.center.y += dy;
+            } else if (sh.type === 'rect') {
+              sh.min.x += dx; sh.min.y += dy;
+              sh.max.x += dx; sh.max.y += dy;
+            } else if (sh.pts && sh.pts.length > 0) {
+              for (let pi = 0; pi < sh.pts.length; pi++) {
+                sh.pts[pi].x += dx;
+                sh.pts[pi].y += dy;
+              }
+            }
+          }
+          if (stroke._arcEndpoints) {
+            delete stroke._arcEndpoints;
+          }
+          const pts = stroke.points;
+          if (pts && pts.length > 0) {
+            for (let pi = 0; pi < pts.length; pi++) {
+              pts[pi].x += dx;
+              pts[pi].y += dy;
+            }
+            const rb = stroke._rawBounds;
+            if (rb && rb.len === pts.length) {
+              rb.minX += dx; rb.maxX += dx;
+              rb.minY += dy; rb.maxY += dy;
+              rb.fx = pts[0].x; rb.fy = pts[0].y;
+              const midPt = pts[pts.length >> 1];
+              rb.mx = midPt.x; rb.my = midPt.y;
+              const lastPt = pts[pts.length - 1];
+              rb.lx = lastPt.x; rb.ly = lastPt.y;
+            }
+          }
+        }
+      }
+
+      if (hasTexts) {
+        for (let ti = 0; ti < this.selectedTextLabels.length; ti++) {
+          const t = this.selectedTextLabels[ti];
+          if (!t) continue;
+          t.mathX += deltaX;
+          t.mathY += deltaY;
+        }
+      }
+
+      if (this.lassoPoints && this.lassoPoints.length > 0) {
+        for (let li = 0; li < this.lassoPoints.length; li++) {
+          const pt = this.lassoPoints[li];
+          pt.x += deltaScreenX;
+          pt.y += deltaScreenY;
+        }
+      }
+
+      const curViewSig = (typeof this._getLassoViewSignature === 'function') ? this._getLassoViewSignature() : '';
+      if (this.lassoBoundingBox && (!curViewSig || this._lassoBBoxViewSig === curViewSig)) {
+        this.lassoBoundingBox.minX += deltaScreenX;
+        this.lassoBoundingBox.maxX += deltaScreenX;
+        this.lassoBoundingBox.minY += deltaScreenY;
+        this.lassoBoundingBox.maxY += deltaScreenY;
+      } else {
+        this.lassoBoundingBox = this.calculateStrokesBoundingBox(this.selectedInkStrokes, this.selectedTextLabels);
+      }
+
+      this._lassoArrowAccumScreenX = (this._lassoArrowAccumScreenX || 0) + deltaScreenX;
+      this._lassoArrowAccumScreenY = (this._lassoArrowAccumScreenY || 0) + deltaScreenY;
+
+      if (this.isAudioRecording && typeof this._updateAudioLassoTransformOp === 'function') {
+        this._updateAudioLassoTransformOp({
+          screenX: this._lassoArrowAccumScreenX,
+          screenY: this._lassoArrowAccumScreenY
+        });
+      }
+      if (hasStrokes && !this._lassoExcludedBakeSet) {
+        this._inkBakeDirty = true;
+      }
+      this.syncLassoActionBarUI();
+      this.requestRender();
+      return true;
+    }
+
+    finishLassoArrowNudgeSession(options = {}) {
+      const releasedKey = (options && options.releasedKey) ? String(options.releasedKey) : '';
+      const force = Boolean(!releasedKey || (options && options.force));
+      if (this._pressedLassoArrowKeys) {
+        if (force) {
+          this._pressedLassoArrowKeys.clear();
+        } else {
+          this._pressedLassoArrowKeys.delete(releasedKey);
+          if (this._pressedLassoArrowKeys.size > 0) {
+            return false;
+          }
+        }
+      }
+      if (!this._isNudgingLassoWithArrows) {
+        this._lassoArrowPreSnap = null;
+        this._lassoArrowNudgeKind = null;
+        this._lassoArrowAccumScreenX = 0;
+        this._lassoArrowAccumScreenY = 0;
+        return false;
+      }
+
+      const kind = this._lassoArrowNudgeKind;
+      const preSnap = this._lassoArrowPreSnap;
+      const skipHistory = Boolean(options && options.skipHistory);
+      const skipRender = Boolean(options && options.skipRender);
+
+      this._isNudgingLassoWithArrows = false;
+      this._lassoArrowNudgeKind = null;
+      this._lassoArrowPreSnap = null;
+      this._lassoArrowAccumScreenX = 0;
+      this._lassoArrowAccumScreenY = 0;
+
+      if (kind === 'card') {
+        if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+          try { this._recordAudioWorkspaceStateIfNeeded(true); } catch (_) { }
+        }
+        this.syncLassoActionBarUI();
+        return true;
+      }
+
+      if (this._lassoExcludedBakeSet) {
+        this._lassoExcludedBakeSet = null;
+        this._inkBakeDirty = true;
+      }
+      this._invalidateInkOverview();
+
+      const isViewerTouchArrow = Boolean(typeof document !== 'undefined' && document.body && document.body.classList.contains('viewer-graph-touch-mode'));
+      if (!skipHistory && !isViewerTouchArrow && preSnap) {
+        const afterSnap = this.getHistorySnapshot();
+        if (preSnap !== afterSnap) {
+          this.undoStack.push(preSnap);
+          if (this.undoStack.length > this.maxHistory) this.undoStack.shift();
+          this.redoStack = [];
+          this.updateUndoRedoUI();
+        }
+      }
+
+      if (this.isAudioRecording && typeof this._commitAudioLassoTransformOp === 'function') {
+        try { this._commitAudioLassoTransformOp(); } catch (_) { }
+      }
+
+      if ((this.selectedInkStrokes && this.selectedInkStrokes.length > 0) || (this.selectedTextLabels && this.selectedTextLabels.length > 0)) {
+        this.lassoBoundingBox = this.calculateStrokesBoundingBox(this.selectedInkStrokes, this.selectedTextLabels);
+      }
+      this.syncLassoActionBarUI();
+      if (!skipRender) {
+        this.requestRender();
+      }
+      return true;
+    }
+
     duplicateSelectedLassoStrokes() {
+      if (this._isNudgingLassoWithArrows && typeof this.finishLassoArrowNudgeSession === 'function') {
+        this.finishLassoArrowNudgeSession({ force: true, skipRender: true });
+      }
       const cl = this._activeCardLasso;
       if (cl && Array.isArray(cl.selectedStrokes) && cl.selectedStrokes.length > 0 && typeof cl.getStrokes === 'function') {
         const arr = cl.getStrokes();
@@ -9067,6 +9381,9 @@
     }
 
     deleteSelectedInkStrokes() {
+      if (this._isNudgingLassoWithArrows && typeof this.finishLassoArrowNudgeSession === 'function') {
+        this.finishLassoArrowNudgeSession({ force: true, skipRender: true });
+      }
       const cl = this._activeCardLasso;
       if (cl && Array.isArray(cl.selectedStrokes) && cl.selectedStrokes.length > 0 && typeof cl.getStrokes === 'function' && typeof cl.setStrokes === 'function') {
         if (this.isAudioRecording && typeof this._archiveStrokeRemovedDuringRecording === 'function') {
@@ -15125,6 +15442,7 @@
         !this.isDraggingLassoSelection &&
         !this.isResizingLassoSelection &&
         !this.isRotatingLassoSelection &&
+        !this._isNudgingLassoWithArrows &&
         !this._lassoFlipAnim
       ) {
         this._lassoExcludedBakeSet = null;

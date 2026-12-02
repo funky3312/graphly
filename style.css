@@ -4297,6 +4297,10 @@ canvas.ink-cursor-lasso.is-hover-selection {
   cursor: move !important;
 }
 
+canvas.ink-cursor-lasso.is-hover-curve-handle {
+  cursor: pointer !important;
+}
+
 canvas.ink-cursor-lasso.is-hover-resize-nwse {
   cursor: nwse-resize !important;
 }

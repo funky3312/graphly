@@ -731,13 +731,7 @@
       }
       if (btnCloseCloud) {
         btnCloseCloud.onclick = () => {
-          this._returnToShareModalAfterCloudSave = false;
-          this._pendingExportCloudFilter = null;
-          if (typeof this.closeCloudItemSharePopover === 'function') {
-            this.closeCloudItemSharePopover();
-          }
-          if (modalCloud) modalCloud.classList.remove('show');
-          this._syncModalVisualViewportKeyboard();
+          this.closeCloudHubModal({ restoreShareModalIfFromExport: true });
         };
       }
       this._initModalVisualViewportKeyboardSync();
@@ -1340,14 +1334,14 @@
       }
       if (btnOpenProHub) {
         btnOpenProHub.onclick = () => {
-          if (modalCloud) modalCloud.classList.remove('show');
+          this.closeCloudHubModal({ restoreShareModalIfFromExport: false });
           this.openProPricingModal();
         };
       }
       if (btnCloudQuotaUpgrade) {
         btnCloudQuotaUpgrade.onclick = () => {
           const curTier = this.getUserSubscriptionTier();
-          if (modalCloud) modalCloud.classList.remove('show');
+          this.closeCloudHubModal({ restoreShareModalIfFromExport: false });
           this.openProPricingModal(curTier === 'pro' ? 'premium' : 'pro');
         };
       }
@@ -1379,8 +1373,8 @@
           pinned: true,
           defaultOpen: true,
           tag: 'PC 버전',
-          title: 'Graphly Windows 설치형 안내 (v1.2.8)',
-          date: '2026. 11',
+          title: 'Graphly Windows 설치형 안내 (v1.2.9)',
+          date: '2026. 12',
           descHtml: '주소창 없이 넓은 화면으로 판서하고, 외부 문서 위 투명 판서와 빠른 캡처를 사용할 수 있습니다.',
           bulletsHtml: [
             '<strong class="guide-em">투명 스크린 판서 (F9):</strong> 한글·PDF·영상 위에 바로 필기하며, 바탕화면 <strong class="guide-em">Graphly Screen</strong> 아이콘으로 단독 실행할 수 있습니다.',
@@ -1493,7 +1487,7 @@
             bodyHtml += `
               <div class="guide-notice-download-wrap">
                 <div class="guide-notice-dl-btn-row">
-                  <a href="downloads/GraphlySetup_Windows_x64.exe?v=1.2.8" download="GraphlySetup_Windows_x64.exe"
+                  <a href="downloads/GraphlySetup_Windows_x64.exe?v=1.2.9" download="GraphlySetup_Windows_x64.exe"
                     class="guide-notice-download-btn js-notice-win-dl">
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
                       stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -1889,6 +1883,49 @@
       }
     }
 
+    closeCloudHubModal(options = null) {
+      const shouldRestoreShare = Boolean(
+        (!options || options.restoreShareModalIfFromExport !== false) &&
+        this._returnToShareModalAfterCloudSave
+      );
+      this._returnToShareModalAfterCloudSave = false;
+      this._pendingExportCloudFilter = null;
+      this._renamingCloudFolderPath = null;
+      this._renamingCloudItemId = null;
+      if (typeof this.closeCloudItemSharePopover === 'function') {
+        this.closeCloudItemSharePopover();
+      }
+      const moveMenuEl = document.getElementById('cloudMoveDropdownMenu');
+      if (moveMenuEl) {
+        moveMenuEl.style.display = 'none';
+        moveMenuEl.style.height = '';
+      }
+      this._activeCloudMoveMenuMode = '';
+      const rowNewFolder = document.getElementById('cloudNewFolderInlineRow');
+      if (rowNewFolder) rowNewFolder.style.display = 'none';
+      const modalCloud = document.getElementById('modalCloudHub');
+      if (modalCloud) {
+        if (
+          typeof document !== 'undefined' &&
+          document.activeElement &&
+          modalCloud.contains(document.activeElement) &&
+          typeof document.activeElement.blur === 'function'
+        ) {
+          try { document.activeElement.blur(); } catch (_) { }
+        }
+        modalCloud.classList.remove('show');
+      }
+      if (shouldRestoreShare) {
+        if (typeof this._reopenShareModalPreservingState === 'function') {
+          this._reopenShareModalPreservingState();
+        } else {
+          const modalShare = document.getElementById('modalShare');
+          if (modalShare) modalShare.classList.add('show');
+        }
+      }
+      this._syncModalVisualViewportKeyboard();
+    }
+
     openCloudHubModal(options = null) {
       if (typeof this._blockActionDuringAudioRecording === 'function' && this._blockActionDuringAudioRecording()) return;
       const modalCloud = document.getElementById('modalCloudHub');
@@ -1896,7 +1933,9 @@
       if (!this.isDrawerCollapsed && typeof this.closeDrawer === 'function') {
         this.closeDrawer();
       }
-      if (!(options && options.fromExportModal)) {
+      if (options && options.fromExportModal) {
+        this._returnToShareModalAfterCloudSave = true;
+      } else {
         this._returnToShareModalAfterCloudSave = false;
         this._pendingExportCloudFilter = null;
         this._cloudExplorerSaveScope = 'all';
@@ -4802,7 +4841,7 @@
       }
       const target = String(rec.target);
       if (target === 'cloud' && typeof this.openCloudHubModal === 'function') {
-        this.openCloudHubModal();
+        this.openCloudHubModal(rec.fromExportModal ? { fromExportModal: true } : null);
         return true;
       }
       if (target === 'pricing' && typeof this.openProPricingModal === 'function') {
@@ -4841,13 +4880,19 @@
         else if (mp && mp.classList.contains('show')) returnTarget = 'pricing';
         else if (ms && ms.classList.contains('show')) returnTarget = 'share';
       }
+      const wasFromExportModal = Boolean(returnTarget === 'cloud' && this._returnToShareModalAfterCloudSave);
       if (returnTarget && ['cloud', 'pricing', 'share', 'inkClips'].includes(returnTarget)) {
-        const retPayload = { target: returnTarget, expiresAt: Date.now() + 600000 };
+        const retPayload = {
+          target: returnTarget,
+          fromExportModal: wasFromExportModal,
+          expiresAt: Date.now() + 600000
+        };
         this._pendingPostLoginReturn = retPayload;
         try {
           sessionStorage.setItem('graphly_post_login_return_v1', JSON.stringify(retPayload));
         } catch (_) { }
       }
+      this._returnToShareModalAfterCloudSave = false;
       this.showToast(toastMessage);
       if (this.isAllUIHidden && typeof this.toggleAllUIHidden === 'function') {
         this.toggleAllUIHidden(false);
@@ -9685,6 +9730,8 @@
         if (this.isNAxisStudioOpen && typeof this.closeNAxisStudioModal === 'function') this.closeNAxisStudioModal();
         if (typeof this.closeNAxisSetupNoticeModal === 'function') this.closeNAxisSetupNoticeModal();
         if (this.isMathToolkitOpen && typeof this.closeMathToolkitHub === 'function') this.closeMathToolkitHub();
+        this._returnToShareModalAfterCloudSave = false;
+        this._pendingExportCloudFilter = null;
         ['modalCloudHub', 'modalShare', 'modalPromoBannerSettings', 'modalProPricing', 'modalShortcutSettings', 'modalCloudLogoutConfirm'].forEach((id) => {
           const m = document.getElementById(id);
           if (m) m.classList.remove('show');
@@ -15318,7 +15365,6 @@
             ? `📚 ${folderPrefix}[${finalTitle}] (${slides.length}문항 세트) 클라우드 저장 완료!`
             : `☁️ ${folderPrefix}[${finalTitle}] 클라우드 보관함에 저장되었습니다!`));
 
-        this._returnToShareModalAfterCloudSave = false;
         this._pendingExportCloudFilter = null;
         if (this._cloudExplorerSaveScope === 'range') {
           this._cloudExplorerSaveScope = 'all';
@@ -15353,6 +15399,8 @@
 
     // 내 보관함 / .graphly 파일을 뷰어 없이 곧장 편집 캔버스로 열 때 기존 공유·뷰어 잔상 및 오염 플래그를 선제 정리
     _prepareDirectWorkspaceOpenBeforeLoad() {
+      this._returnToShareModalAfterCloudSave = false;
+      this._pendingExportCloudFilter = null;
       if (typeof this.closeSlideOverviewModal === 'function') {
         this.closeSlideOverviewModal();
       }

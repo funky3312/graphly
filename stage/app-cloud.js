@@ -1373,8 +1373,8 @@
           pinned: true,
           defaultOpen: true,
           tag: 'PC 버전',
-          title: 'Graphly Windows 설치형 안내 (v1.2.8)',
-          date: '2026. 11',
+          title: 'Graphly Windows 설치형 안내 (v1.2.9)',
+          date: '2026. 12',
           descHtml: '주소창 없이 넓은 화면으로 판서하고, 외부 문서 위 투명 판서와 빠른 캡처를 사용할 수 있습니다.',
           bulletsHtml: [
             '<strong class="guide-em">투명 스크린 판서 (F9):</strong> 한글·PDF·영상 위에 바로 필기하며, 바탕화면 <strong class="guide-em">Graphly Screen</strong> 아이콘으로 단독 실행할 수 있습니다.',
@@ -1487,7 +1487,7 @@
             bodyHtml += `
               <div class="guide-notice-download-wrap">
                 <div class="guide-notice-dl-btn-row">
-                  <a href="downloads/GraphlySetup_Windows_x64.exe?v=1.2.8" download="GraphlySetup_Windows_x64.exe"
+                  <a href="downloads/GraphlySetup_Windows_x64.exe?v=1.2.9" download="GraphlySetup_Windows_x64.exe"
                     class="guide-notice-download-btn js-notice-win-dl">
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
                       stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

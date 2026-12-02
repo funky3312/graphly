@@ -611,6 +611,239 @@
     return bestIdx;
   }
 
+  // --- [올가미(Lasso) 다각형 내부에 그래프 곡선 일부분 포함 여부 판정] ---
+  findLassoMatchedCurveIdx(lassoPoly) {
+    if (this.isGraphCovered || !this.graphs || this.graphs.length === 0 || !Array.isArray(lassoPoly) || lassoPoly.length < 3) {
+      return null;
+    }
+    const sw = Math.max(1, this.screenWidth || 1);
+    const sh = Math.max(1, this.screenHeight || 1);
+    let rawMinSX = Infinity, rawMaxSX = -Infinity, rawMinSY = Infinity, rawMaxSY = -Infinity;
+    for (let i = 0; i < lassoPoly.length; i++) {
+      const p = lassoPoly[i];
+      if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) continue;
+      if (p.x < rawMinSX) rawMinSX = p.x;
+      if (p.x > rawMaxSX) rawMaxSX = p.x;
+      if (p.y < rawMinSY) rawMinSY = p.y;
+      if (p.y > rawMaxSY) rawMaxSY = p.y;
+    }
+    const minSX = Math.max(0, Math.floor(rawMinSX));
+    const maxSX = Math.min(sw, Math.ceil(rawMaxSX));
+    const minSY = Math.max(0, Math.floor(rawMinSY));
+    const maxSY = Math.min(sh, Math.ceil(rawMaxSY));
+    if (minSX > maxSX || minSY > maxSY) return null;
+
+    const isPtInside = (sx, sy) => {
+      if (!Number.isFinite(sx) || !Number.isFinite(sy)) return false;
+      if (sx < minSX || sx > maxSX || sy < minSY || sy > maxSY) return false;
+      return this.isPointInPolygon({ x: sx, y: sy }, lassoPoly);
+    };
+
+    const countSegmentHits = (p1, p2, stepPx = 3, includeStart = false) => {
+      if (!p1 || !p2 || !Number.isFinite(p1.x) || !Number.isFinite(p1.y) || !Number.isFinite(p2.x) || !Number.isFinite(p2.y)) return 0;
+      const segMinX = Math.min(p1.x, p2.x);
+      const segMaxX = Math.max(p1.x, p2.x);
+      const segMinY = Math.min(p1.y, p2.y);
+      const segMaxY = Math.max(p1.y, p2.y);
+      if (segMaxX < minSX || segMinX > maxSX || segMaxY < minSY || segMinY > maxSY) return 0;
+      const segLen = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+      const steps = Math.max(1, Math.min(240, Math.ceil(segLen / stepPx)));
+      let c = 0;
+      for (let k = includeStart ? 0 : 1; k <= steps; k++) {
+        const t = k / steps;
+        if (isPtInside(p1.x + (p2.x - p1.x) * t, p1.y + (p2.y - p1.y) * t)) {
+          c++;
+        }
+      }
+      return c;
+    };
+
+    let bestIdx = null;
+    let bestHits = 0;
+
+    for (let gIdx = 0; gIdx < this.graphs.length; gIdx++) {
+      const g = this.graphs[gIdx];
+      if (!g) continue;
+      let hits = 0;
+      const checkPiece = Boolean(this.usePiecewise && this.graphs.length >= 1 && !g.isIndependent);
+
+      // 1. 평면기하 원 (geom_circle)
+      if (g.type === 'geom_circle' && g.handles && g.handles.length >= 2) {
+        const w0 = this.engine.getHandleWorldPos(g, g.handles[0]);
+        const w1 = this.engine.getHandleWorldPos(g, g.handles[1]);
+        const s0 = this.mathToScreen(w0.x, w0.y);
+        const s1 = this.mathToScreen(w1.x, w1.y);
+        const rPx = Math.hypot(s1.x - s0.x, s1.y - s0.y);
+        if (s0.x + rPx >= minSX && s0.x - rPx <= maxSX && s0.y + rPx >= minSY && s0.y - rPx <= maxSY) {
+          const circleSteps = Math.max(36, Math.min(360, Math.ceil((2 * Math.PI * Math.max(1, rPx)) / 3)));
+          for (let k = 0; k < circleSteps; k++) {
+            const ang = (k / circleSteps) * Math.PI * 2;
+            const px = s0.x + rPx * Math.cos(ang);
+            const py = s0.y + rPx * Math.sin(ang);
+            if (checkPiece && !this.isInsidePiece(gIdx, this.screenToMath(px, py).x)) continue;
+            if (isPtInside(px, py)) hits++;
+          }
+        }
+      } else if ((g.type === 'geom_triangle' || g.type === 'geom_quad') && g.handles && g.handles.length >= 3) {
+        // 2. 평면기하 삼각형 / 사각형
+        const pts = g.handles.map(h => {
+          const wp = this.engine.getHandleWorldPos(g, h);
+          return this.mathToScreen(wp.x, wp.y);
+        });
+        for (let i = 0; i < pts.length; i++) {
+          const p1 = pts[i];
+          const p2 = pts[(i + 1) % pts.length];
+          const segLen = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+          const steps = Math.max(1, Math.min(240, Math.ceil(segLen / 3)));
+          for (let k = 0; k < steps; k++) {
+            const t = k / steps;
+            const px = p1.x + (p2.x - p1.x) * t;
+            const py = p1.y + (p2.y - p1.y) * t;
+            if (checkPiece && !this.isInsidePiece(gIdx, this.screenToMath(px, py).x)) continue;
+            if (isPtInside(px, py)) hits++;
+          }
+        }
+      } else if (
+        g.type === '1st_linear' &&
+        g.handles &&
+        g.handles.length >= 2 &&
+        Math.abs(this.engine.baseXToWorldX(g, g.handles[1].x) - this.engine.baseXToWorldX(g, g.handles[0].x)) < 1e-4
+      ) {
+        // 3. 수직선 / y=x 전치 수평선 특수 케이스
+        const wx0 = this.engine.baseXToWorldX(g, g.handles[0].x);
+        if (g.isTransposedYX) {
+          const sy = this.mathToScreen(0, wx0).y;
+          if (sy >= minSY && sy <= maxSY) {
+            for (let sx = minSX; sx <= maxSX; sx += 2) {
+              if (checkPiece && !this.isInsidePiece(gIdx, this.screenToMath(sx, sy).x)) continue;
+              if (isPtInside(sx, sy)) hits++;
+            }
+          }
+        } else {
+          const sx = this.mathToScreen(wx0, 0).x;
+          if (sx >= minSX && sx <= maxSX && (!checkPiece || this.isInsidePiece(gIdx, wx0))) {
+            for (let sy = minSY; sy <= maxSY; sy += 2) {
+              if (isPtInside(sx, sy)) hits++;
+            }
+          }
+        }
+      } else if (g.isTransposedYX) {
+        // 4. y=x 전치 함수 (세로 스캔)
+        if (g.type === 'sqrt_basic' && g.handles && g.handles.length >= 1) {
+          const wp0 = this.engine.getHandleWorldPos(g, g.handles[0]);
+          if (!checkPiece || this.isInsidePiece(gIdx, wp0.x)) {
+            const s0 = this.mathToScreen(wp0.x, wp0.y);
+            if (isPtInside(s0.x, s0.y)) hits += 2;
+          }
+        }
+        const asymY = (g.type === 'rational_basic' && g.handles && g.handles.length >= 1)
+          ? this.engine.baseXToWorldX(g, g.handles[0].x)
+          : null;
+        let prevPt = null;
+        for (let sy = minSY; ; sy += 2) {
+          const curSY = sy > maxSY ? maxSY : sy;
+          const my = this.screenToMath(0, curSY).y;
+          const mx = this.engine.evaluatePipeline(g, my);
+          if (!Number.isFinite(mx) || Math.abs(mx) > 5000 || (checkPiece && !this.isInsidePiece(gIdx, mx))) {
+            prevPt = null;
+          } else {
+            const sx = this.mathToScreen(mx, my).x;
+            if (!Number.isFinite(sx)) {
+              prevPt = null;
+            } else {
+              if (isPtInside(sx, curSY)) hits++;
+              if (prevPt) {
+                const dxPx = Math.abs(sx - prevPt.x);
+                const crossedRationalAsym = (asymY !== null) && ((prevPt.my - asymY) * (my - asymY) <= 1e-9);
+                const isAsymptoteJump = crossedRationalAsym ||
+                  (dxPx > Math.max(220, sw * 0.42) && ((prevPt.x < 0 && sx > sw) || (prevPt.x > sw && sx < 0))) ||
+                  (g.type === 'tan_1period' && prevPt.mx * mx < 0 && dxPx > sw * 0.35);
+                if (!isAsymptoteJump && dxPx > 3) {
+                  hits += countSegmentHits({ x: prevPt.x, y: prevPt.y }, { x: sx, y: curSY }, 3, false);
+                }
+              }
+              prevPt = { x: sx, y: curSY, mx, my };
+            }
+          }
+          if (curSY >= maxSY) break;
+        }
+      } else {
+        // 5. 일반·초월·절댓값·구간분할·주기 함수 (가로 스캔)
+        if (g.type === 'sqrt_basic' && g.handles && g.handles.length >= 1) {
+          const wp0 = this.engine.getHandleWorldPos(g, g.handles[0]);
+          if (!checkPiece || this.isInsidePiece(gIdx, wp0.x)) {
+            const s0 = this.mathToScreen(wp0.x, wp0.y);
+            if (isPtInside(s0.x, s0.y)) hits += 2;
+          }
+        }
+        const asymX = (g.type === 'rational_basic' && g.handles && g.handles.length >= 1)
+          ? this.engine.baseXToWorldX(g, g.handles[0].x)
+          : null;
+        const isPeriodicPw = Boolean(checkPiece && this.isPiecewisePeriodic && this.piecewiseBoundaries && this.piecewiseBoundaries.length >= 2);
+        const b0 = isPeriodicPw ? this.piecewiseBoundaries[0] : 0;
+        const bLast = isPeriodicPw ? this.piecewiseBoundaries[this.piecewiseBoundaries.length - 1] : 0;
+        const periodT = isPeriodicPw ? (bLast - b0) : 0;
+        let prevPt = null;
+
+        for (let sx = minSX; ; sx += 2) {
+          const curSX = sx > maxSX ? maxSX : sx;
+          const mx = this.screenToMath(curSX, 0).x;
+          if (checkPiece && !this.isInsidePiece(gIdx, mx)) {
+            prevPt = null;
+          } else {
+            let evalX = mx;
+            let yOffset = 0;
+            let periodK = 0;
+            if (isPeriodicPw && periodT > 1e-4) {
+              periodK = Math.floor((mx - b0) / periodT);
+              let xBase = mx - periodK * periodT;
+              if (xBase >= bLast - 1e-6) xBase = b0;
+              if (xBase < b0) xBase = b0;
+              evalX = xBase;
+              yOffset = periodK * (this.periodicStepY || 0);
+            }
+            const my = this.engine.evaluatePipeline(g, evalX) + yOffset;
+            if (!Number.isFinite(my) || Math.abs(my) > 5000) {
+              prevPt = null;
+            } else {
+              const sy = this.mathToScreen(mx, my).y;
+              if (!Number.isFinite(sy)) {
+                prevPt = null;
+              } else {
+                if (isPtInside(curSX, sy)) hits++;
+                if (prevPt) {
+                  const dyPx = Math.abs(sy - prevPt.y);
+                  const crossedRationalAsym = (asymX !== null) && ((prevPt.mx - asymX) * (mx - asymX) <= 1e-9);
+                  const crossedPeriodStep = isPeriodicPw && prevPt.periodK !== periodK && Math.abs(this.periodicStepY || 0) > 1e-6;
+                  const isAsymptoteJump = crossedRationalAsym ||
+                    crossedPeriodStep ||
+                    (dyPx > Math.max(220, sh * 0.42) && ((prevPt.y < 0 && sy > sh) || (prevPt.y > sh && sy < 0))) ||
+                    (g.type === 'tan_1period' && prevPt.my * my < 0 && dyPx > sh * 0.35);
+                  if (!isAsymptoteJump && dyPx > 3) {
+                    hits += countSegmentHits({ x: prevPt.x, y: prevPt.y }, { x: curSX, y: sy }, 3, false);
+                  }
+                }
+                prevPt = { x: curSX, y: sy, mx, my, periodK };
+              }
+            }
+          }
+          if (curSX >= maxSX) break;
+        }
+      }
+
+      if (hits > 0) {
+        const isBetter = (hits > bestHits) ||
+          (hits === bestHits && (gIdx === this.activeGraphIdx || (bestIdx !== this.activeGraphIdx && gIdx > bestIdx)));
+        if (isBetter) {
+          bestHits = hits;
+          bestIdx = gIdx;
+        }
+      }
+    }
+
+    return bestIdx;
+  }
+
   hexToRgba(hex, alpha = 1.0) {
     if (!hex) return `rgba(255, 255, 255, ${alpha})`;
     let c = hex.replace('#', '');
@@ -1384,7 +1617,11 @@
       // 🌟 [필기 모드 완전 프리징 & 핸들러 최우선 판정 (세로 경계선 몸통 드래그보다 1순위!)] 🌟
       // 핸들러(동그라미 조절점)와 구간 분할 세로선이 겹쳐 있을 때 핸들러가 무조건 먼저 잡히도록 최우선 판정하며,
       // 경계선 잠금(isPiecewiseLocked) 상태에서도 핸들러를 통한 함수 개형 조절은 100% 열려 있습니다!
-      const canManipulateHandles = !this.isGraphCovered && (!this.isInkMode || this.activeInkTool === 'select');
+      const canManipulateHandles = !this.isGraphCovered && (
+        !this.isInkMode ||
+        this.activeInkTool === 'select' ||
+        (this.activeInkTool === 'lasso' && this.isCurveSelected)
+      );
       const prioHitDist = isTouch ? 32 : 22;
       let prioHandleIdx = null;
 
@@ -1416,6 +1653,11 @@
         ensurePreDragState();
         this.draggedHandleIdx = prioHandleIdx;
         this.selectedHandleIdx = prioHandleIdx;
+        this.downInfo = { x: pos.x, y: pos.y, hitHandleIdx: prioHandleIdx, hitCurveIdx: this.activeGraphIdx, hitVfCorner: false };
+        if (this.isInkMode && this.activeInkTool === 'lasso' && this.canvas && this.canvas.classList) {
+          this.canvas.classList.remove('is-hover-selection');
+          this.canvas.classList.add('is-hover-curve-handle');
+        }
         this.canvas.style.cursor = 'pointer';
         this.render();
         return;
@@ -1610,6 +1852,9 @@
         }
         // [🪢 올가미(Lasso) 툴 인터랙션]
         if (this.activeInkTool === 'lasso') {
+          if (this._isNudgingLassoWithArrows && typeof this.finishLassoArrowNudgeSession === 'function') {
+            this.finishLassoArrowNudgeSession({ force: true, skipRender: true });
+          }
           this._pendingLassoMove = null;
           this._lassoDragSprite = null;
           if (this._lassoFlipAnim && typeof this._finishLassoFlipAnimImmediate === 'function') {
@@ -1755,7 +2000,71 @@
             }
           }
 
-          // 선택이 없는 상태에서 터치 -> 새 올가미 점선 드로잉 시작!
+          // 선택이 없는 상태에서 터치:
+          // - 올가미로 이미 그래프가 선택되어 있는 경우 선택된 곡선(또는 구간잠금 그룹) 몸통 위면 즉시 평행이동!
+          // - 그 외(빈 공간 또는 비선택 곡선)면 새 올가미 점선 드로잉 시작!
+          if (!this.isGraphCovered && this.isCurveSelected && this.activeGraph) {
+            const hitLassoCurveIdx = this.hitTestAllCurves(pos, isTouch);
+            const isPwGroupLassoDrag = Boolean(
+              this.usePiecewise &&
+              this.isPiecewiseLocked &&
+              hitLassoCurveIdx !== null &&
+              this.graphs[hitLassoCurveIdx] &&
+              !this.graphs[hitLassoCurveIdx].isIndependent &&
+              !this.activeGraph.isIndependent
+            );
+            if (hitLassoCurveIdx !== null && (hitLassoCurveIdx === this.activeGraphIdx || isPwGroupLassoDrag)) {
+              ensurePreDragState();
+              this.activeGraphIdx = hitLassoCurveIdx;
+              this.isCurveSelected = true;
+              this.selectedHandleIdx = null;
+              this.isDraggingCurve = true;
+              this._curveDragEligible = true;
+              if (this.canvas && this.canvas.classList) {
+                this.canvas.classList.remove('is-hover-curve-handle');
+                this.canvas.classList.add('is-hover-selection');
+              }
+              this.canvas.style.cursor = 'move';
+              const mCurve = this.screenToMath(pos.x, pos.y);
+              this.curveDragStart = { mx: mCurve.x, my: mCurve.y, startScreenX: pos.x, startScreenY: pos.y };
+              this.curveHandlesSnapshot = (this.activeGraph.handles || []).map(h => ({ ...h }));
+              this.curveFreezeStart = {
+                ox: (this.activeGraph.freezeOffset && typeof this.activeGraph.freezeOffset.x === 'number') ? this.activeGraph.freezeOffset.x : 0,
+                oy: (this.activeGraph.freezeOffset && typeof this.activeGraph.freezeOffset.y === 'number') ? this.activeGraph.freezeOffset.y : 0
+              };
+              this.curveFeatsSnapshot = this.getGraphFeaturePoints({
+                ...this.activeGraph,
+                handles: this.curveHandlesSnapshot,
+                isTransposedYX: Boolean(this.activeGraph.isTransposedYX)
+              });
+              const lassoPartner = this.getLinkedPartner(this.activeGraph);
+              if (lassoPartner) {
+                this.partnerHandlesSnapshot = (lassoPartner.handles || []).map(h => ({ ...h }));
+                this.partnerFreezeStart = {
+                  ox: (lassoPartner.freezeOffset && typeof lassoPartner.freezeOffset.x === 'number') ? lassoPartner.freezeOffset.x : 0,
+                  oy: (lassoPartner.freezeOffset && typeof lassoPartner.freezeOffset.y === 'number') ? lassoPartner.freezeOffset.y : 0
+                };
+              } else {
+                this.partnerHandlesSnapshot = null;
+                this.partnerFreezeStart = null;
+              }
+              if (isPwGroupLassoDrag) {
+                this._pwGroupBoundariesSnapshot = [...(this.piecewiseBoundaries || [])];
+                this._pwGroupGraphsSnapshot = this.graphs.map(gItem => ({
+                  handles: JSON.parse(JSON.stringify(gItem.handles || [])),
+                  ox: (gItem.freezeOffset && typeof gItem.freezeOffset.x === 'number') ? gItem.freezeOffset.x : 0,
+                  oy: (gItem.freezeOffset && typeof gItem.freezeOffset.y === 'number') ? gItem.freezeOffset.y : 0
+                }));
+              } else {
+                this._pwGroupBoundariesSnapshot = null;
+                this._pwGroupGraphsSnapshot = null;
+              }
+              this.downInfo = { x: pos.x, y: pos.y, hitHandleIdx: null, hitCurveIdx: hitLassoCurveIdx, hitVfCorner: false };
+              this.render();
+              return;
+            }
+          }
+
           if (this._lassoExcludedBakeSet) {
             this._lassoExcludedBakeSet = null;
             this._inkBakeDirty = true;
@@ -1767,6 +2076,9 @@
           this._lassoStartPos = { x: pos.x, y: pos.y };
           this.lassoPoints = [{ x: pos.x, y: pos.y }];
           this.canvas.style.cursor = 'crosshair';
+          if (this.canvas && this.canvas.classList) {
+            this.canvas.classList.remove('is-hover-selection', 'is-hover-curve-handle', 'is-hover-resize-nwse', 'is-hover-resize-nesw', 'is-hover-rotate', 'is-rotating');
+          }
           if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
             try { this._recordAudioWorkspaceStateIfNeeded(true); } catch (_) { }
           }
@@ -3576,8 +3888,9 @@
           }
         }
 
-        // 호버 커서 제어: 핸들러 조절점 위 (필기 도구 활성 시에는 100% 동결/스킵)
-        const canManipulateHandles = (!this.isInkMode || this.activeInkTool === 'select');
+        // 호버 커서 제어: 핸들러 조절점 위 (필기 도구 활성 시에는 100% 동결/스킵, 단 올가미로 선택된 그래프는 조작 허용)
+        const isLassoCurveManip = Boolean(!this.isGraphCovered && this.isInkMode && this.activeInkTool === 'lasso' && this.isCurveSelected);
+        const canManipulateHandles = (!this.isInkMode || this.activeInkTool === 'select' || isLassoCurveManip);
         let isOverHandle = false;
         if (canManipulateHandles && this.isCurveSelected && this.activeGraph && this.activeGraph.handles) {
           this.activeGraph.handles.forEach(h => {
@@ -3590,12 +3903,37 @@
           });
         }
 
-        // 호버 커서 제어: 그래프 곡선 몸통 위 (필기 도구 사용 중에는 곡선 호버 비활성화)
-        const hoveredCurveIdx = (canManipulateHandles && this.graphs && this.graphs.length > 0) ? this.hitTestAllCurves(pos, false) : null;
+        // 호버 커서 제어: 그래프 곡선 몸통 위 (올가미 모드에서는 현재 선택된 곡선/구간잠금 그룹만 이동 호버로 인식)
+        let hoveredCurveIdx = (canManipulateHandles && this.graphs && this.graphs.length > 0) ? this.hitTestAllCurves(pos, false) : null;
+        if (isLassoCurveManip && hoveredCurveIdx !== null) {
+          const isPwLockedCurve = Boolean(
+            this.usePiecewise &&
+            this.isPiecewiseLocked &&
+            this.graphs[hoveredCurveIdx] &&
+            !this.graphs[hoveredCurveIdx].isIndependent &&
+            this.activeGraph &&
+            !this.activeGraph.isIndependent
+          );
+          if (hoveredCurveIdx !== this.activeGraphIdx && !isPwLockedCurve) {
+            hoveredCurveIdx = null;
+          }
+        }
         const isOverCurve = (hoveredCurveIdx !== null);
+        if (this.isInkMode && this.activeInkTool === 'lasso' && this.canvas && this.canvas.classList) {
+          const hasLassoInkSel = Boolean(
+            (this.selectedInkStrokes && this.selectedInkStrokes.length > 0) ||
+            (this.selectedTextLabels && this.selectedTextLabels.length > 0)
+          );
+          if (!hasLassoInkSel) {
+            this.canvas.classList.toggle('is-hover-curve-handle', Boolean(isLassoCurveManip && isOverHandle));
+            this.canvas.classList.toggle('is-hover-selection', Boolean(isLassoCurveManip && !isOverHandle && isOverCurve));
+          } else {
+            this.canvas.classList.remove('is-hover-curve-handle');
+          }
+        }
 
         // [🔤 캔버스 자유 수식 텍스트 라벨: 호버 감지 (필기 도구 활성 중에는 텍스트 측정 생략)]
-        const hitText = ((canManipulateHandles || this.isTextToolMode) && this.textLabels && this.textLabels.length > 0)
+        const hitText = (((!this.isInkMode || this.activeInkTool === 'select') || this.isTextToolMode) && this.textLabels && this.textLabels.length > 0)
           ? this.hitTestTextLabel(pos)
           : null;
         const newTextId = hitText ? hitText.id : null;
@@ -4082,8 +4420,27 @@
               isTap = false;
             }
           }
+          const prePinchBackup = this._lassoPrePinchBackup;
           this._lassoStartPos = null;
           this._lassoPrePinchBackup = null;
+
+          if (e && e.type === 'pointercancel') {
+            if (prePinchBackup && ((prePinchBackup.strokes && prePinchBackup.strokes.length > 0) || (prePinchBackup.texts && prePinchBackup.texts.length > 0))) {
+              this.selectedInkStrokes = prePinchBackup.strokes || [];
+              this.selectedTextLabels = prePinchBackup.texts || [];
+              this.lassoBoundingBox = prePinchBackup.bbox || null;
+              this.lassoPoints = prePinchBackup.points || [];
+              if (this.selectedInkStrokes.length > 0) {
+                this._lassoExcludedBakeSet = new Set(this.selectedInkStrokes);
+                this._inkBakeDirty = true;
+              }
+            } else {
+              this.lassoPoints = [];
+            }
+            this.syncLassoActionBarUI();
+            this.render();
+            return;
+          }
 
           if (isTap) {
             // 🌟 [굿노트급 올가미 자동 복귀]: 바깥 빈 공간을 펜/마우스로 '톡' 찍어 해제하면 즉시 필기(pen) 모드로 자동 복귀!
@@ -4092,10 +4449,22 @@
             this.selectedTextLabels = [];
             this.lassoBoundingBox = null;
             this.lassoPoints = [];
-            this.canvas.classList.remove('is-hover-selection', 'is-hover-resize-nwse', 'is-hover-resize-nesw', 'is-hover-rotate', 'is-rotating');
+            this.canvas.classList.remove('is-hover-selection', 'is-hover-curve-handle', 'is-hover-resize-nwse', 'is-hover-resize-nesw', 'is-hover-rotate', 'is-rotating');
             this.setActiveInkTool('pen');
             return;
           }
+
+          const clearSelectedGraphInLasso = () => {
+            if (this.selectedHandleIdx !== null || this.isCurveSelected || this.pulseAnimId) {
+              this.selectedHandleIdx = null;
+              this.isCurveSelected = false;
+              if (this.pulseAnimId) {
+                cancelAnimationFrame(this.pulseAnimId);
+                this.pulseAnimId = null;
+              }
+              this.renderLayerList();
+            }
+          };
 
           // 드래그 거리 12px 이상 & 3점 이상인 유효한 올가미 루프 판정
           if (this.lassoPoints && this.lassoPoints.length >= 3) {
@@ -4106,28 +4475,48 @@
             });
 
             if (matchedStrokes.length > 0 || matchedTexts.length > 0) {
+              clearSelectedGraphInLasso();
               this.selectedInkStrokes = matchedStrokes;
               this.selectedTextLabels = matchedTexts;
               if (typeof this._ensureLassoSelectionIds === 'function') {
                 this._ensureLassoSelectionIds(matchedStrokes, matchedTexts);
               }
               this.lassoBoundingBox = this.calculateStrokesBoundingBox(matchedStrokes, matchedTexts);
+              this.canvas.classList.remove('is-hover-curve-handle');
               this.canvas.style.cursor = 'move';
             } else {
+              const matchedCurveIdx = !this.isGraphCovered ? this.findLassoMatchedCurveIdx(this.lassoPoints) : null;
               this.selectedInkStrokes = [];
               this.selectedTextLabels = [];
               this.lassoBoundingBox = null;
               this.lassoPoints = [];
-              this.canvas.style.cursor = 'crosshair';
-              this.canvas.classList.remove('is-hover-selection');
+              this.canvas.classList.remove('is-hover-selection', 'is-hover-curve-handle');
+              if (matchedCurveIdx !== null) {
+                this.activeGraphIdx = matchedCurveIdx;
+                this.isCurveSelected = true;
+                this.selectedHandleIdx = null;
+                this.selectedPwBoundaryIdx = null;
+                if (this.pulseAnimId) {
+                  cancelAnimationFrame(this.pulseAnimId);
+                  this.pulseAnimId = null;
+                }
+                this.syncControls();
+                this.renderLayerList();
+                this.renderFuncList();
+                this.canvas.style.cursor = 'crosshair';
+              } else {
+                clearSelectedGraphInLasso();
+                this.canvas.style.cursor = 'crosshair';
+              }
             }
           } else {
+            clearSelectedGraphInLasso();
             this.selectedInkStrokes = [];
             this.selectedTextLabels = [];
             this.lassoBoundingBox = null;
             this.lassoPoints = [];
             this.canvas.style.cursor = 'crosshair';
-            this.canvas.classList.remove('is-hover-selection');
+            this.canvas.classList.remove('is-hover-selection', 'is-hover-curve-handle');
           }
           if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
             try { this._recordAudioWorkspaceStateIfNeeded(true); } catch (_) { }
@@ -4642,7 +5031,7 @@
         this.curveContextBar.classList.remove('dimmed');
       }
 
-      if (this.isInkMode && this.activeInkTool !== 'select') {
+      if (this.isInkMode && this.activeInkTool !== 'select' && !(this.activeInkTool === 'lasso' && this.isCurveSelected)) {
         this.selectedHandleIdx = null;
         this.draggedHandleIdx = null;
         this.isCurveSelected = false;
@@ -4967,7 +5356,9 @@
           this._isDrawingCardInk ||
           this.isLassoSelecting ||
           this.isDrawingSticker ||
-          this._isAimingDropLine
+          this._isAimingDropLine ||
+          this.draggedHandleIdx !== null ||
+          this.isDraggingCurve
         );
         this._isPointerInsideWindow = true;
         this._lastPointerEvent = e;
@@ -5172,6 +5563,8 @@
             this.isLassoSelecting ||
             this.isDrawingSticker ||
             this._isAimingDropLine ||
+            this.draggedHandleIdx !== null ||
+            this.isDraggingCurve ||
             (e.type === 'pointerup' && typeof e.pressure === 'number' && e.pressure > 0)
           );
           if (hadRealPenContact) {
@@ -5179,7 +5572,7 @@
           }
         }
 
-        if ((this.isDrawingInk || this.isStylusDrawing || this._isDraggingArcEditHandle || this.isLassoSelecting || this.isDrawingSticker) && this._activeDrawingPointerId !== null && this._activeDrawingPointerId !== undefined) {
+        if ((this.isDrawingInk || this.isStylusDrawing || this._isDraggingArcEditHandle || this.isLassoSelecting || this.isDrawingSticker || this.draggedHandleIdx !== null || this.isDraggingCurve) && this._activeDrawingPointerId !== null && this._activeDrawingPointerId !== undefined) {
           if (e.pointerId !== undefined && e.pointerId !== this._activeDrawingPointerId) {
             return;
           }
@@ -5424,12 +5817,24 @@
               newFolderRow.style.display = 'none';
               return;
             }
-            this._returnToShareModalAfterCloudSave = false;
-            this._pendingExportCloudFilter = null;
-            if (typeof this.closeCloudItemSharePopover === 'function') {
-              this.closeCloudItemSharePopover();
+            if (this._renamingCloudFolderPath || this._renamingCloudItemId) {
+              this._renamingCloudFolderPath = null;
+              this._renamingCloudItemId = null;
+              if (typeof this.renderMyLibraryList === 'function') {
+                this.renderMyLibraryList();
+              }
+              return;
             }
-            modalCloud.classList.remove('show');
+            if (typeof this.closeCloudHubModal === 'function') {
+              this.closeCloudHubModal({ restoreShareModalIfFromExport: true });
+            } else {
+              this._returnToShareModalAfterCloudSave = false;
+              this._pendingExportCloudFilter = null;
+              if (typeof this.closeCloudItemSharePopover === 'function') {
+                this.closeCloudItemSharePopover();
+              }
+              modalCloud.classList.remove('show');
+            }
             return;
           }
           const modalShare = document.getElementById('modalShare');
@@ -5565,7 +5970,23 @@
           this.closePdfModal();
           return;
         }
-        if (this.isInkMode && ((this.selectedInkStrokes && this.selectedInkStrokes.length > 0) || (this.selectedTextLabels && this.selectedTextLabels.length > 0))) {
+        const isEscLassoBlocked = Boolean(
+          (typeof this._hasBlockingTopModalOpen === 'function' && this._hasBlockingTopModalOpen()) ||
+          this.activeEditingTextId ||
+          this.activeEditingLabel ||
+          (typeof document !== 'undefined' && document.body && document.body.classList.contains('viewer-graph-touch-mode'))
+        );
+        if (!isEscLassoBlocked && this.isInkMode && this._activeCardLasso && Array.isArray(this._activeCardLasso.selectedStrokes) && this._activeCardLasso.selectedStrokes.length > 0) {
+          e.preventDefault();
+          if (typeof this._finishLassoFlipAnimImmediate === 'function') {
+            this._finishLassoFlipAnimImmediate();
+          }
+          if (typeof this.clearCardLassoSelection === 'function') {
+            this.clearCardLassoSelection();
+          }
+          return;
+        }
+        if (!isEscLassoBlocked && this.isInkMode && ((this.selectedInkStrokes && this.selectedInkStrokes.length > 0) || (this.selectedTextLabels && this.selectedTextLabels.length > 0))) {
           e.preventDefault();
           if (typeof this._finishLassoFlipAnimImmediate === 'function') {
             this._finishLassoFlipAnimImmediate();
@@ -5638,6 +6059,38 @@
             return;
           }
         }
+      }
+
+      const isLassoKeyBlocked = Boolean(
+        (typeof this._hasBlockingTopModalOpen === 'function' && this._hasBlockingTopModalOpen()) ||
+        this.activeEditingTextId ||
+        this.activeEditingLabel ||
+        (typeof document !== 'undefined' && document.body && document.body.classList.contains('viewer-graph-touch-mode'))
+      );
+
+      if (
+        this._isNudgingLassoWithArrows &&
+        !['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Shift'].includes(e.key) &&
+        typeof this.finishLassoArrowNudgeSession === 'function'
+      ) {
+        this.finishLassoArrowNudgeSession({ force: true, skipRender: true });
+      }
+
+      // 🪢 [올가미 선택 영역(메인 칠판·좌표평면·통PDF·카드 내부) 키보드 방향키(↑↓←→) 미세조정 최우선]
+      if (
+        !isInput &&
+        !isLassoKeyBlocked &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key) &&
+        typeof this._hasActiveAnyLassoSelection === 'function' &&
+        this._hasActiveAnyLassoSelection() &&
+        typeof this.nudgeActiveLassoSelectionByArrow === 'function' &&
+        this.nudgeActiveLassoSelectionByArrow(e.key, Boolean(e.shiftKey))
+      ) {
+        e.preventDefault();
+        return;
       }
 
       // 🪟 [창모드 그래프 카드 핸들/곡선 선택 중 키보드 방향키(↑↓←→) 미세조정 & Tab 핸들 전환 & Escape 해제 최우선]
@@ -5763,6 +6216,10 @@
         else if (e.key === 'ArrowRight') dx += step;
         else if (e.key === 'Escape') {
           this.isCurveSelected = false;
+          if (this.canvas && this.canvas.classList) {
+            this.canvas.classList.remove('is-hover-curve-handle', 'is-hover-selection');
+          }
+          this.renderLayerList();
           this.render();
           return;
         }
@@ -6010,6 +6467,13 @@
           }
         }
       }
+      if (
+        ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key) &&
+        (this._isNudgingLassoWithArrows || (this._pressedLassoArrowKeys && this._pressedLassoArrowKeys.size > 0)) &&
+        typeof this.finishLassoArrowNudgeSession === 'function'
+      ) {
+        this.finishLassoArrowNudgeSession({ releasedKey: e.key });
+      }
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key) && this._pipArrowModifiedCardRef) {
         const modifiedRef = this._pipArrowModifiedCardRef;
         this._pipArrowModifiedCardRef = null;
@@ -6038,6 +6502,12 @@
     });
 
     window.addEventListener('blur', () => {
+      if (
+        (this._isNudgingLassoWithArrows || (this._pressedLassoArrowKeys && this._pressedLassoArrowKeys.size > 0)) &&
+        typeof this.finishLassoArrowNudgeSession === 'function'
+      ) {
+        this.finishLassoArrowNudgeSession({ force: true });
+      }
       this.isSpacePressed = false;
       this.isShiftPressed = false;
       this.isCtrlPressed = false;
@@ -7384,14 +7854,15 @@
   }
 
   _startCanvasTwoFingerPinch(p1, p2) {
-    // 🛡️ 애플펜슬 필기 중이거나 올가미 변형(선택/이동/리사이즈/회전) 중일 때는 핀치를 시작하지 않음!
+    // 🛡️ 애플펜슬 필기/핸들 조작 중이거나 올가미 변형(선택/이동/리사이즈/회전) 중일 때는 핀치를 시작하지 않음!
     if (
       this.isDrawingInk ||
       this.isStylusDrawing ||
       this.isLassoSelecting ||
       this.isDraggingLassoSelection ||
       this.isResizingLassoSelection ||
-      this.isRotatingLassoSelection
+      this.isRotatingLassoSelection ||
+      (this._activeDrawingPointerType === 'pen' && (this.draggedHandleIdx !== null || this.isDraggingCurve))
     ) {
       return;
     }
@@ -10710,6 +11181,9 @@
           const targetIdx = this.activeGraphIdx;
           this.isCurveSelected = false;
           this.selectedHandleIdx = null;
+          if (this.canvas && this.canvas.classList) {
+            this.canvas.classList.remove('is-hover-curve-handle', 'is-hover-selection');
+          }
           this.removeGraph(targetIdx);
         }
       };
@@ -10721,6 +11195,10 @@
         this.closeCurveContextSubPopovers();
         this.isCurveSelected = false;
         this.selectedHandleIdx = null;
+        if (this.canvas && this.canvas.classList) {
+          this.canvas.classList.remove('is-hover-curve-handle', 'is-hover-selection');
+        }
+        this.renderLayerList();
         this.syncCurveContextBar();
         this.render();
       };
@@ -10759,7 +11237,7 @@
       !this.isPointerDownOnCanvas &&
       this.isCurveSelected &&
       this.activeGraph &&
-      (!this.isInkMode || this.activeInkTool === 'select')
+      (!this.isInkMode || this.activeInkTool === 'select' || this.activeInkTool === 'lasso')
     );
 
     if (!shouldShow) {

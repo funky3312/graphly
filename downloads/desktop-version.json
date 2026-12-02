@@ -1,13 +1,13 @@
 {
-  "version": "1.2.8",
-  "notes": "Graphly Screen 단독 실행 아이콘 분리, 멀티모니터 위치 기억 및 최신 웹 엔진(v286) 통합 업데이트 (v1.2.8)",
-  "publishedAt": "2026-11-29",
+  "version": "1.2.9",
+  "notes": "Graphly와 Graphly Screen 독립 실행·필기 보존 복귀 및 최신 웹 엔진(v301) 통합 업데이트 (v1.2.9)",
+  "publishedAt": "2026-12-03",
   "url": "https://graphly.net/downloads/GraphlySetup_Windows_x64.exe",
-  "sha256": "9f8d84994fa8056750be1c8d9aeaf7823f3651b46e49f72d4e6ff213286e5259",
-  "size": 6010717,
+  "sha256": "5f91e3c054b5ac25d3861fcdf03e3bcec0b563988ef5151f9a7578d6653898a1",
+  "size": 6039610,
   "windows": {
     "url": "https://graphly.net/downloads/GraphlySetup_Windows_x64.exe",
-    "sha256": "9f8d84994fa8056750be1c8d9aeaf7823f3651b46e49f72d4e6ff213286e5259",
-    "size": 6010717
+    "sha256": "5f91e3c054b5ac25d3861fcdf03e3bcec0b563988ef5151f9a7578d6653898a1",
+    "size": 6039610
   }
 }

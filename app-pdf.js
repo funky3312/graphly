@@ -190,6 +190,7 @@
             return;
           }
 
+          this._returnToShareModalAfterCloudSave = false;
           const modalCloud = document.getElementById('modalCloudHub');
           if (modalCloud) modalCloud.classList.remove('show');
 

@@ -4688,6 +4688,9 @@
         if (e.pointerType === 'touch' && this.isStylusPalmRejectionActive()) return;
         if (e.button && e.button !== 0) return;
 
+        if (this._isNudgingLassoWithArrows && typeof this.finishLassoArrowNudgeSession === 'function') {
+          this.finishLassoArrowNudgeSession({ force: true, skipRender: true });
+        }
         if (typeof this._finishLassoFlipAnimImmediate === 'function') {
           this._finishLassoFlipAnimImmediate();
         }
@@ -10312,7 +10315,12 @@
       if (!e || e.ctrlKey || e.metaKey || e.altKey) return false;
       if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Escape', 'Tab', 'Delete', 'Backspace'].includes(e.key)) return false;
 
-      if ((e.key === 'Delete' || e.key === 'Backspace') && this._activeCardLasso && Array.isArray(this._activeCardLasso.selectedStrokes) && this._activeCardLasso.selectedStrokes.length > 0) {
+      if (
+        ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Escape', 'Delete', 'Backspace'].includes(e.key) &&
+        this._activeCardLasso &&
+        Array.isArray(this._activeCardLasso.selectedStrokes) &&
+        this._activeCardLasso.selectedStrokes.length > 0
+      ) {
         return false;
       }
 
