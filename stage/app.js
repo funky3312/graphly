@@ -3475,10 +3475,15 @@
         if (tail) {
           compactPts.push([r1(tail.x), r1(tail.y)]);
         }
+        const hasBaseSel = (Array.isArray(this.selectedInkStrokes) && this.selectedInkStrokes.length > 0) ||
+          (Array.isArray(this.selectedTextLabels) && this.selectedTextLabels.length > 0);
+        const baseBBoxObj = hasBaseSel
+          ? (typeof this._ensureFreshLassoBoundingBox === 'function' ? this._ensureFreshLassoBoundingBox() : this.lassoBoundingBox)
+          : null;
         return {
           selecting: true,
           pts: compactPts,
-          bbox: null,
+          bbox: baseBBoxObj ? [r1(baseBBoxObj.minX), r1(baseBBoxObj.minY), r1(baseBBoxObj.maxX), r1(baseBBoxObj.maxY)] : null,
           showBar: false,
           opId: null
         };
