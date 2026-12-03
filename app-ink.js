@@ -3211,6 +3211,8 @@
         this.selectedTextLabels = [];
         this.lassoBoundingBox = null;
         this.isLassoSelecting = false;
+        this._isLassoAdditiveSession = false;
+        this._isLassoCtrlEmptyStart = false;
         this.isDraggingLassoSelection = false;
         this.isResizingLassoSelection = false;
         this.lassoResizeStart = null;
@@ -7794,6 +7796,8 @@
       this._pendingLassoMove = null;
       this._lassoDragSprite = null;
       this.isLassoSelecting = false;
+      this._isLassoAdditiveSession = false;
+      this._isLassoCtrlEmptyStart = false;
       this.isDraggingLassoSelection = false;
       this.lassoDragStart = null;
       this.isResizingLassoSelection = false;
@@ -7952,6 +7956,8 @@
       this._pendingLassoMove = null;
       this._lassoDragSprite = null;
       this.isLassoSelecting = false;
+      this._isLassoAdditiveSession = false;
+      this._isLassoCtrlEmptyStart = false;
       this.isDraggingLassoSelection = false;
       this.lassoDragStart = null;
       this.isResizingLassoSelection = false;

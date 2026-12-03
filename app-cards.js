@@ -4727,8 +4727,10 @@
         const curCl = (this._activeCardLasso && this._activeCardLasso.widgetEl === cardWidgetEl)
           ? this._activeCardLasso
           : null;
+        const isCtrlCardLassoDown = Boolean(e.pointerType !== 'touch' && ((e && (e.ctrlKey || e.metaKey)) || this.isCtrlPressed));
+        const hasCardSel = Boolean(curCl && Array.isArray(curCl.selectedStrokes) && curCl.selectedStrokes.length > 0);
 
-        if (curCl && Array.isArray(curCl.selectedStrokes) && curCl.selectedStrokes.length > 0) {
+        if (hasCardSel && !isCtrlCardLassoDown) {
           const bbox = curCl.bboxNorm || this.computeCardStrokesNormBBox(curCl.selectedStrokes);
           if (bbox && hitTestCardLassoRotateHandle(pos.nx, pos.ny, bbox, rw, rh)) {
             cardLassoMode = 'rotating';
@@ -4781,15 +4783,51 @@
           }
         }
 
+        const refreshCardHoverCursor = (hPos, forceCtrl = null) => {
+          const clHoverNow = (this._activeCardLasso && this._activeCardLasso.widgetEl === cardWidgetEl)
+            ? this._activeCardLasso
+            : null;
+          let nextCur = 'crosshair';
+          const ctrlNow = (forceCtrl !== null && forceCtrl !== undefined) ? Boolean(forceCtrl) : Boolean(this.isCtrlPressed);
+          if (!ctrlNow && clHoverNow && Array.isArray(clHoverNow.selectedStrokes) && clHoverNow.selectedStrokes.length > 0 && hPos) {
+            const cRect = bodyEl.getBoundingClientRect();
+            const cRw = Math.max(1, cRect.width);
+            const cRh = Math.max(1, cRect.height);
+            const bbox = clHoverNow.bboxNorm || this.computeCardStrokesNormBBox(clHoverNow.selectedStrokes);
+            const hitRot = hitTestCardLassoRotateHandle(hPos.nx, hPos.ny, bbox, cRw, cRh);
+            const hCorner = hitRot ? null : hitTestCardLassoHandle(hPos.nx, hPos.ny, bbox, cRw, cRh);
+            if (hitRot) {
+              nextCur = 'rotate';
+            } else if (hCorner) {
+              nextCur = (hCorner === 'tl' || hCorner === 'br') ? 'nwse' : 'nesw';
+            } else if (isNormPointInCardLasso(hPos.nx, hPos.ny, clHoverNow, cRw, cRh)) {
+              nextCur = 'move';
+            }
+          }
+          if (cardWidgetEl.dataset.lassoCursor !== nextCur) {
+            cardWidgetEl.dataset.lassoCursor = nextCur;
+          }
+        };
+
         cardLassoMode = 'drawing';
         cardWidgetEl.dataset.lassoCursor = 'crosshair';
+        const isAdditiveCard = Boolean(hasCardSel && isCtrlCardLassoDown);
+        const preservedCardStrokes = isAdditiveCard ? [...curCl.selectedStrokes] : [];
+        const preservedCardBBox = isAdditiveCard
+          ? (curCl.bboxNorm || this.computeCardStrokesNormBBox(preservedCardStrokes))
+          : null;
+        const backupPrevCardStrokes = (!isAdditiveCard && hasCardSel) ? [...curCl.selectedStrokes] : null;
         this._activeCardLasso = {
           widgetEl: cardWidgetEl,
           getStrokes: getCardInkStrokesForLasso,
           setStrokes: setCardInkStrokesForLasso,
-          selectedStrokes: [],
+          selectedStrokes: preservedCardStrokes,
           lassoPts: [{ nx: pos.nx, ny: pos.ny }],
-          bboxNorm: null,
+          bboxNorm: preservedCardBBox,
+          _isAdditiveSession: isAdditiveCard,
+          _backupStrokes: backupPrevCardStrokes,
+          _lastHoverNorm: { nx: pos.nx, ny: pos.ny },
+          _refreshHoverCursor: refreshCardHoverCursor,
           isSelecting: true,
           isDragging: false,
           isResizing: false,
@@ -4807,20 +4845,24 @@
               ? this._activeCardLasso
               : null;
             let nextCur = 'crosshair';
+            const isCtrlCardHover = Boolean(e.pointerType !== 'touch' && ((e && (e.ctrlKey || e.metaKey)) || this.isCtrlPressed));
             if (clHover && Array.isArray(clHover.selectedStrokes) && clHover.selectedStrokes.length > 0) {
-              const rect = bodyEl.getBoundingClientRect();
-              const rw = Math.max(1, rect.width);
-              const rh = Math.max(1, rect.height);
               const hPos = getNormPos(e);
-              const bbox = clHover.bboxNorm || this.computeCardStrokesNormBBox(clHover.selectedStrokes);
-              const hitRot = hitTestCardLassoRotateHandle(hPos.nx, hPos.ny, bbox, rw, rh);
-              const hCorner = hitRot ? null : hitTestCardLassoHandle(hPos.nx, hPos.ny, bbox, rw, rh);
-              if (hitRot) {
-                nextCur = 'rotate';
-              } else if (hCorner) {
-                nextCur = (hCorner === 'tl' || hCorner === 'br') ? 'nwse' : 'nesw';
-              } else if (isNormPointInCardLasso(hPos.nx, hPos.ny, clHover, rw, rh)) {
-                nextCur = 'move';
+              clHover._lastHoverNorm = hPos;
+              if (!isCtrlCardHover) {
+                const rect = bodyEl.getBoundingClientRect();
+                const rw = Math.max(1, rect.width);
+                const rh = Math.max(1, rect.height);
+                const bbox = clHover.bboxNorm || this.computeCardStrokesNormBBox(clHover.selectedStrokes);
+                const hitRot = hitTestCardLassoRotateHandle(hPos.nx, hPos.ny, bbox, rw, rh);
+                const hCorner = hitRot ? null : hitTestCardLassoHandle(hPos.nx, hPos.ny, bbox, rw, rh);
+                if (hitRot) {
+                  nextCur = 'rotate';
+                } else if (hCorner) {
+                  nextCur = (hCorner === 'tl' || hCorner === 'br') ? 'nwse' : 'nesw';
+                } else if (isNormPointInCardLasso(hPos.nx, hPos.ny, clHover, rw, rh)) {
+                  nextCur = 'move';
+                }
               }
             }
             if (cardWidgetEl.dataset.lassoCursor !== nextCur) {
@@ -5008,9 +5050,28 @@
         }
 
         if (prevMode === 'drawing') {
+          const wasCardAdditive = Boolean(cl._isAdditiveSession);
+          const backupCardStrokes = Array.isArray(cl._backupStrokes) ? cl._backupStrokes : null;
+          cl._isAdditiveSession = false;
+          cl._backupStrokes = null;
+          const isCardTouchUp = Boolean(e && e.pointerType === 'touch');
+          const isCtrlCardAtUp = Boolean(!isCardTouchUp && ((e && (e.ctrlKey || e.metaKey)) || this.isCtrlPressed));
+          const isEffectiveCardAdditive = Boolean(
+            wasCardAdditive || (isCtrlCardAtUp && backupCardStrokes && backupCardStrokes.length > 0)
+          );
           const poly = (cl.lassoPts || []).map(p => ({ x: p.nx, y: p.ny }));
           const strokes = getCardInkStrokesForLasso();
-          if (poly.length >= 3) {
+          if (e && e.type === 'pointercancel') {
+            if (wasCardAdditive) {
+              cl.lassoPts = [];
+            } else if (backupCardStrokes && backupCardStrokes.length > 0) {
+              cl.selectedStrokes = backupCardStrokes.filter(st => strokes.includes(st));
+              cl.lassoPts = [];
+            } else {
+              cl.selectedStrokes = [];
+              cl.lassoPts = [];
+            }
+          } else if (poly.length >= 3) {
             let lMinX = Infinity, lMaxX = -Infinity, lMinY = Infinity, lMaxY = -Infinity;
             for (const p of poly) {
               if (p.x < lMinX) lMinX = p.x;
@@ -5018,7 +5079,7 @@
               if (p.y < lMinY) lMinY = p.y;
               if (p.y > lMaxY) lMaxY = p.y;
             }
-            cl.selectedStrokes = strokes.filter(st => {
+            const matchedCardStrokes = strokes.filter(st => {
               if (!st || !Array.isArray(st.points) || st.points.length === 0) return false;
               const sb = this.computeCardStrokesNormBBox([st]);
               if (sb && (sb.maxNx < lMinX || sb.minNx > lMaxX || sb.maxNy < lMinY || sb.minNy > lMaxY)) {
@@ -5040,6 +5101,18 @@
               }
               return false;
             });
+            if (isEffectiveCardAdditive) {
+              const baseCard = wasCardAdditive ? (cl.selectedStrokes || []) : (backupCardStrokes || []);
+              const mergedSet = new Set([...baseCard, ...matchedCardStrokes]);
+              cl.selectedStrokes = strokes.filter(st => mergedSet.has(st));
+              cl.lassoPts = [];
+            } else {
+              cl.selectedStrokes = matchedCardStrokes;
+            }
+          } else if (isEffectiveCardAdditive) {
+            const baseCard = wasCardAdditive ? (cl.selectedStrokes || []) : (backupCardStrokes || []);
+            cl.selectedStrokes = strokes.filter(st => baseCard.includes(st));
+            cl.lassoPts = [];
           } else {
             cl.selectedStrokes = [];
           }
@@ -5048,6 +5121,13 @@
             cl.bboxNorm = null;
           } else {
             cl.bboxNorm = this.computeCardStrokesNormBBox(cl.selectedStrokes);
+            if (e) {
+              const upPos = getNormPos(e);
+              cl._lastHoverNorm = upPos;
+              if (typeof cl._refreshHoverCursor === 'function') {
+                cl._refreshHoverCursor(upPos, isCtrlCardAtUp);
+              }
+            }
           }
         } else {
           cl.bboxNorm = this.computeCardStrokesNormBBox(cl.selectedStrokes);

@@ -642,6 +642,76 @@
     return bestIdx;
   }
 
+  _syncLassoSelectionHoverCursor(pos = this._lastLassoHoverScreenPos, forceCtrl = null) {
+    const ctrlActive = (forceCtrl !== null && forceCtrl !== undefined)
+      ? Boolean(forceCtrl)
+      : Boolean(this.isCtrlPressed);
+
+    const cl = this._activeCardLasso;
+    if (
+      cl &&
+      cl.widgetEl &&
+      this.isInkMode &&
+      this.activeInkTool === 'lasso' &&
+      cl.widgetEl.classList &&
+      cl.widgetEl.classList.contains('card-ink-active') &&
+      !cl.isSelecting &&
+      !cl.isDragging &&
+      !cl.isResizing &&
+      !cl.isRotating
+    ) {
+      if (ctrlActive && Array.isArray(cl.selectedStrokes) && cl.selectedStrokes.length > 0) {
+        if (cl.widgetEl.dataset.lassoCursor !== 'crosshair') {
+          cl.widgetEl.dataset.lassoCursor = 'crosshair';
+        }
+      } else if (!ctrlActive && cl._lastHoverNorm && typeof cl._refreshHoverCursor === 'function') {
+        cl._refreshHoverCursor(cl._lastHoverNorm, false);
+      }
+    }
+
+    if (
+      !this.canvas ||
+      !this.isInkMode ||
+      this.activeInkTool !== 'lasso' ||
+      this.isLassoSelecting ||
+      this.isDraggingLassoSelection ||
+      this.isResizingLassoSelection ||
+      this.isRotatingLassoSelection
+    ) {
+      return;
+    }
+    const hasSelection = (this.selectedInkStrokes && this.selectedInkStrokes.length > 0) ||
+      (this.selectedTextLabels && this.selectedTextLabels.length > 0);
+    if (!hasSelection) return;
+
+    if (ctrlActive) {
+      this.canvas.style.cursor = 'crosshair';
+      if (this.canvas.classList) {
+        this.canvas.classList.remove('is-hover-selection', 'is-hover-resize-nwse', 'is-hover-resize-nesw', 'is-hover-rotate', 'is-rotating');
+      }
+      return;
+    }
+    if (!pos) return;
+    const hitRotate = (typeof this.getLassoRotateHandleAt === 'function') ? this.getLassoRotateHandleAt(pos) : null;
+    const hitHandle = hitRotate ? null : this.getLassoResizeHandleAt(pos);
+    if (hitRotate) {
+      this.canvas.style.cursor = 'grab';
+      this.canvas.classList.remove('is-hover-selection', 'is-hover-resize-nwse', 'is-hover-resize-nesw', 'is-rotating');
+      this.canvas.classList.add('is-hover-rotate');
+    } else if (hitHandle) {
+      const isNwse = (hitHandle === 'br' || hitHandle === 'tl');
+      this.canvas.style.cursor = isNwse ? 'nwse-resize' : 'nesw-resize';
+      this.canvas.classList.remove('is-hover-selection', 'is-hover-rotate', 'is-rotating');
+      this.canvas.classList.toggle('is-hover-resize-nwse', isNwse);
+      this.canvas.classList.toggle('is-hover-resize-nesw', !isNwse);
+    } else {
+      const isOver = this.isPointInLassoSelection(pos);
+      this.canvas.style.cursor = isOver ? 'move' : 'crosshair';
+      this.canvas.classList.remove('is-hover-resize-nwse', 'is-hover-resize-nesw', 'is-hover-rotate', 'is-rotating');
+      this.canvas.classList.toggle('is-hover-selection', isOver);
+    }
+  }
+
   // --- [올가미(Lasso) 다각형 내부에 그래프 곡선 일부분 포함 여부 판정] ---
   findLassoMatchedCurveIdx(lassoPoly) {
     if (this.isGraphCovered || !this.graphs || this.graphs.length === 0 || !Array.isArray(lassoPoly) || lassoPoly.length < 3) {
@@ -1891,10 +1961,39 @@
           if (this._lassoFlipAnim && typeof this._finishLassoFlipAnimImmediate === 'function') {
             this._finishLassoFlipAnimImmediate();
           }
+          const isCtrlLassoDown = Boolean(!isTouch && ((e && (e.ctrlKey || e.metaKey)) || this.isCtrlPressed));
           const hasSelection = (this.selectedInkStrokes && this.selectedInkStrokes.length > 0) ||
             (this.selectedTextLabels && this.selectedTextLabels.length > 0);
 
+          if (hasSelection && isCtrlLassoDown) {
+            // 🌟 [PC 전용 Ctrl + 올가미 누적 추가 선택]:
+            // 기존 선택(selectedInkStrokes / selectedTextLabels)과 점선 바운딩 박스를 그대로 유지한 채,
+            // 선택 박스 안팎 어디서 시작하든 이동·크기조절·회전을 건너뛰고 즉시 추가 올가미 루프 드로잉 시작!
+            if (this._lassoExcludedBakeSet) {
+              this._lassoExcludedBakeSet = null;
+              this._inkBakeDirty = true;
+            }
+            this._isLassoAdditiveSession = true;
+            this._isLassoCtrlEmptyStart = false;
+            this._lassoPrePinchBackup = null;
+            this.isLassoSelecting = true;
+            this._lassoStartPos = { x: pos.x, y: pos.y };
+            this.lassoPoints = [{ x: pos.x, y: pos.y }];
+            this.canvas.style.cursor = 'crosshair';
+            if (this.canvas && this.canvas.classList) {
+              this.canvas.classList.remove('is-hover-selection', 'is-hover-curve-handle', 'is-hover-resize-nwse', 'is-hover-resize-nesw', 'is-hover-rotate', 'is-rotating');
+            }
+            this.syncLassoActionBarUI();
+            if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+              try { this._recordAudioWorkspaceStateIfNeeded(true); } catch (_) { }
+            }
+            this.render();
+            return;
+          }
+
           if (hasSelection) {
+            this._isLassoAdditiveSession = false;
+            this._isLassoCtrlEmptyStart = false;
             const hitRotate = (typeof this.getLassoRotateHandleAt === 'function') ? this.getLassoRotateHandleAt(pos) : null;
             if (hitRotate) {
               if (typeof this._ensureLassoSelectionIds === 'function') {
@@ -2032,9 +2131,9 @@
           }
 
           // 선택이 없는 상태에서 터치:
-          // - 올가미로 이미 그래프가 선택되어 있는 경우 선택된 곡선(또는 구간잠금 그룹) 몸통 위면 즉시 평행이동!
+          // - 올가미로 이미 그래프가 선택되어 있는 경우 선택된 곡선(또는 구간잠금 그룹) 몸통 위면 즉시 평행이동! (단, Ctrl 추가 올가미 시작 시에는 곡선 가로채기 없이 새 올가미 드로잉 진입)
           // - 그 외(빈 공간 또는 비선택 곡선)면 새 올가미 점선 드로잉 시작!
-          if (!this.isGraphCovered && this.isCurveSelected && this.activeGraph) {
+          if (!isCtrlLassoDown && !this.isGraphCovered && this.isCurveSelected && this.activeGraph) {
             const hitLassoCurveIdx = this.hitTestAllCurves(pos, isTouch);
             const isPwGroupLassoDrag = Boolean(
               this.usePiecewise &&
@@ -2100,6 +2199,8 @@
             this._lassoExcludedBakeSet = null;
             this._inkBakeDirty = true;
           }
+          this._isLassoAdditiveSession = false;
+          this._isLassoCtrlEmptyStart = Boolean(isCtrlLassoDown);
           this.selectedInkStrokes = [];
           this.selectedTextLabels = [];
           this.lassoBoundingBox = null;
@@ -2869,28 +2970,13 @@
           return;
         }
 
-        // 3. 점선 루프 위 호버 시 커서 변경 (회전 노브 grab / 모서리 resize / 내부 move / 바깥 crosshair)
+        // 3. 점선 루프 위 호버 시 커서 변경 (Ctrl 눌림 시 추가 선택 crosshair / 회전 노브 grab / 모서리 resize / 내부 move / 바깥 crosshair)
+        this._lastLassoHoverScreenPos = { x: pos.x, y: pos.y };
         const hasSelection = (this.selectedInkStrokes && this.selectedInkStrokes.length > 0) ||
           (this.selectedTextLabels && this.selectedTextLabels.length > 0);
         if (hasSelection) {
-          const hitRotate = (typeof this.getLassoRotateHandleAt === 'function') ? this.getLassoRotateHandleAt(pos) : null;
-          const hitHandle = hitRotate ? null : this.getLassoResizeHandleAt(pos);
-          if (hitRotate) {
-            this.canvas.style.cursor = 'grab';
-            this.canvas.classList.remove('is-hover-selection', 'is-hover-resize-nwse', 'is-hover-resize-nesw', 'is-rotating');
-            this.canvas.classList.add('is-hover-rotate');
-          } else if (hitHandle) {
-            const isNwse = (hitHandle === 'br' || hitHandle === 'tl');
-            this.canvas.style.cursor = isNwse ? 'nwse-resize' : 'nesw-resize';
-            this.canvas.classList.remove('is-hover-selection', 'is-hover-rotate', 'is-rotating');
-            this.canvas.classList.toggle('is-hover-resize-nwse', isNwse);
-            this.canvas.classList.toggle('is-hover-resize-nesw', !isNwse);
-          } else {
-            const isOver = this.isPointInLassoSelection(pos);
-            this.canvas.style.cursor = isOver ? 'move' : 'crosshair';
-            this.canvas.classList.remove('is-hover-resize-nwse', 'is-hover-resize-nesw', 'is-hover-rotate', 'is-rotating');
-            this.canvas.classList.toggle('is-hover-selection', isOver);
-          }
+          const isCtrlHover = Boolean((!e || e.pointerType !== 'touch') && ((e && (e.ctrlKey || e.metaKey)) || this.isCtrlPressed));
+          this._syncLassoSelectionHoverCursor(pos, isCtrlHover);
         }
       }
 
@@ -4438,6 +4524,12 @@
 
         if (this.isLassoSelecting) {
           this.isLassoSelecting = false;
+          const wasAdditiveSession = Boolean(this._isLassoAdditiveSession);
+          const wasCtrlEmptyStart = Boolean(this._isLassoCtrlEmptyStart);
+          this._isLassoAdditiveSession = false;
+          this._isLassoCtrlEmptyStart = false;
+          const isTouchUp = Boolean(e && e.pointerType === 'touch');
+          const isCtrlAtUp = Boolean(!isTouchUp && ((e && (e.ctrlKey || e.metaKey)) || this.isCtrlPressed));
 
           // 🌟 [대표님 핵심 기획]: 단순 탭/클릭(이동 거리 12px 미만)이면 올가미 그리기 없이 즉시 완전 해제!
           let isTap = true;
@@ -4456,7 +4548,10 @@
           this._lassoPrePinchBackup = null;
 
           if (e && e.type === 'pointercancel') {
-            if (prePinchBackup && ((prePinchBackup.strokes && prePinchBackup.strokes.length > 0) || (prePinchBackup.texts && prePinchBackup.texts.length > 0))) {
+            if (wasAdditiveSession) {
+              this.lassoPoints = [];
+              this.lassoBoundingBox = this.calculateStrokesBoundingBox(this.selectedInkStrokes, this.selectedTextLabels);
+            } else if (prePinchBackup && ((prePinchBackup.strokes && prePinchBackup.strokes.length > 0) || (prePinchBackup.texts && prePinchBackup.texts.length > 0))) {
               this.selectedInkStrokes = prePinchBackup.strokes || [];
               this.selectedTextLabels = prePinchBackup.texts || [];
               this.lassoBoundingBox = prePinchBackup.bbox || null;
@@ -4474,6 +4569,26 @@
           }
 
           if (isTap) {
+            if (wasAdditiveSession) {
+              // 🛡️ [PC Ctrl 추가 선택 중 짧은 클릭 실수 보호]: 기존 다중 선택 및 올가미 도구 유지
+              this.lassoPoints = [];
+              this.lassoBoundingBox = this.calculateStrokesBoundingBox(this.selectedInkStrokes, this.selectedTextLabels);
+              this._syncLassoSelectionHoverCursor(pos, isCtrlAtUp);
+              this.syncLassoActionBarUI();
+              if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+                try { this._recordAudioWorkspaceStateIfNeeded(true); } catch (_) { }
+              }
+              this.render();
+              return;
+            }
+            if (wasCtrlEmptyStart || isCtrlAtUp) {
+              // Ctrl 키를 누른 채 빈 공간을 톡 클릭한 경우 펜 모드로 튕기지 않고 올가미 대기 유지
+              this.lassoPoints = [];
+              this.canvas.style.cursor = 'crosshair';
+              this.syncLassoActionBarUI();
+              this.render();
+              return;
+            }
             // 🌟 [굿노트급 올가미 자동 복귀]: 바깥 빈 공간을 펜/마우스로 '톡' 찍어 해제하면 즉시 필기(pen) 모드로 자동 복귀!
             // (아이패드 손바닥/손가락 터치는 isFingerOrPalmTouch에서 100% 사전 차단되어 절대 풀리지 않음)
             this.selectedInkStrokes = [];
@@ -4497,6 +4612,13 @@
             }
           };
 
+          const hasBackupSelection = Boolean(
+            prePinchBackup &&
+            ((Array.isArray(prePinchBackup.strokes) && prePinchBackup.strokes.length > 0) ||
+              (Array.isArray(prePinchBackup.texts) && prePinchBackup.texts.length > 0))
+          );
+          const isEffectiveAdditive = Boolean(wasAdditiveSession || (isCtrlAtUp && hasBackupSelection));
+
           // 드래그 거리 12px 이상 & 3점 이상인 유효한 올가미 루프 판정
           if (this.lassoPoints && this.lassoPoints.length >= 3) {
             const matchedStrokes = this.inkStrokes.filter(s => this.isStrokeInLasso(s, this.lassoPoints));
@@ -4505,7 +4627,29 @@
               return this.isPointInPolygon(s, this.lassoPoints);
             });
 
-            if (matchedStrokes.length > 0 || matchedTexts.length > 0) {
+            if (isEffectiveAdditive) {
+              const baseStrokes = wasAdditiveSession
+                ? (this.selectedInkStrokes || [])
+                : (prePinchBackup && Array.isArray(prePinchBackup.strokes) ? prePinchBackup.strokes : []);
+              const baseTexts = wasAdditiveSession
+                ? (this.selectedTextLabels || [])
+                : (prePinchBackup && Array.isArray(prePinchBackup.texts) ? prePinchBackup.texts : []);
+              const mergedStrokeSet = new Set([...baseStrokes, ...matchedStrokes]);
+              const mergedTextSet = new Set([...baseTexts, ...matchedTexts]);
+              // 원본 Z-order 및 현재 살아있는 객체 참조 100% 보존 병합 (빼기 없이 순수 추가)
+              const nextStrokes = (this.inkStrokes || []).filter(s => mergedStrokeSet.has(s));
+              const nextTexts = (this.textLabels || []).filter(t => mergedTextSet.has(t));
+              clearSelectedGraphInLasso();
+              this.selectedInkStrokes = nextStrokes;
+              this.selectedTextLabels = nextTexts;
+              this.lassoPoints = [];
+              if (typeof this._ensureLassoSelectionIds === 'function') {
+                this._ensureLassoSelectionIds(nextStrokes, nextTexts);
+              }
+              this.lassoBoundingBox = this.calculateStrokesBoundingBox(nextStrokes, nextTexts);
+              this.canvas.classList.remove('is-hover-curve-handle');
+              this._syncLassoSelectionHoverCursor(pos, isCtrlAtUp);
+            } else if (matchedStrokes.length > 0 || matchedTexts.length > 0) {
               clearSelectedGraphInLasso();
               this.selectedInkStrokes = matchedStrokes;
               this.selectedTextLabels = matchedTexts;
@@ -4514,7 +4658,11 @@
               }
               this.lassoBoundingBox = this.calculateStrokesBoundingBox(matchedStrokes, matchedTexts);
               this.canvas.classList.remove('is-hover-curve-handle');
-              this.canvas.style.cursor = 'move';
+              if (isCtrlAtUp) {
+                this._syncLassoSelectionHoverCursor(pos, true);
+              } else {
+                this.canvas.style.cursor = 'move';
+              }
             } else {
               const matchedCurveIdx = !this.isGraphCovered ? this.findLassoMatchedCurveIdx(this.lassoPoints) : null;
               this.selectedInkStrokes = [];
@@ -4540,6 +4688,18 @@
                 this.canvas.style.cursor = 'crosshair';
               }
             }
+          } else if (isEffectiveAdditive) {
+            const baseStrokes = wasAdditiveSession
+              ? (this.selectedInkStrokes || [])
+              : (prePinchBackup && Array.isArray(prePinchBackup.strokes) ? prePinchBackup.strokes : []);
+            const baseTexts = wasAdditiveSession
+              ? (this.selectedTextLabels || [])
+              : (prePinchBackup && Array.isArray(prePinchBackup.texts) ? prePinchBackup.texts : []);
+            this.selectedInkStrokes = baseStrokes;
+            this.selectedTextLabels = baseTexts;
+            this.lassoPoints = [];
+            this.lassoBoundingBox = this.calculateStrokesBoundingBox(baseStrokes, baseTexts);
+            this._syncLassoSelectionHoverCursor(pos, isCtrlAtUp);
           } else {
             clearSelectedGraphInLasso();
             this.selectedInkStrokes = [];
@@ -5939,6 +6099,7 @@
       }
       if ((e.key === 'Control' || e.key === 'Meta' || e.code === 'ControlLeft' || e.code === 'ControlRight' || e.code === 'MetaLeft' || e.code === 'MetaRight') && !isInput && !this.isCtrlPressed) {
         this.isCtrlPressed = true;
+        this._syncLassoSelectionHoverCursor(this._lastLassoHoverScreenPos, true);
         refreshLiveQuickShapeModifier();
       }
       if ((e.key === 'Alt' || e.code === 'AltLeft' || e.code === 'AltRight') && !isInput) {
@@ -6388,6 +6549,7 @@
       }
       if (e.key === 'Control' || e.key === 'Meta' || e.code === 'ControlLeft' || e.code === 'ControlRight' || e.code === 'MetaLeft' || e.code === 'MetaRight') {
         this.isCtrlPressed = false;
+        this._syncLassoSelectionHoverCursor(this._lastLassoHoverScreenPos, false);
         if (
           this.isDrawingInk &&
           this.currentInkStroke &&
@@ -6552,6 +6714,7 @@
       }
       document.body.classList.remove('space-pan-ready', 'space-pan-dragging');
       this.updateInkCursor();
+      this._syncLassoSelectionHoverCursor(this._lastLassoHoverScreenPos, false);
     });
 
     // 휠 줌 및 칠판 무한 패닝
