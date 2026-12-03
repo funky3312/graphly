@@ -1897,6 +1897,9 @@
       this._pendingExportCloudFilter = null;
       this._renamingCloudFolderPath = null;
       this._renamingCloudItemId = null;
+      if (typeof this._cancelActiveCloudScrollbarDrag === 'function') {
+        this._cancelActiveCloudScrollbarDrag();
+      }
       if (typeof this.closeCloudItemSharePopover === 'function') {
         this.closeCloudItemSharePopover();
       }
@@ -1951,6 +1954,9 @@
       }
       if (this._selectedCloudExplorerKeys) {
         this._selectedCloudExplorerKeys.clear();
+      }
+      if (typeof this._cancelActiveCloudScrollbarDrag === 'function') {
+        this._cancelActiveCloudScrollbarDrag();
       }
       if (typeof this.closeCloudItemSharePopover === 'function') {
         this.closeCloudItemSharePopover();
@@ -3566,6 +3572,9 @@
     `;
 
       const listContainer = menuEl.querySelector('#moveMenuFolderTreeList');
+      if (listContainer && typeof this._bindCloudCustomScrollbarDrag === 'function') {
+        this._bindCloudCustomScrollbarDrag(listContainer, { minThumbH: 36, hitPadLeft: 2 });
+      }
       const searchInput = menuEl.querySelector('#inputMoveMenuFolderSearch');
       const btnFoldAll = menuEl.querySelector('#btnMoveMenuFoldAll');
       const btnNewFolderToggle = menuEl.querySelector('#btnMoveMenuNewFolder');
@@ -18131,18 +18140,7 @@
         ? performance.now()
         : Date.now();
 
-      const isEventOnNativeScrollbar = (el, e) => {
-        if (!el || !e) return false;
-        const rect = el.getBoundingClientRect();
-        if (!rect || rect.width <= 0 || rect.height <= 0) return false;
-        const hasVScroll = el.scrollHeight > el.clientHeight + 1;
-        const hasHScroll = el.scrollWidth > el.clientWidth + 1;
-        const onRightBar = hasVScroll && typeof e.clientX === 'number' &&
-          e.clientX >= (rect.left + el.clientWidth - 2) && e.clientX <= (rect.right + 4);
-        const onBottomBar = hasHScroll && typeof e.clientY === 'number' &&
-          e.clientY >= (rect.top + el.clientHeight - 2) && e.clientY <= (rect.bottom + 4);
-        return Boolean(onRightBar || onBottomBar);
-      };
+      let activeCustomDrag = null;
 
       const releaseScrollbarHold = () => {
         if (!this._isHoldingCloudScrollbar) return;
@@ -18153,21 +18151,167 @@
         }
       };
 
-      const bindScrollablePane = (el) => {
+      const endCustomScrollbarDrag = (ev = null) => {
+        if (!activeCustomDrag) {
+          releaseScrollbarHold();
+          return;
+        }
+        if (
+          ev &&
+          typeof ev.pointerId === 'number' &&
+          typeof activeCustomDrag.pointerId === 'number' &&
+          ev.pointerId !== activeCustomDrag.pointerId
+        ) {
+          return;
+        }
+        const drag = activeCustomDrag;
+        activeCustomDrag = null;
+        const now = getNow();
+        this._suppressCloudListClearClickUntil = Math.max(this._suppressCloudListClearClickUntil || 0, now + 450);
+        if (typeof drag.markSuppressClick === 'function') {
+          drag.markSuppressClick(now + 380);
+        }
+        if (drag.el) {
+          drag.el.classList.remove('is-dragging-scrollbar');
+          try {
+            drag.el.style.touchAction = drag.savedTouchAction || '';
+          } catch (_) { }
+          if (typeof drag.pointerId === 'number' && typeof drag.el.releasePointerCapture === 'function') {
+            try {
+              if (!drag.el.hasPointerCapture || drag.el.hasPointerCapture(drag.pointerId)) {
+                drag.el.releasePointerCapture(drag.pointerId);
+              }
+            } catch (_) { }
+          }
+        }
+        releaseScrollbarHold();
+      };
+
+      this._cancelActiveCloudScrollbarDrag = () => {
+        endCustomScrollbarDrag(null);
+      };
+
+      const isInteractiveTarget = (target) => Boolean(
+        target && typeof target.closest === 'function' &&
+        target.closest('button, input, label, a, textarea, select')
+      );
+
+      this._bindCloudCustomScrollbarDrag = (el, opts = {}) => {
         if (!el || el._cloudScrollGuardBound) return;
         el._cloudScrollGuardBound = true;
-        const onDown = (e) => {
+        const minThumbH = Math.max(24, Number(opts.minThumbH) || 40);
+        const hitPadLeft = Math.max(0, (opts.hitPadLeft !== undefined) ? Number(opts.hitPadLeft) : 6);
+        let suppressClickUntil = 0;
+
+        const onPointerDown = (e) => {
           if (e && typeof e.button === 'number' && e.button !== 0) return;
+          if (!e || isInteractiveTarget(e.target)) {
+            suppressClickUntil = 0;
+            return;
+          }
+          const rect = el.getBoundingClientRect();
+          if (!rect || rect.width <= 0 || rect.height <= 0) return;
+
+          const hasVScroll = el.scrollHeight > el.clientHeight + 1;
+          const hasHScroll = el.scrollWidth > el.clientWidth + 1;
+          const bottomCornerTop = hasHScroll ? (rect.bottom - 10) : (rect.bottom + 4);
+          const onRightVerticalBar = hasVScroll &&
+            typeof e.clientX === 'number' &&
+            typeof e.clientY === 'number' &&
+            e.clientX >= (rect.left + el.clientWidth - hitPadLeft) &&
+            e.clientX <= (rect.right + 4) &&
+            e.clientY >= (rect.top - 2) &&
+            e.clientY < bottomCornerTop;
+          const onBottomBar = hasHScroll &&
+            typeof e.clientY === 'number' &&
+            e.clientY >= (rect.top + el.clientHeight - 2) &&
+            e.clientY <= (rect.bottom + 4);
+
+          if (!onRightVerticalBar && !onBottomBar) {
+            suppressClickUntil = 0;
+            return;
+          }
+
           const now = getNow();
-          if (isEventOnNativeScrollbar(el, e)) {
-            this._isHoldingCloudScrollbar = true;
-            this._cloudScrollbarHoldDeadline = now + 2400;
-            this._cloudListScrollActiveUntil = Math.max(this._cloudListScrollActiveUntil || 0, now + 600);
-            this._suppressCloudListClearClickUntil = now + 900;
+          this._isHoldingCloudScrollbar = true;
+          this._cloudScrollbarHoldDeadline = now + 2400;
+          this._cloudListScrollActiveUntil = Math.max(this._cloudListScrollActiveUntil || 0, now + 600);
+          this._suppressCloudListClearClickUntil = now + 900;
+
+          if (!onRightVerticalBar || e.pointerType === 'touch') {
+            return;
+          }
+
+          const trackH = el.clientHeight;
+          const maxScroll = el.scrollHeight - trackH;
+          if (trackH <= 0 || maxScroll <= 1) return;
+
+          if (activeCustomDrag) {
+            endCustomScrollbarDrag(null);
+          }
+          if (e.cancelable) {
+            e.preventDefault();
+          }
+
+          const thumbH = Math.min(trackH, Math.max(minThumbH, (trackH / el.scrollHeight) * trackH));
+          const usableTrack = Math.max(1, trackH - thumbH);
+          const curThumbTop = (el.scrollTop / maxScroll) * usableTrack;
+          const downY = e.clientY - rect.top;
+          let grabOffsetY = 0;
+          if (downY >= curThumbTop - 8 && downY <= curThumbTop + thumbH + 8) {
+            grabOffsetY = downY - curThumbTop;
+          } else {
+            grabOffsetY = thumbH * 0.5;
+            const jumpThumbTop = Math.max(0, Math.min(usableTrack, downY - grabOffsetY));
+            el.scrollTop = (jumpThumbTop / usableTrack) * maxScroll;
+          }
+
+          const savedTouchAction = el.style.touchAction || '';
+          try {
+            el.style.touchAction = 'none';
+          } catch (_) { }
+          el.classList.add('is-dragging-scrollbar');
+          if (typeof e.pointerId === 'number' && typeof el.setPointerCapture === 'function') {
+            try {
+              el.setPointerCapture(e.pointerId);
+            } catch (_) { }
+          }
+
+          this._isHoldingCloudScrollbar = true;
+          this._cloudScrollbarHoldDeadline = now + 2400;
+          suppressClickUntil = now + 450;
+          activeCustomDrag = {
+            el,
+            pointerId: (typeof e.pointerId === 'number') ? e.pointerId : null,
+            grabOffsetY,
+            minThumbH,
+            savedTouchAction,
+            markSuppressClick: (untilTs) => {
+              suppressClickUntil = Math.max(suppressClickUntil, untilTs);
+            }
+          };
+        };
+
+        el.addEventListener('pointerdown', onPointerDown, { passive: false });
+        el.addEventListener('mousedown', (e) => {
+          if (activeCustomDrag && activeCustomDrag.el === el && e.cancelable) {
+            e.preventDefault();
+          }
+        }, { passive: false });
+
+        const absorbPostScrollbarClick = (ev) => {
+          if ((activeCustomDrag && activeCustomDrag.el === el) || getNow() < suppressClickUntil) {
+            ev.preventDefault();
+            ev.stopPropagation();
           }
         };
-        el.addEventListener('pointerdown', onDown, { passive: true });
-        el.addEventListener('mousedown', onDown, { passive: true });
+        el.addEventListener('click', absorbPostScrollbarClick, true);
+        el.addEventListener('dblclick', absorbPostScrollbarClick, true);
+        el.addEventListener('lostpointercapture', (ev) => {
+          if (activeCustomDrag && activeCustomDrag.el === el) {
+            endCustomScrollbarDrag(ev);
+          }
+        });
         el.addEventListener('scroll', () => {
           const now = getNow();
           if (now < (this._restoringCloudListScrollUntil || 0)) return;
@@ -18179,18 +18323,68 @@
         }, { passive: true });
       };
 
-      bindScrollablePane(document.getElementById('myLibraryList'));
-      bindScrollablePane(document.getElementById('cloudFolderChipBar'));
+      this._bindCloudCustomScrollbarDrag(document.getElementById('myLibraryList'), { minThumbH: 40, hitPadLeft: 6 });
+      this._bindCloudCustomScrollbarDrag(document.getElementById('cloudFolderChipBar'), { minThumbH: 36, hitPadLeft: 2 });
 
-      window.addEventListener('pointerup', releaseScrollbarHold, { passive: true, capture: true });
-      window.addEventListener('mouseup', releaseScrollbarHold, { passive: true, capture: true });
-      window.addEventListener('pointercancel', releaseScrollbarHold, { passive: true, capture: true });
-      window.addEventListener('blur', releaseScrollbarHold, { passive: true });
       window.addEventListener('pointermove', (e) => {
+        if (activeCustomDrag) {
+          if (
+            typeof activeCustomDrag.pointerId === 'number' &&
+            typeof e.pointerId === 'number' &&
+            e.pointerId !== activeCustomDrag.pointerId
+          ) {
+            return;
+          }
+          if (
+            typeof e.buttons === 'number' &&
+            e.buttons === 0 &&
+            !(e.pointerType === 'pen' && typeof e.pressure === 'number' && e.pressure > 0)
+          ) {
+            endCustomScrollbarDrag(e);
+            return;
+          }
+          const dragEl = activeCustomDrag.el;
+          if (!dragEl || !dragEl.isConnected) {
+            endCustomScrollbarDrag(null);
+            return;
+          }
+          if (e.cancelable) {
+            e.preventDefault();
+          }
+          const curRect = dragEl.getBoundingClientRect();
+          const curTrackH = dragEl.clientHeight;
+          const curMaxScroll = dragEl.scrollHeight - curTrackH;
+          if (curRect && curRect.height > 0 && curTrackH > 0 && curMaxScroll > 1) {
+            const curThumbH = Math.min(
+              curTrackH,
+              Math.max(activeCustomDrag.minThumbH, (curTrackH / dragEl.scrollHeight) * curTrackH)
+            );
+            const curUsable = Math.max(1, curTrackH - curThumbH);
+            const curY = e.clientY - curRect.top;
+            const nextThumbTop = Math.max(0, Math.min(curUsable, curY - activeCustomDrag.grabOffsetY));
+            dragEl.scrollTop = (nextThumbTop / curUsable) * curMaxScroll;
+          }
+          const now = getNow();
+          this._isHoldingCloudScrollbar = true;
+          this._cloudScrollbarHoldDeadline = now + 1800;
+          this._cloudListScrollActiveUntil = now + 420;
+          this._suppressCloudListClearClickUntil = now + 700;
+          if (typeof activeCustomDrag.markSuppressClick === 'function') {
+            activeCustomDrag.markSuppressClick(now + 380);
+          }
+          return;
+        }
         if (this._isHoldingCloudScrollbar && typeof e.buttons === 'number' && e.buttons === 0) {
           releaseScrollbarHold();
         }
-      }, { passive: true });
+      }, { passive: false, capture: true });
+
+      window.addEventListener('pointerup', endCustomScrollbarDrag, { passive: true, capture: true });
+      window.addEventListener('mouseup', () => {
+        if (!activeCustomDrag) releaseScrollbarHold();
+      }, { passive: true, capture: true });
+      window.addEventListener('pointercancel', endCustomScrollbarDrag, { passive: true, capture: true });
+      window.addEventListener('blur', () => endCustomScrollbarDrag(null), { passive: true });
     }
 
     _isCloudListScrollActiveNow() {
