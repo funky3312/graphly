@@ -26,6 +26,9 @@
       this._audioReplayBlobUrlMap = new Map();
       this._replaySavedLivePrimaryProb = null;
       this._audioWakeLockSentinel = null;
+      this._audioWakeLockPendingPromise = null;
+      this._audioWakeLockReacquireTimer = null;
+      this._lastWakeLockAutoReacquireMs = 0;
       this._pendingAudioResumePromise = null;
       this.isAudioMicMuted = false;
       this._pendingSlideAudioFinalizers = [];
@@ -294,7 +297,12 @@
       }
       if (!this._audioFsSyncListenerBound) {
         this._audioFsSyncListenerBound = true;
-        const onAudioFsChange = () => this._syncAudioPlayerFullscreenBtnUI();
+        const onAudioFsChange = () => {
+          this._syncAudioPlayerFullscreenBtnUI();
+          if (typeof this._shouldHoldScreenWakeLock === 'function' && this._shouldHoldScreenWakeLock()) {
+            this._acquireAudioRecordWakeLock();
+          }
+        };
         document.addEventListener('fullscreenchange', onAudioFsChange);
         document.addEventListener('webkitfullscreenchange', onAudioFsChange);
       }
@@ -370,6 +378,9 @@
 
         const wakeUpPlayerBar = (fromTouchOrClick = false, isTouchInput = false) => {
           if (!this.isAudioPlaying && !this._isAudioReplayActive && !this.isStudentAudioVideoOnlyMode) return;
+          if (fromTouchOrClick && this._shouldHoldScreenWakeLock() && (!this._audioWakeLockSentinel || this._audioWakeLockSentinel.released)) {
+            this._acquireAudioRecordWakeLock();
+          }
           if (isTouchInput) {
             this._replayCenterBtnTouchMode = true;
           } else if (performance.now() - (this._lastReplayTouchEventMs || 0) > 500) {
@@ -432,11 +443,15 @@
           if (typeof this._clearAudioEndingCountdown === 'function') {
             this._clearAudioEndingCountdown(true);
           }
+          if (this._isScrubbingAudioBar) {
+            this._wasPlayingBeforeScrub = false;
+          }
           if (this.isAudioPlaying) {
             this.pauseAudioPlayback(false);
           } else if (this.audioPlayerEl && !this.audioPlayerEl.paused) {
             try { this.audioPlayerEl.pause(); } catch (e) { }
-          } else if (!this.isAudioRecording) {
+          }
+          if (!this.isAudioRecording) {
             this._releaseAudioRecordWakeLock();
           }
         };
@@ -471,7 +486,7 @@
 
         const onAppReturnedToForeground = () => {
           if (!this.isAudioRecording) {
-            if (this.isStudentAudioVideoOnlyMode && this.isAudioPlaying) {
+            if (this._shouldHoldScreenWakeLock()) {
               this._acquireAudioRecordWakeLock();
             }
             return;
@@ -1502,29 +1517,90 @@
       }
     }
 
+    _shouldHoldScreenWakeLock() {
+      const activeRecording = Boolean(this.isAudioRecording && !this.isAudioRecordPaused);
+      const activePlayback = Boolean(
+        this.isAudioPlaying ||
+        (this._isScrubbingAudioBar && this._wasPlayingBeforeScrub)
+      );
+      return activeRecording || activePlayback;
+    }
+
     async _acquireAudioRecordWakeLock() {
       try {
-        if (!this.isAudioRecording || this.isAudioRecordPaused) return;
+        if (this._audioWakeLockReacquireTimer) {
+          clearTimeout(this._audioWakeLockReacquireTimer);
+          this._audioWakeLockReacquireTimer = null;
+        }
+        if (!this._shouldHoldScreenWakeLock()) return;
         if (typeof document !== 'undefined' && (document.hidden || document.visibilityState === 'hidden')) return;
         if (typeof navigator === 'undefined' || !navigator.wakeLock || typeof navigator.wakeLock.request !== 'function') return;
         if (this._audioWakeLockSentinel && !this._audioWakeLockSentinel.released) return;
-        const sentinel = await navigator.wakeLock.request('screen');
-        if (!this.isAudioRecording || this.isAudioRecordPaused || (typeof document !== 'undefined' && document.hidden)) {
-          try { await sentinel.release(); } catch (_) { }
-          return;
-        }
-        this._audioWakeLockSentinel = sentinel;
-        try {
-          sentinel.addEventListener('release', () => {
-            if (this._audioWakeLockSentinel === sentinel) {
-              this._audioWakeLockSentinel = null;
+        if (this._audioWakeLockPendingPromise) return this._audioWakeLockPendingPromise;
+
+        const reqPromise = (async () => {
+          try {
+            const sentinel = await navigator.wakeLock.request('screen');
+            if (
+              !this._shouldHoldScreenWakeLock() ||
+              (typeof document !== 'undefined' && (document.hidden || document.visibilityState === 'hidden'))
+            ) {
+              try { await sentinel.release(); } catch (_) { }
+              return;
             }
-          }, { once: true });
-        } catch (_) { }
+            const prevSentinel = this._audioWakeLockSentinel;
+            this._audioWakeLockSentinel = sentinel;
+            if (prevSentinel && prevSentinel !== sentinel && !prevSentinel.released) {
+              try { prevSentinel.release().catch(() => { }); } catch (_) { }
+            }
+            try {
+              sentinel.addEventListener('release', () => {
+                if (this._audioWakeLockSentinel !== sentinel) return;
+                this._audioWakeLockSentinel = null;
+                if (
+                  this._shouldHoldScreenWakeLock() &&
+                  !(typeof document !== 'undefined' && (document.hidden || document.visibilityState === 'hidden'))
+                ) {
+                  const nowPerf = (typeof performance !== 'undefined' && typeof performance.now === 'function')
+                    ? performance.now()
+                    : Date.now();
+                  if (nowPerf - (this._lastWakeLockAutoReacquireMs || 0) >= 1500) {
+                    this._lastWakeLockAutoReacquireMs = nowPerf;
+                    if (this._audioWakeLockReacquireTimer) {
+                      clearTimeout(this._audioWakeLockReacquireTimer);
+                    }
+                    this._audioWakeLockReacquireTimer = setTimeout(() => {
+                      this._audioWakeLockReacquireTimer = null;
+                      if (
+                        this._shouldHoldScreenWakeLock() &&
+                        !(typeof document !== 'undefined' && (document.hidden || document.visibilityState === 'hidden'))
+                      ) {
+                        this._acquireAudioRecordWakeLock();
+                      }
+                    }, 180);
+                  }
+                }
+              }, { once: true });
+            } catch (_) { }
+          } catch (_) { }
+        })();
+
+        this._audioWakeLockPendingPromise = reqPromise;
+        try {
+          await reqPromise;
+        } finally {
+          if (this._audioWakeLockPendingPromise === reqPromise) {
+            this._audioWakeLockPendingPromise = null;
+          }
+        }
       } catch (_) { }
     }
 
     _releaseAudioRecordWakeLock() {
+      if (this._audioWakeLockReacquireTimer) {
+        clearTimeout(this._audioWakeLockReacquireTimer);
+        this._audioWakeLockReacquireTimer = null;
+      }
       const s = this._audioWakeLockSentinel;
       this._audioWakeLockSentinel = null;
       if (s) {
@@ -11591,9 +11667,7 @@
       this.isAudioPlaying = true;
       this._lastAppliedAudioStateObj = null;
       document.body.classList.add('audio-replay-active');
-      if (this.isStudentAudioVideoOnlyMode) {
-        this._acquireAudioRecordWakeLock();
-      }
+      this._acquireAudioRecordWakeLock();
       this._syncReplayFixedStageLayout();
       this.showAudioPlayerBarTemporarily(2800);
 
