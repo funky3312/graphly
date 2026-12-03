@@ -2520,7 +2520,7 @@ class GraphApp {
           const roleBtn = document.createElement('button');
           const isIndep = Boolean(g.isIndependent || g.isTransposedYX);
           roleBtn.className = `btn-layer-role ${isIndep ? 'independent' : 'piecewise'}`;
-          roleBtn.textContent = isIndep ? '🌐 독립' : '✂️ 구간';
+          roleBtn.textContent = isIndep ? '독립' : '구간';
           roleBtn.title = isIndep ? '독립 곡선' : '구간 합성';
           roleBtn.style.cssText = `padding: 2px 5px; font-size: 10px; font-weight: 600; border-radius: 4px; border: 1px solid ${isIndep ? '#00cec9' : '#a29bfe'}; background: ${isIndep ? 'rgba(0, 206, 201, 0.16)' : 'rgba(162, 155, 254, 0.16)'}; color: ${isIndep ? '#00cec9' : '#a29bfe'}; cursor: pointer; line-height: 1.2;`;
           roleBtn.onclick = (e) => {
@@ -2544,13 +2544,13 @@ class GraphApp {
           rightTools.appendChild(roleBtn);
         }
 
-        // [🔗 역함수 대칭 연동 토글 뱃지 버튼]
+        // [역함수 대칭 연동 토글 뱃지 버튼]
         if (g.linkedInverseId) {
           const linkBtn = document.createElement('button');
           linkBtn.className = 'btn-layer-tool linked';
-          linkBtn.textContent = '🔗';
+          linkBtn.innerHTML = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>';
           linkBtn.title = '연동 해제';
-          linkBtn.style.cssText = 'padding: 2px 4px; font-size: 11px; font-weight: 700; background: rgba(162, 155, 254, 0.22); border: 1px solid rgba(162, 155, 254, 0.6); border-radius: 4px; color: #a29bfe; cursor: pointer; line-height: 1.2;';
+          linkBtn.style.cssText = 'padding: 3px 4px; display: inline-flex; align-items: center; justify-content: center; background: rgba(162, 155, 254, 0.22); border: 1px solid rgba(162, 155, 254, 0.6); border-radius: 4px; color: #a29bfe; cursor: pointer; line-height: 1;';
           linkBtn.onclick = (e) => {
             e.stopPropagation();
             this.toggleInverseLink(idx);
@@ -2558,12 +2558,12 @@ class GraphApp {
           rightTools.appendChild(linkBtn);
         }
 
-        // [🔄 역함수(y=x 대칭) 복제 버튼]
+        // [역함수(y=x 대칭) 복제 버튼]
         const invBtn = document.createElement('button');
         invBtn.className = 'btn-layer-tool';
-        invBtn.textContent = '🔄';
+        invBtn.innerHTML = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>';
         invBtn.title = '역함수 복제';
-        invBtn.style.cssText = 'padding: 2px 4px; font-size: 11px; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12); border-radius: 4px; color: #a4b0be; cursor: pointer; line-height: 1.2;';
+        invBtn.style.cssText = 'padding: 3px 4px; display: inline-flex; align-items: center; justify-content: center; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12); border-radius: 4px; color: #a4b0be; cursor: pointer; line-height: 1;';
         invBtn.onclick = (e) => {
           e.stopPropagation();
           this.selectGraph(idx);
@@ -2571,12 +2571,12 @@ class GraphApp {
         };
         rightTools.appendChild(invBtn);
 
-        // [📋 동일 개형 복제 버튼]
+        // [동일 개형 복제 버튼]
         const dupBtn = document.createElement('button');
         dupBtn.className = 'btn-layer-tool';
-        dupBtn.textContent = '📋';
+        dupBtn.innerHTML = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
         dupBtn.title = '복제';
-        dupBtn.style.cssText = 'padding: 2px 4px; font-size: 11px; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12); border-radius: 4px; color: #a4b0be; cursor: pointer; line-height: 1.2;';
+        dupBtn.style.cssText = 'padding: 3px 4px; display: inline-flex; align-items: center; justify-content: center; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12); border-radius: 4px; color: #a4b0be; cursor: pointer; line-height: 1;';
         dupBtn.onclick = (e) => {
           e.stopPropagation();
           this.duplicateGraph(idx);
@@ -3373,7 +3373,7 @@ class GraphApp {
       const hasTransforms = g.transforms && g.transforms.length > 0;
       if (g.isAbsolute && (hasOffset || hasTransforms)) {
         btnFoldAgain.style.display = 'inline-block';
-        btnFoldAgain.textContent = hasTransforms ? `➕ ${g.transforms.length + 1}차 다시 접기` : '➕ 다시 접기';
+        btnFoldAgain.textContent = hasTransforms ? `+ ${g.transforms.length + 1}차 다시 접기` : '+ 다시 접기';
       } else {
         btnFoldAgain.style.display = 'none';
       }
@@ -5282,7 +5282,7 @@ class GraphApp {
           y = oppH.y;
           this.symmetrySnapActive = true;
           this.symmetrySnapY = oppH.y;
-          this.snappedPoints.push({ x: x, y: oppH.y, label: '⚖️ 좌우대칭 극소 높이 일치' });
+          this.snappedPoints.push({ x: x, y: oppH.y, label: '좌우대칭 극소 높이 일치' });
         }
 
         // B. 간격 자석 스냅 (중앙 극대 기준 좌우 거리 일치)
@@ -5290,7 +5290,7 @@ class GraphApp {
         const currDist = Math.abs(x - centerH.x);
         if (Math.abs(currDist - oppDist) * unitScale < symSnapPx) {
           x = idx === 0 ? centerH.x - oppDist : centerH.x + oppDist;
-          this.snappedPoints.push({ x: x, y: y, label: '⚖️ 좌우대칭 간격 일치' });
+          this.snappedPoints.push({ x: x, y: y, label: '좌우대칭 간격 일치' });
         }
       }
     }
@@ -6205,17 +6205,16 @@ class GraphApp {
     periodicItem.style.marginTop = '4px';
     periodicItem.style.paddingTop = '6px';
 
-    const periodicDot = document.createElement('span');
-    periodicDot.className = 'pw-popover-dot';
-    periodicDot.style.backgroundColor = this.isPiecewisePeriodic ? '#00d2d3' : '#a29bfe';
-    periodicDot.style.boxShadow = this.isPiecewisePeriodic ? '0 0 6px rgba(0, 210, 211, 0.8)' : 'none';
+    const periodicIconWrap = document.createElement('span');
+    periodicIconWrap.style.cssText = `display:inline-flex;align-items:center;justify-content:center;color:${this.isPiecewisePeriodic ? '#00d2d3' : '#a29bfe'};flex-shrink:0;`;
+    periodicIconWrap.innerHTML = '<svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>';
 
     const periodicLabel = document.createElement('span');
     periodicLabel.style.color = this.isPiecewisePeriodic ? '#00d2d3' : '#cbd5e1';
     periodicLabel.style.fontWeight = '700';
-    periodicLabel.textContent = this.isPiecewisePeriodic ? '🔁 주기 반복 ON' : '🔁 주기 반복 OFF';
+    periodicLabel.textContent = this.isPiecewisePeriodic ? '주기 반복 ON' : '주기 반복 OFF';
 
-    periodicItem.appendChild(periodicDot);
+    periodicItem.appendChild(periodicIconWrap);
     periodicItem.appendChild(periodicLabel);
 
     periodicItem.onclick = (e) => {
@@ -6395,7 +6394,7 @@ class GraphApp {
       const bLast = this.piecewiseBoundaries[this.piecewiseBoundaries.length - 1];
       const T = Math.round((bLast - b0) * 100) / 100;
       const qSign = (this.periodicStepY || 0) > 0 ? '+' : '';
-      descText += ` | 🔁 주기 T=${T} (q=${qSign}${this.periodicStepY || 0})`;
+      descText += ` | 주기 T=${T} (q=${qSign}${this.periodicStepY || 0})`;
     }
     badge.textContent = descText;
   }
@@ -7847,7 +7846,7 @@ class GraphApp {
 
         ctx.font = 'bold 15px Pretendard, system-ui, sans-serif';
         ctx.fillStyle = pal.textMain;
-        ctx.fillText('📌 N축 합성함수 핵심 요약', qx + 22, qy + 36);
+        ctx.fillText('N축 합성함수 핵심 요약', qx + 22, qy + 36);
 
         ctx.font = 'bold 13.5px monospace';
         ctx.fillStyle = pal.innerColor;

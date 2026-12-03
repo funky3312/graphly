@@ -16,11 +16,12 @@
     }
 
     _sanitizeCustomGraphSvgThumb(rawSvg) {
-      if (!rawSvg || typeof rawSvg !== 'string') return '📈';
+      const fallbackSvg = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17c3-8 6-8 9 0s6 8 9-10"/></svg>';
+      if (!rawSvg || typeof rawSvg !== 'string') return fallbackSvg;
       const trimmed = rawSvg.trim();
-      if (!trimmed.startsWith('<svg') || !trimmed.endsWith('</svg>')) return '📈';
+      if (!trimmed.startsWith('<svg') || !trimmed.endsWith('</svg>')) return fallbackSvg;
       if (/<script|<foreignobject|<iframe|<object|<embed|<img|javascript:|data:text\/html|\bon[a-z]+\s*=|\bhref\s*=|\bxlink:href\s*=/i.test(trimmed)) {
-        return '📈';
+        return fallbackSvg;
       }
       return trimmed;
     }
@@ -4398,7 +4399,7 @@
           )
         ));
         const shareWarnHtml = hasLinkedShare
-          ? '<br><span style="display:inline-block;margin-top:6px;color:#dc2626;font-weight:700;">⚠️ 연결된 공유 링크와 QR 코드도 함께 비활성화되어 더 이상 열람할 수 없습니다.</span>'
+          ? '<br><span style="display:inline-flex;align-items:center;gap:4px;margin-top:6px;color:#dc2626;font-weight:700;"><svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;" aria-hidden="true"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg><span>연결된 공유 링크와 QR 코드도 함께 비활성화되어 더 이상 열람할 수 없습니다.</span></span>'
           : '';
         let confirmOpts;
         if (folderPaths.length > 0 && directFileIds.size === 0) {
@@ -5022,13 +5023,22 @@
       const emailStr = this.cloudUser.email || this.cloudUser.loginId || '';
       const subInfo = this.getSubscriptionRemainingInfo();
       const tier = subInfo.tier;
-      const tierTag = tier === 'premium' ? ' · 💎 Premium' : (tier === 'pro' ? ' · 👑 Pro' : '');
       const hasExpiry = subInfo.isPaid && subInfo.remainingDays > 0;
 
       if (lblStatus) {
         lblStatus.style.display = 'inline-flex';
+        lblStatus.style.alignItems = 'center';
+        lblStatus.style.flexWrap = 'wrap';
+        const escHtml = (s) => this._escapeCloudHtml(s);
+        const tierPillHtml = tier === 'premium'
+          ? '<span class="acct-tier-inline-pill is-premium"><svg width="10.5" height="10.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12l4 6-10 13L2 9z"/><path d="M11 3L8 9l4 13 4-13-3-6"/><path d="M2 9h20"/></svg><span>Premium</span></span>'
+          : (tier === 'pro'
+            ? '<span class="acct-tier-inline-pill is-pro"><svg width="10.5" height="10.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4l3 12h14l3-12-6 7-4-7-4 7-6-7zm3 16h14"/></svg><span>Pro</span></span>'
+            : '');
         const remainSuffix = hasExpiry ? ` (${subInfo.remainingDays}일 남음)` : '';
-        lblStatus.textContent = `🟢 ${this.cloudUser.displayName} (${emailStr})${tierTag}${remainSuffix}`;
+        const namePart = escHtml(this.cloudUser.displayName || '회원');
+        const mailPart = emailStr ? ` (${escHtml(emailStr)})` : '';
+        lblStatus.innerHTML = `<span class="acct-live-status-dot" aria-hidden="true"></span><span>${namePart}${mailPart}${escHtml(remainSuffix)}</span>${tierPillHtml}`;
       }
 
       if (lblProAcctBadge) {
@@ -6273,8 +6283,8 @@
         const isPerm = Boolean(cfg.premiumSharePermanent);
         return {
           tier: 'premium',
-          label: '💎 Premium',
-          tierLabel: '💎 Premium',
+          label: 'Premium',
+          tierLabel: 'Premium',
           maxCloudBytes: maxBytes,
           maxCloudLabel: this.formatBytesHuman(maxBytes),
           maxCustomGraphs: Number(cfg.premiumMaxCustomGraphs) || 100,
@@ -6292,8 +6302,8 @@
         const maxBytes = Number(cfg.proMaxCloudBytes) || (5 * 1024 * 1024 * 1024);
         return {
           tier: 'pro',
-          label: '👑 Pro',
-          tierLabel: '👑 Pro',
+          label: 'Pro',
+          tierLabel: 'Pro',
           maxCloudBytes: maxBytes,
           maxCloudLabel: this.formatBytesHuman(maxBytes),
           maxCustomGraphs: Number(cfg.proMaxCustomGraphs) || 30,
@@ -8274,9 +8284,9 @@
       if (this.usePiecewise && this.isPiecewisePeriodic && this.piecewiseBoundaries && this.piecewiseBoundaries.length >= 2) {
         const T = Math.round((this.piecewiseBoundaries[this.piecewiseBoundaries.length - 1] - this.piecewiseBoundaries[0]) * 100) / 100;
         const q = Math.round((this.periodicStepY || 0) * 100) / 100;
-        parts.push(Math.abs(q) > 1e-3 ? `🔁 주기 T=${T}·계단 q=${q > 0 ? '+' : ''}${q}` : `🔁 주기 T=${T}`);
+        parts.push(Math.abs(q) > 1e-3 ? `주기 T=${T}·계단 q=${q > 0 ? '+' : ''}${q}` : `주기 T=${T}`);
       } else if (this.usePiecewise && this.piecewiseBoundaries && this.piecewiseBoundaries.length > 0) {
-        parts.push(`✂️ ${this.piecewiseBoundaries.length + 1}구간 분할`);
+        parts.push(`${this.piecewiseBoundaries.length + 1}구간 분할`);
       }
       parts.push(`함수 ${gCount}개`);
       if ((this.graphs || []).some(g => g && g.isAbsolute)) {
@@ -31010,7 +31020,10 @@
         const estPxH = (Number(sh.nh) || 0) * refStageH;
         const isCompactSticker = Boolean(estPxW < 84 || estPxH < 40 || sh.nw < 0.085 || sh.nh < 0.055);
         const isTinySticker = Boolean(estPxW < 30 || estPxH < 22);
-        const closedBadgeText = isTinySticker ? '🔒' : (isCompactSticker ? '🔒' : '🔒 터치');
+        const showTouchLabel = !isTinySticker && !isCompactSticker;
+        const renderViewerBadgeHtml = (rev) => (typeof this.getStickerBadgeHtml === 'function')
+          ? this.getStickerBadgeHtml(Boolean(rev), showTouchLabel)
+          : (rev ? '' : (showTouchLabel ? '터치' : ''));
         const sBox = document.createElement('div');
         sBox.className = 'viewer-sticker-hotspot' +
           (isCompactSticker ? ' is-compact-sticker' : '') +
@@ -31022,7 +31035,7 @@
         sBox.style.height = `${(sh.nh * 100).toFixed(2)}%`;
         const b = document.createElement('span');
         b.className = 'card-sticker-badge';
-        b.textContent = sh.revealed ? '🔓' : closedBadgeText;
+        b.innerHTML = renderViewerBadgeHtml(sh.revealed);
         sBox.appendChild(b);
         sBox.onclick = (e) => {
           e.stopPropagation();
@@ -31031,7 +31044,7 @@
           }
           sh.revealed = !sh.revealed;
           sBox.classList.toggle('revealed', sh.revealed);
-          b.textContent = sh.revealed ? '🔓' : closedBadgeText;
+          b.innerHTML = renderViewerBadgeHtml(sh.revealed);
         };
         hotspotsEl.appendChild(sBox);
       });

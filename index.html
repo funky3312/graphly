@@ -36,7 +36,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=STIX+Two+Text:ital,wght@0,400..700;1,400..700&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261203_302">
+  <link rel="stylesheet" href="style.css?v=20261203_303">
   <script>
     (function () {
       try {
@@ -3046,7 +3046,7 @@
       <span id="lblAudioRecordTimer" class="audio-sync-time">00:00</span>
       <button type="button" id="btnAudioMicMuteToggle" class="audio-sync-btn audio-btn-mic-toggle" title="마이크 켜기 / 끄기">
         <span id="dotAudioMicLevel" class="audio-mic-level-dot"></span>
-        <span id="iconAudioMicMute">🎤</span>
+        <span id="iconAudioMicMute"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg></span>
         <span id="lblAudioMicMute" style="display: none;">마이크 ON</span>
       </button>
       <span id="lblAudioRecHint" class="audio-rec-hint" style="display: none;"></span>
@@ -4552,15 +4552,15 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js" defer></script>
-  <script src="engine.js?v=20261203_302"></script>
-  <script src="app-core.js?v=20261203_302"></script>
-  <script src="app-ink.js?v=20261203_302"></script>
-  <script src="app-pdf.js?v=20261203_302"></script>
-  <script src="app-cards.js?v=20261203_302"></script>
-  <script src="app-cloud.js?v=20261203_302"></script>
-  <script src="app-canvas.js?v=20261203_302"></script>
-  <script src="app-toolkit.js?v=20261203_302"></script>
-  <script src="app.js?v=20261203_302"></script>
+  <script src="engine.js?v=20261203_303"></script>
+  <script src="app-core.js?v=20261203_303"></script>
+  <script src="app-ink.js?v=20261203_303"></script>
+  <script src="app-pdf.js?v=20261203_303"></script>
+  <script src="app-cards.js?v=20261203_303"></script>
+  <script src="app-cloud.js?v=20261203_303"></script>
+  <script src="app-canvas.js?v=20261203_303"></script>
+  <script src="app-toolkit.js?v=20261203_303"></script>
+  <script src="app.js?v=20261203_303"></script>
 
   <!-- [📐 수학 시각화 도구 선택 모달 (하위 호환 숨김 유지용 DOM — 좌측 서랍 #panelToolkit으로 일원화됨)] -->
   <div id="modalMathToolkitLauncher" class="n-axis-studio-backdrop math-toolkit-backdrop" style="display: none;">
@@ -4794,7 +4794,7 @@
 
       <div class="intro-footer">
         <div class="intro-playback-controls">
-          <button type="button" class="intro-ctrl-btn" id="btnIntroTogglePlay">⏸ 일시정지</button>
+          <button type="button" class="intro-ctrl-btn" id="btnIntroTogglePlay"><svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" style="vertical-align:-1px;margin-right:4px;" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg><span>일시정지</span></button>
           <button type="button" class="intro-ctrl-btn" id="btnIntroReplayTab">↺ 현재 탭 처음부터</button>
         </div>
         <div class="intro-cta-group">
@@ -4804,7 +4804,7 @@
       </div>
     </div>
   </div>
-  <script src="app-intro.js?v=20261203_302"></script>
+  <script src="app-intro.js?v=20261203_303"></script>
 
   <script>
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
