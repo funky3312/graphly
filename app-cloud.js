@@ -15,6 +15,10 @@
         .replace(/'/g, '&#39;');
     }
 
+    _escapeCloudHtml(val) {
+      return this._escapeHtmlStr(val);
+    }
+
     _sanitizeCustomGraphSvgThumb(rawSvg) {
       const fallbackSvg = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17c3-8 6-8 9 0s6 8 9-10"/></svg>';
       if (!rawSvg || typeof rawSvg !== 'string') return fallbackSvg;
@@ -5029,7 +5033,7 @@
         lblStatus.style.display = 'inline-flex';
         lblStatus.style.alignItems = 'center';
         lblStatus.style.flexWrap = 'wrap';
-        const escHtml = (s) => this._escapeCloudHtml(s);
+        const escHtml = (s) => this._escapeHtmlStr(s);
         const tierPillHtml = tier === 'premium'
           ? '<span class="acct-tier-inline-pill is-premium"><svg width="10.5" height="10.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12l4 6-10 13L2 9z"/><path d="M11 3L8 9l4 13 4-13-3-6"/><path d="M2 9h20"/></svg><span>Premium</span></span>'
           : (tier === 'pro'
