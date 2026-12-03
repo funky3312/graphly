@@ -3209,6 +3209,7 @@
         }
         this.selectedInkStrokes = [];
         this.selectedTextLabels = [];
+        this._lassoSelectionGroups = [];
         this.lassoBoundingBox = null;
         this.isLassoSelecting = false;
         this._isLassoAdditiveSession = false;
@@ -7487,6 +7488,33 @@
       return this.lassoBoundingBox;
     }
 
+    _getActiveLassoSubGroupBBoxes(groupsOverride = null) {
+      const groups = Array.isArray(groupsOverride) ? groupsOverride : this._lassoSelectionGroups;
+      if (!Array.isArray(groups) || groups.length < 2) return [];
+      const boxes = [];
+      for (let i = 0; i < groups.length; i++) {
+        const g = groups[i];
+        if (!g) continue;
+        const b = this.calculateStrokesBoundingBox(g.strokes || [], g.texts || []);
+        if (b) boxes.push(b);
+      }
+      return boxes.length >= 2 ? boxes : [];
+    }
+
+    _getActiveCardLassoSubBBoxesNorm(cl, groupsOverride = null) {
+      if (!cl) return [];
+      const groups = Array.isArray(groupsOverride) ? groupsOverride : cl.selectionGroups;
+      if (!Array.isArray(groups) || groups.length < 2) return [];
+      const boxes = [];
+      for (let i = 0; i < groups.length; i++) {
+        const grp = groups[i];
+        if (!Array.isArray(grp) || grp.length === 0) continue;
+        const b = this.computeCardStrokesNormBBox(grp);
+        if (b) boxes.push(b);
+      }
+      return boxes.length >= 2 ? boxes : [];
+    }
+
     isPointInLassoSelection(pos) {
       if (!pos) return false;
       const bbox = this._ensureFreshLassoBoundingBox();
@@ -7791,6 +7819,7 @@
       this._cancelLassoFlipAnimVisualOnly();
       this.selectedInkStrokes = [];
       this.selectedTextLabels = [];
+      this._lassoSelectionGroups = [];
       this.lassoBoundingBox = null;
       this.lassoPoints = [];
       this._pendingLassoMove = null;
@@ -7851,6 +7880,16 @@
         this._lassoExcludedBakeSet = nextStrokeLen > 0 ? new Set(this.selectedInkStrokes) : null;
         this._inkBakeDirty = true;
       }
+      if (Array.isArray(this._lassoSelectionGroups) && this._lassoSelectionGroups.length > 0) {
+        const aliveS = new Set(this.selectedInkStrokes || []);
+        const aliveT = new Set(this.selectedTextLabels || []);
+        this._lassoSelectionGroups = this._lassoSelectionGroups
+          .map(g => ({
+            strokes: (g && Array.isArray(g.strokes) ? g.strokes : []).filter(s => aliveS.has(s)),
+            texts: (g && Array.isArray(g.texts) ? g.texts : []).filter(t => aliveT.has(t))
+          }))
+          .filter(g => g.strokes.length > 0 || g.texts.length > 0);
+      }
       this.lassoBoundingBox = this.calculateStrokesBoundingBox(this.selectedInkStrokes, this.selectedTextLabels);
       if (!this.lassoBoundingBox) {
         this._clearMainLassoSelectionSilent();
@@ -7879,6 +7918,12 @@
         if (cl.flipAnim.rafId) cancelAnimationFrame(cl.flipAnim.rafId);
         if (cl.flipAnim.timerId) clearTimeout(cl.flipAnim.timerId);
         cl.flipAnim = null;
+      }
+      if (Array.isArray(cl.selectionGroups) && cl.selectionGroups.length > 0) {
+        const aliveCardSet = new Set(cl.selectedStrokes || []);
+        cl.selectionGroups = cl.selectionGroups
+          .map(grp => (Array.isArray(grp) ? grp.filter(s => aliveCardSet.has(s)) : []))
+          .filter(grp => grp.length > 0);
       }
       cl.bboxNorm = this.computeCardStrokesNormBBox(cl.selectedStrokes);
       if (!cl.bboxNorm) {
@@ -7972,6 +8017,7 @@
       if (forceClear) {
         this.selectedInkStrokes = [];
         this.selectedTextLabels = [];
+        this._lassoSelectionGroups = [];
         this.lassoBoundingBox = null;
         this.lassoPoints = [];
         if (this.canvas && this.canvas.classList) {
@@ -7985,6 +8031,12 @@
         return;
       }
 
+      const prevGroupIdSpecs = Array.isArray(this._lassoSelectionGroups)
+        ? this._lassoSelectionGroups.map(g => ({
+          sIds: new Set(((g && g.strokes) || []).map(s => s && s.id).filter(Boolean)),
+          tIds: new Set(((g && g.texts) || []).map(t => t && t.id).filter(Boolean))
+        }))
+        : [];
       const prevStrokeIds = new Set(
         (this.selectedInkStrokes || []).map(s => s && s.id).filter(Boolean)
       );
@@ -7994,6 +8046,7 @@
       if (prevStrokeIds.size === 0 && prevTextIds.size === 0) {
         this.selectedInkStrokes = [];
         this.selectedTextLabels = [];
+        this._lassoSelectionGroups = [];
         this.lassoBoundingBox = null;
         this.lassoPoints = [];
         this.syncLassoActionBarUI();
@@ -8006,10 +8059,24 @@
       if (nextStrokes.length > 0 || nextTexts.length > 0) {
         this.selectedInkStrokes = nextStrokes;
         this.selectedTextLabels = nextTexts;
+        if (prevGroupIdSpecs.length > 0) {
+          const restoredGroups = prevGroupIdSpecs
+            .map(spec => ({
+              strokes: nextStrokes.filter(s => s && s.id && spec.sIds.has(s.id)),
+              texts: nextTexts.filter(t => t && t.id && spec.tIds.has(t.id))
+            }))
+            .filter(g => g.strokes.length > 0 || g.texts.length > 0);
+          this._lassoSelectionGroups = restoredGroups.length > 0
+            ? restoredGroups
+            : [{ strokes: [...nextStrokes], texts: [...nextTexts] }];
+        } else {
+          this._lassoSelectionGroups = [{ strokes: [...nextStrokes], texts: [...nextTexts] }];
+        }
         this.lassoBoundingBox = this.calculateStrokesBoundingBox(nextStrokes, nextTexts);
       } else {
         this.selectedInkStrokes = [];
         this.selectedTextLabels = [];
+        this._lassoSelectionGroups = [];
         this.lassoBoundingBox = null;
         if (this.canvas && this.canvas.classList) {
           this.canvas.classList.remove('is-hover-selection');
@@ -8704,8 +8771,48 @@
         cl.bboxNorm = this.computeCardStrokesNormBBox(cl.selectedStrokes);
       }
 
+      const drawCardSubBoxes = (subNorms) => {
+        if (!Array.isArray(subNorms) || subNorms.length < 2) return;
+        const subPad = 3.5;
+        ctx.save();
+        ctx.strokeStyle = 'rgba(14, 165, 233, 0.58)';
+        ctx.lineWidth = 1.2;
+        ctx.setLineDash([3, 3]);
+        for (let i = 0; i < subNorms.length; i++) {
+          const sb = subNorms[i];
+          if (!sb) continue;
+          const sx1 = sb.minNx * w - subPad;
+          const sy1 = sb.minNy * h - subPad;
+          const sx2 = sb.maxNx * w + subPad;
+          const sy2 = sb.maxNy * h + subPad;
+          ctx.strokeRect(sx1, sy1, sx2 - sx1, sy2 - sy1);
+        }
+        ctx.restore();
+      };
+
+      // 바깥에서 먼저 긋기 시작한 뒤 도중에 Ctrl을 누른 경우 직전 선택 네모(전체 + 개별) 즉시 표시
+      if (!hasSel && cl.isSelecting && this.isCtrlPressed && Array.isArray(cl._backupStrokes) && cl._backupStrokes.length > 0) {
+        const bkBox = this.computeCardStrokesNormBBox(cl._backupStrokes);
+        if (bkBox) {
+          const bkSubs = this._getActiveCardLassoSubBBoxesNorm(cl, cl._backupGroups);
+          drawCardSubBoxes(bkSubs);
+          const pad = 8;
+          const bx1 = bkBox.minNx * w - pad;
+          const by1 = bkBox.minNy * h - pad;
+          const bx2 = bkBox.maxNx * w + pad;
+          const by2 = bkBox.maxNy * h + pad;
+          ctx.save();
+          ctx.strokeStyle = 'rgba(14, 165, 233, 0.85)';
+          ctx.lineWidth = 1.5;
+          ctx.setLineDash([5, 4]);
+          ctx.strokeRect(bx1, by1, bx2 - bx1, by2 - by1);
+          ctx.restore();
+        }
+      }
+
       if (hasSel && cl.bboxNorm) {
         const isRot = Boolean(cl.isRotating && cl.rotInitBoxNorm);
+        const isCardBoxOnly = Boolean(cl.isSelecting || this.isCtrlPressed);
         const boxSrc = isRot ? cl.rotInitBoxNorm : cl.bboxNorm;
         const pad = 8;
         const x1 = boxSrc.minNx * w - pad;
@@ -8716,11 +8823,28 @@
         const cy = (y1 + y2) * 0.5;
         const rotHandle = this._getCardLassoRotateHandlePx(boxSrc, w, h);
 
+        if (cl.flipAnim) {
+          const signedS = this._getLassoFlipVisualScale(cl.flipAnim);
+          const fcx = cl.flipAnim.cxNorm * w;
+          const fcy = cl.flipAnim.cyNorm * h;
+          const liveSubs = this._getActiveCardLassoSubBBoxesNorm(cl);
+          if (liveSubs.length >= 2) {
+            ctx.save();
+            ctx.translate(fcx, fcy);
+            if (cl.flipAnim.axis === 'x') ctx.scale(signedS, 1);
+            else ctx.scale(1, signedS);
+            ctx.translate(-fcx, -fcy);
+            drawCardSubBoxes(liveSubs);
+            ctx.restore();
+          }
+        }
+
         ctx.save();
         if (isRot) {
           ctx.translate(cx, cy);
           ctx.rotate(cl.rotAngle || 0);
           ctx.translate(-cx, -cy);
+          drawCardSubBoxes(cl.rotInitSubBoxesNorm);
         } else if (cl.flipAnim) {
           const s = this._getLassoFlipVisualScale(cl.flipAnim);
           const fcx = cl.flipAnim.cxNorm * w;
@@ -8729,6 +8853,8 @@
           if (cl.flipAnim.axis === 'x') ctx.scale(Math.abs(s), 1);
           else ctx.scale(1, Math.abs(s));
           ctx.translate(-fcx, -fcy);
+        } else {
+          drawCardSubBoxes(this._getActiveCardLassoSubBBoxesNorm(cl));
         }
 
         ctx.strokeStyle = 'rgba(14, 165, 233, 0.85)';
@@ -8736,29 +8862,31 @@
         ctx.setLineDash([5, 4]);
         ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
 
-        ctx.setLineDash([]);
-        const corners = [
-          { x: x1, y: y1 },
-          { x: x2, y: y1 },
-          { x: x1, y: y2 },
-          { x: x2, y: y2 }
-        ];
-        corners.forEach(c => {
-          ctx.beginPath();
-          ctx.arc(c.x, c.y, 5.0, 0, Math.PI * 2);
-          ctx.fillStyle = '#ffffff';
-          ctx.fill();
-          ctx.lineWidth = 2.0;
-          ctx.strokeStyle = '#0284c7';
-          ctx.stroke();
-        });
+        if (!isCardBoxOnly) {
+          ctx.setLineDash([]);
+          const corners = [
+            { x: x1, y: y1 },
+            { x: x2, y: y1 },
+            { x: x1, y: y2 },
+            { x: x2, y: y2 }
+          ];
+          corners.forEach(c => {
+            ctx.beginPath();
+            ctx.arc(c.x, c.y, 5.0, 0, Math.PI * 2);
+            ctx.fillStyle = '#ffffff';
+            ctx.fill();
+            ctx.lineWidth = 2.0;
+            ctx.strokeStyle = '#0284c7';
+            ctx.stroke();
+          });
 
-        if (rotHandle && !cl.flipAnim) {
-          this._drawLassoRotateKnobAndStem(ctx, rotHandle.stemX, rotHandle.stemY, rotHandle.x, rotHandle.y, 9.5, isRot);
+          if (rotHandle && !cl.flipAnim) {
+            this._drawLassoRotateKnobAndStem(ctx, rotHandle.stemX, rotHandle.stemY, rotHandle.x, rotHandle.y, 9.5, isRot);
+          }
         }
         ctx.restore();
 
-        if (isRot && rotHandle) {
+        if (isRot && rotHandle && !isCardBoxOnly) {
           const ang = cl.rotAngle || 0;
           const cosA = Math.cos(ang), sinA = Math.sin(ang);
           const dx = rotHandle.x - cx, dy = rotHandle.y - cy;
@@ -8833,7 +8961,7 @@
           btnSaveClipBar.style.display = 'none';
           bar._cachedBarW = 0;
         }
-        if (cl.isSelecting || cl.isDragging || cl.isResizing || cl.isRotating || cl.flipAnim) {
+        if (cl.isSelecting || this.isCtrlPressed || cl.isDragging || cl.isResizing || cl.isRotating || cl.flipAnim) {
           if (bar.style.display !== 'none') bar.style.display = 'none';
           return;
         }
@@ -8886,6 +9014,7 @@
         !hasSelection ||
         !this.lassoBoundingBox ||
         this.isLassoSelecting ||
+        this.isCtrlPressed ||
         this.isDraggingLassoSelection ||
         this.isResizingLassoSelection ||
         this.isRotatingLassoSelection ||
@@ -9272,6 +9401,7 @@
         const recCardDupT = (this.isAudioRecording && typeof this.getAudioRecordElapsedMs === 'function')
           ? Math.max(0, Math.round(this.getAudioRecordElapsedMs()))
           : null;
+        const cardCloneMap = new Map();
         cl.selectedStrokes.forEach(orig => {
           const clone = JSON.parse(JSON.stringify(orig));
           this.translateCardStrokeNorm(clone, dnx, dny);
@@ -9280,11 +9410,19 @@
           }
           arr.push(clone);
           newClones.push(clone);
+          cardCloneMap.set(orig, clone);
         });
         if (cl.widgetEl && cl.widgetEl.classList.contains('graph-card-widget') && typeof this._ensurePipCardInkMathCoordsByWidget === 'function') {
           this._ensurePipCardInkMathCoordsByWidget(cl.widgetEl, true);
         }
         cl.selectedStrokes = newClones;
+        if (Array.isArray(cl.selectionGroups) && cl.selectionGroups.length > 0) {
+          cl.selectionGroups = cl.selectionGroups
+            .map(grp => (Array.isArray(grp) ? grp.map(s => cardCloneMap.get(s)).filter(Boolean) : []))
+            .filter(grp => grp.length > 0);
+        } else {
+          cl.selectionGroups = [newClones];
+        }
         if (Array.isArray(cl.lassoPts)) {
           cl.lassoPts = cl.lassoPts.map(p => ({ nx: p.nx + dnx, ny: p.ny + dny }));
         }
@@ -9309,6 +9447,7 @@
       const dMathY = m1.y - m0.y;
 
       const newStrokes = [];
+      const strokeCloneMap = new Map();
       if (hasStrokes) {
         this.selectedInkStrokes.forEach(orig => {
           const clone = JSON.parse(JSON.stringify(orig));
@@ -9344,10 +9483,12 @@
           }
           this.inkStrokes.push(clone);
           newStrokes.push(clone);
+          strokeCloneMap.set(orig, clone);
         });
       }
 
       const newTexts = [];
+      const textCloneMap = new Map();
       if (hasTexts) {
         this.selectedTextLabels.forEach(origT => {
           const cloneT = JSON.parse(JSON.stringify(origT));
@@ -9356,7 +9497,22 @@
           cloneT.mathY += dMathY;
           this.textLabels.push(cloneT);
           newTexts.push(cloneT);
+          textCloneMap.set(origT, cloneT);
         });
+      }
+
+      if (Array.isArray(this._lassoSelectionGroups) && this._lassoSelectionGroups.length > 0) {
+        const clonedGroups = this._lassoSelectionGroups
+          .map(g => ({
+            strokes: ((g && g.strokes) || []).map(s => strokeCloneMap.get(s)).filter(Boolean),
+            texts: ((g && g.texts) || []).map(t => textCloneMap.get(t)).filter(Boolean)
+          }))
+          .filter(g => g.strokes.length > 0 || g.texts.length > 0);
+        this._lassoSelectionGroups = clonedGroups.length > 0
+          ? clonedGroups
+          : [{ strokes: [...newStrokes], texts: [...newTexts] }];
+      } else {
+        this._lassoSelectionGroups = [{ strokes: [...newStrokes], texts: [...newTexts] }];
       }
 
       this.selectedInkStrokes = newStrokes;
@@ -9484,6 +9640,26 @@
     }
 
     drawLassoOverlay(ctx) {
+      const drawMainSubBoxes = (subList) => {
+        if (!Array.isArray(subList) || subList.length < 2) return;
+        const subPad = 4;
+        ctx.save();
+        ctx.strokeStyle = 'rgba(14, 165, 233, 0.58)';
+        ctx.lineWidth = 1.25;
+        ctx.setLineDash([3, 3]);
+        for (let i = 0; i < subList.length; i++) {
+          const sb = subList[i];
+          if (!sb) continue;
+          const minX = Array.isArray(sb) ? sb[0] : sb.minX;
+          const minY = Array.isArray(sb) ? sb[1] : sb.minY;
+          const maxX = Array.isArray(sb) ? sb[2] : sb.maxX;
+          const maxY = Array.isArray(sb) ? sb[3] : sb.maxY;
+          if (!Number.isFinite(minX) || !Number.isFinite(minY) || !Number.isFinite(maxX) || !Number.isFinite(maxY)) continue;
+          ctx.strokeRect(minX - subPad, minY - subPad, (maxX - minX) + subPad * 2, (maxY - minY) + subPad * 2);
+        }
+        ctx.restore();
+      };
+
       if (this._isAudioReplayActive) {
         const rLasso = (this.audioReplayViewMode !== 'note' && this._currentAppliedAudioKeyframe)
           ? this._currentAppliedAudioKeyframe.lassoState
@@ -9506,6 +9682,7 @@
           }
           if (Array.isArray(rLasso.bbox) && rLasso.bbox.length >= 4) {
             const pad = 10;
+            const replayBoxOnly = Boolean(rLasso.selecting || rLasso.boxOnly);
             const srcBox = (rLasso.mode === 'rotate' && Array.isArray(rLasso.initBBox) && rLasso.initBBox.length >= 4)
               ? rLasso.initBBox
               : rLasso.bbox;
@@ -9515,6 +9692,21 @@
             const y2 = srcBox[3] + pad;
             const rBoxObj = { minX: srcBox[0], minY: srcBox[1], maxX: srcBox[2], maxY: srcBox[3] };
             const rRotH = this._getLassoRotateHandlePos(rBoxObj);
+
+            if ((rLasso.mode === 'flipX' || rLasso.mode === 'flipY') && typeof rLasso.flipScale === 'number' && Array.isArray(rLasso.initSubBoxes) && rLasso.initSubBoxes.length >= 2) {
+              const cx = Number(rLasso.ax) || ((x1 + x2) * 0.5);
+              const cy = Number(rLasso.ay) || ((y1 + y2) * 0.5);
+              const rawFs = rLasso.flipScale;
+              const fs = Math.abs(rawFs) < 0.04 ? (rawFs < 0 ? -0.04 : 0.04) : rawFs;
+              ctx.save();
+              ctx.translate(cx, cy);
+              if (rLasso.mode === 'flipX') ctx.scale(fs, 1);
+              else ctx.scale(1, fs);
+              ctx.translate(-cx, -cy);
+              drawMainSubBoxes(rLasso.initSubBoxes);
+              ctx.restore();
+            }
+
             ctx.save();
             if (rLasso.mode === 'rotate' && typeof rLasso.angle === 'number') {
               const cx = Number(rLasso.ax) || ((x1 + x2) * 0.5);
@@ -9522,6 +9714,7 @@
               ctx.translate(cx, cy);
               ctx.rotate(rLasso.angle);
               ctx.translate(-cx, -cy);
+              drawMainSubBoxes(rLasso.initSubBoxes || rLasso.subBoxes);
             } else if ((rLasso.mode === 'flipX' || rLasso.mode === 'flipY') && typeof rLasso.flipScale === 'number') {
               const cx = Number(rLasso.ax) || ((x1 + x2) * 0.5);
               const cy = Number(rLasso.ay) || ((y1 + y2) * 0.5);
@@ -9530,29 +9723,33 @@
               if (rLasso.mode === 'flipX') ctx.scale(absS, 1);
               else ctx.scale(1, absS);
               ctx.translate(-cx, -cy);
+            } else {
+              drawMainSubBoxes(rLasso.subBoxes);
             }
             ctx.strokeStyle = 'rgba(14, 165, 233, 0.85)';
             ctx.lineWidth = 1.5;
             ctx.setLineDash([5, 4]);
             ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
-            ctx.setLineDash([]);
-            const corners = [
-              { x: x1, y: y1 },
-              { x: x2, y: y1 },
-              { x: x1, y: y2 },
-              { x: x2, y: y2 }
-            ];
-            corners.forEach(c => {
-              ctx.beginPath();
-              ctx.arc(c.x, c.y, 5.5, 0, Math.PI * 2);
-              ctx.fillStyle = '#ffffff';
-              ctx.fill();
-              ctx.lineWidth = 2.0;
-              ctx.strokeStyle = '#0284c7';
-              ctx.stroke();
-            });
-            if (rRotH && rLasso.mode !== 'flipX' && rLasso.mode !== 'flipY') {
-              this._drawLassoRotateKnobAndStem(ctx, rRotH.stemX, rRotH.stemY, rRotH.x, rRotH.y, 10.5, rLasso.mode === 'rotate');
+            if (!replayBoxOnly) {
+              ctx.setLineDash([]);
+              const corners = [
+                { x: x1, y: y1 },
+                { x: x2, y: y1 },
+                { x: x1, y: y2 },
+                { x: x2, y: y2 }
+              ];
+              corners.forEach(c => {
+                ctx.beginPath();
+                ctx.arc(c.x, c.y, 5.5, 0, Math.PI * 2);
+                ctx.fillStyle = '#ffffff';
+                ctx.fill();
+                ctx.lineWidth = 2.0;
+                ctx.strokeStyle = '#0284c7';
+                ctx.stroke();
+              });
+              if (rRotH && rLasso.mode !== 'flipX' && rLasso.mode !== 'flipY') {
+                this._drawLassoRotateKnobAndStem(ctx, rRotH.stemX, rRotH.stemY, rRotH.x, rRotH.y, 10.5, rLasso.mode === 'rotate');
+              }
             }
             ctx.restore();
           }
@@ -9578,10 +9775,32 @@
         ctx.restore();
       }
 
-      // 2. 선택 완료 및 드래그/리사이즈/회전/플립 중인 바운딩 박스 + 4모서리 크기조절 핸들 + 하단 회전 노브
+      // 2. 선택 완료 및 드래그/리사이즈/회전/플립 중인 바운딩 박스 (+ 개별 서브 박스) + 4모서리 크기조절 핸들 + 하단 회전 노브
       const isRot = Boolean(this.isRotatingLassoSelection && this.lassoRotateStart && this.lassoRotateStart.initBBox);
       const bbox = isRot ? this.lassoRotateStart.initBBox : this._ensureFreshLassoBoundingBox();
+
+      // 바깥에서 먼저 긋기 시작한 뒤 도중에 Ctrl을 누른 경우 직전 백업 네모(전체 + 개별) 즉시 표시
+      if (!bbox && this.isLassoSelecting && this.isCtrlPressed && this._lassoPrePinchBackup) {
+        const bk = this._lassoPrePinchBackup;
+        const bkBBox = bk.bbox || this.calculateStrokesBoundingBox(bk.strokes || [], bk.texts || []);
+        if (bkBBox) {
+          drawMainSubBoxes(this._getActiveLassoSubGroupBBoxes(bk.groups));
+          const pad = 10;
+          const bx1 = bkBBox.minX - pad;
+          const by1 = bkBBox.minY - pad;
+          const bx2 = bkBBox.maxX + pad;
+          const by2 = bkBBox.maxY + pad;
+          ctx.save();
+          ctx.strokeStyle = 'rgba(14, 165, 233, 0.85)';
+          ctx.lineWidth = 1.5;
+          ctx.setLineDash([5, 4]);
+          ctx.strokeRect(bx1, by1, bx2 - bx1, by2 - by1);
+          ctx.restore();
+        }
+      }
+
       if (bbox) {
+        const isBoxOnly = Boolean(this.isLassoSelecting || this.isCtrlPressed);
         const pad = 10;
         const x1 = bbox.minX - pad;
         const y1 = bbox.minY - pad;
@@ -9593,12 +9812,28 @@
           ? (this.lassoRotateStart.initRotHandle || this._getLassoRotateHandlePos(bbox))
           : this._getLassoRotateHandlePos(bbox);
 
+        if (this._lassoFlipAnim) {
+          const anim = this._lassoFlipAnim;
+          const signedS = this._getLassoFlipVisualScale(anim);
+          const flipSubs = this._getActiveLassoSubGroupBBoxes();
+          if (flipSubs.length >= 2) {
+            ctx.save();
+            ctx.translate(anim.cx, anim.cy);
+            if (anim.axis === 'x') ctx.scale(signedS, 1);
+            else ctx.scale(1, signedS);
+            ctx.translate(-anim.cx, -anim.cy);
+            drawMainSubBoxes(flipSubs);
+            ctx.restore();
+          }
+        }
+
         ctx.save();
         if (isRot) {
           const rs = this.lassoRotateStart;
           ctx.translate(rs.cx, rs.cy);
           ctx.rotate(rs.curAngle || 0);
           ctx.translate(-rs.cx, -rs.cy);
+          drawMainSubBoxes(rs.initGroupBBoxes);
         } else if (this._lassoFlipAnim) {
           const anim = this._lassoFlipAnim;
           const absS = Math.abs(this._getLassoFlipVisualScale(anim));
@@ -9606,6 +9841,8 @@
           if (anim.axis === 'x') ctx.scale(absS, 1);
           else ctx.scale(1, absS);
           ctx.translate(-anim.cx, -anim.cy);
+        } else {
+          drawMainSubBoxes(this._getActiveLassoSubGroupBBoxes());
         }
 
         ctx.strokeStyle = 'rgba(14, 165, 233, 0.85)';
@@ -9613,29 +9850,31 @@
         ctx.setLineDash([5, 4]);
         ctx.strokeRect(x1, y1, w, h);
 
-        ctx.setLineDash([]);
-        const corners = [
-          { x: x1, y: y1 },
-          { x: x2, y: y1 },
-          { x: x1, y: y2 },
-          { x: x2, y: y2 }
-        ];
-        corners.forEach(c => {
-          ctx.beginPath();
-          ctx.arc(c.x, c.y, 5.5, 0, Math.PI * 2);
-          ctx.fillStyle = '#ffffff';
-          ctx.fill();
-          ctx.lineWidth = 2.0;
-          ctx.strokeStyle = '#0284c7';
-          ctx.stroke();
-        });
+        if (!isBoxOnly) {
+          ctx.setLineDash([]);
+          const corners = [
+            { x: x1, y: y1 },
+            { x: x2, y: y1 },
+            { x: x1, y: y2 },
+            { x: x2, y: y2 }
+          ];
+          corners.forEach(c => {
+            ctx.beginPath();
+            ctx.arc(c.x, c.y, 5.5, 0, Math.PI * 2);
+            ctx.fillStyle = '#ffffff';
+            ctx.fill();
+            ctx.lineWidth = 2.0;
+            ctx.strokeStyle = '#0284c7';
+            ctx.stroke();
+          });
 
-        if (rotHandle && !this._lassoFlipAnim) {
-          this._drawLassoRotateKnobAndStem(ctx, rotHandle.stemX, rotHandle.stemY, rotHandle.x, rotHandle.y, 10.5, isRot);
+          if (rotHandle && !this._lassoFlipAnim) {
+            this._drawLassoRotateKnobAndStem(ctx, rotHandle.stemX, rotHandle.stemY, rotHandle.x, rotHandle.y, 10.5, isRot);
+          }
         }
         ctx.restore();
 
-        if (isRot && rotHandle) {
+        if (isRot && rotHandle && !isBoxOnly) {
           const rs = this.lassoRotateStart;
           const ang = rs.curAngle || 0;
           const cosA = Math.cos(ang), sinA = Math.sin(ang);
@@ -17455,6 +17694,7 @@
       this.setActiveInkTool('lasso');
       this.selectedInkStrokes = spawnedStrokes;
       this.selectedTextLabels = [];
+      this._lassoSelectionGroups = [{ strokes: [...spawnedStrokes], texts: [] }];
       this.lassoPoints = [];
       this.lassoBoundingBox = this.calculateStrokesBoundingBox(spawnedStrokes, []);
       this.syncLassoActionBarUI();
