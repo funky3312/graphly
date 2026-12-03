@@ -28062,10 +28062,7 @@ body:not(.theme-light) #modalCloudHub #myLibraryList::-webkit-scrollbar-track:ho
 
 #modalCloudHub #cloudFolderChipBar::-webkit-scrollbar-thumb:active,
 #modalCloudHub #myLibraryList::-webkit-scrollbar-thumb:active,
-#modalCloudHub .win-move-menu-list::-webkit-scrollbar-thumb:active,
-#modalCloudHub #cloudFolderChipBar.is-dragging-scrollbar::-webkit-scrollbar-thumb,
-#modalCloudHub #myLibraryList.is-dragging-scrollbar::-webkit-scrollbar-thumb,
-#modalCloudHub .win-move-menu-list.is-dragging-scrollbar::-webkit-scrollbar-thumb {
+#modalCloudHub .win-move-menu-list::-webkit-scrollbar-thumb:active {
   background-color: rgba(51, 65, 85, 0.82);
 }
 
@@ -28083,10 +28080,7 @@ body:not(.theme-light) #modalCloudHub .win-move-menu-list::-webkit-scrollbar-thu
 
 body:not(.theme-light) #modalCloudHub #cloudFolderChipBar::-webkit-scrollbar-thumb:active,
 body:not(.theme-light) #modalCloudHub #myLibraryList::-webkit-scrollbar-thumb:active,
-body:not(.theme-light) #modalCloudHub .win-move-menu-list::-webkit-scrollbar-thumb:active,
-body:not(.theme-light) #modalCloudHub #cloudFolderChipBar.is-dragging-scrollbar::-webkit-scrollbar-thumb,
-body:not(.theme-light) #modalCloudHub #myLibraryList.is-dragging-scrollbar::-webkit-scrollbar-thumb,
-body:not(.theme-light) #modalCloudHub .win-move-menu-list.is-dragging-scrollbar::-webkit-scrollbar-thumb {
+body:not(.theme-light) #modalCloudHub .win-move-menu-list::-webkit-scrollbar-thumb:active {
   background-color: rgba(203, 213, 225, 0.78);
 }
 
