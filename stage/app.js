@@ -778,6 +778,24 @@
             return;
           }
           const tEl = e.target;
+          const isMainCanvasLassoActive = Boolean(
+            this.isLassoSelecting ||
+            this.isDraggingLassoSelection ||
+            this.isResizingLassoSelection ||
+            this.isRotatingLassoSelection
+          );
+          const activeCardLassoObj = (
+            this._activeCardLasso &&
+            this._activeCardLasso.widgetEl &&
+            (
+              this._activeCardLasso.isSelecting ||
+              this._activeCardLasso.isDragging ||
+              this._activeCardLasso.isResizing ||
+              this._activeCardLasso.isRotating
+            )
+          ) ? this._activeCardLasso : null;
+          const activeCardLassoWidget = activeCardLassoObj ? activeCardLassoObj.widgetEl : null;
+          const isActiveLassoDragGesture = Boolean(!forceClickDown && (isMainCanvasLassoActive || activeCardLassoWidget));
           const hasOpenConfirmBackdrop = Boolean(
             typeof document !== 'undefined' && (
               document.getElementById('modalCloudDupResolve') ||
@@ -785,15 +803,17 @@
               document.querySelector('#gdeskExitConfirmOverlay.is-open')
             )
           );
-          // PDF 모달·확인 경고창·PC 타이틀바이나 녹화 컨트롤 버튼 자체 위에서는 포인터 숨김
-          if (hasOpenConfirmBackdrop || (tEl && tEl.closest && (
+          // PDF 모달·확인 경고창·PC 타이틀바이나 녹화 컨트롤 버튼 자체 위에서는 포인터 숨김 (단, 진행 중인 올가미 드래그가 녹화 버튼 위를 스칠 때는 증발 방지)
+          const isModalOrTitlebarTarget = Boolean(tEl && tEl.closest && (
             tEl.closest('.pdf-modal-backdrop') ||
             tEl.closest('#modalPdfViewer') ||
             tEl.closest('.cloud-dup-modal-backdrop') ||
             tEl.closest('#modalCloudDupResolve') ||
             tEl.closest('#gdeskExitConfirmOverlay') ||
             tEl.closest('#gdeskUpdatePopover') ||
-            tEl.closest('#graphlyDesktopTitlebar') ||
+            tEl.closest('#graphlyDesktopTitlebar')
+          ));
+          const isRecControlTarget = !isActiveLassoDragGesture && Boolean(tEl && tEl.closest && (
             tEl.closest('.audio-sync-floating-bar') ||
             tEl.closest('#audioSyncFloatingBar') ||
             tEl.closest('#btnAudioCenterPlayPause') ||
@@ -807,7 +827,8 @@
             tEl.closest('#btnQuickOriginSolution') ||
             tEl.closest('#btnExport') ||
             tEl.closest('#btnCloudHub')
-          ))) {
+          ));
+          if (hasOpenConfirmBackdrop || isModalOrTitlebarTarget || isRecControlTarget) {
             if (this._lastRecordedCursorKind !== 'hidden' && Array.isArray(this.audioTimeline)) {
               this._lastRecordedCursorKind = 'hidden';
               this.audioTimeline.push({
@@ -854,6 +875,7 @@
             }
           }
           const rawPointerType = (e && typeof e.pointerType === 'string' && e.pointerType) ? e.pointerType : 'mouse';
+          const cPos = this._clientToStageCanvasPos(e.clientX, e.clientY);
           // 🌟 [창(카드) 드래그·리사이즈 중 최우선 포인터 잠금]:
           // window capture 리스너가 카드의 bubbling 이동 갱신보다 먼저 실행되므로, 빠른 드래그 시 마우스가 순간적으로
           // 32px 카드 헤더 밖(#graphCanvas·툴바)으로 벗어나더라도 ✏️펜/👆손가락으로 깜빡이지 않도록 최우선 고정!
@@ -862,8 +884,8 @@
             : null;
           if (activeDraggingCardEl) {
             this.recordAudioCursorPoint(
-              e.clientX,
-              e.clientY,
+              cPos.x,
+              cPos.y,
               this.currentInkColor || '#00d2d3',
               !isPointerUp,
               {
@@ -879,8 +901,8 @@
           if (this._isDraggingOrResizingAnyCard && this._activeCardResizeEl) {
             const rzEl = this._activeCardResizeEl;
             this.recordAudioCursorPoint(
-              e.clientX,
-              e.clientY,
+              cPos.x,
+              cPos.y,
               this.currentInkColor || '#00d2d3',
               !isPointerUp,
               {
@@ -894,15 +916,14 @@
             return;
           }
           // 🌟 칠판 가림막 스티커(아직 열리지 않은 노란 가림막) 위에서는 손가락(pointer) 클릭 커서로 표시!
-          const blindStickerHit = (!this.isInkMode || (this.activeInkTool !== 'sticker' && this.activeInkTool !== 'eraser'))
+          const blindStickerHit = (!isMainCanvasLassoActive && !activeCardLassoWidget && (!this.isInkMode || (this.activeInkTool !== 'sticker' && this.activeInkTool !== 'eraser')))
             ? (tEl && tEl.closest && tEl.closest('.workspace-sticker-item:not(.revealed), .card-sticker-item:not(.revealed)'))
             : null;
           if (blindStickerHit && !blindStickerHit.closest('#problemCardWidget, #graphCardWidget, .extra-problem-card-widget, .extra-graph-card-widget')) {
             const isDownSticker = isPointerUp ? false : Boolean(forceClickDown || (typeof e.buttons === 'number' && e.buttons > 0));
-            const stPos = this._clientToStageCanvasPos(e.clientX, e.clientY);
             this.recordAudioCursorPoint(
-              stPos.x,
-              stPos.y,
+              cPos.x,
+              cPos.y,
               this.currentInkColor || '#00d2d3',
               isDownSticker,
               { cursorKind: 'pointer', isRelease: isPointerUp, pointerType: rawPointerType }
@@ -910,8 +931,8 @@
             return;
           }
           // 🌟 [대표님 핵심 UX]: 메뉴바 / 슬라이드 선택바 / 툴바 / 서랍 / 서브 팝오버 위로 마우스가 올라가면 펜이 사라지고 손가락(pointer) 또는 화살표(arrow) 아이콘으로 즉시 전환 기록!
-          // 단, PiP 그래프 카드 내부 핸들/곡선을 드래그 중인 경우(_isInteractingWithPipCard)에는 카드 밖 UI 위를 스쳐도 카드 드래그를 유지!
-          let directUiHit = !(this._isInteractingWithPipCard && this._activePipInteractionCardEl) && Boolean(tEl && tEl.closest && (
+          // 단, PiP 그래프 카드 내부 핸들/곡선 또는 올가미 드래그 중인 경우에는 캔버스 밖 UI 위를 스쳐도 현재 드래그를 유지!
+          let directUiHit = !(this._isInteractingWithPipCard && this._activePipInteractionCardEl) && !isMainCanvasLassoActive && !activeCardLassoWidget && Boolean(tEl && tEl.closest && (
             tEl.closest('.smart-modal-backdrop') ||
             tEl.closest('.n-axis-studio-backdrop') ||
             tEl.closest('.quick-pill-remote') ||
@@ -969,8 +990,8 @@
               : (isInteractiveBtn ? 'pointer' : 'arrow');
             const uiMeta = this._extractAudioUiTargetMeta(tEl, e.clientX, e.clientY);
             this.recordAudioCursorPoint(
-              e.clientX,
-              e.clientY,
+              cPos.x,
+              cPos.y,
               this.currentInkColor || '#00d2d3',
               isDownUI,
               { ...uiMeta, cursorKind: uiCursorKind, uiScreen: true, isRelease: isPointerUp, pointerType: rawPointerType }
@@ -985,20 +1006,23 @@
             }
             return;
           }
-          const cardEl = (this._isInteractingWithPipCard && this._activePipInteractionCardEl)
-            ? this._activePipInteractionCardEl
-            : ((tEl && tEl.closest)
-              ? tEl.closest('#problemCardWidget, #graphCardWidget, .extra-problem-card-widget, .extra-graph-card-widget')
-              : null);
+          const cardEl = isMainCanvasLassoActive
+            ? null
+            : ((this._isInteractingWithPipCard && this._activePipInteractionCardEl)
+              ? this._activePipInteractionCardEl
+              : (activeCardLassoWidget || ((tEl && tEl.closest)
+                ? tEl.closest('#problemCardWidget, #graphCardWidget, .extra-problem-card-widget, .extra-graph-card-widget')
+                : null)));
           if (cardEl) {
+            const isCardLockedGesture = Boolean(this._isInteractingWithPipCard || activeCardLassoWidget === cardEl);
             const isDownCard = isPointerUp
               ? false
-              : Boolean(forceClickDown || this._isInteractingWithPipCard || (typeof e.buttons === 'number' && e.buttons > 0));
+              : Boolean(forceClickDown || isCardLockedGesture || (typeof e.buttons === 'number' && e.buttons > 0));
             // 카드 우하단 리사이즈 핸들 위에서는 대각선 양방향 화살표(nwse-resize)!
-            if (!this._isInteractingWithPipCard && tEl && tEl.closest && tEl.closest('.problem-card-resize-handle, .card-resize-handle')) {
+            if (!isCardLockedGesture && tEl && tEl.closest && tEl.closest('.problem-card-resize-handle, .card-resize-handle')) {
               this.recordAudioCursorPoint(
-                e.clientX,
-                e.clientY,
+                cPos.x,
+                cPos.y,
                 this.currentInkColor || '#00d2d3',
                 isDownCard,
                 { uiBarId: this.getAudioCardKey(cardEl) || cardEl.id || '', cursorKind: 'nwse-resize', uiScreen: true, isRelease: isPointerUp, pointerType: rawPointerType }
@@ -1006,11 +1030,11 @@
               return;
             }
             // 카드 상단 버튼([대칭 ▾], [↕ x축 | ↔ y축 | ⤡ 원점], [|f|], [📍수선], [레이저], [⛶], [✕] 등) 위에서는 손가락(pointer) 아이콘!
-            if (!this._isInteractingWithPipCard && tEl && tEl.closest && tEl.closest('button, .card-btn, .pip-pop-btn, .pip-hdr-popover, .problem-card-actions button')) {
+            if (!isCardLockedGesture && tEl && tEl.closest && tEl.closest('button, .card-btn, .pip-pop-btn, .pip-hdr-popover, .problem-card-actions button')) {
               const uiMeta = this._extractAudioUiTargetMeta(tEl, e.clientX, e.clientY);
               this.recordAudioCursorPoint(
-                e.clientX,
-                e.clientY,
+                cPos.x,
+                cPos.y,
                 this.currentInkColor || '#00d2d3',
                 isDownCard,
                 { ...uiMeta, cursorKind: 'pointer', uiScreen: true, isRelease: isPointerUp, pointerType: rawPointerType }
@@ -1040,11 +1064,11 @@
                 const inBodyRect = Boolean(
                   rect.width > 0 &&
                   rect.height > 0 &&
-                  (this._isInteractingWithPipCard || (e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom))
+                  (isCardLockedGesture || (e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom))
                 );
                 if (inBodyRect) {
-                  const clampMin = this._isInteractingWithPipCard ? -0.25 : 0;
-                  const clampMax = this._isInteractingWithPipCard ? 1.25 : 1;
+                  const clampMin = isCardLockedGesture ? -0.25 : 0;
+                  const clampMax = isCardLockedGesture ? 1.25 : 1;
                   const nx = Math.max(clampMin, Math.min(clampMax, (e.clientX - rect.left) / rect.width));
                   const ny = Math.max(clampMin, Math.min(clampMax, (e.clientY - rect.top) / rect.height));
                   const isLaser = Boolean((this.isInkMode && this.activeInkTool === 'laser') || cardEl.classList.contains('card-laser-active'));
@@ -1066,17 +1090,27 @@
                     if (this.activeInkTool === 'sticker') {
                       cardBodyKind = 'crosshair';
                     } else if (this.activeInkTool === 'lasso') {
+                      if (
+                        forceClickDown &&
+                        !activeCardLassoWidget &&
+                        this._activeCardLasso &&
+                        this._activeCardLasso.widgetEl === cardEl &&
+                        typeof this._activeCardLasso._refreshHoverCursor === 'function'
+                      ) {
+                        const isCardCtrlNow = Boolean(e.pointerType !== 'touch' && ((e && (e.ctrlKey || e.metaKey)) || this.isCtrlPressed));
+                        this._activeCardLasso._refreshHoverCursor({ nx, ny }, isCardCtrlNow);
+                      }
                       const lc = (cardEl.dataset && cardEl.dataset.lassoCursor) || 'crosshair';
                       cardBodyKind = lc === 'rotating'
-                        ? 'grabbing'
+                        ? (isPointerUp ? 'grab' : 'grabbing')
                         : (lc === 'rotate' ? 'grab' : (lc === 'nwse' ? 'nwse-resize' : (lc === 'nesw' ? 'nesw-resize' : (lc === 'move' ? 'move' : 'crosshair'))));
                     } else {
                       cardBodyKind = this.activeInkTool;
                     }
                   }
                   this.recordAudioCursorPoint(
-                    e.clientX,
-                    e.clientY,
+                    cPos.x,
+                    cPos.y,
                     isLaser ? '#dc2626' : (this.currentInkColor || '#00d2d3'),
                     isDownCard,
                     { cardKey: this.getAudioCardKey(cardEl), nx, ny, isLaser, cursorKind: cardBodyKind, isRelease: isPointerUp, pointerType: rawPointerType }
@@ -1087,21 +1121,36 @@
             }
             // 카드 헤더를 잡고 이동/조작하는 경우 손바닥(grab/grabbing) 아이콘!
             this.recordAudioCursorPoint(
-              e.clientX,
-              e.clientY,
+              cPos.x,
+              cPos.y,
               this.currentInkColor || '#00d2d3',
               isDownCard,
               { uiBarId: this.getAudioCardKey(cardEl) || cardEl.id || '', cursorKind: isDownCard ? 'grabbing' : 'grab', uiScreen: true, isRelease: isPointerUp, pointerType: rawPointerType }
             );
             return;
           }
-          // 일반 캔버스 위 호버링 및 그래프 극점 드래그/조작 모두 포함!
+          // 아이패드 펜슬/터치 등 사전 호버 없이 올가미 영역을 바로 찍을 때 첫 프레임 커서 종류 정밀 동기화
+          if (
+            forceClickDown &&
+            this.isInkMode &&
+            this.activeInkTool === 'lasso' &&
+            !isMainCanvasLassoActive &&
+            typeof this._syncLassoSelectionHoverCursor === 'function'
+          ) {
+            const isMainCtrlNow = Boolean(e.pointerType !== 'touch' && ((e && (e.ctrlKey || e.metaKey)) || this.isCtrlPressed));
+            this._syncLassoSelectionHoverCursor(cPos, isMainCtrlNow);
+          }
+          // 일반 캔버스 위 호버링 및 그래프 극점·올가미 드래그/조작 모두 포함!
           const isDown = isPointerUp
             ? false
             : Boolean(
               forceClickDown ||
               this.isDrawingInk ||
               this.isStylusDrawing ||
+              this.isLassoSelecting ||
+              this.isDraggingLassoSelection ||
+              this.isResizingLassoSelection ||
+              this.isRotatingLassoSelection ||
               this.draggedHandleIdx !== null ||
               this.isDraggingCurve ||
               this.activePwDragIdx !== null ||
@@ -1110,7 +1159,6 @@
               this._isInteractingWithPipCard ||
               (typeof e.buttons === 'number' && e.buttons > 0)
             );
-          const cPos = this._clientToStageCanvasPos(e.clientX, e.clientY);
           this.recordAudioCursorPoint(
             cPos.x,
             cPos.y,
@@ -1281,6 +1329,7 @@
             delete st.shapeSnapAt;
             delete st._lassoOpId;
             delete st._lassoOpStartMs;
+            delete st._duplicatedInAudio;
           }
         });
       };
@@ -2876,6 +2925,7 @@
             delete st.tEnd;
             delete st._lassoOpId;
             delete st._lassoOpStartMs;
+            delete st._duplicatedInAudio;
           } else if (st.tStart === undefined) {
             st.preExisting = true;
           }
@@ -3239,6 +3289,7 @@
       delete st.erasedAt;
       delete st._lassoOpId;
       delete st._lassoOpStartMs;
+      st._duplicatedInAudio = true;
       st.tStart = tNow;
       st.tEnd = tNow;
       if (st.isShape && (st.shape || st.cardShape)) {
@@ -3392,6 +3443,8 @@
               nSt.tStart = pClone.tStart;
               nSt.tEnd = pClone.tEnd;
             }
+            if (pClone._duplicatedInAudio) nSt._duplicatedInAudio = true;
+            else delete nSt._duplicatedInAudio;
             if (pClone.shapeSnapAt !== undefined) nSt.shapeSnapAt = pClone.shapeSnapAt;
             else delete nSt.shapeSnapAt;
             if (pClone.shape && Array.isArray(pClone.shape.endTrack) && nSt.shape) {
@@ -6184,11 +6237,11 @@
         if (this.activeInkTool === 'lasso') {
           const cCls = this.canvas && this.canvas.classList;
           const cCur = (this.canvas && this.canvas.style && this.canvas.style.cursor) || '';
-          if (this.isRotatingLassoSelection || (cCls && cCls.contains('is-rotating')) || cCur === 'grabbing') return 'grabbing';
+          if ((!isRelease && this.isRotatingLassoSelection) || (cCls && cCls.contains('is-rotating')) || cCur === 'grabbing') return 'grabbing';
           if ((cCls && (cCls.contains('is-hover-rotate') || cCls.contains('is-hover-curve-handle'))) || cCur === 'grab') return 'grab';
           if ((cCls && cCls.contains('is-hover-resize-nwse')) || cCur === 'nwse-resize') return 'nwse-resize';
           if ((cCls && cCls.contains('is-hover-resize-nesw')) || cCur === 'nesw-resize') return 'nesw-resize';
-          if (this.isDraggingLassoSelection || (cCls && cCls.contains('is-hover-selection')) || cCur === 'move') return 'move';
+          if ((!isRelease && this.isDraggingLassoSelection) || (cCls && cCls.contains('is-hover-selection')) || cCur === 'move') return 'move';
           return 'crosshair';
         }
         if (this.activeInkTool === 'pen') return this.isPenDashed ? 'pen_dashed' : 'pen';
@@ -9681,13 +9734,29 @@
       return this._projectCanvasCursorAtEventCamera(ev);
     }
 
+    _isInstantSpawnedAudioStroke(s) {
+      if (!s) return true;
+      if (s._duplicatedInAudio) return true;
+      // 기녹화본 하위호환: 올가미 이동·회전·크기조절·대칭·복제·클립으로 0ms 동시 스탬핑(tStart === tEnd)된 획 판별
+      // (실제 0ms 점 필기는 !isShape && points.length <= 2 && points[0].t === tStart 이므로 100% 보존)
+      if (typeof s.tStart === 'number' && typeof s.tEnd === 'number' && s.tEnd === s.tStart) {
+        if (s.isShape || s.cardShape) return true;
+        const pts = Array.isArray(s.points) ? s.points : null;
+        const p0 = (pts && pts.length > 0) ? pts[0] : null;
+        if (!p0 || p0.t === undefined || p0.t < s.tStart - 1) return true;
+        if (pts.length > 2) return true;
+      }
+      return false;
+    }
+
     _findLatestCompletedStrokeTipBefore(playMs, minExclusiveMs = -1) {
       if (!this.audioSyncData) return null;
       let bestEv = null;
       let bestT = minExclusiveMs;
 
       const considerCanvasStroke = (s, forceLaser = false) => {
-        if (!s || s.preExisting || s.isGraphStamp || s.isProblemStamp || s._duplicatedInAudio) return;
+        if (!s || s.preExisting || s.isGraphStamp || s.isProblemStamp) return;
+        if (!forceLaser && this._isInstantSpawnedAudioStroke(s)) return;
         if (typeof s.tStart !== 'number') return;
         const tEnd = (typeof s.tEnd === 'number' && s.tEnd >= s.tStart) ? s.tEnd : (s.tStart + 180);
         if (typeof s.tAppeared === 'number' && s.tAppeared > tEnd + 30) return;
@@ -9751,6 +9820,7 @@
 
       const considerCardStroke = (s, cardKey, forceLaser = false) => {
         if (!s || !cardKey || s.preExisting) return;
+        if (!forceLaser && this._isInstantSpawnedAudioStroke(s)) return;
         if (typeof s.tStart !== 'number') return;
         const tEnd = (typeof s.tEnd === 'number' && s.tEnd >= s.tStart) ? s.tEnd : (s.tStart + 150);
         if (tEnd <= bestT || tEnd > playMs) return;
@@ -9832,7 +9902,8 @@
       let bestT = Infinity;
 
       const considerCanvasStroke = (s, forceLaser = false) => {
-        if (!s || s.preExisting || s.isGraphStamp || s.isProblemStamp || s._duplicatedInAudio) return;
+        if (!s || s.preExisting || s.isGraphStamp || s.isProblemStamp) return;
+        if (!forceLaser && this._isInstantSpawnedAudioStroke(s)) return;
         if (typeof s.tStart !== 'number') return;
         const tStart = s.tStart;
         if (tStart <= playMs || tStart > maxAllowedT || tStart >= bestT) return;
@@ -9867,6 +9938,7 @@
 
       const considerCardStroke = (s, cardKey, forceLaser = false) => {
         if (!s || !cardKey || s.preExisting) return;
+        if (!forceLaser && this._isInstantSpawnedAudioStroke(s)) return;
         if (typeof s.tStart !== 'number') return;
         const tStart = s.tStart;
         if (tStart <= playMs || tStart > maxAllowedT || tStart >= bestT) return;
@@ -9978,6 +10050,7 @@
             ev.cursorKind === 'pointer' ||
             ev.cursorKind === 'grabbing' ||
             ev.cursorKind === 'move' ||
+            ev.cursorKind === 'crosshair' ||
             ev.cursorKind === 'nwse-resize' ||
             ev.cursorKind === 'nesw-resize' ||
             ev.cursorKind === 'eraser'
@@ -10018,7 +10091,12 @@
         // 주의: 미래 시점(ev.t > playMs)의 UI 이벤트를 현재(playMs) 시점의 DOM display 상태로 걸러내면
         // 서랍·팝오버가 열리기 직전 이동 경로가 통째로 생략되므로 절대 미래 이벤트를 스킵하지 않음!
         if (ev.t <= playMs) {
-          if (ev.uiScreen && (playMs - ev.t) <= 80 && this._isPlanBUiTargetCurrentlyHidden(ev)) continue;
+          const isTransientContextBar = (
+            ev.uiBarId === 'lassoActionFloatingBar' ||
+            ev.uiBarId === 'curveContextBar' ||
+            ev.uiBarId === 'pwRegionPopover'
+          );
+          if (ev.uiScreen && !isTransientContextBar && (playMs - ev.t) <= 80 && this._isPlanBUiTargetCurrentlyHidden(ev)) continue;
           prev = ev;
           if (ev.isDrawing && (ev.uiScreen || ev.cursorKind === 'pointer') && (playMs - ev.t) <= 115) {
             recentUiClickEv = ev;
@@ -10084,6 +10162,7 @@
       const ContinuousDragKinds = {
         grabbing: true,
         move: true,
+        crosshair: true,
         'nwse-resize': true,
         'nesw-resize': true
       };

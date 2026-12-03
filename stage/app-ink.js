@@ -8932,8 +8932,13 @@
         const maxLeft = Math.max(minLeft, screenW - barW - 64);
         const idealLeft = ((minX + maxX) / 2) - (barW / 2);
         const clampedLeft = Math.max(minLeft, Math.min(maxLeft, idealLeft));
-        const topEdge = minY - pad;
-        const bottomEdge = maxY + pad;
+        const rotHandleR = (typeof this._getLassoRotateHandlePos === 'function')
+          ? this._getLassoRotateHandlePos({ minX, minY, maxX, maxY })
+          : null;
+        const extraTopGapR = (rotHandleR && rotHandleR.placement === 'top') ? 34 : 0;
+        const extraBottomGapR = (rotHandleR && rotHandleR.placement === 'bottom') ? 34 : 0;
+        const topEdge = minY - pad - extraTopGapR;
+        const bottomEdge = maxY + pad + extraBottomGapR;
         bar.style.left = `${Math.round(clampedLeft)}px`;
         if (topEdge >= 64) {
           bar.style.top = `${Math.round(topEdge - 10)}px`;
