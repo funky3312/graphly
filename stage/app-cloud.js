@@ -15,6 +15,10 @@
         .replace(/'/g, '&#39;');
     }
 
+    _escapeCloudHtml(val) {
+      return this._escapeHtmlStr(val);
+    }
+
     _sanitizeCustomGraphSvgThumb(rawSvg) {
       const fallbackSvg = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17c3-8 6-8 9 0s6 8 9-10"/></svg>';
       if (!rawSvg || typeof rawSvg !== 'string') return fallbackSvg;
@@ -397,371 +401,6 @@
       }
     }
 
-    // 🔍 [STAGE 전용] Google OAuth 팝업·iframe·postMessage·타임아웃 실시간 정밀 진단기
-    _initStageAuthDiagnostics() {
-      if (this._stageAuthDiagInitialized || typeof window === 'undefined') return;
-      this._stageAuthDiagInitialized = true;
-      this._stageAuthDiagStorageKey = 'graphly_stage_auth_diag_logs_v1';
-      this._stageAuthDiagOpenKey = 'graphly_stage_auth_diag_open_v1';
-      this._stageAuthDiagLogs = [];
-      this._stageAuthDiagFlowStartMs = 0;
-      this._stageAuthDiagActive = false;
-      this._stageAuthDiagBadgeText = '대기 중';
-      this._stageAuthDiagBadgeTone = 'idle';
-      this._stageAuthDiagPopupWin = null;
-      this._stageAuthDiagLastClosed = null;
-      this._stageAuthDiagPopupPollIv = null;
-
-      try {
-        const raw = sessionStorage.getItem(this._stageAuthDiagStorageKey) || localStorage.getItem(this._stageAuthDiagStorageKey);
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (Array.isArray(parsed)) this._stageAuthDiagLogs = parsed.slice(-100);
-        }
-      } catch (_) { }
-
-      const summarizeMsgData = (data) => {
-        try {
-          if (data == null) return 'null';
-          if (typeof data === 'string') {
-            if (data.length === 0) return '""';
-            let str = data;
-            if (str.startsWith('!_') && str.length > 2) str = str.slice(2);
-            if (str.startsWith('{') || str.startsWith('[')) {
-              try {
-                const obj = JSON.parse(str);
-                if (obj && typeof obj === 'object') {
-                  const parts = [];
-                  if (obj.s) parts.push(`rpc=${String(obj.s)}`);
-                  if (obj.type) parts.push(`type=${String(obj.type)}`);
-                  if (obj.f) parts.push(`from=${String(obj.f)}`);
-                  if (Array.isArray(obj.a) && obj.a.length > 0 && obj.a[0] && typeof obj.a[0] === 'object') {
-                    const a0 = obj.a[0];
-                    if (a0.type) parts.push(`argType=${String(a0.type)}`);
-                    if (a0.status) parts.push(`status=${String(a0.status)}`);
-                    if (typeof a0.webStorageSupport !== 'undefined') parts.push(`webStorageSupport=${String(a0.webStorageSupport)}`);
-                    if (a0.authEvent && typeof a0.authEvent === 'object') {
-                      parts.push(`authEvent.type=${String(a0.authEvent.type || '')}`);
-                      if (a0.authEvent.error) parts.push(`authEvent.err=${String(a0.authEvent.error.code || a0.authEvent.error)}`);
-                    }
-                  }
-                  const keys = Object.keys(obj).slice(0, 6).join(',');
-                  return `{${parts.join(' ') || ('keys:' + keys)}}`;
-                }
-              } catch (_) { }
-            }
-            return `str(${data.slice(0, 60).replace(/\s+/g, ' ')})`;
-          }
-          if (typeof data === 'object') {
-            const parts = [];
-            if (data.type) parts.push(`type=${String(data.type)}`);
-            if (data.source) parts.push(`src=${String(data.source)}`);
-            const keys = Object.keys(data).slice(0, 6).join(',');
-            return `obj(${parts.join(' ') || ('keys:' + keys)})`;
-          }
-          return typeof data;
-        } catch (_) {
-          return 'unreadable';
-        }
-      };
-
-      window.addEventListener('message', (ev) => {
-        try {
-          const orig = String((ev && ev.origin) || '');
-          const isAuthOrigin = /firebaseapp\.com|google\.com|googleapis\.com|gstatic\.com/i.test(orig);
-          if (!isAuthOrigin && !this._stageAuthDiagActive) return;
-          if (ev && ev.source === window && !isAuthOrigin) return;
-          const summary = summarizeMsgData(ev ? ev.data : null);
-          if (!this._stageAuthDiagActive && /rpc=_g_|rpc=ping|str\(!_/i.test(summary)) return;
-          this._stageAuthDiagLog('POST_MSG', `origin=${orig || 'empty'} ${summary}`);
-        } catch (_) { }
-      }, true);
-
-      window.addEventListener('blur', () => {
-        if (this._stageAuthDiagActive) {
-          this._stageAuthDiagLog('WIN_BLUR', '본창 포커스 이탈 (팝업 창 활성화/전환)');
-        }
-      }, true);
-
-      window.addEventListener('focus', () => {
-        if (this._stageAuthDiagActive) {
-          let closedState = 'no-win';
-          try {
-            if (this._stageAuthDiagPopupWin) closedState = String(Boolean(this._stageAuthDiagPopupWin.closed));
-          } catch (e) {
-            closedState = `err:${e && e.name}`;
-          }
-          this._stageAuthDiagLog('WIN_FOCUS', `본창 포커스 복귀 (popup.closed=${closedState}, fbUser=${Boolean(this._fbAuth && this._fbAuth.currentUser)})`);
-        }
-      }, true);
-
-      document.addEventListener('visibilitychange', () => {
-        if (this._stageAuthDiagActive) {
-          this._stageAuthDiagLog('VISIBILITY', `state=${document.visibilityState}`);
-        }
-      }, true);
-
-      if (!window.__graphlyStageOpenWrapped && typeof window.open === 'function') {
-        window.__graphlyStageOpenWrapped = true;
-        const origOpen = window.open;
-        const self = this;
-        window.open = function (url, target, features) {
-          const urlStr = String(url || '');
-          const shouldTrack = Boolean(self._stageAuthDiagActive || /\/__\/auth\/|accounts\.google\.com/i.test(urlStr));
-          let uaInfo = 'n/a';
-          if (shouldTrack) {
-            try {
-              if (navigator.userActivation) {
-                uaInfo = `active=${navigator.userActivation.isActive},ever=${navigator.userActivation.hasBeenActive}`;
-              }
-            } catch (_) { }
-          }
-          const win = origOpen.apply(window, arguments);
-          if (shouldTrack) {
-            let cleanUrl = '(empty)';
-            try {
-              if (urlStr) {
-                const u = new URL(urlStr, window.location.origin);
-                const authType = u.searchParams.get('authType') || '';
-                const prov = u.searchParams.get('providerId') || '';
-                cleanUrl = `${u.origin}${u.pathname}${authType ? `?authType=${authType}` : ''}${prov ? `&provider=${prov}` : ''}`;
-              }
-            } catch (_) {
-              cleanUrl = urlStr.slice(0, 64);
-            }
-            let initClosed = 'null';
-            try {
-              if (win) initClosed = String(Boolean(win.closed));
-            } catch (e) {
-              initClosed = `err:${e && e.name}`;
-            }
-            self._stageAuthDiagLog(
-              'WINDOW_OPEN',
-              `url=${cleanUrl} win=${Boolean(win)} closed=${initClosed} userGesture=(${uaInfo})`,
-              win ? { text: '🟡 팝업 열림 · 인증 진행중', tone: 'warn' } : { text: '🔴 window.open 차단됨(null)', tone: 'err' }
-            );
-            if (win) {
-              self._startStageAuthPopupMonitor(win);
-            }
-          }
-          return win;
-        };
-      }
-
-      try {
-        const searchStr = (window.location && window.location.search) || '';
-        const shouldAutoOpen = /[?&]authdiag=1\b/.test(searchStr) || sessionStorage.getItem(this._stageAuthDiagOpenKey) === '1';
-        if (shouldAutoOpen) {
-          setTimeout(() => {
-            this._ensureStageAuthDiagPanel(true);
-            this._stageAuthDiagLog('PAGE_BOOT', `페이지 로드 완료 (url=${window.location.pathname}${window.location.search}, pendingRedir=${Boolean(this._pendingAuthRedirectReturn)})`);
-          }, 120);
-        }
-      } catch (_) { }
-    }
-
-    _startStageAuthPopupMonitor(win) {
-      this._stageAuthDiagPopupWin = win;
-      this._stageAuthDiagLastClosed = false;
-      if (this._stageAuthDiagPopupPollIv) {
-        clearInterval(this._stageAuthDiagPopupPollIv);
-        this._stageAuthDiagPopupPollIv = null;
-      }
-      const openedAt = Date.now();
-      let lastHeartbeatAt = openedAt;
-      this._stageAuthDiagPopupPollIv = setInterval(() => {
-        if (!this._stageAuthDiagPopupWin) {
-          clearInterval(this._stageAuthDiagPopupPollIv);
-          this._stageAuthDiagPopupPollIv = null;
-          return;
-        }
-        let isClosed = false;
-        let closedErr = '';
-        try {
-          isClosed = Boolean(this._stageAuthDiagPopupWin.closed);
-        } catch (e) {
-          closedErr = `${e && e.name}: ${e && e.message}`;
-        }
-        if (closedErr) {
-          this._stageAuthDiagLog('POPUP_CHECK_ERR', closedErr);
-        }
-        if (isClosed !== this._stageAuthDiagLastClosed) {
-          this._stageAuthDiagLastClosed = isClosed;
-          const openDurSec = ((Date.now() - openedAt) / 1000).toFixed(2);
-          this._stageAuthDiagLog(
-            'POPUP_CLOSED_CHANGED',
-            `popup.closed = ${isClosed} (팝업 유지시간 ${openDurSec}s, 본창focus=${document.hasFocus()}, fbCurrentUser=${Boolean(this._fbAuth && this._fbAuth.currentUser)})`,
-            isClosed && !(this._fbAuth && this._fbAuth.currentUser)
-              ? { text: '🟠 팝업 닫힘 감지! 본창 토큰 수신 대기중...', tone: 'warn' }
-              : null
-          );
-          if (isClosed) {
-            clearInterval(this._stageAuthDiagPopupPollIv);
-            this._stageAuthDiagPopupPollIv = null;
-          }
-          return;
-        }
-        const now = Date.now();
-        if (!isClosed && now - lastHeartbeatAt >= 5000) {
-          lastHeartbeatAt = now;
-          const elapsedSec = ((now - openedAt) / 1000).toFixed(1);
-          const iframes = document.querySelectorAll('iframe[src*="/__/auth/iframe"]');
-          this._stageAuthDiagLog(
-            'POPUP_HEARTBEAT',
-            `팝업 열려있음 (${elapsedSec}s 경과, popup.closed=false, authIframe=${iframes.length}개, focus=${document.hasFocus()}, fbUser=${Boolean(this._fbAuth && this._fbAuth.currentUser)})`
-          );
-        }
-      }, 400);
-    }
-
-    _stageAuthDiagLog(tag, detail, badgeUpdate = null) {
-      try {
-        if (!this._stageAuthDiagInitialized) this._initStageAuthDiagnostics();
-        const now = new Date();
-        const pad2 = (n) => String(n).padStart(2, '0');
-        const pad3 = (n) => String(n).padStart(3, '0');
-        const clock = `${pad2(now.getHours())}:${pad2(now.getMinutes())}:${pad2(now.getSeconds())}.${pad3(now.getMilliseconds())}`;
-        const rel = this._stageAuthDiagFlowStartMs > 0
-          ? `+${((Date.now() - this._stageAuthDiagFlowStartMs) / 1000).toFixed(2)}s`
-          : ' boot ';
-        const line = `[${clock} | ${rel}] [${tag}] ${detail}`;
-        this._stageAuthDiagLogs.push(line);
-        if (this._stageAuthDiagLogs.length > 120) {
-          this._stageAuthDiagLogs = this._stageAuthDiagLogs.slice(-120);
-        }
-        try {
-          const json = JSON.stringify(this._stageAuthDiagLogs);
-          sessionStorage.setItem(this._stageAuthDiagStorageKey, json);
-          localStorage.setItem(this._stageAuthDiagStorageKey, json);
-        } catch (_) { }
-        if (badgeUpdate && badgeUpdate.text) {
-          this._stageAuthDiagBadgeText = badgeUpdate.text;
-          this._stageAuthDiagBadgeTone = badgeUpdate.tone || 'idle';
-        }
-        try { console.info('[STAGE-AUTH-DIAG]', line); } catch (_) { }
-        this._renderStageAuthDiagPanel();
-      } catch (_) { }
-    }
-
-    _ensureStageAuthDiagPanel(autoShow = true) {
-      if (typeof document === 'undefined' || !document.body) return null;
-      let panel = document.getElementById('stageAuthDiagPanel');
-      if (!panel) {
-        panel = document.createElement('div');
-        panel.id = 'stageAuthDiagPanel';
-        panel.style.cssText = [
-          'position:fixed',
-          'right:14px',
-          'bottom:14px',
-          'width:min(460px, calc(100vw - 24px))',
-          'max-height:54vh',
-          'background:rgba(15, 23, 42, 0.96)',
-          'color:#e2e8f0',
-          'border:1px solid rgba(148, 163, 184, 0.35)',
-          'border-radius:12px',
-          'box-shadow:0 16px 40px rgba(0,0,0,0.42)',
-          'z-index:2147483646',
-          'display:flex',
-          'flex-direction:column',
-          'font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
-          'font-size:11.5px',
-          'overflow:hidden',
-          'backdrop-filter:blur(8px)'
-        ].join(';');
-
-        ['pointerdown', 'pointermove', 'pointerup', 'mousedown', 'mouseup', 'click', 'touchstart', 'touchmove', 'wheel'].forEach((evName) => {
-          panel.addEventListener(evName, (e) => e.stopPropagation(), { passive: true });
-        });
-
-        panel.innerHTML = `
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:8px 10px;background:rgba(30,41,59,0.95);border-bottom:1px solid rgba(148,163,184,0.22);">
-            <div style="display:flex;align-items:center;gap:6px;min-width:0;flex:1;">
-              <span style="font-weight:700;color:#38bdf8;white-space:nowrap;">🔍 로그인 진단</span>
-              <span id="stageAuthDiagBadge" style="font-size:11px;font-weight:700;padding:2px 7px;border-radius:999px;background:#334155;color:#f8fafc;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">대기 중</span>
-            </div>
-            <div style="display:flex;align-items:center;gap:4px;flex-shrink:0;">
-              <button type="button" id="btnStageAuthDiagCopy" style="cursor:pointer;border:1px solid rgba(56,189,248,0.5);background:#0284c7;color:#fff;border-radius:6px;padding:3px 8px;font-size:11px;font-weight:700;">📋 로그 복사</button>
-              <button type="button" id="btnStageAuthDiagClear" style="cursor:pointer;border:1px solid rgba(148,163,184,0.35);background:#1e293b;color:#cbd5e1;border-radius:6px;padding:3px 7px;font-size:11px;">비우기</button>
-              <button type="button" id="btnStageAuthDiagClose" style="cursor:pointer;border:none;background:transparent;color:#94a3b8;padding:2px 5px;font-size:13px;font-weight:700;">✕</button>
-            </div>
-          </div>
-          <pre id="stageAuthDiagPre" style="margin:0;padding:9px 10px;overflow-y:auto;white-space:pre-wrap;word-break:break-all;line-height:1.48;flex:1;min-height:120px;max-height:calc(54vh - 44px);color:#e2e8f0;user-select:text;-webkit-user-select:text;"></pre>
-        `;
-        document.body.appendChild(panel);
-
-        const btnCopy = panel.querySelector('#btnStageAuthDiagCopy');
-        const btnClear = panel.querySelector('#btnStageAuthDiagClear');
-        const btnClose = panel.querySelector('#btnStageAuthDiagClose');
-        if (btnCopy) {
-          btnCopy.onclick = async () => {
-            const header = [
-              `=== Graphly Stage Google Auth Diagnostics ===`,
-              `URL: ${window.location.href}`,
-              `UA: ${navigator.userAgent}`,
-              `Status: ${this._stageAuthDiagBadgeText}`,
-              `=============================================`
-            ].join('\n');
-            const fullText = `${header}\n${(this._stageAuthDiagLogs || []).join('\n')}`;
-            try {
-              await navigator.clipboard.writeText(fullText);
-              btnCopy.textContent = '✅ 복사됨!';
-              setTimeout(() => { btnCopy.textContent = '📋 로그 복사'; }, 1800);
-            } catch (_) {
-              const ta = document.createElement('textarea');
-              ta.value = fullText;
-              document.body.appendChild(ta);
-              ta.select();
-              try { document.execCommand('copy'); btnCopy.textContent = '✅ 복사됨!'; } catch (e2) { }
-              document.body.removeChild(ta);
-              setTimeout(() => { btnCopy.textContent = '📋 로그 복사'; }, 1800);
-            }
-          };
-        }
-        if (btnClear) {
-          btnClear.onclick = () => {
-            this._stageAuthDiagLogs = [];
-            try {
-              sessionStorage.removeItem(this._stageAuthDiagStorageKey);
-              localStorage.removeItem(this._stageAuthDiagStorageKey);
-            } catch (_) { }
-            this._renderStageAuthDiagPanel();
-          };
-        }
-        if (btnClose) {
-          btnClose.onclick = () => {
-            panel.style.display = 'none';
-            try { sessionStorage.removeItem(this._stageAuthDiagOpenKey); } catch (_) { }
-          };
-        }
-      }
-      if (autoShow) {
-        panel.style.display = 'flex';
-        try { sessionStorage.setItem(this._stageAuthDiagOpenKey, '1'); } catch (_) { }
-      }
-      this._renderStageAuthDiagPanel();
-      return panel;
-    }
-
-    _renderStageAuthDiagPanel() {
-      const panel = typeof document !== 'undefined' ? document.getElementById('stageAuthDiagPanel') : null;
-      if (!panel || panel.style.display === 'none') return;
-      const pre = panel.querySelector('#stageAuthDiagPre');
-      const badge = panel.querySelector('#stageAuthDiagBadge');
-      if (badge) {
-        badge.textContent = this._stageAuthDiagBadgeText || '대기 중';
-        const tone = this._stageAuthDiagBadgeTone || 'idle';
-        badge.style.background = tone === 'ok'
-          ? '#059669'
-          : (tone === 'err' ? '#dc2626' : (tone === 'warn' ? '#d97706' : '#334155'));
-      }
-      if (pre) {
-        pre.textContent = (this._stageAuthDiagLogs && this._stageAuthDiagLogs.length > 0)
-          ? this._stageAuthDiagLogs.join('\n')
-          : 'Google 로그인 버튼을 누르면 단계별 실시간 로그가 기록됩니다.';
-        pre.scrollTop = pre.scrollHeight;
-      }
-    }
-
     initCloudHubAndPlaylist() {
       this._firebaseProjectId = 'graphly-net';
       this._firebaseConfig = {
@@ -800,7 +439,6 @@
           }
         }
       } catch (_) { }
-      try { this._initStageAuthDiagnostics(); } catch (_) { }
       this._fbAuthInitialResolved = false;
       this._fbAuthReadyPromise = new Promise((resolve) => {
         this._resolveFbAuthReady = resolve;
@@ -888,32 +526,12 @@
               if (typeof this._fbAuth.getRedirectResult === 'function') {
                 this._fbAuth.getRedirectResult().then((redirectRes) => {
                   if (redirectRes && redirectRes.user) {
-                    this._stageAuthDiagLog(
-                      'REDIRECT_RESULT',
-                      `user=${String(redirectRes.user.email || redirectRes.user.uid || '')}`,
-                      { text: '🟢 Redirect 로그인 성공!', tone: 'ok' }
-                    );
                     const recentlyLocked = Boolean(this._lastSessionLockRegisteredAt && (Date.now() - this._lastSessionLockRegisteredAt < 5000));
                     this._applyFirebaseAuthUser(redirectRes.user, 'google', !recentlyLocked);
-                  } else if (this._pendingAuthRedirectReturn || this._stageAuthDiagActive) {
-                    this._stageAuthDiagLog('REDIRECT_RESULT', 'null (리다이렉트 결과 없음 / 서드파티 스토리지 차단 의심)');
                   }
-                }).catch((redirResErr) => {
-                  this._stageAuthDiagLog(
-                    'REDIRECT_RESULT_ERR',
-                    `code=${String((redirResErr && redirResErr.code) || '')} msg=${String((redirResErr && redirResErr.message) || redirResErr || '')}`,
-                    { text: `🔴 Redirect 에러: ${String((redirResErr && redirResErr.code) || 'unknown')}`, tone: 'err' }
-                  );
-                });
+                }).catch(() => { });
               }
               this._fbAuth.onAuthStateChanged((user) => {
-                if (this._stageAuthDiagActive || this._pendingAuthRedirectReturn || (typeof sessionStorage !== 'undefined' && sessionStorage.getItem('graphly_stage_auth_diag_open_v1') === '1')) {
-                  const provs = (user && Array.isArray(user.providerData)) ? user.providerData.map(p => p && p.providerId).filter(Boolean).join(',') : 'none';
-                  this._stageAuthDiagLog(
-                    'AUTH_STATE_CHANGED',
-                    `user=${user ? String(user.email || user.uid) : 'null'} providers=[${provs}] explicitInProgress=${Boolean(this._isExplicitAuthFlowInProgress)}`
-                  );
-                }
                 this._fbAuthInitialResolved = true;
                 if (this._resolveFbAuthReady) {
                   const fn = this._resolveFbAuthReady;
@@ -5415,7 +5033,7 @@
         lblStatus.style.display = 'inline-flex';
         lblStatus.style.alignItems = 'center';
         lblStatus.style.flexWrap = 'wrap';
-        const escHtml = (s) => this._escapeCloudHtml(s);
+        const escHtml = (s) => this._escapeHtmlStr(s);
         const tierPillHtml = tier === 'premium'
           ? '<span class="acct-tier-inline-pill is-premium"><svg width="10.5" height="10.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12l4 6-10 13L2 9z"/><path d="M11 3L8 9l4 13 4-13-3-6"/><path d="M2 9h20"/></svg><span>Premium</span></span>'
           : (tier === 'pro'
@@ -10726,42 +10344,6 @@
       const authSeq = this._beginExplicitAuthFlow();
       try { localStorage.setItem('graphly_last_auth_provider', 'google'); } catch (e) { }
 
-      try {
-        this._initStageAuthDiagnostics();
-        this._stageAuthDiagFlowStartMs = Date.now();
-        this._stageAuthDiagActive = true;
-        this._ensureStageAuthDiagPanel(true);
-        const iframesNow = document.querySelectorAll('iframe[src*="/__/auth/iframe"]');
-        const gapiReady = Boolean(window.gapi && window.gapi.iframes && window.gapi.iframes.Iframe);
-        this._stageAuthDiagLog(
-          'CLICK_START',
-          `seq=${authSeq} host=${window.location.host} authDomain=${this._firebaseConfig && this._firebaseConfig.authDomain} cookie=${navigator.cookieEnabled} gapiIframeReady=${gapiReady} authIframeCount=${iframesNow.length}`,
-          { text: '🟡 Google 로그인 시작됨...', tone: 'warn' }
-        );
-        setTimeout(() => {
-          try {
-            if (navigator.storage && typeof navigator.storage.estimate === 'function') {
-              navigator.storage.estimate().then((est) => {
-                const quotaMb = est && est.quota ? Math.round(est.quota / (1024 * 1024)) : -1;
-                const likelyIncognito = quotaMb > 0 && quotaMb < 12000;
-                this._stageAuthDiagLog('ENV_STORAGE', `quota=${quotaMb}MB (시크릿모드 추정=${likelyIncognito})`);
-              }).catch(() => { });
-            }
-          } catch (_) { }
-          try {
-            const del = this._fbAuth && this._fbAuth._delegate;
-            const resv = del && del._popupRedirectResolver;
-            if (resv && typeof resv._isIframeWebStorageSupported === 'function') {
-              resv._isIframeWebStorageSupported(del, (supported) => {
-                this._stageAuthDiagLog('IFRAME_WEB_STORAGE', `_isIframeWebStorageSupported=${String(supported)}`);
-              });
-            }
-          } catch (e) {
-            this._stageAuthDiagLog('IFRAME_WEB_STORAGE_ERR', String((e && e.message) || e));
-          }
-        }, 1200);
-      } catch (_) { }
-
       // iOS/iPadOS 홈화면 웹앱(PWA, navigator.standalone === true) 환경에서 Firebase SDK가
       // window.open 대신 분리된 <a target="_blank"> 합성 클릭 및 null 윈도우(new Rn(null))를 반환해
       // 팝업 로그인이 먹통이 되는 현상을 방지하기 위해 팝업 호출 순간 standalone 플래그를 우회
@@ -10777,41 +10359,31 @@
         } catch (e) { }
       }
 
-      let settledSourceTag = '';
       try {
         const result = await new Promise((resolve, reject) => {
           let settled = false;
-          const finish = (fn, val, sourceTag = '') => {
+          const finish = (fn, val) => {
             if (settled) return;
             settled = true;
-            settledSourceTag = sourceTag || '';
             clearInterval(iv);
             clearTimeout(wd);
             fn(val);
           };
           const iv = setInterval(() => {
             if (this._explicitAuthSeq !== authSeq) {
-              finish(reject, { code: 'auth/cancelled-popup-request' }, 'SEQ_CANCELLED');
+              finish(reject, { code: 'auth/cancelled-popup-request' });
               return;
             }
             const u = this._fbAuth && this._fbAuth.currentUser;
             if (u && Array.isArray(u.providerData) && u.providerData.some(p => p && p.providerId === 'google.com')) {
-              finish(resolve, { user: u }, 'POLL_800MS_CURRENT_USER');
+              finish(resolve, { user: u });
             }
           }, 800);
-          const wd = setTimeout(() => finish(reject, { code: 'auth/popup-closed-by-user', _graphly90sWatchdog: true }, 'GRAPHLY_90S_WATCHDOG'), 90000);
-          this._fbAuth.signInWithPopup(provider).then(
-            r => finish(resolve, r, 'SIGN_IN_WITH_POPUP_THEN'),
-            e => finish(reject, e, 'SIGN_IN_WITH_POPUP_CATCH')
-          );
+          const wd = setTimeout(() => finish(reject, { code: 'auth/popup-closed-by-user' }), 90000);
+          this._fbAuth.signInWithPopup(provider).then(r => finish(resolve, r), e => finish(reject, e));
         });
         if (this._explicitAuthSeq !== authSeq) return;
         const authUser = (result && result.user) ? result.user : (this._fbAuth && this._fbAuth.currentUser ? this._fbAuth.currentUser : null);
-        this._stageAuthDiagLog(
-          'POPUP_RESOLVED',
-          `via=${settledSourceTag || 'unknown'} user=${authUser ? String(authUser.email || authUser.uid) : 'null'}`,
-          authUser ? { text: '🟢 Google 로그인 성공!', tone: 'ok' } : { text: '🔴 성공 응답이나 user=null', tone: 'err' }
-        );
         if (authUser) {
           if (lblSettingsAcct) {
             lblSettingsAcct.style.color = '';
@@ -10834,29 +10406,10 @@
           this.showToast(`🎉 환영합니다, ${this.cloudUser.displayName}님! 클라우드 보관함이 동기화되었습니다.`);
         }
       } catch (err) {
-        if (this._explicitAuthSeq !== authSeq) {
-          this._stageAuthDiagLog('SEQ_MISMATCH', `seq=${authSeq} !== current=${this._explicitAuthSeq}`);
-          return;
-        }
+        if (this._explicitAuthSeq !== authSeq) return;
         // 팝업 창 닫힘 이벤트 타이밍 차이로 catch로 넘어왔더라도 이미 Firebase 세션에 Google 계정이 인증 완료된 경우 정상 로그인 처리
         const fallbackUser = (this._fbAuth && this._fbAuth.currentUser) ? this._fbAuth.currentUser : null;
         const fallbackHasGoogle = Boolean(fallbackUser && Array.isArray(fallbackUser.providerData) && fallbackUser.providerData.some(p => p && p.providerId === 'google.com'));
-        const errCode = (err && err.code) ? String(err.code) : '';
-        const errSrc = settledSourceTag || 'FIREBASE_SDK';
-        const is90sWd = Boolean(err && err._graphly90sWatchdog);
-        let popClosedNow = 'no-win';
-        try {
-          if (this._stageAuthDiagPopupWin) popClosedNow = String(Boolean(this._stageAuthDiagPopupWin.closed));
-        } catch (e) {
-          popClosedNow = `err:${e && e.name}`;
-        }
-        this._stageAuthDiagLog(
-          'POPUP_REJECTED',
-          `code=${errCode || 'none'} src=${errSrc} is90sWatchdog=${is90sWd} popup.closed=${popClosedNow} fallbackGoogleUser=${fallbackHasGoogle} msg=${String((err && err.message) || '')}`,
-          fallbackHasGoogle
-            ? { text: '🟢 Catch 진입 후 currentUser 복구 성공', tone: 'ok' }
-            : { text: `🔴 실패: ${is90sWd ? '90초 타임아웃' : (errCode || 'unknown')} (${errSrc})`, tone: 'err' }
-        );
         if (fallbackUser && fallbackHasGoogle) {
           if (lblSettingsAcct) {
             lblSettingsAcct.style.color = '';
@@ -10879,13 +10432,13 @@
           return;
         }
 
+        const errCode = (err && err.code) ? String(err.code) : '';
         if (
           errCode === 'auth/popup-blocked' ||
           errCode === 'auth/operation-not-supported-in-this-environment' ||
           errCode === 'auth/web-storage-unsupported'
         ) {
           try {
-            this._stageAuthDiagLog('REDIRECT_FALLBACK_START', `signInWithRedirect 전환 시작 (trigger=${errCode})`, { text: '🟡 Redirect 모드로 이동 중...', tone: 'warn' });
             showAccountInlineNotice('작업 내용을 임시 보관하고 Google 로그인으로 이동합니다...', false);
             if ((this.isAudioRecording || this._stoppingAudioRecordingPromise) && typeof this.stopAudioRecording === 'function') {
               await (this._stoppingAudioRecordingPromise || this.stopAudioRecording({ silentToast: true })).catch(() => { });
@@ -10903,7 +10456,6 @@
             ]);
             return;
           } catch (redirErr) {
-            this._stageAuthDiagLog('REDIRECT_FALLBACK_ERR', String((redirErr && redirErr.message) || redirErr), { text: '🔴 Redirect 전환 실패', tone: 'err' });
             this._isNavigatingForTossPayment = false;
             try { sessionStorage.removeItem('graphly_pending_auth_redirect_v1'); } catch (_) { }
             showAccountInlineNotice('브라우저 팝업 차단을 해제하거나 아래 [아이디 로그인]을 이용해 주세요.', true);
@@ -10921,13 +10473,6 @@
         }
         this.showToast('⚠️ 구글 로그인 창이 닫혔거나 취소되었습니다.');
       } finally {
-        if (this._explicitAuthSeq === authSeq) {
-          this._stageAuthDiagActive = false;
-          if (this._stageAuthDiagPopupPollIv) {
-            clearInterval(this._stageAuthDiagPopupPollIv);
-            this._stageAuthDiagPopupPollIv = null;
-          }
-        }
         this._endExplicitAuthFlow(authSeq);
       }
     }
