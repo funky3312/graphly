@@ -25176,6 +25176,57 @@
       }
     }
 
+    _shouldAutoRequestPhoneFullscreen() {
+      if (typeof window === 'undefined' || typeof document === 'undefined') return false;
+      const body = document.body;
+      if (body && (body.classList.contains('ios-standalone-pwa') || body.classList.contains('graphly-desktop-app'))) {
+        return false;
+      }
+      const nav = (typeof navigator !== 'undefined') ? navigator : null;
+      const ua = (nav && typeof nav.userAgent === 'string') ? nav.userAgent : '';
+      if (!ua) return false;
+
+      // 1) 아이패드(iPadOS 데스크톱 UA 포함) 즉시 제외
+      const maxTp = Number(nav && nav.maxTouchPoints) || 0;
+      const isIPad = /iPad/i.test(ua) || (/Macintosh/i.test(ua) && maxTp > 1);
+      if (isIPad) return false;
+
+      // 2) 스마트폰 UA 판별 (안드로이드 패드·안드로이드 전자칠판·PC·Windows 전자칠판 제외)
+      const isIOSPhone = /iPhone|iPod/i.test(ua);
+      let isAndroidPhone = false;
+      if (!isIOSPhone && /Android/i.test(ua)) {
+        const uaDataMobile = (nav && nav.userAgentData && typeof nav.userAgentData.mobile === 'boolean')
+          ? nav.userAgentData.mobile
+          : null;
+        const hasTabletToken = /\b(?:Tablet|Pad)\b|SM-[TXP]\d|Lenovo[\s_-]*TB|TB-?\d{3,4}/i.test(ua);
+        if (!hasTabletToken && uaDataMobile !== false && (uaDataMobile === true || /\bMobile\b/i.test(ua))) {
+          isAndroidPhone = true;
+        }
+      }
+      if (!isIOSPhone && !isAndroidPhone) return false;
+
+      // 3) 물리 화면 짧은 변(< 600px CSS DIP) 2중 검증 (패드 모바일 보기·폴더블 펼침 화면 제외, 구형 WebView 물리픽셀만 보정)
+      const scr = window.screen;
+      let sw = Number(scr && scr.width) || 0;
+      let sh = Number(scr && scr.height) || 0;
+      const iw = Number(window.innerWidth) || 0;
+      const ih = Number(window.innerHeight) || 0;
+      const dpr = Math.max(1, Number(window.devicePixelRatio) || 1);
+      if (sw > 0 && sh > 0 && iw > 0 && ih > 0 && dpr > 1.3) {
+        if (Math.abs(sw - iw * dpr) <= 12 && sh >= ih * dpr * 0.8) {
+          sw = sw / dpr;
+          sh = sh / dpr;
+        } else if (Math.abs(sh - iw * dpr) <= 12 && sw >= ih * dpr * 0.8) {
+          sw = sw / dpr;
+          sh = sh / dpr;
+        }
+      }
+      const shortSide = (sw > 0 && sh > 0)
+        ? Math.min(sw, sh)
+        : ((iw > 0 && ih > 0) ? Math.min(iw, ih) : 0);
+      return shortSide > 0 && shortSide < 600;
+    }
+
     _getViewerFirstVideoSlideIndex(pkg = this._viewerPkg, preferredIdx = 0) {
       const slides = (pkg && Array.isArray(pkg.playlistSlides)) ? pkg.playlistSlides : [];
       if (!slides.length) return -1;
@@ -27085,10 +27136,7 @@
 
       const requestGateFullscreenSync = () => {
         this._mobileViewerFsAttempted = true;
-        const uaGate = (typeof navigator !== 'undefined' && navigator.userAgent) ? navigator.userAgent : '';
-        const isMobileOrPadGate = /Android|iPhone|iPad|iPod/i.test(uaGate) || (/Macintosh/i.test(uaGate) && navigator.maxTouchPoints > 1);
-        const isStandalonePwa = Boolean(document.body && document.body.classList.contains('ios-standalone-pwa'));
-        const shouldReqNativeFs = Boolean(isMobileOrPadGate && !isStandalonePwa);
+        const shouldReqNativeFs = this._shouldAutoRequestPhoneFullscreen();
         const docEl = document.documentElement;
         const req = docEl ? (docEl.requestFullscreen || docEl.webkitRequestFullscreen) : null;
         if (shouldReqNativeFs && typeof req === 'function' && !document.fullscreenElement && !document.webkitFullscreenElement) {
@@ -27440,8 +27488,13 @@
           this._commitPendingViewerCarouselImmediately(true);
           this._setSmartViewerCarouselAnimating(false);
 
-          // 모바일 첫 터치 시 브라우저 주소창을 가리는 네이티브 전체화면 자동 진입 시도 (안드로이드 크롬 등 지원 기기)
-          if (e.pointerType === 'touch' && !this._mobileViewerFsAttempted && (window.innerWidth <= 768 || window.innerHeight <= 500)) {
+          // 스마트폰 첫 터치 시 브라우저 주소창을 가리는 네이티브 전체화면 자동 진입 시도 (패드·PC·전자칠판·로컬 미리보기 제외)
+          if (
+            e.pointerType === 'touch' &&
+            !this._mobileViewerFsAttempted &&
+            this._shouldAutoRequestPhoneFullscreen() &&
+            !this._isSmartViewerLocalPreviewPkg(this._viewerPkg)
+          ) {
             this._mobileViewerFsAttempted = true;
             if (!document.fullscreenElement && !document.webkitFullscreenElement) {
               const docEl = document.documentElement;
@@ -31299,7 +31352,9 @@
         this._viewerSavedBodyThemeLight = pkg._savedBodyThemeLight;
         this._viewerDidMutateLiveWorkspace = Boolean(pkg._didMutateLiveWorkspace);
         this._viewerPkg = pkg;
-        this._mobileViewerFsAttempted = false;
+        if (!forceNoteViewer) {
+          this._mobileViewerFsAttempted = false;
+        }
         this._viewerZoom = 1.0;
         this._viewerMinZoom = 1.0;
         this._viewerPanX = 0;
