@@ -125,28 +125,59 @@
 
 
 
-    // 3. 상단 미니멀 플로팅 배지 (대표님 요청: '캡처영역'으로 명확화)
+    // 3. 상단 미니멀 플로팅 배지 (대표님 요청: '캡처영역'으로 명확화 · 순수 벡터 카메라 프레임 적용)
     const cmW = (this.vfTargetWIn * 2.54).toFixed(1);
     const cmH = ((this.vfTargetWIn / this.vfAspect) * 2.54).toFixed(1);
-    const badgeText = `📷 캡처영역 [${this.vfAspectName}] | ${this.vfTargetWIn.toFixed(1)}in (${cmW}×${cmH}cm) | ${this.exportDPI} DPI`;
+    const badgeText = `캡처영역 [${this.vfAspectName}] | ${this.vfTargetWIn.toFixed(1)}in (${cmW}×${cmH}cm) | ${this.exportDPI} DPI`;
     ctx.font = 'bold 10px system-ui, -apple-system, sans-serif';
     const textWidth = ctx.measureText(badgeText).width;
-    const badgeW = textWidth + 14;
+    const camIconSize = 11.5;
+    const camGap = 4.5;
+    const badgeW = camIconSize + camGap + textWidth + 14;
     const badgeH = 18;
     const badgeX = x + (w - badgeW) / 2;
     const badgeY = Math.max(6, y - 24);
 
-    ctx.fillStyle = curTheme.isLight ? 'rgba(255, 255, 255, 0.88)' : 'rgba(20, 25, 30, 0.75)';
-    ctx.strokeStyle = 'rgba(254, 202, 87, 0.4)';
+    ctx.fillStyle = curTheme.isLight ? 'rgba(255, 255, 255, 0.90)' : 'rgba(20, 25, 30, 0.78)';
+    ctx.strokeStyle = 'rgba(254, 202, 87, 0.45)';
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.roundRect(badgeX, badgeY, badgeW, badgeH, 3);
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = curTheme.isLight ? '#d97706' : '#feca57';
+    const badgeInkCol = curTheme.isLight ? '#d97706' : '#feca57';
+    ctx.save();
+    const camS = camIconSize / 24;
+    ctx.translate(badgeX + 7, badgeY + (badgeH - camIconSize) / 2);
+    ctx.scale(camS, camS);
+    ctx.strokeStyle = badgeInkCol;
+    ctx.lineWidth = 2.05;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(14.5, 4);
+    ctx.lineTo(9.5, 4);
+    ctx.lineTo(7, 7);
+    ctx.lineTo(4, 7);
+    ctx.arcTo(2, 7, 2, 9, 2);
+    ctx.lineTo(2, 18);
+    ctx.arcTo(2, 20, 4, 20, 2);
+    ctx.lineTo(20, 20);
+    ctx.arcTo(22, 20, 22, 18, 2);
+    ctx.lineTo(22, 9);
+    ctx.arcTo(22, 7, 20, 7, 2);
+    ctx.lineTo(17, 7);
+    ctx.closePath();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(12, 13, 3, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.fillStyle = badgeInkCol;
     ctx.textBaseline = 'middle';
-    ctx.fillText(badgeText, badgeX + 7, badgeY + badgeH / 2);
+    ctx.fillText(badgeText, badgeX + 7 + camIconSize + camGap, badgeY + badgeH / 2 + 0.3);
 
     ctx.restore();
   }
@@ -10279,12 +10310,29 @@
           ctx.lineWidth = isScissorsHover ? 1.5 : 1;
           ctx.stroke();
 
-          // 가위 아이콘 (텍스트)
-          ctx.font = `${isPip ? (isScissorsHover ? '9px' : '8px') : (isScissorsHover ? '11px' : '9.5px')} sans-serif`;
-          ctx.fillStyle = isScissorsHover ? '#ffffff' : (isLight ? '#2d3436' : '#dfe6e9');
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText('✂️', mx, my + 0.5);
+          // 가위 아이콘 (순수 벡터 패스)
+          const scSize = isPip ? (isScissorsHover ? 9.8 : 8.6) : (isScissorsHover ? 11.8 : 10.4);
+          const scCol = isScissorsHover ? '#ffffff' : (isLight ? '#1e293b' : '#e2e8f0');
+          const scScale = scSize / 24;
+          ctx.save();
+          ctx.translate(mx - 12 * scScale, my - 12 * scScale);
+          ctx.scale(scScale, scScale);
+          ctx.strokeStyle = scCol;
+          ctx.lineWidth = isScissorsHover ? 2.1 : 1.95;
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          ctx.beginPath();
+          ctx.arc(6, 6, 3, 0, Math.PI * 2);
+          ctx.moveTo(9, 18);
+          ctx.arc(6, 18, 3, 0, Math.PI * 2);
+          ctx.moveTo(20, 4);
+          ctx.lineTo(8.12, 15.88);
+          ctx.moveTo(14.47, 14.48);
+          ctx.lineTo(20, 20);
+          ctx.moveTo(8.12, 8.12);
+          ctx.lineTo(12, 12);
+          ctx.stroke();
+          ctx.restore();
           ctx.restore();
 
           this.renderedScissors.push({ id: item.id, which: 'x', x: mx, y: my, r });
@@ -10375,12 +10423,29 @@
           ctx.lineWidth = isScissorsHover ? 1.5 : 1;
           ctx.stroke();
 
-          // 가위 아이콘
-          ctx.font = `${isPip ? (isScissorsHover ? '9px' : '8px') : (isScissorsHover ? '11px' : '9.5px')} sans-serif`;
-          ctx.fillStyle = isScissorsHover ? '#ffffff' : (isLight ? '#2d3436' : '#dfe6e9');
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText('✂️', nx, ny + 0.5);
+          // 가위 아이콘 (순수 벡터 패스)
+          const scSize = isPip ? (isScissorsHover ? 9.8 : 8.6) : (isScissorsHover ? 11.8 : 10.4);
+          const scCol = isScissorsHover ? '#ffffff' : (isLight ? '#1e293b' : '#e2e8f0');
+          const scScale = scSize / 24;
+          ctx.save();
+          ctx.translate(nx - 12 * scScale, ny - 12 * scScale);
+          ctx.scale(scScale, scScale);
+          ctx.strokeStyle = scCol;
+          ctx.lineWidth = isScissorsHover ? 2.1 : 1.95;
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          ctx.beginPath();
+          ctx.arc(6, 6, 3, 0, Math.PI * 2);
+          ctx.moveTo(9, 18);
+          ctx.arc(6, 18, 3, 0, Math.PI * 2);
+          ctx.moveTo(20, 4);
+          ctx.lineTo(8.12, 15.88);
+          ctx.moveTo(14.47, 14.48);
+          ctx.lineTo(20, 20);
+          ctx.moveTo(8.12, 8.12);
+          ctx.lineTo(12, 12);
+          ctx.stroke();
+          ctx.restore();
           ctx.restore();
 
           this.renderedScissors.push({ id: item.id, which: 'y', x: nx, y: ny, r });

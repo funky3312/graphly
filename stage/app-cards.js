@@ -1872,7 +1872,7 @@
       const safeTitleText = this._escapeCardHtml(titleText);
       const safeDataUrl = this._sanitizeCardImageUrl(dataUrl);
       const restorePageBtnHtml = isPdfPageCard
-        ? `<button class="card-btn btn-extra-restore-page" title="이 페이지(p.${safePdfPageNum})를 메인 캔버스로 다시 열기"><span>🔄</span></button>`
+        ? `<button class="card-btn btn-extra-restore-page" title="이 페이지(p.${safePdfPageNum})를 메인 캔버스로 다시 열기"><svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg></button>`
         : '';
       el.innerHTML = `
       <div class="problem-card-header">
@@ -4384,8 +4384,11 @@
 
           const badgeEl = document.createElement('span');
           badgeEl.className = 'card-sticker-badge';
-          const closedBadgeLabel = (stk.nw >= 0.15 && stk.nh >= 0.07) ? '🔒 터치' : '🔒';
-          badgeEl.textContent = stk.revealed ? '🔓' : closedBadgeLabel;
+          const showTouchLabel = Boolean(stk.nw >= 0.15 && stk.nh >= 0.07);
+          const renderBadgeHtml = (rev) => (typeof this.getStickerBadgeHtml === 'function')
+            ? this.getStickerBadgeHtml(Boolean(rev), showTouchLabel)
+            : (rev ? '' : (showTouchLabel ? '터치' : ''));
+          badgeEl.innerHTML = renderBadgeHtml(stk.revealed);
           itemEl.appendChild(badgeEl);
 
           const removeThisCardSticker = () => {
@@ -4448,7 +4451,7 @@
               ev.stopPropagation();
               stk.revealed = !stk.revealed;
               itemEl.classList.toggle('revealed', stk.revealed);
-              badgeEl.textContent = stk.revealed ? '🔓' : closedBadgeLabel;
+              badgeEl.innerHTML = renderBadgeHtml(stk.revealed);
               if (this.isAudioRecording) this._recordAudioWorkspaceStateIfNeeded(true);
             }
           });

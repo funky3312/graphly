@@ -371,7 +371,9 @@
 
       syncPlayBtn() {
         if (this.btnTogglePlay) {
-          this.btnTogglePlay.textContent = this.isPlaying ? '⏸ 일시정지' : '▶ 재생';
+          this.btnTogglePlay.innerHTML = this.isPlaying
+            ? '<svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" style="vertical-align:-1px;margin-right:4px;" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg><span>일시정지</span>'
+            : '<svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" style="vertical-align:-1px;margin-right:4px;" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg><span>재생</span>';
         }
       }
 
@@ -798,7 +800,7 @@
         else if (t < 3.70) this.setCaption('② 극점 핸들을 드래그해 원하는 개형으로 즉시 조작합니다');
         else if (t < 5.30) this.setCaption('③ 상단 [절댓값 ▾]에서 |f(x)| 전체 절댓값을 씌웁니다');
         else if (t < 7.35) this.setCaption('④ 직선을 추가하고 중심점(고정점)을 기준으로 기울기를 변화시킵니다');
-        else this.setCaption('⑤ 우측 [⚡ 교점 표시]를 켜고 기울기에 따른 교점 변화를 관찰합니다');
+        else this.setCaption('⑤ 우측 [교점 표시]를 켜고 기울기에 따른 교점 변화를 관찰합니다');
 
         const originX = W * 0.49;
         const originY = H * 0.69;
@@ -1654,10 +1656,19 @@
         roundRectPath(ctx, chatX + 1, chatY + 1, chatW - 2, 34, 13);
         ctx.fillStyle = '#ffffff';
         ctx.fill();
+        ctx.save();
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 1.6;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        roundRectPath(ctx, chatX + 12, chatY + 12, 11, 9, 2.5);
+        ctx.stroke();
+        ctx.restore();
         ctx.fillStyle = '#0f172a';
         ctx.font = '800 11.5px Pretendard, -apple-system, sans-serif';
         ctx.textAlign = 'left';
-        ctx.fillText('💬 고2 수학반 채팅방 (24)', chatX + 12, chatY + 22);
+        ctx.fillText('고2 수학반 채팅방 (24)', chatX + 27, chatY + 22);
 
         if (t >= 5.95) {
           const bPop = easeOutBack(subProgress(t, 5.95, 6.28));
@@ -1677,7 +1688,7 @@
           ctx.fillStyle = '#713f12';
           ctx.font = '800 10.5px Pretendard, -apple-system, sans-serif';
           ctx.textAlign = 'left';
-          ctx.fillText('📤 1차 공유: [문제]만 전송됨', bx + 10, by + 17);
+          ctx.fillText('1차 공유: [문제]만 전송됨', bx + 10, by + 17);
 
           roundRectPath(ctx, bx + 10, by + 33, bw - 20, 46, 6);
           ctx.fillStyle = '#f8fafc';
@@ -1719,7 +1730,7 @@
           ctx.fillStyle = '#1e40af';
           ctx.font = '800 10.5px Pretendard, -apple-system, sans-serif';
           ctx.textAlign = 'left';
-          ctx.fillText('🎬 2차 공유: 풀이 · 음성 해설본', bx + 10, by + 17);
+          ctx.fillText('2차 공유: 풀이 · 음성 해설본', bx + 10, by + 17);
 
           roundRectPath(ctx, bx + 10, by + 33, bw - 20, 58, 6);
           ctx.fillStyle = '#f8fafc';

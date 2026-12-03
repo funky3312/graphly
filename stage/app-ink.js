@@ -3792,6 +3792,42 @@
       return erased;
     }
 
+    getStickerBadgeHtml(isRevealed, showTouchLabel = false) {
+      if (isRevealed) {
+        return '<svg width="10.5" height="10.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>';
+      }
+      const lockSvg = '<svg width="11.5" height="11.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>';
+      return showTouchLabel ? `${lockSvg}<span>터치</span>` : lockSvg;
+    }
+
+    _drawCanvasPadlockVector(ctx, cx, cy, sizePx, isOpen, strokeColor, lineWidth = 2.1) {
+      const s = Math.max(0.1, sizePx / 24);
+      ctx.save();
+      ctx.translate(cx - 12 * s, cy - 12 * s);
+      ctx.scale(s, s);
+      ctx.strokeStyle = strokeColor;
+      ctx.lineWidth = lineWidth;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(3, 11, 18, 11, 2);
+      else ctx.rect(3, 11, 18, 11);
+      ctx.stroke();
+      ctx.beginPath();
+      if (isOpen) {
+        ctx.moveTo(7, 11);
+        ctx.lineTo(7, 7);
+        ctx.arc(12, 7, 5, Math.PI, -0.22, false);
+      } else {
+        ctx.moveTo(7, 11);
+        ctx.lineTo(7, 7);
+        ctx.arc(12, 7, 5, Math.PI, 0, false);
+        ctx.lineTo(17, 11);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+
     syncWorkspaceStickerOverlay() {
       if (typeof document === 'undefined') return;
       const overlay = document.getElementById('workspaceStickerOverlay');
@@ -3893,7 +3929,12 @@
           itemEl.style.width = `${rect.w.toFixed(1)}px`;
           itemEl.style.height = `${rect.h.toFixed(1)}px`;
           if (badgeEl) {
-            badgeEl.textContent = stk.revealed ? '🔓' : ((rect.w >= 64 && rect.h >= 24) ? '🔒 터치' : '🔒');
+            const showTouch = !stk.revealed && (rect.w >= 64 && rect.h >= 24);
+            const nextBadgeState = stk.revealed ? 'open' : (showTouch ? 'closed_touch' : 'closed_compact');
+            if (badgeEl.dataset.badgeState !== nextBadgeState) {
+              badgeEl.dataset.badgeState = nextBadgeState;
+              badgeEl.innerHTML = this.getStickerBadgeHtml(Boolean(stk.revealed), showTouch);
+            }
           }
         }
       }
@@ -3970,11 +4011,7 @@
             ctx.stroke();
             ctx.setLineDash([]);
             if (w >= 28 && h >= 18) {
-              ctx.font = '700 10px "Pretendard", sans-serif';
-              ctx.fillStyle = '#ca8a04';
-              ctx.textAlign = 'left';
-              ctx.textBaseline = 'top';
-              ctx.fillText('🔓', x + 5, y + 4);
+              this._drawCanvasPadlockVector(ctx, x + 10.5, y + 9.5, 11, true, '#ca8a04', 2.2);
             }
             ctx.restore();
           } else {
@@ -4009,25 +4046,33 @@
             }
 
             if (!isExport && w >= 32 && h >= 20) {
-              const labelText = (w >= 68 && h >= 26) ? '🔒 터치' : '🔒';
+              const showTouch = (w >= 68 && h >= 26);
               ctx.font = '800 11px "Pretendard", sans-serif';
-              const tw = ctx.measureText(labelText).width;
-              const pw = tw + 12;
+              const textW = showTouch ? ctx.measureText('터치').width : 0;
+              const iconSize = 11.5;
+              const gap = showTouch ? 3.5 : 0;
+              const contentW = iconSize + gap + textW;
+              const pw = contentW + (showTouch ? 13 : 10);
               const ph = 18;
               const px = x + (w - pw) / 2;
               const py = y + (h - ph) / 2;
               ctx.beginPath();
               if (ctx.roundRect) ctx.roundRect(px, py, pw, ph, 9);
               else ctx.rect(px, py, pw, ph);
-              ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
+              ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
               ctx.fill();
               ctx.lineWidth = 1;
               ctx.strokeStyle = 'rgba(202, 138, 4, 0.28)';
               ctx.stroke();
-              ctx.fillStyle = '#854d0e';
-              ctx.textAlign = 'center';
-              ctx.textBaseline = 'middle';
-              ctx.fillText(labelText, x + w / 2, y + h / 2 + 0.5);
+              const startX = x + (w - contentW) / 2;
+              const centerY = y + h / 2;
+              this._drawCanvasPadlockVector(ctx, startX + iconSize / 2, centerY, iconSize, false, '#854d0e', 2.2);
+              if (showTouch) {
+                ctx.fillStyle = '#854d0e';
+                ctx.textAlign = 'left';
+                ctx.textBaseline = 'middle';
+                ctx.fillText('터치', startX + iconSize + gap, centerY + 0.5);
+              }
             }
             ctx.restore();
           }
@@ -16754,7 +16799,7 @@
         if (btnDelHeader) btnDelHeader.classList.remove('active');
         const guestEl = document.createElement('div');
         guestEl.className = 'ink-clips-guest-card';
-        guestEl.innerHTML = `<div class="ink-clips-guest-title">🔒 로그인 후 내 클립을 사용할 수 있습니다</div>`;
+        guestEl.innerHTML = `<div class="ink-clips-guest-title"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg><span>로그인 후 내 클립을 사용할 수 있습니다</span></div>`;
         guestEl.onclick = (ev) => {
           ev.stopPropagation();
           this.closeInkClipsPopover();
@@ -16827,13 +16872,13 @@
         card.setAttribute('role', 'button');
         card.tabIndex = -1;
         card.title = isLocked
-          ? `🔒 잠긴 클립 (${item.name})`
+          ? `잠긴 클립 (${item.name})`
           : item.name;
 
         if (isLocked) {
           const lockBadge = document.createElement('span');
           lockBadge.className = 'ink-clip-lock-badge';
-          lockBadge.textContent = '🔒';
+          lockBadge.innerHTML = '<svg width="9.5" height="9.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>';
           card.appendChild(lockBadge);
         }
 
