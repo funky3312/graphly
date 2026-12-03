@@ -4736,6 +4736,9 @@
             cardLassoMode = 'rotating';
             curCl.isRotating = true;
             curCl.rotInitBoxNorm = { ...bbox };
+            curCl.rotInitSubBoxesNorm = (typeof this._getActiveCardLassoSubBBoxesNorm === 'function')
+              ? this._getActiveCardLassoSubBBoxesNorm(curCl)
+              : [];
             curCl.rotAngle = 0;
             curCl.rotDeg = 0;
             curCl.rotSnapped = false;
@@ -4813,19 +4816,31 @@
         cardWidgetEl.dataset.lassoCursor = 'crosshair';
         const isAdditiveCard = Boolean(hasCardSel && isCtrlCardLassoDown);
         const preservedCardStrokes = isAdditiveCard ? [...curCl.selectedStrokes] : [];
+        const preservedCardGroups = isAdditiveCard
+          ? (Array.isArray(curCl.selectionGroups) && curCl.selectionGroups.length > 0
+            ? curCl.selectionGroups.map(grp => [...(Array.isArray(grp) ? grp : [])]).filter(grp => grp.length > 0)
+            : [preservedCardStrokes])
+          : [];
         const preservedCardBBox = isAdditiveCard
           ? (curCl.bboxNorm || this.computeCardStrokesNormBBox(preservedCardStrokes))
           : null;
         const backupPrevCardStrokes = (!isAdditiveCard && hasCardSel) ? [...curCl.selectedStrokes] : null;
+        const backupPrevCardGroups = (!isAdditiveCard && hasCardSel)
+          ? (Array.isArray(curCl.selectionGroups) && curCl.selectionGroups.length > 0
+            ? curCl.selectionGroups.map(grp => [...(Array.isArray(grp) ? grp : [])]).filter(grp => grp.length > 0)
+            : [[...curCl.selectedStrokes]])
+          : null;
         this._activeCardLasso = {
           widgetEl: cardWidgetEl,
           getStrokes: getCardInkStrokesForLasso,
           setStrokes: setCardInkStrokesForLasso,
           selectedStrokes: preservedCardStrokes,
+          selectionGroups: preservedCardGroups,
           lassoPts: [{ nx: pos.nx, ny: pos.ny }],
           bboxNorm: preservedCardBBox,
           _isAdditiveSession: isAdditiveCard,
           _backupStrokes: backupPrevCardStrokes,
+          _backupGroups: backupPrevCardGroups,
           _lastHoverNorm: { nx: pos.nx, ny: pos.ny },
           _refreshHoverCursor: refreshCardHoverCursor,
           isSelecting: true,
@@ -5042,6 +5057,7 @@
         cl.isResizing = false;
         cl.isRotating = false;
         cl.rotInitBoxNorm = null;
+        cl.rotInitSubBoxesNorm = null;
         cl.rotAngle = 0;
         cl.rotDeg = 0;
         cl.rotSnapped = false;
@@ -5052,8 +5068,10 @@
         if (prevMode === 'drawing') {
           const wasCardAdditive = Boolean(cl._isAdditiveSession);
           const backupCardStrokes = Array.isArray(cl._backupStrokes) ? cl._backupStrokes : null;
+          const backupCardGroups = Array.isArray(cl._backupGroups) ? cl._backupGroups : null;
           cl._isAdditiveSession = false;
           cl._backupStrokes = null;
+          cl._backupGroups = null;
           const isCardTouchUp = Boolean(e && e.pointerType === 'touch');
           const isCtrlCardAtUp = Boolean(!isCardTouchUp && ((e && (e.ctrlKey || e.metaKey)) || this.isCtrlPressed));
           const isEffectiveCardAdditive = Boolean(
@@ -5061,14 +5079,19 @@
           );
           const poly = (cl.lassoPts || []).map(p => ({ x: p.nx, y: p.ny }));
           const strokes = getCardInkStrokesForLasso();
+          const liveCardStrokeSet = new Set(strokes);
           if (e && e.type === 'pointercancel') {
             if (wasCardAdditive) {
               cl.lassoPts = [];
             } else if (backupCardStrokes && backupCardStrokes.length > 0) {
-              cl.selectedStrokes = backupCardStrokes.filter(st => strokes.includes(st));
+              cl.selectedStrokes = backupCardStrokes.filter(st => liveCardStrokeSet.has(st));
+              cl.selectionGroups = (backupCardGroups && backupCardGroups.length > 0)
+                ? backupCardGroups.map(grp => grp.filter(st => liveCardStrokeSet.has(st))).filter(grp => grp.length > 0)
+                : (cl.selectedStrokes.length > 0 ? [[...cl.selectedStrokes]] : []);
               cl.lassoPts = [];
             } else {
               cl.selectedStrokes = [];
+              cl.selectionGroups = [];
               cl.lassoPts = [];
             }
           } else if (poly.length >= 3) {
@@ -5103,20 +5126,44 @@
             });
             if (isEffectiveCardAdditive) {
               const baseCard = wasCardAdditive ? (cl.selectedStrokes || []) : (backupCardStrokes || []);
+              const rawBaseGroups = wasCardAdditive
+                ? (Array.isArray(cl.selectionGroups) ? cl.selectionGroups : [])
+                : (backupCardGroups || []);
+              let nextCardGroups = rawBaseGroups
+                .map(grp => (Array.isArray(grp) ? grp.filter(st => liveCardStrokeSet.has(st)) : []))
+                .filter(grp => grp.length > 0);
+              if (nextCardGroups.length === 0 && baseCard.length > 0) {
+                const cleanBase = baseCard.filter(st => liveCardStrokeSet.has(st));
+                if (cleanBase.length > 0) nextCardGroups = [cleanBase];
+              }
+              const baseCardSet = new Set(baseCard);
+              const newlyAddedCard = matchedCardStrokes.filter(st => !baseCardSet.has(st));
+              if (newlyAddedCard.length > 0) {
+                nextCardGroups.push(newlyAddedCard);
+              }
               const mergedSet = new Set([...baseCard, ...matchedCardStrokes]);
               cl.selectedStrokes = strokes.filter(st => mergedSet.has(st));
+              cl.selectionGroups = nextCardGroups;
               cl.lassoPts = [];
             } else {
               cl.selectedStrokes = matchedCardStrokes;
+              cl.selectionGroups = matchedCardStrokes.length > 0 ? [[...matchedCardStrokes]] : [];
             }
           } else if (isEffectiveCardAdditive) {
             const baseCard = wasCardAdditive ? (cl.selectedStrokes || []) : (backupCardStrokes || []);
             cl.selectedStrokes = strokes.filter(st => baseCard.includes(st));
+            if (!wasCardAdditive) {
+              cl.selectionGroups = (backupCardGroups && backupCardGroups.length > 0)
+                ? backupCardGroups.map(grp => grp.filter(st => liveCardStrokeSet.has(st))).filter(grp => grp.length > 0)
+                : (cl.selectedStrokes.length > 0 ? [[...cl.selectedStrokes]] : []);
+            }
             cl.lassoPts = [];
           } else {
             cl.selectedStrokes = [];
+            cl.selectionGroups = [];
           }
           if (cl.selectedStrokes.length === 0) {
+            cl.selectionGroups = [];
             cl.lassoPts = [];
             cl.bboxNorm = null;
           } else {

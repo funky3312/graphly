@@ -3427,6 +3427,14 @@
         const allowedModes = new Set(['move', 'resize', 'rotate', 'flipX', 'flipY']);
         const resolvedMode = allowedModes.has(mode) ? mode : 'move';
         const r1Init = (v) => Math.round((Number(v) || 0) * 10) / 10;
+        const rawInitSubs = Array.isArray(meta.initSubBoxes)
+          ? meta.initSubBoxes
+          : (typeof this._getActiveLassoSubGroupBBoxes === 'function'
+            ? this._getActiveLassoSubGroupBBoxes().map(gb => [gb.minX, gb.minY, gb.maxX, gb.maxY])
+            : []);
+        const cleanInitSubs = rawInitSubs.length >= 2
+          ? rawInitSubs.map(arr => arr.slice(0, 4).map(r1Init))
+          : null;
         this._lassoOpSeq = (this._lassoOpSeq || 0) + 1;
         this._activeRecLassoOp = {
           opId: `lop_${Date.now()}_${this._lassoOpSeq.toString(36)}`,
@@ -3444,6 +3452,7 @@
           initBBox: (Array.isArray(meta.initBBox) && meta.initBBox.length >= 4)
             ? meta.initBBox.slice(0, 4).map(r1Init)
             : null,
+          initSubBoxes: cleanInitSubs,
           origStrokes: selected.map(st => JSON.parse(JSON.stringify(st)))
         };
         this._lastCompletedLassoEndOp = null;
@@ -3505,7 +3514,8 @@
             scale: r3(op.curScale || 1),
             angle: r3(op.curAngle || 0),
             flipScale: r3(typeof op.curFlipScale === 'number' ? op.curFlipScale : 1),
-            initBBox: op.initBBox || undefined
+            initBBox: op.initBBox || undefined,
+            initSubBoxes: op.initSubBoxes || undefined
           };
           if (Array.isArray(op.origStrokes)) {
             op.origStrokes.forEach(origSt => {
@@ -3553,13 +3563,19 @@
         }
         const hasBaseSel = (Array.isArray(this.selectedInkStrokes) && this.selectedInkStrokes.length > 0) ||
           (Array.isArray(this.selectedTextLabels) && this.selectedTextLabels.length > 0);
+        const bk = (!hasBaseSel && this.isCtrlPressed && this._lassoPrePinchBackup) ? this._lassoPrePinchBackup : null;
         const baseBBoxObj = hasBaseSel
           ? (typeof this._ensureFreshLassoBoundingBox === 'function' ? this._ensureFreshLassoBoundingBox() : this.lassoBoundingBox)
-          : null;
+          : (bk ? (bk.bbox || this.calculateStrokesBoundingBox(bk.strokes || [], bk.texts || [])) : null);
+        const baseSubObjs = (typeof this._getActiveLassoSubGroupBBoxes === 'function')
+          ? this._getActiveLassoSubGroupBBoxes(bk ? bk.groups : null)
+          : [];
         return {
           selecting: true,
           pts: compactPts,
           bbox: baseBBoxObj ? [r1(baseBBoxObj.minX), r1(baseBBoxObj.minY), r1(baseBBoxObj.maxX), r1(baseBBoxObj.maxY)] : null,
+          subBoxes: baseSubObjs.length >= 2 ? baseSubObjs.map(sb => [r1(sb.minX), r1(sb.minY), r1(sb.maxX), r1(sb.maxY)]) : undefined,
+          boxOnly: true,
           showBar: false,
           opId: null
         };
@@ -3571,9 +3587,17 @@
         : null;
       if (!bboxObj) return null;
       const bbox = [r1(bboxObj.minX), r1(bboxObj.minY), r1(bboxObj.maxX), r1(bboxObj.maxY)];
+      const liveSubObjs = (typeof this._getActiveLassoSubGroupBBoxes === 'function')
+        ? this._getActiveLassoSubGroupBBoxes()
+        : [];
+      const subBoxes = liveSubObjs.length >= 2
+        ? liveSubObjs.map(sb => [r1(sb.minX), r1(sb.minY), r1(sb.maxX), r1(sb.maxY)])
+        : undefined;
       const op = this._activeRecLassoOp;
+      const isCtrlHold = Boolean(this.isCtrlPressed);
       const isBusy = Boolean(
         this.isLassoSelecting ||
+        isCtrlHold ||
         this.isDraggingLassoSelection ||
         this.isResizingLassoSelection ||
         this.isRotatingLassoSelection ||
@@ -3584,6 +3608,8 @@
         selecting: false,
         pts: null,
         bbox,
+        subBoxes,
+        boxOnly: isCtrlHold || undefined,
         showBar: !isBusy,
         opId: op ? op.opId : null
       };
@@ -3597,6 +3623,7 @@
         out.angle = r3(op.curAngle || 0);
         out.flipScale = r3(typeof op.curFlipScale === 'number' ? op.curFlipScale : 1);
         if (op.initBBox) out.initBBox = op.initBBox;
+        if (op.initSubBoxes) out.initSubBoxes = op.initSubBoxes;
       } else if (this._lastCompletedLassoEndOp) {
         out.endOp = { ...this._lastCompletedLassoEndOp };
       }
@@ -8331,11 +8358,24 @@
           ? lsB
           : ((lsA.opId && lsB.endOp && lsB.endOp.opId === lsA.opId) ? lsB.endOp : null);
         if (targetOpB) {
+          const interpSubs = (
+            Array.isArray(lsA.subBoxes) &&
+            Array.isArray(lsB.subBoxes) &&
+            lsA.subBoxes.length === lsB.subBoxes.length
+          )
+            ? lsA.subBoxes.map((sbA, gIdx) => {
+              const sbB = lsB.subBoxes[gIdx];
+              return (Array.isArray(sbA) && Array.isArray(sbB) && sbA.length === 4 && sbB.length === 4)
+                ? sbA.map((v, k) => lerp(v, sbB[k]))
+                : sbA;
+            })
+            : lsA.subBoxes;
           merged.lassoState = {
             ...lsA,
             bbox: (Array.isArray(lsA.bbox) && Array.isArray(lsB.bbox) && lsA.bbox.length === 4 && lsB.bbox.length === 4)
               ? lsA.bbox.map((v, idx) => lerp(v, lsB.bbox[idx]))
               : lsA.bbox,
+            subBoxes: interpSubs,
             showBar: false,
             dx: lerp(lsA.dx || 0, targetOpB.dx || 0),
             dy: lerp(lsA.dy || 0, targetOpB.dy || 0),
@@ -8347,7 +8387,8 @@
               typeof lsA.flipScale === 'number' ? lsA.flipScale : 1,
               typeof targetOpB.flipScale === 'number' ? targetOpB.flipScale : 1
             ),
-            initBBox: lsA.initBBox || targetOpB.initBBox || undefined
+            initBBox: lsA.initBBox || targetOpB.initBBox || undefined,
+            initSubBoxes: lsA.initSubBoxes || targetOpB.initSubBoxes || undefined
           };
         } else if (
           !lsA.selecting &&
@@ -8360,9 +8401,22 @@
           lsB.bbox.length === 4 &&
           Math.hypot(lsB.bbox[0] - lsA.bbox[0], lsB.bbox[1] - lsA.bbox[1]) < 90
         ) {
+          const interpSubsIdle = (
+            Array.isArray(lsA.subBoxes) &&
+            Array.isArray(lsB.subBoxes) &&
+            lsA.subBoxes.length === lsB.subBoxes.length
+          )
+            ? lsA.subBoxes.map((sbA, gIdx) => {
+              const sbB = lsB.subBoxes[gIdx];
+              return (Array.isArray(sbA) && Array.isArray(sbB) && sbA.length === 4 && sbB.length === 4)
+                ? sbA.map((v, k) => lerp(v, sbB[k]))
+                : sbA;
+            })
+            : lsA.subBoxes;
           merged.lassoState = {
             ...lsA,
-            bbox: lsA.bbox.map((v, idx) => lerp(v, lsB.bbox[idx]))
+            bbox: lsA.bbox.map((v, idx) => lerp(v, lsB.bbox[idx])),
+            subBoxes: interpSubsIdle
           };
         }
       }

@@ -642,6 +642,33 @@
     return bestIdx;
   }
 
+  _refreshLassoVisualForCtrlToggle(ctrlActive) {
+    this._syncLassoSelectionHoverCursor(this._lastLassoHoverScreenPos, ctrlActive);
+    if (!this.isInkMode || this.activeInkTool !== 'lasso') return;
+    const cl = this._activeCardLasso;
+    const hasCardVisual = Boolean(
+      cl &&
+      ((Array.isArray(cl.selectedStrokes) && cl.selectedStrokes.length > 0) ||
+        (cl.isSelecting && Array.isArray(cl._backupStrokes) && cl._backupStrokes.length > 0))
+    );
+    const hasMainVisual = Boolean(
+      (this.selectedInkStrokes && this.selectedInkStrokes.length > 0) ||
+      (this.selectedTextLabels && this.selectedTextLabels.length > 0) ||
+      (this.isLassoSelecting && this._lassoPrePinchBackup && this._lassoPrePinchBackup.bbox)
+    );
+    if (!hasCardVisual && !hasMainVisual) return;
+    this.syncLassoActionBarUI();
+    if (hasCardVisual && cl && typeof cl.renderFn === 'function') {
+      cl.renderFn();
+    }
+    if (hasMainVisual) {
+      if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+        try { this._recordAudioWorkspaceStateIfNeeded(true); } catch (_) { }
+      }
+      this.requestRender();
+    }
+  }
+
   _syncLassoSelectionHoverCursor(pos = this._lastLassoHoverScreenPos, forceCtrl = null) {
     const ctrlActive = (forceCtrl !== null && forceCtrl !== undefined)
       ? Boolean(forceCtrl)
@@ -1961,7 +1988,7 @@
           if (this._lassoFlipAnim && typeof this._finishLassoFlipAnimImmediate === 'function') {
             this._finishLassoFlipAnimImmediate();
           }
-          const isCtrlLassoDown = Boolean(!isTouch && ((e && (e.ctrlKey || e.metaKey)) || this.isCtrlPressed));
+          const isCtrlLassoDown = Boolean((!e || e.pointerType !== 'touch') && ((e && (e.ctrlKey || e.metaKey)) || this.isCtrlPressed));
           const hasSelection = (this.selectedInkStrokes && this.selectedInkStrokes.length > 0) ||
             (this.selectedTextLabels && this.selectedTextLabels.length > 0);
 
@@ -1972,6 +1999,12 @@
             if (this._lassoExcludedBakeSet) {
               this._lassoExcludedBakeSet = null;
               this._inkBakeDirty = true;
+            }
+            if (!Array.isArray(this._lassoSelectionGroups) || this._lassoSelectionGroups.length === 0) {
+              this._lassoSelectionGroups = [{
+                strokes: [...(this.selectedInkStrokes || [])],
+                texts: [...(this.selectedTextLabels || [])]
+              }];
             }
             this._isLassoAdditiveSession = true;
             this._isLassoCtrlEmptyStart = false;
@@ -2008,6 +2041,9 @@
               const bbox = this._ensureFreshLassoBoundingBox() || this.lassoBoundingBox;
               const cx = (bbox.minX + bbox.maxX) * 0.5;
               const cy = (bbox.minY + bbox.maxY) * 0.5;
+              const initGroupBBoxes = (typeof this._getActiveLassoSubGroupBBoxes === 'function')
+                ? this._getActiveLassoSubGroupBBoxes()
+                : [];
               this.lassoRotateStart = {
                 cx,
                 cy,
@@ -2016,6 +2052,7 @@
                 deg: 0,
                 snapped: false,
                 initBBox: { ...bbox },
+                initGroupBBoxes,
                 initRotHandle: { ...hitRotate },
                 strokesSnap: (this.selectedInkStrokes || []).map(s => JSON.parse(JSON.stringify(s))),
                 textsSnap: (this.selectedTextLabels || []).map(t => JSON.parse(JSON.stringify(t))),
@@ -2028,7 +2065,8 @@
                 this._beginAudioLassoTransformOp('rotate', {
                   anchorX: cx,
                   anchorY: cy,
-                  initBBox: [bbox.minX, bbox.minY, bbox.maxX, bbox.maxY]
+                  initBBox: [bbox.minX, bbox.minY, bbox.maxX, bbox.maxY],
+                  initSubBoxes: initGroupBBoxes.map(gb => [gb.minX, gb.minY, gb.maxX, gb.maxY])
                 });
               }
               this.syncLassoActionBarUI();
@@ -2112,10 +2150,17 @@
                 strokes: this.selectedInkStrokes,
                 texts: this.selectedTextLabels,
                 bbox: this.lassoBoundingBox,
-                points: this.lassoPoints
+                points: this.lassoPoints,
+                groups: Array.isArray(this._lassoSelectionGroups)
+                  ? this._lassoSelectionGroups.map(g => ({
+                    strokes: [...(g && Array.isArray(g.strokes) ? g.strokes : [])],
+                    texts: [...(g && Array.isArray(g.texts) ? g.texts : [])]
+                  }))
+                  : []
               };
               this.selectedInkStrokes = [];
               this.selectedTextLabels = [];
+              this._lassoSelectionGroups = [];
               this.lassoBoundingBox = null;
               this.isLassoSelecting = true;
               this._lassoStartPos = { x: pos.x, y: pos.y };
@@ -2203,6 +2248,7 @@
           this._isLassoCtrlEmptyStart = Boolean(isCtrlLassoDown);
           this.selectedInkStrokes = [];
           this.selectedTextLabels = [];
+          this._lassoSelectionGroups = [];
           this.lassoBoundingBox = null;
           this.isLassoSelecting = true;
           this._lassoStartPos = { x: pos.x, y: pos.y };
@@ -4554,6 +4600,9 @@
             } else if (prePinchBackup && ((prePinchBackup.strokes && prePinchBackup.strokes.length > 0) || (prePinchBackup.texts && prePinchBackup.texts.length > 0))) {
               this.selectedInkStrokes = prePinchBackup.strokes || [];
               this.selectedTextLabels = prePinchBackup.texts || [];
+              this._lassoSelectionGroups = (Array.isArray(prePinchBackup.groups) && prePinchBackup.groups.length > 0)
+                ? prePinchBackup.groups
+                : [{ strokes: [...this.selectedInkStrokes], texts: [...this.selectedTextLabels] }];
               this.lassoBoundingBox = prePinchBackup.bbox || null;
               this.lassoPoints = prePinchBackup.points || [];
               if (this.selectedInkStrokes.length > 0) {
@@ -4593,6 +4642,7 @@
             // (아이패드 손바닥/손가락 터치는 isFingerOrPalmTouch에서 100% 사전 차단되어 절대 풀리지 않음)
             this.selectedInkStrokes = [];
             this.selectedTextLabels = [];
+            this._lassoSelectionGroups = [];
             this.lassoBoundingBox = null;
             this.lassoPoints = [];
             this.canvas.classList.remove('is-hover-selection', 'is-hover-curve-handle', 'is-hover-resize-nwse', 'is-hover-resize-nesw', 'is-hover-rotate', 'is-rotating');
@@ -4634,6 +4684,31 @@
               const baseTexts = wasAdditiveSession
                 ? (this.selectedTextLabels || [])
                 : (prePinchBackup && Array.isArray(prePinchBackup.texts) ? prePinchBackup.texts : []);
+              const liveStrokeSet = new Set(this.inkStrokes || []);
+              const liveTextSet = new Set(this.textLabels || []);
+              const rawBaseGroups = wasAdditiveSession
+                ? (Array.isArray(this._lassoSelectionGroups) ? this._lassoSelectionGroups : [])
+                : (prePinchBackup && Array.isArray(prePinchBackup.groups) ? prePinchBackup.groups : []);
+              let nextGroups = rawBaseGroups
+                .map(g => ({
+                  strokes: (g && Array.isArray(g.strokes) ? g.strokes : []).filter(s => liveStrokeSet.has(s)),
+                  texts: (g && Array.isArray(g.texts) ? g.texts : []).filter(t => liveTextSet.has(t))
+                }))
+                .filter(g => g.strokes.length > 0 || g.texts.length > 0);
+              if (nextGroups.length === 0 && (baseStrokes.length > 0 || baseTexts.length > 0)) {
+                const cleanBS = baseStrokes.filter(s => liveStrokeSet.has(s));
+                const cleanBT = baseTexts.filter(t => liveTextSet.has(t));
+                if (cleanBS.length > 0 || cleanBT.length > 0) {
+                  nextGroups = [{ strokes: cleanBS, texts: cleanBT }];
+                }
+              }
+              const existingStrokeSet = new Set(baseStrokes);
+              const existingTextSet = new Set(baseTexts);
+              const newlyAddedStrokes = matchedStrokes.filter(s => !existingStrokeSet.has(s));
+              const newlyAddedTexts = matchedTexts.filter(t => !existingTextSet.has(t));
+              if (newlyAddedStrokes.length > 0 || newlyAddedTexts.length > 0) {
+                nextGroups.push({ strokes: newlyAddedStrokes, texts: newlyAddedTexts });
+              }
               const mergedStrokeSet = new Set([...baseStrokes, ...matchedStrokes]);
               const mergedTextSet = new Set([...baseTexts, ...matchedTexts]);
               // 원본 Z-order 및 현재 살아있는 객체 참조 100% 보존 병합 (빼기 없이 순수 추가)
@@ -4642,6 +4717,7 @@
               clearSelectedGraphInLasso();
               this.selectedInkStrokes = nextStrokes;
               this.selectedTextLabels = nextTexts;
+              this._lassoSelectionGroups = nextGroups;
               this.lassoPoints = [];
               if (typeof this._ensureLassoSelectionIds === 'function') {
                 this._ensureLassoSelectionIds(nextStrokes, nextTexts);
@@ -4653,6 +4729,7 @@
               clearSelectedGraphInLasso();
               this.selectedInkStrokes = matchedStrokes;
               this.selectedTextLabels = matchedTexts;
+              this._lassoSelectionGroups = [{ strokes: [...matchedStrokes], texts: [...matchedTexts] }];
               if (typeof this._ensureLassoSelectionIds === 'function') {
                 this._ensureLassoSelectionIds(matchedStrokes, matchedTexts);
               }
@@ -4667,6 +4744,7 @@
               const matchedCurveIdx = !this.isGraphCovered ? this.findLassoMatchedCurveIdx(this.lassoPoints) : null;
               this.selectedInkStrokes = [];
               this.selectedTextLabels = [];
+              this._lassoSelectionGroups = [];
               this.lassoBoundingBox = null;
               this.lassoPoints = [];
               this.canvas.classList.remove('is-hover-selection', 'is-hover-curve-handle');
@@ -4695,6 +4773,11 @@
             const baseTexts = wasAdditiveSession
               ? (this.selectedTextLabels || [])
               : (prePinchBackup && Array.isArray(prePinchBackup.texts) ? prePinchBackup.texts : []);
+            if (!wasAdditiveSession && prePinchBackup) {
+              this._lassoSelectionGroups = (Array.isArray(prePinchBackup.groups) && prePinchBackup.groups.length > 0)
+                ? prePinchBackup.groups
+                : [{ strokes: [...baseStrokes], texts: [...baseTexts] }];
+            }
             this.selectedInkStrokes = baseStrokes;
             this.selectedTextLabels = baseTexts;
             this.lassoPoints = [];
@@ -4704,6 +4787,7 @@
             clearSelectedGraphInLasso();
             this.selectedInkStrokes = [];
             this.selectedTextLabels = [];
+            this._lassoSelectionGroups = [];
             this.lassoBoundingBox = null;
             this.lassoPoints = [];
             this.canvas.style.cursor = 'crosshair';
@@ -6099,7 +6183,7 @@
       }
       if ((e.key === 'Control' || e.key === 'Meta' || e.code === 'ControlLeft' || e.code === 'ControlRight' || e.code === 'MetaLeft' || e.code === 'MetaRight') && !isInput && !this.isCtrlPressed) {
         this.isCtrlPressed = true;
-        this._syncLassoSelectionHoverCursor(this._lastLassoHoverScreenPos, true);
+        this._refreshLassoVisualForCtrlToggle(true);
         refreshLiveQuickShapeModifier();
       }
       if ((e.key === 'Alt' || e.code === 'AltLeft' || e.code === 'AltRight') && !isInput) {
@@ -6549,7 +6633,7 @@
       }
       if (e.key === 'Control' || e.key === 'Meta' || e.code === 'ControlLeft' || e.code === 'ControlRight' || e.code === 'MetaLeft' || e.code === 'MetaRight') {
         this.isCtrlPressed = false;
-        this._syncLassoSelectionHoverCursor(this._lastLassoHoverScreenPos, false);
+        this._refreshLassoVisualForCtrlToggle(false);
         if (
           this.isDrawingInk &&
           this.currentInkStroke &&
@@ -6714,7 +6798,7 @@
       }
       document.body.classList.remove('space-pan-ready', 'space-pan-dragging');
       this.updateInkCursor();
-      this._syncLassoSelectionHoverCursor(this._lastLassoHoverScreenPos, false);
+      this._refreshLassoVisualForCtrlToggle(false);
     });
 
     // 휠 줌 및 칠판 무한 패닝
