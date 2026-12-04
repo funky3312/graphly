@@ -7206,6 +7206,7 @@
   render(targetCtx = this.ctx, width = this.screenWidth, height = this.screenHeight, isExport = false) {
     if (this._isDeserializingSlide && !isExport && !this._isRenderingGraphSnapshot && targetCtx === this.ctx) return;
     if (this.isPdfModalOpen && !isExport && !this._isRenderingGraphSnapshot && targetCtx === this.ctx) return;
+    if (!isExport && !this._isRenderingGraphSnapshot && !this._isRenderingViewerCompositeTile && targetCtx === this.ctx && typeof this._isSmartNoteViewerOverlayOpen === 'function' && this._isSmartNoteViewerOverlayOpen()) return;
     if (!isExport && !this._isRenderingGraphSnapshot && targetCtx === this.ctx) {
       this._hasLiveTipPatch = false;
       if (this._pendingLassoMove) {

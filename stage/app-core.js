@@ -1236,7 +1236,9 @@ class GraphApp {
         imgSrc: gImg ? gImg.src : '',
         titleText: gTitle ? gTitle.textContent : '',
         toggleText: gToggle ? gToggle.textContent : '▾',
-        graphCardData: this.graphCardData ? { ...this.graphCardData } : null,
+        graphCardData: this.graphCardData
+          ? (typeof this.graphCardData === 'object' ? { ...this.graphCardData } : { imgUrl: String(this.graphCardData), dataUrl: String(this.graphCardData) })
+          : null,
         graphCardImage: this.graphCardImage,
         graphCardAspect: this.graphCardAspect,
         isGraphCardMinimized: this.isGraphCardMinimized,
@@ -1449,7 +1451,9 @@ class GraphApp {
         gWidget._cardUid = gc.cardUid;
       }
       this._hasPrimaryGraphCard = true;
-      this.graphCardData = gc.graphCardData ? { ...gc.graphCardData } : null;
+      this.graphCardData = gc.graphCardData
+        ? (typeof gc.graphCardData === 'object' ? { ...gc.graphCardData } : { imgUrl: String(gc.graphCardData), dataUrl: String(gc.graphCardData) })
+        : null;
       this.graphCardImage = gc.graphCardImage;
       this.graphCardAspect = gc.graphCardAspect;
       this.isGraphCardMinimized = Boolean(gc.isGraphCardMinimized);

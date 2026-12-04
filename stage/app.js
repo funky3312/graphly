@@ -5370,8 +5370,9 @@
         if (gWidget) {
           if (kf.graphCardVisible) {
             this._hasPrimaryGraphCard = true;
-            if (!this.graphCardData) {
-              this.graphCardData = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+            if (!this.graphCardData || typeof this.graphCardData !== 'object') {
+              const phGif = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+              this.graphCardData = { imgUrl: phGif, dataUrl: phGif };
             }
           }
           if (this._hasPrimaryGraphCard && this.graphCardData) {
@@ -11756,6 +11757,7 @@
           this.audioPlayerEl.load();
         } catch (_) { }
         this._activeAudioSegmentIdx = -1;
+        this._audioPlayerGestureUnlocked = false;
       }
       for (const blobUrl of this._audioReplayBlobUrlMap.values()) {
         try { URL.revokeObjectURL(blobUrl); } catch (_) { }
@@ -11776,6 +11778,12 @@
       this._ensureAudioPlayerElement();
       const seg = this._getActiveAudioSegmentAt(playMs);
       if (!seg || !seg.audioDataUrl) {
+        if (seg && typeof seg.idx === 'number') {
+          this._activeAudioSegmentIdx = seg.idx;
+        }
+        if (this.audioPlayerEl && !this.audioPlayerEl.paused) {
+          try { this.audioPlayerEl.pause(); } catch (_) { }
+        }
         this._clearPendingAudioMetaSeek();
         this._audioReadyGate = null;
         this._pllLargeDriftFrames = 0;
@@ -11809,6 +11817,7 @@
       const handlePlayError = (err) => {
         if (this._audioUnlockSeq !== playSeq || !this.isAudioPlaying) return;
         if (err && err.name === 'NotAllowedError') {
+          this._audioPlayerGestureUnlocked = false;
           this._audioReadyGate = null;
           this.pauseAudioPlayback(false);
           this.showAudioPlayerBarTemporarily(6000);
@@ -11857,8 +11866,13 @@
           const expectedSrc = playableUrl;
           let canceled = false;
           let metaFallbackTimer = null;
+          let preUnlockMutedApplied = false;
 
           const clearMetaStageOnly = () => {
+            if (preUnlockMutedApplied && this.audioPlayerEl) {
+              preUnlockMutedApplied = false;
+              this.audioPlayerEl.muted = false;
+            }
             if (metaFallbackTimer) {
               clearTimeout(metaFallbackTimer);
               metaFallbackTimer = null;
@@ -11913,7 +11927,9 @@
             }
             if (shouldPlay && !playTriggeredAfterMeta) {
               playTriggeredAfterMeta = true;
-              startElementPlayNow();
+              if (this.audioPlayerEl && this.audioPlayerEl.src === expectedSrc && this.audioPlayerEl.paused) {
+                startElementPlayNow();
+              }
             }
           };
 
@@ -11938,15 +11954,29 @@
             this.audioPlayerEl.addEventListener('loadedmetadata', onMeta, { once: true });
             this.audioPlayerEl.addEventListener('error', onErr, { once: true });
             if (shouldPlay) {
+              // 모바일 Safari/WebKit에서 첫 재생(미언락 상태) 시 시크바 선행 이동으로 제스처 컨텍스트가 만료되지 않도록 무음 점화 후 메타 로드 즉시 목표 위치로 이동
+              if (!this._audioPlayerGestureUnlocked) {
+                if (this.audioPlayerEl && !this.audioPlayerEl.muted) {
+                  preUnlockMutedApplied = true;
+                  this.audioPlayerEl.muted = true;
+                }
+                startElementPlayNow();
+              }
               metaFallbackTimer = setTimeout(() => {
                 metaFallbackTimer = null;
+                if (preUnlockMutedApplied && this.audioPlayerEl) {
+                  preUnlockMutedApplied = false;
+                  this.audioPlayerEl.muted = false;
+                }
                 if (canceled) return;
                 if (!playTriggeredAfterMeta && this._audioUnlockSeq === playSeq && this.isAudioPlaying) {
                   playTriggeredAfterMeta = true;
                   if (this.audioPlayerEl && this.audioPlayerEl.src === expectedSrc && this.audioPlayerEl.readyState >= 1) {
                     try { this.audioPlayerEl.currentTime = targetSec; } catch (_) { }
                   }
-                  startElementPlayNow();
+                  if (this.audioPlayerEl && this.audioPlayerEl.paused) {
+                    startElementPlayNow();
+                  }
                 }
               }, 450);
             }
@@ -12270,7 +12300,7 @@
             : null;
           if (validSegJump) {
             this.audioPlayCurrentMs = curSeg.endMs;
-            this._renderAudioReplayAtCurrentTime();
+            try { this._renderAudioReplayAtCurrentTime(); } catch (err) { console.error('[AudioReplay] seg-end render error:', err); }
             const keepViewMode = this.audioReplayViewMode || 'video';
             const targetSlideIdx = validSegJump.targetSlideIdx;
             const targetStartMs = validSegJump.targetStartMs;
@@ -12300,7 +12330,7 @@
 
         if (nextMs >= maxDur) {
           this.audioPlayCurrentMs = maxDur;
-          this._renderAudioReplayAtCurrentTime();
+          try { this._renderAudioReplayAtCurrentTime(); } catch (err) { console.error('[AudioReplay] final-frame render error:', err); }
           const validEndJump = !this.isStudentAudioVideoOnlyMode
             ? this._resolveValidNextSlideJump(curSeg)
             : null;
@@ -12349,14 +12379,26 @@
         }
 
         this.audioPlayCurrentMs = nextMs;
-        this._renderAudioReplayAtCurrentTime();
-        this.syncAudioRecordUI();
-        this._audioReplayRafId = requestAnimationFrame(stepReplay);
+        try {
+          this._renderAudioReplayAtCurrentTime();
+          this.syncAudioRecordUI();
+        } catch (err) {
+          console.error('[AudioReplay] frame render error:', err);
+        }
+        if (this.isAudioPlaying && this.audioSyncData) {
+          this._audioReplayRafId = requestAnimationFrame(stepReplay);
+        }
       };
 
-      this._renderAudioReplayAtCurrentTime();
-      this.syncAudioRecordUI();
-      this._audioReplayRafId = requestAnimationFrame(stepReplay);
+      try {
+        this._renderAudioReplayAtCurrentTime();
+        this.syncAudioRecordUI();
+      } catch (err) {
+        console.error('[AudioReplay] initial render error:', err);
+      }
+      if (this.isAudioPlaying && this.audioSyncData) {
+        this._audioReplayRafId = requestAnimationFrame(stepReplay);
+      }
     }
 
     _clearAudioReplaySmartUiState() {
@@ -12718,13 +12760,15 @@
     }
 
     async enterAudioLectureFromViewer(slideIdx = 0, mode = 'video', startMs = null) {
+      if (this._isEnteringAudioLecture) return;
       if (!this._viewerPkg || !this._viewerPkg.playlistSlides || !this._viewerPkg.playlistSlides[slideIdx]) return;
       const targetSlide = this._viewerPkg.playlistSlides[slideIdx];
       const hasTargetAudio = Boolean(targetSlide && targetSlide.audioSyncData && (Number(targetSlide.audioSyncData.durationMs) > 0 || targetSlide.audioSyncData._isLazyAudioStub));
       if (!hasTargetAudio) return;
-      if (typeof this._pushStudentVideoHistorySync === 'function') {
-        this._pushStudentVideoHistorySync();
-      }
+      const enterPkgRef = this._viewerPkg;
+      const initViewerIdx = this._viewerSlideIdx;
+      const enterSeq = (this._enterAudioLectureSeq = (this._enterAudioLectureSeq || 0) + 1);
+      this._isEnteringAudioLecture = true;
       this._unlockAudioPlayerForMobileGesture(true);
       try {
         const btnWatch = document.getElementById('btnViewerWatchVideo');
@@ -12747,9 +12791,18 @@
             }
           }
         }
+        if (
+          this._enterAudioLectureSeq !== enterSeq ||
+          this._viewerPkg !== enterPkgRef ||
+          (typeof this._isSmartNoteViewerOverlayOpen === 'function' && !this._isSmartNoteViewerOverlayOpen()) ||
+          this._viewerSlideIdx !== initViewerIdx ||
+          (typeof document !== 'undefined' && document.getElementById('modalCloudDupResolve'))
+        ) {
+          return;
+        }
         const postLoadSlide = this._viewerPkg && this._viewerPkg.playlistSlides ? this._viewerPkg.playlistSlides[slideIdx] : null;
-        if (postLoadSlide && postLoadSlide.audioSyncData && postLoadSlide.audioSyncData._isLazyAudioStub) {
-          if (typeof this.showImportantAlertModal === 'function') {
+        if (!postLoadSlide || !postLoadSlide.audioSyncData || postLoadSlide.audioSyncData._isLazyAudioStub || !(Number(postLoadSlide.audioSyncData.durationMs) > 0)) {
+          if (postLoadSlide && postLoadSlide.audioSyncData && postLoadSlide.audioSyncData._isLazyAudioStub && typeof this.showImportantAlertModal === 'function') {
             this.showImportantAlertModal({
               title: '영상 불러오기 실패',
               descHtml: '네트워크 연결이 불안정하여 해설 영상 데이터를 불러오지 못했습니다.<br>연결 상태를 확인한 뒤 다시 시도해 주세요.',
@@ -12757,6 +12810,9 @@
             });
           }
           return;
+        }
+        if (typeof this._pushStudentVideoHistorySync === 'function') {
+          this._pushStudentVideoHistorySync();
         }
         const resolvedStartMs = (typeof startMs === 'number' && Number.isFinite(startMs))
           ? startMs
@@ -12766,6 +12822,9 @@
           currentIndex: slideIdx
         }, true, { startMs: resolvedStartMs, mode });
       } finally {
+        if (this._enterAudioLectureSeq === enterSeq) {
+          this._isEnteringAudioLecture = false;
+        }
         if (!this.isStudentAudioVideoOnlyMode && typeof this._consumeStudentVideoHistoryIfNeeded === 'function') {
           this._consumeStudentVideoHistoryIfNeeded();
         }

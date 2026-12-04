@@ -53,6 +53,10 @@
         clearTimeout(cardEl._bakePipTimerId);
         cardEl._bakePipTimerId = null;
       }
+      if (cardEl._pipRenderRafId) {
+        cancelAnimationFrame(cardEl._pipRenderRafId);
+        cardEl._pipRenderRafId = null;
+      }
       if (this._activeCardLasso && this._activeCardLasso.widgetEl === cardEl && typeof this.clearCardLassoSelection === 'function') {
         this.clearCardLassoSelection();
       }
@@ -67,6 +71,13 @@
         try {
           inkCvs.width = 1;
           inkCvs.height = 1;
+        } catch (err) { }
+      }
+      const liveGraphCvs = cardEl.querySelector('.graph-card-live-canvas');
+      if (liveGraphCvs) {
+        try {
+          liveGraphCvs.width = 1;
+          liveGraphCvs.height = 1;
         } catch (err) { }
       }
       const laserCvs = cardEl.querySelector('.card-laser-canvas');
@@ -874,7 +885,7 @@
     }
 
     _renderCardInkWithBakeCache(canvas, strokes, w, h, dpr, sizeScale, widgetEl, options = {}) {
-      if (!canvas) return;
+      if (!canvas || !(canvas.width > 0 && canvas.height > 0)) return;
       if (canvas._cardLiveRafId) {
         cancelAnimationFrame(canvas._cardLiveRafId);
         canvas._cardLiveRafId = null;
@@ -1017,6 +1028,7 @@
       }
       const bCanvas = canvas._bakeCanvas;
       const bCtx = bCanvas.getContext('2d');
+      if (!bCtx) return;
       const geoSig = `${canvas.width}x${canvas.height}|${sizeScale.toFixed(4)}|${this.isMonochromeMode ? 1 : 0}`;
 
       if (bCanvas.width !== canvas.width || bCanvas.height !== canvas.height) {
@@ -3451,7 +3463,7 @@
 
       // 창모드 그래프 카드를 터치/선택하여 최상단으로 올릴 때, 해당 카드의 개별 좌표축(x축/y축) 상태를 설정 버튼 UI와 동기화
       // (동일 그래프 카드 위에서 연속 필기 시에는 불필요한 DOM 버튼 토글/setAttribute 생략)
-      if (this.isGraphCovered && typeof this._getPipCardRefFromWidget === 'function') {
+      if (this.isGraphCovered && !this._isAudioReplayActive && !this._isApplyingAudioTimelineState && typeof this._getPipCardRefFromWidget === 'function') {
         const cardRef = this._getPipCardRefFromWidget(targetEl);
         if (cardRef) {
           const prevFocusedRef = this._lastFocusedPipCardRef;
@@ -3609,6 +3621,7 @@
         const now = performance.now();
         const { w, h, dpr } = syncCanvasSize();
         const ctx = laserCanvas.getContext('2d');
+        if (!ctx) return;
         ctx.save();
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         ctx.clearRect(0, 0, w, h);
@@ -10182,6 +10195,7 @@
       }
 
       const ctx = liveCanvas.getContext('2d');
+      if (!ctx) return;
       ctx.save();
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, cardW, cardH);
@@ -10221,6 +10235,7 @@
     }
 
     bakePipGraphCardToImg(cardRef) {
+      if (this._isAudioReplayActive || this._isApplyingAudioTimelineState) return null;
       const { widget, isPrimary } = this._getPipCardWidgetAndSnapRaw(cardRef);
       if (!widget) return null;
       const snapObj = this._getMutablePipCardSnapshot(cardRef);
@@ -10239,10 +10254,14 @@
         }
         this.graphCardImage = null;
         if (this.graphCardData) {
-          this.graphCardData.imgUrl = TINY_PLACEHOLDER_GIF;
-          this.graphCardData.dataUrl = TINY_PLACEHOLDER_GIF;
+          if (typeof this.graphCardData === 'object') {
+            this.graphCardData.imgUrl = TINY_PLACEHOLDER_GIF;
+            this.graphCardData.dataUrl = TINY_PLACEHOLDER_GIF;
+          } else {
+            this.graphCardData = { imgUrl: TINY_PLACEHOLDER_GIF, dataUrl: TINY_PLACEHOLDER_GIF };
+          }
         }
-      } else if (cardRef) {
+      } else if (cardRef && typeof cardRef === 'object') {
         cardRef.dataUrl = TINY_PLACEHOLDER_GIF;
       }
       if (imgEl && imgEl.src !== TINY_PLACEHOLDER_GIF) {
@@ -10257,7 +10276,7 @@
       if (snapObj) {
         this._savePipCardSnapshot(cardRef, snapObj);
       }
-      if (!widget) return;
+      if (!widget || this._isAudioReplayActive || this._isApplyingAudioTimelineState) return;
       if (widget._bakePipTimerId) {
         clearTimeout(widget._bakePipTimerId);
         widget._bakePipTimerId = null;
@@ -10314,6 +10333,7 @@
     }
 
     deselectAllPipGraphCards(exceptWidget = null) {
+      if (this._isAudioReplayActive || this._isApplyingAudioTimelineState) return;
       if (this._activeCardLasso && this._activeCardLasso.widgetEl !== exceptWidget) {
         this.clearCardLassoSelection();
       }
