@@ -1411,6 +1411,9 @@
         }
         gWidget.style.display = 'none';
         gWidget.style.transform = '';
+        gWidget._pipSnapObj = null;
+        gWidget._pipSnapRawRef = null;
+        gWidget._lastPipLockUiSig = '';
         gWidget.classList.remove('minimized', 'card-header-peek');
       }
       this._hasPrimaryGraphCard = false;
@@ -2117,6 +2120,9 @@
           }
           if (this.isAudioRecording) {
             this._recordAudioWorkspaceStateIfNeeded(true);
+          }
+          if (!this._isAudioReplayActive && !this.isStudentAudioVideoOnlyMode && typeof this.updateInkCursor === 'function') {
+            this.updateInkCursor();
           }
         }
       };
@@ -6160,7 +6166,11 @@
         this.isGraphCardMinimized = false;
         this.graphCardImage = (sourceCanvas && typeof sourceCanvas.getContext === 'function') ? sourceCanvas : null;
         this.graphCardAspect = aspect;
-        widget._pipSnapObj = null;
+        if (widget) {
+          widget._pipSnapObj = null;
+          widget._pipSnapRawRef = null;
+          widget._lastPipLockUiSig = '';
+        }
 
         const imgObj = new Image();
         imgObj.onload = () => {
@@ -6664,6 +6674,9 @@
           if (this.isAudioRecording) {
             this._recordAudioWorkspaceStateIfNeeded(true);
           }
+          if (!this._isAudioReplayActive && !this.isStudentAudioVideoOnlyMode && typeof this.updateInkCursor === 'function') {
+            this.updateInkCursor();
+          }
         }
       };
       window.addEventListener('pointerup', stopDrag);
@@ -6797,10 +6810,15 @@
 
       const btnExtraDuplicate = el.querySelector('.btn-extra-duplicate');
       if (btnExtraDuplicate) {
-        btnExtraDuplicate.onclick = (e) => {
-          e.stopPropagation();
+        const onExtraDup = (e) => {
+          if (e && e.stopPropagation) e.stopPropagation();
           this.duplicatePipGraphCard(cardItem);
         };
+        if (typeof this.bindRepeatableStepButton === 'function') {
+          this.bindRepeatableStepButton(btnExtraDuplicate, onExtraDup, { minIntervalMs: 240 });
+        } else {
+          btnExtraDuplicate.onclick = onExtraDup;
+        }
       }
       el.querySelector('.btn-extra-restore').onclick = () => this.restoreLiveGraphFromCard(false, cardItem.graphSnapshot, cardItem.caseIdx, false, cardItem);
       const btnExtraGraphMin = el.querySelector('.btn-extra-min');
@@ -6817,6 +6835,9 @@
       }
       el.querySelector('.btn-extra-close').onclick = () => {
         this._pushWorkspaceUndoSnapshot('↺ 닫은 그래프 창이 복원되었습니다', '↻ 그래프 창 닫기 다시 실행됨');
+        if (this.isAudioRecording && typeof this._archiveCardAssetForAudioRecording === 'function') {
+          this._archiveCardAssetForAudioRecording('graph', cardItem);
+        }
         this.clearPipGraphCardStealthTimer(cardItem);
         this._hibernateDetachedCardCanvases(el);
         if (this._activePeekCardEl === el) {
@@ -7888,6 +7909,9 @@
             if (this.isAudioRecording) {
               this._recordAudioWorkspaceStateIfNeeded(true);
             }
+            if (!this._isAudioReplayActive && !this.isStudentAudioVideoOnlyMode && typeof this.updateInkCursor === 'function') {
+              this.updateInkCursor();
+            }
           }
         };
         window.addEventListener('pointerup', stopDrag);
@@ -8024,10 +8048,15 @@
 
       const btnDuplicate = document.getElementById('btnGraphCardDuplicate');
       if (btnDuplicate) {
-        btnDuplicate.onclick = (e) => {
-          e.stopPropagation();
+        const onPrimaryDup = (e) => {
+          if (e && e.stopPropagation) e.stopPropagation();
           this.duplicatePipGraphCard('primary');
         };
+        if (typeof this.bindRepeatableStepButton === 'function') {
+          this.bindRepeatableStepButton(btnDuplicate, onPrimaryDup, { minIntervalMs: 240 });
+        } else {
+          btnDuplicate.onclick = onPrimaryDup;
+        }
       }
       if (btnRestore) {
         btnRestore.onclick = () => this.restoreLiveGraphFromCard(false, this.primaryGraphCardSnapshot, 1, false, 'primary');
@@ -8035,6 +8064,9 @@
       if (btnClose) {
         btnClose.onclick = () => {
           this._pushWorkspaceUndoSnapshot('↺ 닫은 그래프 창이 복원되었습니다', '↻ 그래프 창 닫기 다시 실행됨');
+          if (this.isAudioRecording && typeof this._archiveCardAssetForAudioRecording === 'function') {
+            this._archiveCardAssetForAudioRecording('graph', 'primary');
+          }
           this.clearPipGraphCardStealthTimer('primary');
           if (widget._bakePipTimerId) {
             clearTimeout(widget._bakePipTimerId);
@@ -8048,6 +8080,8 @@
           this.graphCardPdfAnchor = null;
           widget._pdfAnchor = null;
           widget._pipSnapObj = null;
+          widget._pipSnapRawRef = null;
+          widget._lastPipLockUiSig = '';
           widget._stealthWakeTapStamp = null;
           widget._probSideDockLeft = false;
           widget.classList.remove('pip-manipulating', 'pip-locked-mode', 'pip-stealth-locked', 'card-ink-active', 'prob-side-dock-left');
@@ -9789,14 +9823,23 @@
           const isSymOpen = Boolean(snap && snap.isPipSymPopoverOpen);
           if (pop) {
             if (isSymOpen) {
-              const tRect = hdrTools.getBoundingClientRect();
-              const topGuard = (typeof this._getIosTopGuardPx === 'function') ? this._getIosTopGuardPx() : 0;
-              const viewW = (typeof window !== 'undefined' && window.innerWidth) || 1440;
-              const viewH = (typeof window !== 'undefined' && window.innerHeight) || 900;
-              const openLeft = widget.classList.contains('prob-side-dock-left') || (tRect.right + 98 > viewW - 6 && tRect.left >= 98);
-              const openUp = (tRect.top + 96 > viewH - 8 && tRect.bottom >= 96 + topGuard);
-              pop.classList.toggle('pop-left', openLeft);
-              pop.classList.toggle('pop-up', openUp);
+              const isFixedStage = typeof this._isFixedReplayStageActive === 'function' && this._isFixedReplayStageActive();
+              const tRect = (isFixedStage && typeof this._getStageElementRect === 'function')
+                ? this._getStageElementRect(hdrTools)
+                : hdrTools.getBoundingClientRect();
+              const topGuard = (!isFixedStage && typeof this._getIosTopGuardPx === 'function') ? this._getIosTopGuardPx() : 0;
+              const viewW = isFixedStage
+                ? (this.screenWidth || 1440)
+                : ((typeof window !== 'undefined' && window.innerWidth) || 1440);
+              const viewH = isFixedStage
+                ? (this.screenHeight || 900)
+                : ((typeof window !== 'undefined' && window.innerHeight) || 900);
+              if (tRect) {
+                const openLeft = widget.classList.contains('prob-side-dock-left') || (tRect.right + 98 > viewW - 6 && tRect.left >= 98);
+                const openUp = (tRect.top + 96 > viewH - 8 && tRect.bottom >= 96 + topGuard);
+                pop.classList.toggle('pop-left', openLeft);
+                pop.classList.toggle('pop-up', openUp);
+              }
               pop.style.display = 'grid';
             } else {
               pop.style.display = 'none';
@@ -12528,12 +12571,21 @@
           }))
         : [];
 
+      const srcImgEl = isPrimary
+        ? document.getElementById('graphCardImg')
+        : (bodyEl ? bodyEl.querySelector('.problem-card-img') : null);
+      const srcStudioDataUrl = (clonedSnap && clonedSnap.isNAxisStudioCard)
+        ? ((srcImgEl && srcImgEl.getAttribute('src') && srcImgEl.src) || (isPrimary && this.graphCardData && this.graphCardData.dataUrl) || '')
+        : '';
       const useVecPlaceholderDup = (typeof this._hasPureVectorGraphsInSnap === 'function')
         ? this._hasPureVectorGraphsInSnap(clonedSnap)
         : Boolean(clonedSnap && !clonedSnap.isNAxisStudioCard && Array.isArray(clonedSnap.graphs) && clonedSnap.graphs.length > 0);
       let tempCanvas;
       let dataUrl;
-      if (useVecPlaceholderDup) {
+      if (clonedSnap && clonedSnap.isNAxisStudioCard && srcStudioDataUrl) {
+        dataUrl = srcStudioDataUrl;
+        tempCanvas = { width: Math.max(1, Math.round(cardW)), height: Math.max(1, Math.round(cardH)) };
+      } else if (useVecPlaceholderDup) {
         dataUrl = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
         tempCanvas = { width: Math.max(1, Math.round(cardW)), height: Math.max(1, Math.round(cardH)) };
       } else {
@@ -12610,6 +12662,9 @@
         }
         if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
           this._recordAudioWorkspaceStateIfNeeded(true);
+        }
+        if (!this._isAudioReplayActive && !this.isStudentAudioVideoOnlyMode && typeof this.updateInkCursor === 'function') {
+          this.updateInkCursor();
         }
         const newCaseNum = (createdRef === 'primary') ? 1 : (createdRef.caseIdx || (this.extraGraphCards.length + 1));
         this.showToast(`⧉ #${newCaseNum} 그래프 창이 복제되었습니다!`);
@@ -12912,6 +12967,8 @@
         this.graphCardPdfAnchor = null;
         widget._pdfAnchor = null;
         widget._pipSnapObj = null;
+        widget._pipSnapRawRef = null;
+        widget._lastPipLockUiSig = '';
         widget._probSideDockLeft = false;
         widget.classList.remove('pip-manipulating', 'pip-locked-mode', 'pip-stealth-locked', 'card-ink-active', 'card-header-peek', 'prob-side-dock-left');
         if (this._pipTargetCard === 'primary') {
@@ -13716,10 +13773,23 @@
         const symBtn = hdrTools.querySelector('[data-pip-act="symMenu"]');
         const symPop = hdrTools.querySelector('.pip-hdr-popover');
         if (symBtn && symPop) {
+          const SYM_BOUNCE_GUARD_MS = 220;
           let handledOnPointerDown = false;
+          let lastSymToggleAt = 0;
+          let lastSymEvTs = 0;
           const toggleSymPopover = (e) => {
-            e.preventDefault();
-            e.stopPropagation();
+            if (e && e.preventDefault) e.preventDefault();
+            if (e && e.stopPropagation) e.stopPropagation();
+            const now = performance.now();
+            const evTs = (e && typeof e.timeStamp === 'number' && e.timeStamp > 0) ? e.timeStamp : 0;
+            if (
+              (lastSymToggleAt > 0 && (now - lastSymToggleAt) < SYM_BOUNCE_GUARD_MS) ||
+              (lastSymEvTs > 0 && evTs > 0 && (evTs - lastSymEvTs) >= 0 && (evTs - lastSymEvTs) < SYM_BOUNCE_GUARD_MS)
+            ) {
+              return;
+            }
+            lastSymToggleAt = now;
+            lastSymEvTs = evTs;
             this.bringCardToFront(widget);
             const snap = this._getMutablePipCardSnapshot(cardRef);
             const isOpen = Boolean((snap && snap.isPipSymPopoverOpen) || symPop.style.display !== 'none');
@@ -13736,17 +13806,22 @@
             }
           };
           symBtn.addEventListener('pointerdown', (e) => {
-            if (e.button !== undefined && e.button !== 0) return;
+            if (e.pointerType === 'mouse' && e.button !== 0) return;
+            if (e.button !== undefined && e.button !== 0 && e.pointerType !== 'pen' && e.pointerType !== 'touch') return;
             handledOnPointerDown = true;
             toggleSymPopover(e);
           });
+          symBtn.addEventListener('pointercancel', () => {
+            handledOnPointerDown = false;
+          });
           symBtn.addEventListener('click', (e) => {
-            if (handledOnPointerDown) {
+            if (handledOnPointerDown && !(e && e.detail === 0)) {
               handledOnPointerDown = false;
-              e.preventDefault();
-              e.stopPropagation();
+              if (e && e.preventDefault) e.preventDefault();
+              if (e && e.stopPropagation) e.stopPropagation();
               return;
             }
+            handledOnPointerDown = false;
             toggleSymPopover(e);
           });
         }
@@ -13754,9 +13829,9 @@
         hdrTools.querySelectorAll('[data-pip-act]').forEach(btn => {
           const act = btn.dataset.pipAct;
           if (act === 'symMenu') return;
-          btn.addEventListener('click', (e) => {
-            e.preventDefault();
-            e.stopPropagation();
+          const handlePipAct = (e) => {
+            if (e && e.preventDefault) e.preventDefault();
+            if (e && e.stopPropagation) e.stopPropagation();
             this.bringCardToFront(widget);
             this._closeAllPipHeaderPopovers();
             const snap = this._getMutablePipCardSnapshot(cardRef);
@@ -13803,7 +13878,12 @@
             } else if (act === 'deleteCurve') {
               this._deleteSelectedGraphInPipCard({ cardRef, widget, snap, isPrimary });
             }
-          });
+          };
+          if (typeof this.bindRepeatableStepButton === 'function') {
+            this.bindRepeatableStepButton(btn, handlePipAct, { minIntervalMs: 220 });
+          } else {
+            btn.addEventListener('click', handlePipAct);
+          }
         });
       }
 
