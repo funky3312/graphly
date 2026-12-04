@@ -806,6 +806,14 @@
             )
           );
           const isActiveLassoDragGesture = Boolean(!forceClickDown && (isMainCanvasLassoActive || activeCardLassoWidget));
+          const isActiveMainCanvasPan = Boolean(
+            !forceClickDown &&
+            !isPointerUp &&
+            !(e && e.pointerType === 'mouse' && typeof e.buttons === 'number' && e.buttons === 0) &&
+            !this.isDrawingInk &&
+            !this._isTemporaryStylusEraser &&
+            (this.isPanning || this.isBoardPanning)
+          );
           const hasOpenConfirmBackdrop = Boolean(
             typeof document !== 'undefined' && (
               document.getElementById('modalCloudDupResolve') ||
@@ -823,7 +831,7 @@
             tEl.closest('#gdeskUpdatePopover') ||
             tEl.closest('#graphlyDesktopTitlebar')
           ));
-          const isRecControlTarget = !isActiveLassoDragGesture && !isActiveCardDragOrManipGesture && Boolean(tEl && tEl.closest && (
+          const isRecControlTarget = !isActiveLassoDragGesture && !isActiveCardDragOrManipGesture && !isActiveMainCanvasPan && Boolean(tEl && tEl.closest && (
             tEl.closest('.audio-sync-floating-bar') ||
             tEl.closest('#audioSyncFloatingBar') ||
             tEl.closest('#btnAudioCenterPlayPause') ||
@@ -923,7 +931,7 @@
             return;
           }
           // 🌟 칠판 가림막 스티커(아직 열리지 않은 노란 가림막) 위에서는 손가락(pointer) 클릭 커서로 표시!
-          const blindStickerHit = (!isMainCanvasLassoActive && !activeCardLassoWidget && (!this.isInkMode || (this.activeInkTool !== 'sticker' && this.activeInkTool !== 'eraser')))
+          const blindStickerHit = (!isMainCanvasLassoActive && !activeCardLassoWidget && !isActiveMainCanvasPan && (!this.isInkMode || (this.activeInkTool !== 'sticker' && this.activeInkTool !== 'eraser')))
             ? (tEl && tEl.closest && tEl.closest('.workspace-sticker-item:not(.revealed), .card-sticker-item:not(.revealed)'))
             : null;
           if (blindStickerHit && !blindStickerHit.closest('#problemCardWidget, #graphCardWidget, .extra-problem-card-widget, .extra-graph-card-widget')) {
@@ -939,7 +947,7 @@
           }
           // 🌟 [대표님 핵심 UX]: 메뉴바 / 슬라이드 선택바 / 툴바 / 서랍 / 서브 팝오버 위로 마우스가 올라가면 펜이 사라지고 손가락(pointer) 또는 화살표(arrow) 아이콘으로 즉시 전환 기록!
           // 단, PiP 그래프 카드 내부 핸들/곡선 또는 올가미 드래그 중인 경우에는 캔버스 밖 UI 위를 스쳐도 현재 드래그를 유지!
-          let directUiHit = !(this._isInteractingWithPipCard && this._activePipInteractionCardEl) && !isMainCanvasLassoActive && !activeCardLassoWidget && Boolean(tEl && tEl.closest && (
+          let directUiHit = !(this._isInteractingWithPipCard && this._activePipInteractionCardEl) && !isMainCanvasLassoActive && !activeCardLassoWidget && !isActiveMainCanvasPan && Boolean(tEl && tEl.closest && (
             tEl.closest('.smart-modal-backdrop') ||
             tEl.closest('.n-axis-studio-backdrop') ||
             tEl.closest('.quick-pill-remote') ||
@@ -1013,7 +1021,7 @@
             }
             return;
           }
-          const cardEl = isMainCanvasLassoActive
+          const cardEl = (isMainCanvasLassoActive || isActiveMainCanvasPan)
             ? null
             : ((this._isInteractingWithPipCard && this._activePipInteractionCardEl)
               ? this._activePipInteractionCardEl
@@ -1166,12 +1174,27 @@
               this._isInteractingWithPipCard ||
               (typeof e.buttons === 'number' && e.buttons > 0)
             );
+          const isExplicitForceCanvasPanDown = Boolean(
+            forceClickDown &&
+            !isPointerUp &&
+            tEl === this.canvas &&
+            !this.isScreenAnnotateMode &&
+            (
+              (this.isSpacePressed && (rawPointerType === 'pen' || rawPointerType === 'touch' || e.button === 0)) ||
+              e.button === 1
+            )
+          );
+          const canvasExtraMeta = isPointerUp
+            ? { isRelease: true, pointerType: rawPointerType }
+            : (isExplicitForceCanvasPanDown
+              ? { cursorKind: 'grabbing', pointerType: rawPointerType }
+              : { pointerType: rawPointerType });
           this.recordAudioCursorPoint(
             cPos.x,
             cPos.y,
             this.currentInkColor || '#00d2d3',
             isDown,
-            isPointerUp ? { isRelease: true, pointerType: rawPointerType } : { pointerType: rawPointerType }
+            canvasExtraMeta
           );
         };
         window.addEventListener('pointermove', (e) => handleAudioPointerSample(e, 'move'), { passive: true, capture: true });
@@ -6607,14 +6630,45 @@
         entry.ny = Math.round((extraMeta.ny || 0) * 10000) / 10000;
         if (extraMeta.isLaser) entry.isLaser = true;
       } else {
+        const isReleaseSample = Boolean(extraMeta && extraMeta.isRelease);
         const isBoard = Boolean(this.isGraphCovered && !this.pdfPageBoardData);
         entry.isBoard = isBoard;
         if (isBoard) {
-          const bPt = this.screenToBoard(screenX, screenY);
+          let bPt;
+          if (!isReleaseSample && !this.isDrawingInk && !this._isTemporaryStylusEraser && this.isBoardPanning && this.boardPanStart) {
+            const bz = this.boardZoom || 1.0;
+            const effBPanX = Math.round(screenX - this.boardPanStart.x);
+            const effBPanY = Math.round(screenY - this.boardPanStart.y);
+            bPt = {
+              x: (screenX - effBPanX - (this.boardZoomOffsetX || 0)) / bz,
+              y: (screenY - effBPanY - (this.boardZoomOffsetY || 0)) / bz
+            };
+          } else {
+            bPt = this.screenToBoard(screenX, screenY);
+          }
           entry.bx = Math.round(bPt.x * 10) / 10;
           entry.by = Math.round(bPt.y * 10) / 10;
         } else {
-          const mPt = this.screenToMath(screenX, screenY);
+          let mPt;
+          if (!isReleaseSample && !this.isDrawingInk && !this._isTemporaryStylusEraser && this.isPanning && this.panStart) {
+            const sw = this.screenWidth || window.innerWidth || 1280;
+            const sh = this.screenHeight || window.innerHeight || 720;
+            const effPanX = screenX - this.panStart.x;
+            const effPanY = screenY - this.panStart.y;
+            const cx = sw / 2 + effPanX;
+            const cy = sh / 2 + effPanY;
+            const zl = this.zoomLevel || 1.0;
+            const effSpanY = (this.ySpan || 6.0) / zl;
+            const unitScale = (sh / 2) / effSpanY;
+            const scaleX = this.lockAspect ? unitScale : ((sw / 2) / ((this.xSpan || 8.5) / zl));
+            const scaleY = unitScale;
+            mPt = {
+              x: (screenX - cx) / scaleX,
+              y: (cy - screenY) / scaleY
+            };
+          } else {
+            mPt = this.screenToMath(screenX, screenY);
+          }
           entry.mx = Math.round(mPt.x * 1000) / 1000;
           entry.my = Math.round(mPt.y * 1000) / 1000;
         }
@@ -9722,39 +9776,147 @@
 
     _projectCanvasCursorAtEventCamera(ev) {
       if (!ev) return null;
-      let kf = null;
-      if (this.audioSyncData && typeof ev.t === 'number') {
-        kf = this.audioSyncData.initialState || null;
-        const timeline = this.audioSyncData.timeline || [];
-        for (let i = 0; i < timeline.length; i++) {
-          const item = timeline[i];
-          if (!item || item.type !== 'state' || !item.state) continue;
-          if (item.t <= ev.t + 40) {
-            kf = item.state;
-          } else {
-            break;
+      const cache = this.audioSyncData ? this._ensurePlanBReplayData(this.audioSyncData) : null;
+      const states = (cache && Array.isArray(cache.stateEvents) && cache.stateEvents.length > 0)
+        ? cache.stateEvents
+        : null;
+
+      let prevEv = null;
+      let nextEv = null;
+      if (typeof ev.t === 'number') {
+        if (states && states.length > 0) {
+          let lo = 0;
+          let hi = states.length - 1;
+          let bestIdx = 0;
+          while (lo <= hi) {
+            const mid = (lo + hi) >> 1;
+            const mEv = states[mid];
+            if (mEv && typeof mEv.t === 'number' && mEv.t <= ev.t) {
+              bestIdx = mid;
+              lo = mid + 1;
+            } else {
+              hi = mid - 1;
+            }
           }
+          prevEv = states[bestIdx] || states[0];
+          nextEv = (bestIdx + 1 < states.length) ? states[bestIdx + 1] : null;
+        } else if (this.audioSyncData) {
+          let kfFallback = this.audioSyncData.initialState || null;
+          let prevFallbackT = 0;
+          const timeline = this.audioSyncData.timeline || [];
+          for (let i = 0; i < timeline.length; i++) {
+            const item = timeline[i];
+            if (!item || item.type !== 'state' || !item.state) continue;
+            if (item.t <= ev.t) {
+              kfFallback = item.state;
+              prevFallbackT = item.t;
+            } else {
+              nextEv = item;
+              break;
+            }
+          }
+          if (kfFallback) prevEv = { t: prevFallbackT, state: kfFallback };
         }
       }
+
+      const kfA = (prevEv && prevEv.state) || (this.audioSyncData && this.audioSyncData.initialState) || null;
+      const kfB = (nextEv && nextEv.state) || null;
+      const sw = this.screenWidth || window.innerWidth || 1280;
+      const sh = this.screenHeight || window.innerHeight || 720;
+
+      // 고정 비율 스테이지 등 녹화 당시 스테이지 크기(stageW × stageH)와 현재 스테이지 크기가 일치하는 실제 기록 커서 샘플은
+      // 계단식 카메라 재투영(톱니파 진동) 및 녹화 위상차를 거치지 않고 원본 스테이지 픽셀 좌표(ev.x, ev.y)를 1:1 직결 반환!
+      if (
+        !ev._isStrokeEndpoint &&
+        typeof ev.x === 'number' &&
+        typeof ev.y === 'number' &&
+        Number.isFinite(ev.x) &&
+        Number.isFinite(ev.y)
+      ) {
+        const recStageW = (kfA && typeof kfA.stageW === 'number' && kfA.stageW >= 320)
+          ? kfA.stageW
+          : ((this.audioSyncData && typeof this.audioSyncData.stageW === 'number' && this.audioSyncData.stageW >= 320)
+            ? this.audioSyncData.stageW
+            : 0);
+        const recStageH = (kfA && typeof kfA.stageH === 'number' && kfA.stageH >= 240)
+          ? kfA.stageH
+          : ((this.audioSyncData && typeof this.audioSyncData.stageH === 'number' && this.audioSyncData.stageH >= 240)
+            ? this.audioSyncData.stageH
+            : 0);
+        const nextStageSame = !kfB || (
+          (!kfB.stageW || Math.abs(kfB.stageW - recStageW) <= 2) &&
+          (!kfB.stageH || Math.abs(kfB.stageH - recStageH) <= 2)
+        );
+        if (
+          recStageW > 0 &&
+          recStageH > 0 &&
+          nextStageSame &&
+          Math.abs(sw - recStageW) <= 2 &&
+          Math.abs(sh - recStageH) <= 2
+        ) {
+          return { x: ev.x, y: ev.y };
+        }
+      }
+
+      let camAlpha = 0;
+      if (
+        prevEv &&
+        nextEv &&
+        kfA &&
+        kfB &&
+        typeof ev.t === 'number' &&
+        (nextEv.t - prevEv.t) > 0 &&
+        (nextEv.t - prevEv.t) <= 450 &&
+        Boolean(kfA.isGraphCovered) === Boolean(kfB.isGraphCovered)
+      ) {
+        camAlpha = Math.max(0, Math.min(1, (ev.t - prevEv.t) / (nextEv.t - prevEv.t)));
+      }
+      const lerpCam = (a, b) => (camAlpha > 0 && typeof a === 'number' && typeof b === 'number')
+        ? (a + (b - a) * camAlpha)
+        : a;
+
       if (typeof ev.bx === 'number' && typeof ev.by === 'number') {
-        const bz = (kf && typeof kf.boardZoom === 'number') ? kf.boardZoom : (this.boardZoom || 1.0);
-        const bPanX = (kf && typeof kf.boardPanX === 'number') ? kf.boardPanX : (this.boardPanX || 0);
-        const bPanY = (kf && typeof kf.boardPanY === 'number') ? kf.boardPanY : (this.boardPanY || 0);
-        const bOffX = (kf && typeof kf.boardZoomOffsetX === 'number') ? kf.boardZoomOffsetX : (this.boardZoomOffsetX || 0);
-        const bOffY = (kf && typeof kf.boardZoomOffsetY === 'number') ? kf.boardZoomOffsetY : (this.boardZoomOffsetY || 0);
+        const bzA = (kfA && typeof kfA.boardZoom === 'number') ? kfA.boardZoom : (this.boardZoom || 1.0);
+        const bPanXA = (kfA && typeof kfA.boardPanX === 'number') ? kfA.boardPanX : (this.boardPanX || 0);
+        const bPanYA = (kfA && typeof kfA.boardPanY === 'number') ? kfA.boardPanY : (this.boardPanY || 0);
+        const bOffXA = (kfA && typeof kfA.boardZoomOffsetX === 'number') ? kfA.boardZoomOffsetX : (this.boardZoomOffsetX || 0);
+        const bOffYA = (kfA && typeof kfA.boardZoomOffsetY === 'number') ? kfA.boardZoomOffsetY : (this.boardZoomOffsetY || 0);
+        const bz = kfB ? lerpCam(bzA, typeof kfB.boardZoom === 'number' ? kfB.boardZoom : bzA) : bzA;
+        const bPanX = kfB ? lerpCam(bPanXA, typeof kfB.boardPanX === 'number' ? kfB.boardPanX : bPanXA) : bPanXA;
+        const bPanY = kfB ? lerpCam(bPanYA, typeof kfB.boardPanY === 'number' ? kfB.boardPanY : bPanYA) : bPanYA;
+        const bOffX = kfB ? lerpCam(bOffXA, typeof kfB.boardZoomOffsetX === 'number' ? kfB.boardZoomOffsetX : bOffXA) : bOffXA;
+        const bOffY = kfB ? lerpCam(bOffYA, typeof kfB.boardZoomOffsetY === 'number' ? kfB.boardZoomOffsetY : bOffYA) : bOffYA;
         return {
           x: ev.bx * bz + bOffX + bPanX,
           y: ev.by * bz + bOffY + bPanY
         };
       }
       if (typeof ev.mx === 'number' && typeof ev.my === 'number') {
-        const panX = (kf && typeof kf.panX === 'number') ? kf.panX : (this.panX || 0);
-        const panY = (kf && typeof kf.panY === 'number') ? kf.panY : (this.panY || 0);
-        const zoomLevel = (kf && typeof kf.zoomLevel === 'number' && kf.zoomLevel > 0) ? kf.zoomLevel : (this.zoomLevel || 1.0);
-        const xSpan = (kf && typeof kf.xSpan === 'number' && kf.xSpan > 0) ? kf.xSpan : (this.xSpan || 8.5);
-        const ySpan = (kf && typeof kf.ySpan === 'number' && kf.ySpan > 0) ? kf.ySpan : (this.ySpan || 6.0);
-        const sw = this.screenWidth || window.innerWidth || 1280;
-        const sh = this.screenHeight || window.innerHeight || 720;
+        const isDiscreteMenuCameraJump = Boolean(
+          kfA &&
+          kfB && (
+            Boolean(kfA.drawerOpen) !== Boolean(kfB.drawerOpen) ||
+            ((kfA.graphs && kfA.graphs.length) || 0) !== ((kfB.graphs && kfB.graphs.length) || 0) ||
+            (kfA.xSpan || 8.5) !== (kfB.xSpan || 8.5) ||
+            (kfA.ySpan || 6.0) !== (kfB.ySpan || 6.0)
+          )
+        );
+        const panXA = (kfA && typeof kfA.panX === 'number') ? kfA.panX : (this.panX || 0);
+        const panYA = (kfA && typeof kfA.panY === 'number') ? kfA.panY : (this.panY || 0);
+        const zlA = (kfA && typeof kfA.zoomLevel === 'number' && kfA.zoomLevel > 0) ? kfA.zoomLevel : (this.zoomLevel || 1.0);
+        const xSpanA = (kfA && typeof kfA.xSpan === 'number' && kfA.xSpan > 0) ? kfA.xSpan : (this.xSpan || 8.5);
+        const ySpanA = (kfA && typeof kfA.ySpan === 'number' && kfA.ySpan > 0) ? kfA.ySpan : (this.ySpan || 6.0);
+        const panX = (!isDiscreteMenuCameraJump && kfB) ? lerpCam(panXA, typeof kfB.panX === 'number' ? kfB.panX : panXA) : panXA;
+        const panY = (!isDiscreteMenuCameraJump && kfB) ? lerpCam(panYA, typeof kfB.panY === 'number' ? kfB.panY : panYA) : panYA;
+        const zoomLevel = (!isDiscreteMenuCameraJump && kfB)
+          ? lerpCam(zlA, (typeof kfB.zoomLevel === 'number' && kfB.zoomLevel > 0) ? kfB.zoomLevel : zlA)
+          : zlA;
+        const xSpan = (!isDiscreteMenuCameraJump && kfB)
+          ? lerpCam(xSpanA, (typeof kfB.xSpan === 'number' && kfB.xSpan > 0) ? kfB.xSpan : xSpanA)
+          : xSpanA;
+        const ySpan = (!isDiscreteMenuCameraJump && kfB)
+          ? lerpCam(ySpanA, (typeof kfB.ySpan === 'number' && kfB.ySpan > 0) ? kfB.ySpan : ySpanA)
+          : ySpanA;
         const cx = sw / 2 + panX;
         const cy = sh / 2 + panY;
         const effSpanY = ySpan / zoomLevel;
@@ -9944,6 +10106,7 @@
         bestEv = {
           t: effTipTime,
           type: 'cursor',
+          _isStrokeEndpoint: true,
           color: forceLaser ? '#dc2626' : (s.color || '#00d2d3'),
           isDrawing: false,
           isLaser: forceLaser,
@@ -10062,6 +10225,7 @@
         bestEv = {
           t: tStart,
           type: 'cursor',
+          _isStrokeEndpoint: true,
           color: forceLaser ? '#dc2626' : (s.color || '#00d2d3'),
           isDrawing: false,
           isLaser: forceLaser,
