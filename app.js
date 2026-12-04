@@ -778,6 +778,34 @@
             return;
           }
           const tEl = e.target;
+          const isMainCanvasLassoActive = Boolean(
+            this.isLassoSelecting ||
+            this.isDraggingLassoSelection ||
+            this.isResizingLassoSelection ||
+            this.isRotatingLassoSelection
+          );
+          const activeCardLassoObj = (
+            this._activeCardLasso &&
+            this._activeCardLasso.widgetEl &&
+            (
+              this._activeCardLasso.isSelecting ||
+              this._activeCardLasso.isDragging ||
+              this._activeCardLasso.isResizing ||
+              this._activeCardLasso.isRotating
+            )
+          ) ? this._activeCardLasso : null;
+          const activeCardLassoWidget = activeCardLassoObj ? activeCardLassoObj.widgetEl : null;
+          const activeDraggingCardEl = (typeof document !== 'undefined')
+            ? document.querySelector('#problemCardWidget.is-dragging-card, #graphCardWidget.is-dragging-card, .extra-problem-card-widget.is-dragging-card, .extra-graph-card-widget.is-dragging-card')
+            : null;
+          const isActiveCardDragOrManipGesture = Boolean(
+            !forceClickDown && (
+              activeDraggingCardEl ||
+              (this._isDraggingOrResizingAnyCard && this._activeCardResizeEl) ||
+              (this._isInteractingWithPipCard && this._activePipInteractionCardEl)
+            )
+          );
+          const isActiveLassoDragGesture = Boolean(!forceClickDown && (isMainCanvasLassoActive || activeCardLassoWidget));
           const hasOpenConfirmBackdrop = Boolean(
             typeof document !== 'undefined' && (
               document.getElementById('modalCloudDupResolve') ||
@@ -785,15 +813,17 @@
               document.querySelector('#gdeskExitConfirmOverlay.is-open')
             )
           );
-          // PDF 모달·확인 경고창·PC 타이틀바이나 녹화 컨트롤 버튼 자체 위에서는 포인터 숨김
-          if (hasOpenConfirmBackdrop || (tEl && tEl.closest && (
+          // PDF 모달·확인 경고창·PC 타이틀바이나 녹화 컨트롤 버튼 자체 위에서는 포인터 숨김 (단, 진행 중인 올가미·카드 드래그가 녹화 버튼 위를 스칠 때는 증발 방지)
+          const isModalOrTitlebarTarget = Boolean(tEl && tEl.closest && (
             tEl.closest('.pdf-modal-backdrop') ||
             tEl.closest('#modalPdfViewer') ||
             tEl.closest('.cloud-dup-modal-backdrop') ||
             tEl.closest('#modalCloudDupResolve') ||
             tEl.closest('#gdeskExitConfirmOverlay') ||
             tEl.closest('#gdeskUpdatePopover') ||
-            tEl.closest('#graphlyDesktopTitlebar') ||
+            tEl.closest('#graphlyDesktopTitlebar')
+          ));
+          const isRecControlTarget = !isActiveLassoDragGesture && !isActiveCardDragOrManipGesture && Boolean(tEl && tEl.closest && (
             tEl.closest('.audio-sync-floating-bar') ||
             tEl.closest('#audioSyncFloatingBar') ||
             tEl.closest('#btnAudioCenterPlayPause') ||
@@ -807,7 +837,8 @@
             tEl.closest('#btnQuickOriginSolution') ||
             tEl.closest('#btnExport') ||
             tEl.closest('#btnCloudHub')
-          ))) {
+          ));
+          if (hasOpenConfirmBackdrop || isModalOrTitlebarTarget || isRecControlTarget) {
             if (this._lastRecordedCursorKind !== 'hidden' && Array.isArray(this.audioTimeline)) {
               this._lastRecordedCursorKind = 'hidden';
               this.audioTimeline.push({
@@ -854,16 +885,14 @@
             }
           }
           const rawPointerType = (e && typeof e.pointerType === 'string' && e.pointerType) ? e.pointerType : 'mouse';
+          const cPos = this._clientToStageCanvasPos(e.clientX, e.clientY);
           // 🌟 [창(카드) 드래그·리사이즈 중 최우선 포인터 잠금]:
           // window capture 리스너가 카드의 bubbling 이동 갱신보다 먼저 실행되므로, 빠른 드래그 시 마우스가 순간적으로
           // 32px 카드 헤더 밖(#graphCanvas·툴바)으로 벗어나더라도 ✏️펜/👆손가락으로 깜빡이지 않도록 최우선 고정!
-          const activeDraggingCardEl = (typeof document !== 'undefined')
-            ? document.querySelector('#problemCardWidget.is-dragging-card, #graphCardWidget.is-dragging-card, .extra-problem-card-widget.is-dragging-card, .extra-graph-card-widget.is-dragging-card')
-            : null;
           if (activeDraggingCardEl) {
             this.recordAudioCursorPoint(
-              e.clientX,
-              e.clientY,
+              cPos.x,
+              cPos.y,
               this.currentInkColor || '#00d2d3',
               !isPointerUp,
               {
@@ -879,8 +908,8 @@
           if (this._isDraggingOrResizingAnyCard && this._activeCardResizeEl) {
             const rzEl = this._activeCardResizeEl;
             this.recordAudioCursorPoint(
-              e.clientX,
-              e.clientY,
+              cPos.x,
+              cPos.y,
               this.currentInkColor || '#00d2d3',
               !isPointerUp,
               {
@@ -894,15 +923,14 @@
             return;
           }
           // 🌟 칠판 가림막 스티커(아직 열리지 않은 노란 가림막) 위에서는 손가락(pointer) 클릭 커서로 표시!
-          const blindStickerHit = (!this.isInkMode || (this.activeInkTool !== 'sticker' && this.activeInkTool !== 'eraser'))
+          const blindStickerHit = (!isMainCanvasLassoActive && !activeCardLassoWidget && (!this.isInkMode || (this.activeInkTool !== 'sticker' && this.activeInkTool !== 'eraser')))
             ? (tEl && tEl.closest && tEl.closest('.workspace-sticker-item:not(.revealed), .card-sticker-item:not(.revealed)'))
             : null;
           if (blindStickerHit && !blindStickerHit.closest('#problemCardWidget, #graphCardWidget, .extra-problem-card-widget, .extra-graph-card-widget')) {
             const isDownSticker = isPointerUp ? false : Boolean(forceClickDown || (typeof e.buttons === 'number' && e.buttons > 0));
-            const stPos = this._clientToStageCanvasPos(e.clientX, e.clientY);
             this.recordAudioCursorPoint(
-              stPos.x,
-              stPos.y,
+              cPos.x,
+              cPos.y,
               this.currentInkColor || '#00d2d3',
               isDownSticker,
               { cursorKind: 'pointer', isRelease: isPointerUp, pointerType: rawPointerType }
@@ -910,8 +938,8 @@
             return;
           }
           // 🌟 [대표님 핵심 UX]: 메뉴바 / 슬라이드 선택바 / 툴바 / 서랍 / 서브 팝오버 위로 마우스가 올라가면 펜이 사라지고 손가락(pointer) 또는 화살표(arrow) 아이콘으로 즉시 전환 기록!
-          // 단, PiP 그래프 카드 내부 핸들/곡선을 드래그 중인 경우(_isInteractingWithPipCard)에는 카드 밖 UI 위를 스쳐도 카드 드래그를 유지!
-          let directUiHit = !(this._isInteractingWithPipCard && this._activePipInteractionCardEl) && Boolean(tEl && tEl.closest && (
+          // 단, PiP 그래프 카드 내부 핸들/곡선 또는 올가미 드래그 중인 경우에는 캔버스 밖 UI 위를 스쳐도 현재 드래그를 유지!
+          let directUiHit = !(this._isInteractingWithPipCard && this._activePipInteractionCardEl) && !isMainCanvasLassoActive && !activeCardLassoWidget && Boolean(tEl && tEl.closest && (
             tEl.closest('.smart-modal-backdrop') ||
             tEl.closest('.n-axis-studio-backdrop') ||
             tEl.closest('.quick-pill-remote') ||
@@ -969,8 +997,8 @@
               : (isInteractiveBtn ? 'pointer' : 'arrow');
             const uiMeta = this._extractAudioUiTargetMeta(tEl, e.clientX, e.clientY);
             this.recordAudioCursorPoint(
-              e.clientX,
-              e.clientY,
+              cPos.x,
+              cPos.y,
               this.currentInkColor || '#00d2d3',
               isDownUI,
               { ...uiMeta, cursorKind: uiCursorKind, uiScreen: true, isRelease: isPointerUp, pointerType: rawPointerType }
@@ -985,20 +1013,23 @@
             }
             return;
           }
-          const cardEl = (this._isInteractingWithPipCard && this._activePipInteractionCardEl)
-            ? this._activePipInteractionCardEl
-            : ((tEl && tEl.closest)
-              ? tEl.closest('#problemCardWidget, #graphCardWidget, .extra-problem-card-widget, .extra-graph-card-widget')
-              : null);
+          const cardEl = isMainCanvasLassoActive
+            ? null
+            : ((this._isInteractingWithPipCard && this._activePipInteractionCardEl)
+              ? this._activePipInteractionCardEl
+              : (activeCardLassoWidget || ((tEl && tEl.closest)
+                ? tEl.closest('#problemCardWidget, #graphCardWidget, .extra-problem-card-widget, .extra-graph-card-widget')
+                : null)));
           if (cardEl) {
+            const isCardLockedGesture = Boolean(this._isInteractingWithPipCard || activeCardLassoWidget === cardEl);
             const isDownCard = isPointerUp
               ? false
-              : Boolean(forceClickDown || this._isInteractingWithPipCard || (typeof e.buttons === 'number' && e.buttons > 0));
+              : Boolean(forceClickDown || isCardLockedGesture || (typeof e.buttons === 'number' && e.buttons > 0));
             // 카드 우하단 리사이즈 핸들 위에서는 대각선 양방향 화살표(nwse-resize)!
-            if (!this._isInteractingWithPipCard && tEl && tEl.closest && tEl.closest('.problem-card-resize-handle, .card-resize-handle')) {
+            if (!isCardLockedGesture && tEl && tEl.closest && tEl.closest('.problem-card-resize-handle, .card-resize-handle')) {
               this.recordAudioCursorPoint(
-                e.clientX,
-                e.clientY,
+                cPos.x,
+                cPos.y,
                 this.currentInkColor || '#00d2d3',
                 isDownCard,
                 { uiBarId: this.getAudioCardKey(cardEl) || cardEl.id || '', cursorKind: 'nwse-resize', uiScreen: true, isRelease: isPointerUp, pointerType: rawPointerType }
@@ -1006,11 +1037,11 @@
               return;
             }
             // 카드 상단 버튼([대칭 ▾], [↕ x축 | ↔ y축 | ⤡ 원점], [|f|], [📍수선], [레이저], [⛶], [✕] 등) 위에서는 손가락(pointer) 아이콘!
-            if (!this._isInteractingWithPipCard && tEl && tEl.closest && tEl.closest('button, .card-btn, .pip-pop-btn, .pip-hdr-popover, .problem-card-actions button')) {
+            if (!isCardLockedGesture && tEl && tEl.closest && tEl.closest('button, .card-btn, .pip-pop-btn, .pip-hdr-popover, .problem-card-actions button')) {
               const uiMeta = this._extractAudioUiTargetMeta(tEl, e.clientX, e.clientY);
               this.recordAudioCursorPoint(
-                e.clientX,
-                e.clientY,
+                cPos.x,
+                cPos.y,
                 this.currentInkColor || '#00d2d3',
                 isDownCard,
                 { ...uiMeta, cursorKind: 'pointer', uiScreen: true, isRelease: isPointerUp, pointerType: rawPointerType }
@@ -1029,7 +1060,7 @@
               const bodyEl = cardEl.querySelector('.problem-card-body');
               if (bodyEl) {
                 const nowPerf = performance.now();
-                const layoutSig = `${cardEl.style.left}|${cardEl.style.top}|${cardEl.style.width}|${bodyEl.style.height}|${this.boardZoom || 1}|${this.boardPanX || 0}|${this.boardPanY || 0}`;
+                const layoutSig = `${cardEl.style.left}|${cardEl.style.top}|${cardEl.style.width}|${cardEl.style.transform || ''}|${bodyEl.style.height}|${this.boardZoom || 1}|${this.boardPanX || 0}|${this.boardPanY || 0}`;
                 let rect = cardEl._cachedAudioBodyRect;
                 if (!rect || cardEl._cachedAudioBodyLayoutSig !== layoutSig || (nowPerf - (cardEl._cachedAudioBodyRectMs || 0) > 16)) {
                   rect = bodyEl.getBoundingClientRect();
@@ -1040,11 +1071,11 @@
                 const inBodyRect = Boolean(
                   rect.width > 0 &&
                   rect.height > 0 &&
-                  (this._isInteractingWithPipCard || (e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom))
+                  (isCardLockedGesture || (e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom))
                 );
                 if (inBodyRect) {
-                  const clampMin = this._isInteractingWithPipCard ? -0.25 : 0;
-                  const clampMax = this._isInteractingWithPipCard ? 1.25 : 1;
+                  const clampMin = isCardLockedGesture ? -0.25 : 0;
+                  const clampMax = isCardLockedGesture ? 1.25 : 1;
                   const nx = Math.max(clampMin, Math.min(clampMax, (e.clientX - rect.left) / rect.width));
                   const ny = Math.max(clampMin, Math.min(clampMax, (e.clientY - rect.top) / rect.height));
                   const isLaser = Boolean((this.isInkMode && this.activeInkTool === 'laser') || cardEl.classList.contains('card-laser-active'));
@@ -1066,17 +1097,27 @@
                     if (this.activeInkTool === 'sticker') {
                       cardBodyKind = 'crosshair';
                     } else if (this.activeInkTool === 'lasso') {
+                      if (
+                        forceClickDown &&
+                        !activeCardLassoWidget &&
+                        this._activeCardLasso &&
+                        this._activeCardLasso.widgetEl === cardEl &&
+                        typeof this._activeCardLasso._refreshHoverCursor === 'function'
+                      ) {
+                        const isCardCtrlNow = Boolean(e.pointerType !== 'touch' && ((e && (e.ctrlKey || e.metaKey)) || this.isCtrlPressed));
+                        this._activeCardLasso._refreshHoverCursor({ nx, ny }, isCardCtrlNow);
+                      }
                       const lc = (cardEl.dataset && cardEl.dataset.lassoCursor) || 'crosshair';
                       cardBodyKind = lc === 'rotating'
-                        ? 'grabbing'
+                        ? (isPointerUp ? 'grab' : 'grabbing')
                         : (lc === 'rotate' ? 'grab' : (lc === 'nwse' ? 'nwse-resize' : (lc === 'nesw' ? 'nesw-resize' : (lc === 'move' ? 'move' : 'crosshair'))));
                     } else {
                       cardBodyKind = this.activeInkTool;
                     }
                   }
                   this.recordAudioCursorPoint(
-                    e.clientX,
-                    e.clientY,
+                    cPos.x,
+                    cPos.y,
                     isLaser ? '#dc2626' : (this.currentInkColor || '#00d2d3'),
                     isDownCard,
                     { cardKey: this.getAudioCardKey(cardEl), nx, ny, isLaser, cursorKind: cardBodyKind, isRelease: isPointerUp, pointerType: rawPointerType }
@@ -1087,21 +1128,36 @@
             }
             // 카드 헤더를 잡고 이동/조작하는 경우 손바닥(grab/grabbing) 아이콘!
             this.recordAudioCursorPoint(
-              e.clientX,
-              e.clientY,
+              cPos.x,
+              cPos.y,
               this.currentInkColor || '#00d2d3',
               isDownCard,
               { uiBarId: this.getAudioCardKey(cardEl) || cardEl.id || '', cursorKind: isDownCard ? 'grabbing' : 'grab', uiScreen: true, isRelease: isPointerUp, pointerType: rawPointerType }
             );
             return;
           }
-          // 일반 캔버스 위 호버링 및 그래프 극점 드래그/조작 모두 포함!
+          // 아이패드 펜슬/터치 등 사전 호버 없이 올가미 영역을 바로 찍을 때 첫 프레임 커서 종류 정밀 동기화
+          if (
+            forceClickDown &&
+            this.isInkMode &&
+            this.activeInkTool === 'lasso' &&
+            !isMainCanvasLassoActive &&
+            typeof this._syncLassoSelectionHoverCursor === 'function'
+          ) {
+            const isMainCtrlNow = Boolean(e.pointerType !== 'touch' && ((e && (e.ctrlKey || e.metaKey)) || this.isCtrlPressed));
+            this._syncLassoSelectionHoverCursor(cPos, isMainCtrlNow);
+          }
+          // 일반 캔버스 위 호버링 및 그래프 극점·올가미 드래그/조작 모두 포함!
           const isDown = isPointerUp
             ? false
             : Boolean(
               forceClickDown ||
               this.isDrawingInk ||
               this.isStylusDrawing ||
+              this.isLassoSelecting ||
+              this.isDraggingLassoSelection ||
+              this.isResizingLassoSelection ||
+              this.isRotatingLassoSelection ||
               this.draggedHandleIdx !== null ||
               this.isDraggingCurve ||
               this.activePwDragIdx !== null ||
@@ -1110,7 +1166,6 @@
               this._isInteractingWithPipCard ||
               (typeof e.buttons === 'number' && e.buttons > 0)
             );
-          const cPos = this._clientToStageCanvasPos(e.clientX, e.clientY);
           this.recordAudioCursorPoint(
             cPos.x,
             cPos.y,
@@ -1281,6 +1336,7 @@
             delete st.shapeSnapAt;
             delete st._lassoOpId;
             delete st._lassoOpStartMs;
+            delete st._duplicatedInAudio;
           }
         });
       };
@@ -2876,6 +2932,7 @@
             delete st.tEnd;
             delete st._lassoOpId;
             delete st._lassoOpStartMs;
+            delete st._duplicatedInAudio;
           } else if (st.tStart === undefined) {
             st.preExisting = true;
           }
@@ -3239,6 +3296,7 @@
       delete st.erasedAt;
       delete st._lassoOpId;
       delete st._lassoOpStartMs;
+      st._duplicatedInAudio = true;
       st.tStart = tNow;
       st.tEnd = tNow;
       if (st.isShape && (st.shape || st.cardShape)) {
@@ -3392,6 +3450,8 @@
               nSt.tStart = pClone.tStart;
               nSt.tEnd = pClone.tEnd;
             }
+            if (pClone._duplicatedInAudio) nSt._duplicatedInAudio = true;
+            else delete nSt._duplicatedInAudio;
             if (pClone.shapeSnapAt !== undefined) nSt.shapeSnapAt = pClone.shapeSnapAt;
             else delete nSt.shapeSnapAt;
             if (pClone.shape && Array.isArray(pClone.shape.endTrack) && nSt.shape) {
@@ -3827,6 +3887,7 @@
             : null;
           const isStudio = Boolean(rawSnap && rawSnap.isNAxisStudioCard);
           const strokes = isPrimary ? (this.graphInkStrokes || []) : (widget._cardInkStrokes || []);
+          const stickers = isPrimary ? (this.graphCardStickers || []) : (widget._cardStickers || []);
           this.audioCardAssetPool[uid] = {
             uid,
             kind: 'graph',
@@ -3837,7 +3898,8 @@
             isNAxisStudioCard: isStudio,
             dataUrl: isStudio && imgEl ? imgEl.src : '',
             pipSnap,
-            cardStrokes: JSON.parse(JSON.stringify(strokes))
+            cardStrokes: JSON.parse(JSON.stringify(strokes)),
+            cardStickers: JSON.parse(JSON.stringify(stickers))
           };
         }
       } catch (_) { }
@@ -4438,7 +4500,8 @@
           isNAxisStudioCard: Boolean(primaryGraph.pipSnapObj && primaryGraph.pipSnapObj.isNAxisStudioCard),
           dataUrl: primaryGraph.imgSrc || '',
           pipSnap: primaryGraph.pipSnapObj,
-          cardStrokes: primaryGraph.graphInkStrokes
+          cardStrokes: primaryGraph.graphInkStrokes,
+          cardStickers: primaryGraph.graphCardStickers || []
         };
       }
       extraGraphs.forEach(eg => {
@@ -4453,7 +4516,8 @@
             isNAxisStudioCard: eg.isNAxisStudioCard,
             dataUrl: eg.dataUrl,
             pipSnap: eg.pipSnap,
-            cardStrokes: eg.cardStrokes
+            cardStrokes: eg.cardStrokes,
+            cardStickers: eg.cardStickers || []
           };
         }
       });
@@ -4866,11 +4930,21 @@
           this.graphCardUid = kf.graphCardUid;
           gWidget._cardUid = kf.graphCardUid;
           gWidget._replayBoundUid = kf.graphCardUid;
+          gWidget._pipSnapObj = null;
+          gWidget._pipSnapRawRef = null;
+          gWidget._lastPipLockUiSig = '';
           this._hasPrimaryGraphCard = true;
+          const nextGUrl = (gAsset.isNAxisStudioCard && gAsset.dataUrl)
+            ? gAsset.dataUrl
+            : 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
           this.graphCardData = {
-            dataUrl: gAsset.dataUrl || 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'
+            dataUrl: nextGUrl
           };
           this.graphInkStrokes = Array.isArray(gAsset.cardStrokes) ? JSON.parse(JSON.stringify(gAsset.cardStrokes)) : [];
+          if (Array.isArray(gAsset.cardStickers)) {
+            this.graphCardStickers = JSON.parse(JSON.stringify(gAsset.cardStickers));
+            if (typeof gWidget._renderCardStickers === 'function') gWidget._renderCardStickers();
+          }
           const gCanvas = typeof document !== 'undefined' ? document.getElementById('graphCardCanvas') : null;
           if (gCanvas) {
             gCanvas._bakeValid = false;
@@ -4879,8 +4953,8 @@
           const gTitleEl = typeof document !== 'undefined' ? document.getElementById('graphCardTitle') : null;
           if (gTitleEl && gAsset.titleText) gTitleEl.textContent = gAsset.titleText;
           const gImgEl = typeof document !== 'undefined' ? document.getElementById('graphCardImg') : null;
-          if (gImgEl && gAsset.isNAxisStudioCard && gAsset.dataUrl && gImgEl.src !== gAsset.dataUrl) {
-            gImgEl.src = gAsset.dataUrl;
+          if (gImgEl && gImgEl.src !== nextGUrl) {
+            gImgEl.src = nextGUrl;
           }
         }
       }
@@ -5015,8 +5089,26 @@
 
       // 4) 추가 그래프 카드(extraGraphCards): UID 정밀 매칭 (인덱스 밀림·필기 뒤바뀜·닫은 카드 증발 완전 해결)
       const hasUidExtraGraphs = Array.isArray(kf.extraGraphStates) && kf.extraGraphStates.some(s => s && s.uid);
-      if (hasUidExtraGraphs && typeof this.spawnExtraGraphArchiveCard === 'function') {
-        const desiredGStates = kf.extraGraphStates;
+      if (this.audioSyncData && this.audioSyncData._hasUidExtraGraphsCache === undefined) {
+        const sd = this.audioSyncData;
+        const checkKfUid = (stObj) => Boolean(stObj && Array.isArray(stObj.extraGraphStates) && stObj.extraGraphStates.some(s => s && s.uid));
+        const detectedUidMode = Boolean(
+          checkKfUid(sd.initialState) ||
+          checkKfUid(sd.finalState) ||
+          (Array.isArray(sd.timeline) && sd.timeline.some(ev => ev && ev.type === 'state' && checkKfUid(ev.state)))
+        );
+        try {
+          Object.defineProperty(sd, '_hasUidExtraGraphsCache', { value: detectedUidMode, configurable: true, writable: true, enumerable: false });
+        } catch (_) {
+          sd._hasUidExtraGraphsCache = detectedUidMode;
+        }
+      }
+      const isUidManagedExtraGraphs = Boolean(
+        hasUidExtraGraphs ||
+        (Array.isArray(kf.extraGraphStates) && this.audioSyncData && this.audioSyncData._hasUidExtraGraphsCache)
+      );
+      if (isUidManagedExtraGraphs && typeof this.spawnExtraGraphArchiveCard === 'function') {
+        const desiredGStates = Array.isArray(kf.extraGraphStates) ? kf.extraGraphStates : [];
         const desiredGSig = desiredGStates.map(s => (s && s.uid) || '').join('|');
         const curGSig = (this.extraGraphCards || []).map(c => (c && (c.cardUid || (c.el && c.el._cardUid))) || '').join('|');
         if (desiredGSig !== curGSig) {
@@ -5046,17 +5138,22 @@
             } else {
               const gAsset = bk.byUid[st.uid] || null;
               this.extraGraphCards = nextGArr;
-              const initUrl = (gAsset && gAsset.isNAxisStudioCard && gAsset.dataUrl)
+              const isStudioAsset = Boolean(
+                (st.pipSnap && st.pipSnap.isNAxisStudioCard) ||
+                (gAsset && gAsset.isNAxisStudioCard)
+              );
+              const initUrl = (isStudioAsset && gAsset && gAsset.dataUrl)
                 ? gAsset.dataUrl
                 : 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
-              const initSnap = st.pipSnap
+              const initSnapObj = st.pipSnap
                 ? JSON.parse(JSON.stringify(st.pipSnap))
                 : (gAsset && gAsset.pipSnap ? JSON.parse(JSON.stringify(gAsset.pipSnap)) : null);
+              const initSnapJson = initSnapObj ? JSON.stringify(initSnapObj) : null;
               const spawnedG = this.spawnExtraGraphArchiveCard(
                 initUrl,
                 typeof st.w === 'number' ? st.w : ((gAsset && gAsset.cardW) || 360),
                 typeof st.aspect === 'number' ? st.aspect : ((gAsset && gAsset.aspect) || 0.82),
-                initSnap,
+                initSnapJson,
                 null,
                 {
                   directBasePos: {
@@ -5072,11 +5169,16 @@
                 if (gAsset && gAsset.caseIdx) spawnedG.caseIdx = gAsset.caseIdx;
                 if (spawnedG.el) {
                   spawnedG.el._cardUid = st.uid;
+                  spawnedG.el._lastPipLockUiSig = '';
                   const tEl = spawnedG.el.querySelector('.card-title-text');
                   if (tEl && gAsset && gAsset.titleText) tEl.textContent = gAsset.titleText;
                   spawnedG.el._cardInkStrokes = (gAsset && Array.isArray(gAsset.cardStrokes))
                     ? JSON.parse(JSON.stringify(gAsset.cardStrokes))
                     : [];
+                  if (gAsset && Array.isArray(gAsset.cardStickers)) {
+                    spawnedG.el._cardStickers = JSON.parse(JSON.stringify(gAsset.cardStickers));
+                    if (typeof spawnedG.el._renderCardStickers === 'function') spawnedG.el._renderCardStickers();
+                  }
                 }
               }
             }
@@ -5250,7 +5352,11 @@
             }
           }
           if (this._hasPrimaryGraphCard && this.graphCardData) {
-            gWidget.style.display = (kf.graphCardVisible && this.isGraphCovered) ? 'flex' : 'none';
+            const nextPrimaryVisible = Boolean(kf.graphCardVisible && this.isGraphCovered);
+            if (gWidget.style.display === 'none' && nextPrimaryVisible) {
+              gWidget._lastPipLockUiSig = '';
+            }
+            gWidget.style.display = nextPrimaryVisible ? 'flex' : 'none';
             if (typeof kf.graphCardZ === 'number') {
               gWidget.style.zIndex = String(kf.graphCardZ);
             }
@@ -5345,9 +5451,24 @@
           const visibleCount = typeof kf.extraGraphsCount === 'number' ? kf.extraGraphsCount : this.extraGraphCards.length;
           this.extraGraphCards.forEach((c, idx) => {
             if (c && c.el) {
-              c.el.style.display = (!this.isGraphCovered || idx >= visibleCount) ? 'none' : 'flex';
-              const st = Array.isArray(kf.extraGraphStates) ? kf.extraGraphStates[idx] : null;
+              const cUid = c.cardUid || c.el._cardUid || null;
+              const st = Array.isArray(kf.extraGraphStates)
+                ? ((hasUidInExtraGraphKf && cUid)
+                  ? (kf.extraGraphStates.find(cand => cand && cand.uid === cUid) || null)
+                  : (kf.extraGraphStates[idx] || null))
+                : null;
+              const shouldShowExtraCard = Boolean(
+                this.isGraphCovered &&
+                (hasUidInExtraGraphKf ? Boolean(st) : (idx < visibleCount))
+              );
+              const wasExtraHidden = (c.el.style.display === 'none');
+              c.el.style.display = shouldShowExtraCard ? 'flex' : 'none';
               if (st) {
+                if (wasExtraHidden && shouldShowExtraCard) {
+                  c.el._lastPipLockUiSig = '';
+                }
+                c.isMin = Boolean(st.min);
+                c.el.classList.toggle('minimized', Boolean(st.min));
                 if (st.pdfAnchor) {
                   c.pdfAnchor = { ...st.pdfAnchor };
                   c.el._pdfAnchor = { ...st.pdfAnchor };
@@ -5401,8 +5522,6 @@
                   this.clearPipGraphCardStealthTimer(c);
                   c.el.classList.toggle('pip-stealth-locked', Boolean(st.stealth));
                 }
-                c.isMin = Boolean(st.min);
-                c.el.classList.toggle('minimized', Boolean(st.min));
                 if (typeof st.z === 'number') {
                   c.el.style.zIndex = String(st.z);
                 }
@@ -6184,11 +6303,11 @@
         if (this.activeInkTool === 'lasso') {
           const cCls = this.canvas && this.canvas.classList;
           const cCur = (this.canvas && this.canvas.style && this.canvas.style.cursor) || '';
-          if (this.isRotatingLassoSelection || (cCls && cCls.contains('is-rotating')) || cCur === 'grabbing') return 'grabbing';
+          if ((!isRelease && this.isRotatingLassoSelection) || (cCls && cCls.contains('is-rotating')) || cCur === 'grabbing') return 'grabbing';
           if ((cCls && (cCls.contains('is-hover-rotate') || cCls.contains('is-hover-curve-handle'))) || cCur === 'grab') return 'grab';
           if ((cCls && cCls.contains('is-hover-resize-nwse')) || cCur === 'nwse-resize') return 'nwse-resize';
           if ((cCls && cCls.contains('is-hover-resize-nesw')) || cCur === 'nesw-resize') return 'nesw-resize';
-          if (this.isDraggingLassoSelection || (cCls && cCls.contains('is-hover-selection')) || cCur === 'move') return 'move';
+          if ((!isRelease && this.isDraggingLassoSelection) || (cCls && cCls.contains('is-hover-selection')) || cCur === 'move') return 'move';
           return 'crosshair';
         }
         if (this.activeInkTool === 'pen') return this.isPenDashed ? 'pen_dashed' : 'pen';
@@ -8627,7 +8746,7 @@
         this._expandAudioSyncData(syncData);
       }
       const tl = syncData.timeline;
-      const cacheKey = `vidraw4_${tl.length}_${Boolean(this.isStudentAudioVideoOnlyMode)}`;
+      const cacheKey = `vidraw5_${tl.length}_${Boolean(this.isStudentAudioVideoOnlyMode)}`;
       if (syncData._planBCache && syncData._planBCache.key === cacheKey) {
         return syncData._planBCache;
       }
@@ -8876,12 +8995,17 @@
           btnKey === 'pipAct:flipY' ||
           btnKey === 'pipAct:flipOrigin' ||
           btnKey === 'pipAct:flipYX' ||
-          btnKey === 'pipAct:unlinkInverse' ||
-          btnKey === 'pipAct:symMenu'
+          btnKey === 'pipAct:unlinkInverse'
         ) {
           rawCardSymSpans.push({
             targetKey: barId || 'any_graph',
-            tStart: Math.max(0, ev.t - 230),
+            tStart: Math.max(0, ev.t - 200),
+            tEnd: ev.t + 160
+          });
+        } else if (btnKey === 'pipAct:symMenu' && ev.isDrawing) {
+          rawCardSymSpans.push({
+            targetKey: barId || 'any_graph',
+            tStart: Math.max(0, ev.t),
             tEnd: ev.t + 160
           });
         }
@@ -9407,6 +9531,7 @@
           el: document.getElementById('graphCardWidget'),
           keys: ['graphCardWidget', 'graph_main', kf && kf.graphCardUid].filter(Boolean),
           baseStealth: Boolean(kf && kf.graphCardStealth),
+          baseSnap: (kf && kf.graphCardPipSnap) || null,
           isGraph: true
         },
         ...((this.extraProblemCards || []).map((c, idx) => {
@@ -9428,6 +9553,7 @@
             el: c && c.el,
             keys: [`graph_extra_${idx}`, c && c.cardUid, c && c.el && c.el.id].filter(Boolean),
             baseStealth: Boolean(st && st.stealth),
+            baseSnap: (st && st.pipSnap) || null,
             isGraph: true
           };
         }))
@@ -9457,23 +9583,82 @@
         }
 
         if (entry.isGraph) {
+          const hdrTools = el.querySelector('.pip-header-curve-tools');
           const symPop = el.querySelector('.pip-hdr-popover');
           const symBtn = el.querySelector('[data-pip-act="symMenu"]');
+          const snap = entry.baseSnap;
+          const baseToolsOpen = Boolean(
+            snap &&
+            !snap.isNAxisStudioCard &&
+            Array.isArray(snap.graphs) &&
+            snap.graphs.length > 0 &&
+            !snap.isPipLocked &&
+            snap.isCurveSelected &&
+            !snap.isPipDropLineMode &&
+            !el.classList.contains('card-ink-active')
+          );
+          const baseSymOpen = Boolean(baseToolsOpen && snap && snap.isPipSymPopoverOpen);
           if (symPop) {
             const shouldOpenSym = Boolean(cache && Array.isArray(cache.cardSymPopoverSpans) && cache.cardSymPopoverSpans.some(sp => {
               if (playMs < sp.tStart || playMs > sp.tEnd) return false;
               return sp.targetKey === 'any_graph' || entry.keys.includes(sp.targetKey);
             }));
             if (shouldOpenSym) {
+              if (hdrTools && hdrTools.style.display === 'none') {
+                hdrTools._replayToolsForcedOpen = true;
+                hdrTools.style.display = 'flex';
+              }
+              if (hdrTools) {
+                const activeG = (snap && Array.isArray(snap.graphs)) ? snap.graphs[snap.activeGraphIdx] : null;
+                const hasInverseLink = Boolean(activeG && activeG.linkedInverseId);
+                hdrTools.querySelectorAll('[data-pip-act="unlinkInverse"]').forEach(uBtn => {
+                  uBtn.style.display = hasInverseLink ? 'inline-flex' : 'none';
+                });
+                const isFixedStage = typeof this._isFixedReplayStageActive === 'function' && this._isFixedReplayStageActive();
+                const tRect = (isFixedStage && typeof this._getStageElementRect === 'function')
+                  ? this._getStageElementRect(hdrTools)
+                  : hdrTools.getBoundingClientRect();
+                const topGuard = (!isFixedStage && typeof this._getIosTopGuardPx === 'function') ? this._getIosTopGuardPx() : 0;
+                const viewW = isFixedStage
+                  ? (this.screenWidth || 1440)
+                  : ((typeof window !== 'undefined' && window.innerWidth) || 1440);
+                const viewH = isFixedStage
+                  ? (this.screenHeight || 900)
+                  : ((typeof window !== 'undefined' && window.innerHeight) || 900);
+                if (tRect) {
+                  const openLeft = el.classList.contains('prob-side-dock-left') || (tRect.right + 98 > viewW - 6 && tRect.left >= 98);
+                  const openUp = (tRect.top + 96 > viewH - 8 && tRect.bottom >= 96 + topGuard);
+                  symPop.classList.toggle('pop-left', openLeft);
+                  symPop.classList.toggle('pop-up', openUp);
+                }
+              }
               symPop._replaySymForcedOpen = true;
               symPop.classList.add('is-open');
-              symPop.style.display = 'flex';
-              if (symBtn) symBtn.classList.add('active');
+              symPop.style.display = 'grid';
+              if (symBtn) {
+                symBtn.classList.remove('active');
+                symBtn.classList.add('open');
+              }
             } else if (symPop._replaySymForcedOpen) {
               symPop._replaySymForcedOpen = false;
               symPop.classList.remove('is-open');
-              symPop.style.display = 'none';
-              if (symBtn) symBtn.classList.remove('active');
+              if (hdrTools && hdrTools._replayToolsForcedOpen) {
+                hdrTools._replayToolsForcedOpen = false;
+                if (!baseToolsOpen) {
+                  hdrTools.style.display = 'none';
+                }
+              }
+              if (baseSymOpen) {
+                symPop.style.display = 'grid';
+                if (symBtn) {
+                  symBtn.classList.remove('active');
+                  symBtn.classList.add('open');
+                }
+              } else {
+                symPop.style.display = 'none';
+                if (symBtn) symBtn.classList.remove('open', 'active');
+              }
+              el._lastPipLockUiSig = '';
             }
           }
         }
@@ -9670,15 +9855,38 @@
           if (bodyEl) {
             const r = this._getStageElementRect(bodyEl);
             if (r && r.width > 0 && r.height > 0) {
-              return {
+              const pos = {
                 x: r.left + ev.nx * r.width,
                 y: r.top + ev.ny * r.height
               };
+              ev._lastResolvedPos = pos;
+              return pos;
             }
           }
         }
+        if (ev._lastResolvedPos) {
+          return ev._lastResolvedPos;
+        }
+        if (typeof ev.x === 'number' && typeof ev.y === 'number' && ev.bx === undefined && ev.mx === undefined) {
+          return { x: ev.x, y: ev.y };
+        }
       }
       return this._projectCanvasCursorAtEventCamera(ev);
+    }
+
+    _isInstantSpawnedAudioStroke(s) {
+      if (!s) return true;
+      if (s._duplicatedInAudio) return true;
+      // 기녹화본 하위호환: 올가미 이동·회전·크기조절·대칭·복제·클립으로 0ms 동시 스탬핑(tStart === tEnd)된 획 판별
+      // (실제 0ms 점 필기는 !isShape && points.length <= 2 && points[0].t === tStart 이므로 100% 보존)
+      if (typeof s.tStart === 'number' && typeof s.tEnd === 'number' && s.tEnd === s.tStart) {
+        if (s.isShape || s.cardShape) return true;
+        const pts = Array.isArray(s.points) ? s.points : null;
+        const p0 = (pts && pts.length > 0) ? pts[0] : null;
+        if (!p0 || p0.t === undefined || p0.t < s.tStart - 1) return true;
+        if (pts.length > 2) return true;
+      }
+      return false;
     }
 
     _findLatestCompletedStrokeTipBefore(playMs, minExclusiveMs = -1) {
@@ -9687,7 +9895,8 @@
       let bestT = minExclusiveMs;
 
       const considerCanvasStroke = (s, forceLaser = false) => {
-        if (!s || s.preExisting || s.isGraphStamp || s.isProblemStamp || s._duplicatedInAudio) return;
+        if (!s || s.preExisting || s.isGraphStamp || s.isProblemStamp) return;
+        if (!forceLaser && this._isInstantSpawnedAudioStroke(s)) return;
         if (typeof s.tStart !== 'number') return;
         const tEnd = (typeof s.tEnd === 'number' && s.tEnd >= s.tStart) ? s.tEnd : (s.tStart + 180);
         if (typeof s.tAppeared === 'number' && s.tAppeared > tEnd + 30) return;
@@ -9751,6 +9960,7 @@
 
       const considerCardStroke = (s, cardKey, forceLaser = false) => {
         if (!s || !cardKey || s.preExisting) return;
+        if (!forceLaser && this._isInstantSpawnedAudioStroke(s)) return;
         if (typeof s.tStart !== 'number') return;
         const tEnd = (typeof s.tEnd === 'number' && s.tEnd >= s.tStart) ? s.tEnd : (s.tStart + 150);
         if (tEnd <= bestT || tEnd > playMs) return;
@@ -9832,7 +10042,8 @@
       let bestT = Infinity;
 
       const considerCanvasStroke = (s, forceLaser = false) => {
-        if (!s || s.preExisting || s.isGraphStamp || s.isProblemStamp || s._duplicatedInAudio) return;
+        if (!s || s.preExisting || s.isGraphStamp || s.isProblemStamp) return;
+        if (!forceLaser && this._isInstantSpawnedAudioStroke(s)) return;
         if (typeof s.tStart !== 'number') return;
         const tStart = s.tStart;
         if (tStart <= playMs || tStart > maxAllowedT || tStart >= bestT) return;
@@ -9867,6 +10078,7 @@
 
       const considerCardStroke = (s, cardKey, forceLaser = false) => {
         if (!s || !cardKey || s.preExisting) return;
+        if (!forceLaser && this._isInstantSpawnedAudioStroke(s)) return;
         if (typeof s.tStart !== 'number') return;
         const tStart = s.tStart;
         if (tStart <= playMs || tStart > maxAllowedT || tStart >= bestT) return;
@@ -9978,6 +10190,7 @@
             ev.cursorKind === 'pointer' ||
             ev.cursorKind === 'grabbing' ||
             ev.cursorKind === 'move' ||
+            ev.cursorKind === 'crosshair' ||
             ev.cursorKind === 'nwse-resize' ||
             ev.cursorKind === 'nesw-resize' ||
             ev.cursorKind === 'eraser'
@@ -10018,7 +10231,22 @@
         // 주의: 미래 시점(ev.t > playMs)의 UI 이벤트를 현재(playMs) 시점의 DOM display 상태로 걸러내면
         // 서랍·팝오버가 열리기 직전 이동 경로가 통째로 생략되므로 절대 미래 이벤트를 스킵하지 않음!
         if (ev.t <= playMs) {
-          if (ev.uiScreen && (playMs - ev.t) <= 80 && this._isPlanBUiTargetCurrentlyHidden(ev)) continue;
+          const barIdStr = typeof ev.uiBarId === 'string' ? ev.uiBarId : '';
+          const isTransientContextBar = (
+            barIdStr === 'lassoActionFloatingBar' ||
+            barIdStr === 'curveContextBar' ||
+            barIdStr === 'ctxSymmetryPopover' ||
+            barIdStr === 'ctxAbsPopover' ||
+            barIdStr === 'pwRegionPopover' ||
+            barIdStr === 'problemCardWidget' ||
+            barIdStr === 'graphCardWidget' ||
+            barIdStr.startsWith('prob_') ||
+            barIdStr.startsWith('problem_') ||
+            barIdStr.startsWith('graph_') ||
+            barIdStr.startsWith('extra-') ||
+            (typeof ev.uiBtnKey === 'string' && ev.uiBtnKey.startsWith('pipAct:'))
+          );
+          if (ev.uiScreen && !isTransientContextBar && (playMs - ev.t) <= 80 && this._isPlanBUiTargetCurrentlyHidden(ev)) continue;
           prev = ev;
           if (ev.isDrawing && (ev.uiScreen || ev.cursorKind === 'pointer') && (playMs - ev.t) <= 115) {
             recentUiClickEv = ev;
@@ -10084,6 +10312,7 @@
       const ContinuousDragKinds = {
         grabbing: true,
         move: true,
+        crosshair: true,
         'nwse-resize': true,
         'nesw-resize': true
       };
@@ -12016,9 +12245,21 @@
           popEl.classList.remove('is-open');
           popEl.style.display = 'none';
         }
+        const wrap = popEl.closest('.pip-hdr-sym-wrap');
+        if (wrap) {
+          const sBtn = wrap.querySelector('[data-pip-act="symMenu"]');
+          if (sBtn) sBtn.classList.remove('open', 'active');
+        }
+      });
+      document.querySelectorAll('.pip-header-curve-tools').forEach(toolsEl => {
+        if (toolsEl._replayToolsForcedOpen) {
+          toolsEl._replayToolsForcedOpen = false;
+          toolsEl.style.display = 'none';
+        }
       });
       document.querySelectorAll('#problemCardWidget, #graphCardWidget, .extra-problem-card-widget, .extra-graph-card-widget').forEach(cEl => {
         cEl._replayPeekForcedOpen = false;
+        cEl._lastPipLockUiSig = '';
       });
       this._replayStationaryAnchor = null;
       this._replayBtnDwellCandEl = null;

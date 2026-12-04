@@ -11140,6 +11140,9 @@
     this.syncControls();
     this.syncCurveContextBar();
     this.render();
+    if (this.isAudioRecording && !this._isApplyingAudioTimelineState && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+      this._recordAudioWorkspaceStateIfNeeded(true);
+    }
   }
 
   cloneInverseGraph() {
@@ -11281,6 +11284,9 @@
     this.renderFuncList();
     this.updateIntersections();
     this.render();
+    if (this.isAudioRecording && !this._isApplyingAudioTimelineState && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+      this._recordAudioWorkspaceStateIfNeeded(true);
+    }
 
     const srcName = this.meta[src.type]?.name || '그래프';
     const tgtName = this.meta[targetType]?.name || '역함수';
@@ -11304,6 +11310,9 @@
     this.updateIntersections();
     this.showToast('↕️ x축 대칭 완료!');
     this.render();
+    if (this.isAudioRecording && !this._isApplyingAudioTimelineState && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+      this._recordAudioWorkspaceStateIfNeeded(true);
+    }
   }
 
   reflectYAxis() {
@@ -11313,6 +11322,9 @@
     this.updateIntersections();
     this.showToast('↔️ y축 대칭 완료!');
     this.render();
+    if (this.isAudioRecording && !this._isApplyingAudioTimelineState && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+      this._recordAudioWorkspaceStateIfNeeded(true);
+    }
   }
 
   reflectOrigin() {
@@ -11322,6 +11334,9 @@
     this.updateIntersections();
     this.showToast('🎯 원점 대칭 완료!');
     this.render();
+    if (this.isAudioRecording && !this._isApplyingAudioTimelineState && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+      this._recordAudioWorkspaceStateIfNeeded(true);
+    }
   }
 
   toggleAbsolute() {
@@ -11337,6 +11352,9 @@
     this.renderLayerList();
     this.updateIntersections();
     this.render();
+    if (this.isAudioRecording && !this._isApplyingAudioTimelineState && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+      this._recordAudioWorkspaceStateIfNeeded(true);
+    }
     if (msg) this.showToast(msg);
   }
 
@@ -11385,9 +11403,18 @@
     const btnAbsMenu = document.getElementById('ctxBtnAbsMenu');
     const absPop = document.getElementById('ctxAbsPopover');
 
+    const bindCtxBtn = (btnEl, fn) => {
+      if (!btnEl) return;
+      if (typeof this.bindRepeatableStepButton === 'function') {
+        this.bindRepeatableStepButton(btnEl, fn, { minIntervalMs: 220 });
+      } else {
+        btnEl.onclick = fn;
+      }
+    };
+
     if (btnSymMenu && symPop) {
-      btnSymMenu.onclick = (e) => {
-        e.stopPropagation();
+      bindCtxBtn(btnSymMenu, (e) => {
+        if (e && e.stopPropagation) e.stopPropagation();
         const isOpen = symPop.style.display !== 'none';
         this.closeCurveContextSubPopovers();
         if (!isOpen) {
@@ -11397,12 +11424,12 @@
             this._recordAudioWorkspaceStateIfNeeded(true);
           }
         }
-      };
+      });
     }
 
     if (btnAbsMenu && absPop) {
-      btnAbsMenu.onclick = (e) => {
-        e.stopPropagation();
+      bindCtxBtn(btnAbsMenu, (e) => {
+        if (e && e.stopPropagation) e.stopPropagation();
         const isOpen = absPop.style.display !== 'none';
         this.closeCurveContextSubPopovers();
         if (!isOpen) {
@@ -11411,7 +11438,7 @@
             this._recordAudioWorkspaceStateIfNeeded(true);
           }
         }
-      };
+      });
     }
 
     if (!this._boundCurveCtxPopoverDismiss) {
@@ -11425,96 +11452,99 @@
     }
 
     const btnInvertV = document.getElementById('ctxBtnInvertV');
-    if (btnInvertV) btnInvertV.onclick = () => {
+    bindCtxBtn(btnInvertV, () => {
       this.closeCurveContextSubPopovers();
       this.reflectXAxis();
-    };
+    });
 
     const btnInvertH = document.getElementById('ctxBtnInvertH');
-    if (btnInvertH) btnInvertH.onclick = () => {
+    bindCtxBtn(btnInvertH, () => {
       this.closeCurveContextSubPopovers();
       this.reflectYAxis();
-    };
+    });
 
     const btnInvertOrigin = document.getElementById('ctxBtnInvertOrigin');
-    if (btnInvertOrigin) btnInvertOrigin.onclick = () => {
+    bindCtxBtn(btnInvertOrigin, () => {
       this.closeCurveContextSubPopovers();
       this.reflectOrigin();
-    };
+    });
 
     const btnInverse = document.getElementById('ctxBtnInverse');
-    if (btnInverse) btnInverse.onclick = () => {
+    bindCtxBtn(btnInverse, () => {
       this.closeCurveContextSubPopovers();
       this.cloneInverseGraph();
-    };
+    });
 
     const btnToggleLink = document.getElementById('ctxBtnToggleLink');
-    if (btnToggleLink) btnToggleLink.onclick = () => {
+    bindCtxBtn(btnToggleLink, () => {
       this.closeCurveContextSubPopovers();
       this.toggleInverseLink();
-    };
+    });
 
     const btnToggleAbs = document.getElementById('ctxBtnToggleAbs');
-    if (btnToggleAbs) btnToggleAbs.onclick = () => {
+    bindCtxBtn(btnToggleAbs, () => {
       this.closeCurveContextSubPopovers();
       this.toggleAbsolute();
-    };
+    });
 
     const btnDuplicate = document.getElementById('ctxBtnDuplicate');
-    if (btnDuplicate) btnDuplicate.onclick = () => {
+    bindCtxBtn(btnDuplicate, () => {
       this.closeCurveContextSubPopovers();
       this.duplicateGraph();
-    };
+    });
 
     const btnResetFz = document.getElementById('ctxBtnResetFz');
-    if (btnResetFz) {
-      btnResetFz.onclick = () => {
-        this.closeCurveContextSubPopovers();
-        if (!this.activeGraph) return;
-        this.pushHistoryState();
-        this.activeGraph.freezeOffset = { x: 0, y: 0 };
-        this.activeGraph.transforms = [];
-        const partner = this.getLinkedPartner(this.activeGraph);
-        if (partner) {
-          partner.freezeOffset = { x: 0, y: 0 };
-          partner.transforms = [];
-        }
-        this.syncControls();
-        this.showToast('↺ 곡선 위치가 초기화되었습니다.');
-        this.render();
-      };
-    }
+    bindCtxBtn(btnResetFz, () => {
+      this.closeCurveContextSubPopovers();
+      if (!this.activeGraph) return;
+      this.pushHistoryState();
+      this.activeGraph.freezeOffset = { x: 0, y: 0 };
+      this.activeGraph.transforms = [];
+      const partner = this.getLinkedPartner(this.activeGraph);
+      if (partner) {
+        partner.freezeOffset = { x: 0, y: 0 };
+        partner.transforms = [];
+      }
+      this.syncControls();
+      this.showToast('↺ 곡선 위치가 초기화되었습니다.');
+      this.render();
+      if (this.isAudioRecording && !this._isApplyingAudioTimelineState && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+        this._recordAudioWorkspaceStateIfNeeded(true);
+      }
+    });
 
     const btnDelete = document.getElementById('ctxBtnDelete');
-    if (btnDelete) {
-      btnDelete.onclick = () => {
-        this.closeCurveContextSubPopovers();
-        if (this.activeGraphIdx >= 0) {
-          const targetIdx = this.activeGraphIdx;
-          this.isCurveSelected = false;
-          this.selectedHandleIdx = null;
-          if (this.canvas && this.canvas.classList) {
-            this.canvas.classList.remove('is-hover-curve-handle', 'is-hover-selection');
-          }
-          this.removeGraph(targetIdx);
-        }
-      };
-    }
-
-    const btnClose = document.getElementById('ctxBtnClose');
-    if (btnClose) {
-      btnClose.onclick = () => {
-        this.closeCurveContextSubPopovers();
+    bindCtxBtn(btnDelete, () => {
+      this.closeCurveContextSubPopovers();
+      if (this.activeGraphIdx >= 0) {
+        const targetIdx = this.activeGraphIdx;
         this.isCurveSelected = false;
         this.selectedHandleIdx = null;
         if (this.canvas && this.canvas.classList) {
           this.canvas.classList.remove('is-hover-curve-handle', 'is-hover-selection');
         }
-        this.renderLayerList();
-        this.syncCurveContextBar();
-        this.render();
-      };
-    }
+        this.removeGraph(targetIdx);
+        if (this.isAudioRecording && !this._isApplyingAudioTimelineState && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+          this._recordAudioWorkspaceStateIfNeeded(true);
+        }
+      }
+    });
+
+    const btnClose = document.getElementById('ctxBtnClose');
+    bindCtxBtn(btnClose, () => {
+      this.closeCurveContextSubPopovers();
+      this.isCurveSelected = false;
+      this.selectedHandleIdx = null;
+      if (this.canvas && this.canvas.classList) {
+        this.canvas.classList.remove('is-hover-curve-handle', 'is-hover-selection');
+      }
+      this.renderLayerList();
+      this.syncCurveContextBar();
+      this.render();
+      if (this.isAudioRecording && !this._isApplyingAudioTimelineState && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+        this._recordAudioWorkspaceStateIfNeeded(true);
+      }
+    });
   }
 
   syncCurveContextBar() {
@@ -11680,6 +11710,9 @@
     this.renderFuncList();
     this.updateIntersections();
     this.render();
+    if (this.isAudioRecording && !this._isApplyingAudioTimelineState && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+      this._recordAudioWorkspaceStateIfNeeded(true);
+    }
 
     const name = this.meta[src.type]?.name || '함수';
     this.showToast(`📋 f${idx + 1}(x) (${name}) 복제 완료!`);

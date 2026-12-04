@@ -1459,6 +1459,9 @@ class GraphApp {
       this.graphCardPdfAnchor = gc.graphCardPdfAnchor ? { ...gc.graphCardPdfAnchor } : null;
       gWidget._pdfAnchor = gc.pdfAnchor ? { ...gc.pdfAnchor } : null;
       gWidget._pipSnapObj = gc.pipSnapClone ? JSON.parse(JSON.stringify(gc.pipSnapClone)) : null;
+      gWidget._pipSnapRawRef = gWidget._pipSnapObj
+        ? (this.primaryGraphCardSnapshot || (this.graphCardData && this.graphCardData.graphSnapshot) || null)
+        : null;
       this.graphInkStrokes = JSON.parse(JSON.stringify(gc.graphInkStrokes || []));
       this.graphCardStickers = JSON.parse(JSON.stringify(gc.graphCardStickers || []));
       if (typeof gWidget._renderCardStickers === 'function') gWidget._renderCardStickers();
@@ -1499,6 +1502,8 @@ class GraphApp {
       if (gWidget) {
         gWidget._pdfAnchor = null;
         gWidget._pipSnapObj = null;
+        gWidget._pipSnapRawRef = null;
+        gWidget._lastPipLockUiSig = '';
         gWidget.classList.remove('pip-manipulating', 'pip-locked-mode', 'pip-stealth-locked', 'card-ink-active');
         gWidget.style.display = 'none';
       }
@@ -1537,7 +1542,10 @@ class GraphApp {
           c.baseY = st.baseY;
           c.aspect = st.aspect || c.aspect || 0.82;
           if (st.graphSnapshot) c.graphSnapshot = st.graphSnapshot;
-          c._pipSnapObj = st.pipSnapClone ? JSON.parse(JSON.stringify(st.pipSnapClone)) : null;
+          const restoredExtraSnap = st.pipSnapClone ? JSON.parse(JSON.stringify(st.pipSnapClone)) : null;
+          c._pipSnapObj = restoredExtraSnap;
+          c.el._pipSnapObj = restoredExtraSnap;
+          c.el._pipSnapRawRef = restoredExtraSnap ? (c.graphSnapshot || null) : null;
           c.el._pdfAnchor = st.pdfAnchor ? { ...st.pdfAnchor } : null;
           c.el._cardInkStrokes = JSON.parse(JSON.stringify(st.strokes || []));
           c.el._cardStickers = JSON.parse(JSON.stringify(st.stickers || []));
@@ -1549,11 +1557,11 @@ class GraphApp {
           c.el.style.transform = st.transform || '';
           if (st.zIndex) c.el.style.zIndex = st.zIndex;
           c.el.style.display = st.display || 'flex';
+          c.isMin = Boolean(st.minimized);
           c.el.classList.toggle('minimized', Boolean(st.minimized));
           c.el.classList.remove('card-ink-active');
           c.el.classList.toggle('pip-locked-mode', Boolean(st.pipLocked));
           c.el.classList.toggle('pip-stealth-locked', Boolean(st.pipStealth));
-          if (typeof this.syncProblemCardLockUI === 'function') this.syncProblemCardLockUI(c.el);
           const lBtn = c.el.querySelector('.btn-card-laser');
           if (lBtn) lBtn.classList.remove('active');
         }
@@ -2523,8 +2531,15 @@ class GraphApp {
           roleBtn.textContent = isIndep ? '독립' : '구간';
           roleBtn.title = isIndep ? '독립 곡선' : '구간 합성';
           roleBtn.style.cssText = `padding: 2px 5px; font-size: 10px; font-weight: 600; border-radius: 4px; border: 1px solid ${isIndep ? '#00cec9' : '#a29bfe'}; background: ${isIndep ? 'rgba(0, 206, 201, 0.16)' : 'rgba(162, 155, 254, 0.16)'}; color: ${isIndep ? '#00cec9' : '#a29bfe'}; cursor: pointer; line-height: 1.2;`;
-          roleBtn.onclick = (e) => {
-            e.stopPropagation();
+          const bindLayerToolBtn = (btnEl, fn) => {
+            if (typeof this.bindRepeatableStepButton === 'function') {
+              this.bindRepeatableStepButton(btnEl, fn, { minIntervalMs: 220 });
+            } else {
+              btnEl.onclick = fn;
+            }
+          };
+          bindLayerToolBtn(roleBtn, (e) => {
+            if (e && e.stopPropagation) e.stopPropagation();
             if (g.isTransposedYX) {
               g.isIndependent = true;
               this.showToast('ℹ️ y=x 대칭 전치 그래프는 항상 독립 곡선으로 동작합니다.');
@@ -2540,7 +2555,10 @@ class GraphApp {
             this.renderLayerList();
             this.updateIntersections();
             this.render();
-          };
+            if (this.isAudioRecording && !this._isApplyingAudioTimelineState && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+              this._recordAudioWorkspaceStateIfNeeded(true);
+            }
+          });
           rightTools.appendChild(roleBtn);
         }
 
@@ -2551,10 +2569,15 @@ class GraphApp {
           linkBtn.innerHTML = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>';
           linkBtn.title = '연동 해제';
           linkBtn.style.cssText = 'padding: 3px 4px; display: inline-flex; align-items: center; justify-content: center; background: rgba(162, 155, 254, 0.22); border: 1px solid rgba(162, 155, 254, 0.6); border-radius: 4px; color: #a29bfe; cursor: pointer; line-height: 1;';
-          linkBtn.onclick = (e) => {
-            e.stopPropagation();
+          const onToggleLinkLayer = (e) => {
+            if (e && e.stopPropagation) e.stopPropagation();
             this.toggleInverseLink(idx);
           };
+          if (typeof this.bindRepeatableStepButton === 'function') {
+            this.bindRepeatableStepButton(linkBtn, onToggleLinkLayer, { minIntervalMs: 220 });
+          } else {
+            linkBtn.onclick = onToggleLinkLayer;
+          }
           rightTools.appendChild(linkBtn);
         }
 
@@ -2564,11 +2587,16 @@ class GraphApp {
         invBtn.innerHTML = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>';
         invBtn.title = '역함수 복제';
         invBtn.style.cssText = 'padding: 3px 4px; display: inline-flex; align-items: center; justify-content: center; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12); border-radius: 4px; color: #a4b0be; cursor: pointer; line-height: 1;';
-        invBtn.onclick = (e) => {
-          e.stopPropagation();
+        const onCloneInvLayer = (e) => {
+          if (e && e.stopPropagation) e.stopPropagation();
           this.selectGraph(idx);
           this.cloneInverseGraph();
         };
+        if (typeof this.bindRepeatableStepButton === 'function') {
+          this.bindRepeatableStepButton(invBtn, onCloneInvLayer, { minIntervalMs: 220 });
+        } else {
+          invBtn.onclick = onCloneInvLayer;
+        }
         rightTools.appendChild(invBtn);
 
         // [동일 개형 복제 버튼]
@@ -2577,10 +2605,15 @@ class GraphApp {
         dupBtn.innerHTML = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
         dupBtn.title = '복제';
         dupBtn.style.cssText = 'padding: 3px 4px; display: inline-flex; align-items: center; justify-content: center; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12); border-radius: 4px; color: #a4b0be; cursor: pointer; line-height: 1;';
-        dupBtn.onclick = (e) => {
-          e.stopPropagation();
+        const onDupLayer = (e) => {
+          if (e && e.stopPropagation) e.stopPropagation();
           this.duplicateGraph(idx);
         };
+        if (typeof this.bindRepeatableStepButton === 'function') {
+          this.bindRepeatableStepButton(dupBtn, onDupLayer, { minIntervalMs: 220 });
+        } else {
+          dupBtn.onclick = onDupLayer;
+        }
         rightTools.appendChild(dupBtn);
 
         // 언제든 삭제 버튼 표시 (마지막 1개도 삭제하여 빈 화면으로 전환 가능)
@@ -3198,6 +3231,9 @@ class GraphApp {
     this.syncControls();
     this.updateIntersections();
     this.render();
+    if (this.isAudioRecording && !this._isApplyingAudioTimelineState && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+      this._recordAudioWorkspaceStateIfNeeded(true);
+    }
     const stage = g.transforms.length + 1;
     this.showToast(`✨ ${stage}차 절댓값 재접기 완료!`);
   }
@@ -3991,11 +4027,18 @@ class GraphApp {
       };
     });
 
-    // 절댓값 토글 (체크박스 및 원터치 버튼 양방향 지원)
+    // 절댓값 토글 (체크박스 및 원터치 버튼 양방향 지원 + 1클릭 2회 바운스 차단)
+    const bindTransformPanelBtn = (btnEl, fn) => {
+      if (!btnEl) return;
+      if (typeof this.bindRepeatableStepButton === 'function') {
+        this.bindRepeatableStepButton(btnEl, fn, { minIntervalMs: 220 });
+      } else {
+        btnEl.onclick = fn;
+      }
+    };
+
     const btnToggleAbs = document.getElementById('btnToggleAbs');
-    if (btnToggleAbs) {
-      btnToggleAbs.onclick = () => this.toggleAbsolute();
-    }
+    bindTransformPanelBtn(btnToggleAbs, () => this.toggleAbsolute());
 
     const chkAbs = document.getElementById('chkAbs');
     if (chkAbs) {
@@ -4009,58 +4052,60 @@ class GraphApp {
         }
         this.syncControls();
         this.render();
+        if (this.isAudioRecording && !this._isApplyingAudioTimelineState && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+          this._recordAudioWorkspaceStateIfNeeded(true);
+        }
       };
     }
 
     // ➕ 무한 다단 절댓값 다시 접기 버튼
     const btnFoldAgain = document.getElementById('btnFoldAgain');
-    if (btnFoldAgain) {
-      btnFoldAgain.onclick = () => this.foldAgain();
-    }
+    bindTransformPanelBtn(btnFoldAgain, () => this.foldAgain());
 
     // [대표님 기획]: 명확하고 엄밀한 수학적 x축 대칭(y -> -y) 및 y축 대칭(x -> -x)
-    document.getElementById('btnInvertV').onclick = () => {
+    bindTransformPanelBtn(document.getElementById('btnInvertV'), () => {
       if (!this.activeGraph) return;
       this.pushHistoryState();
       this.engine.reflectXAxis(this.activeGraph.handles, this.activeGraph.type);
       this.showToast('↕️ x축 대칭 완료!');
       this.render();
-    };
-    document.getElementById('btnInvertH').onclick = () => {
+      if (this.isAudioRecording && !this._isApplyingAudioTimelineState && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+        this._recordAudioWorkspaceStateIfNeeded(true);
+      }
+    });
+    bindTransformPanelBtn(document.getElementById('btnInvertH'), () => {
       if (!this.activeGraph) return;
       this.pushHistoryState();
       this.engine.reflectYAxis(this.activeGraph.handles, this.activeGraph.type);
       this.showToast('↔️ y축 대칭 완료!');
       this.render();
-    };
+      if (this.isAudioRecording && !this._isApplyingAudioTimelineState && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+        this._recordAudioWorkspaceStateIfNeeded(true);
+      }
+    });
 
     const btnInv = document.getElementById('btnCloneInverse');
-    if (btnInv) {
-      btnInv.onclick = () => this.cloneInverseGraph();
-    }
+    bindTransformPanelBtn(btnInv, () => this.cloneInverseGraph());
 
     const btnDup = document.getElementById('btnDuplicateGraph');
-    if (btnDup) {
-      btnDup.onclick = () => this.duplicateGraph();
-    }
+    bindTransformPanelBtn(btnDup, () => this.duplicateGraph());
 
     const btnToggleLink = document.getElementById('btnToggleInverseLink');
-    if (btnToggleLink) {
-      btnToggleLink.onclick = () => this.toggleInverseLink();
-    }
+    bindTransformPanelBtn(btnToggleLink, () => this.toggleInverseLink());
 
     const btnResetFz = document.getElementById('btnResetFreezeOffset');
-    if (btnResetFz) {
-      btnResetFz.onclick = () => {
-        if (!this.activeGraph) return;
-        this.pushHistoryState();
-        this.activeGraph.freezeOffset = { x: 0, y: 0 };
-        this.activeGraph.transforms = [];
-        this.syncControls();
-        this.showToast('↺ 곡선 평행이동 및 변환이 초기화되었습니다.');
-        this.render();
-      };
-    }
+    bindTransformPanelBtn(btnResetFz, () => {
+      if (!this.activeGraph) return;
+      this.pushHistoryState();
+      this.activeGraph.freezeOffset = { x: 0, y: 0 };
+      this.activeGraph.transforms = [];
+      this.syncControls();
+      this.showToast('↺ 곡선 평행이동 및 변환이 초기화되었습니다.');
+      this.render();
+      if (this.isAudioRecording && !this._isApplyingAudioTimelineState && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+        this._recordAudioWorkspaceStateIfNeeded(true);
+      }
+    });
 
     // y = x 대칭선 (항등직선) 토글
     const chkInvGuide = document.getElementById('chkInverseGuide');
