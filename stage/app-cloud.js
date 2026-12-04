@@ -163,7 +163,8 @@
       return {
         currentInkColor: this.currentInkColor || '',
         savedPenColor: this.savedPenColor || '',
-        savedHighlighterColor: this.savedHighlighterColor || ''
+        savedHighlighterColor: this.savedHighlighterColor || '',
+        inkPenStyle: this.inkPenStyle || 'ballpen'
       };
     }
 
@@ -172,6 +173,14 @@
       if (inkBk.savedPenColor) this.savedPenColor = inkBk.savedPenColor;
       if (inkBk.savedHighlighterColor) this.savedHighlighterColor = inkBk.savedHighlighterColor;
       if (inkBk.currentInkColor) this.currentInkColor = inkBk.currentInkColor;
+      if (inkBk.inkPenStyle && ['ballpen', 'flat', 'fountain', 'brush'].includes(inkBk.inkPenStyle)) {
+        this.inkPenStyle = inkBk.inkPenStyle;
+        if (typeof document !== 'undefined') {
+          document.querySelectorAll('[data-pen-style]').forEach(chip => {
+            chip.classList.toggle('active', chip.dataset.penStyle === inkBk.inkPenStyle);
+          });
+        }
+      }
       if (typeof this.updateInkPaletteUI === 'function') {
         try { this.updateInkPaletteUI(); } catch (_) { }
       }
@@ -5207,6 +5216,15 @@
       return `graphly_user_prefs_v1_${targetUid}`;
     }
 
+    _isIsolatedScreenAnnotateWindow() {
+      if (typeof window === 'undefined') return false;
+      if (window.__GRAPHLY_DESKTOP__ && window.__GRAPHLY_DESKTOP__.isIsolatedSaCanvas) return true;
+      if (window.location && typeof window.location.search === 'string') {
+        if (/[?&]sa_isolated=1(?:&|$)/.test(window.location.search)) return true;
+      }
+      return false;
+    }
+
     _isSharedUrlViewActive() {
       if (this._initialSharedCloudPkg || this._initialSharedData) return true;
       if (typeof window !== 'undefined' && window.location) {
@@ -5786,6 +5804,19 @@
           if (document.hidden) flushIfPending();
         });
       }
+      window.addEventListener('storage', (ev) => {
+        if (!ev || ev.key !== 'graphly_ink_pen_style_v1') return;
+        const nextStyle = ev.newValue;
+        if (!nextStyle || !['ballpen', 'flat', 'fountain', 'brush'].includes(nextStyle)) return;
+        if (this._isAudioReplayActive || this.isStudentAudioVideoOnlyMode || this._isApplyingAudioTimelineState) return;
+        if (this.inkPenStyle === nextStyle) return;
+        this.inkPenStyle = nextStyle;
+        if (typeof document !== 'undefined') {
+          document.querySelectorAll('[data-pen-style]').forEach(chip => {
+            chip.classList.toggle('active', chip.dataset.penStyle === nextStyle);
+          });
+        }
+      });
     }
 
     flushSaveUserPreferencesNow() {
@@ -5794,7 +5825,9 @@
         this._isApplyingUserPrefs ||
         this._isCapturingExportSnapshots ||
         this._isAudioReplayActive ||
-        this._isApplyingAudioTimelineState
+        this._isApplyingAudioTimelineState ||
+        this.isStudentAudioVideoOnlyMode ||
+        this._isIsolatedScreenAnnotateWindow()
       ) return Promise.resolve(false);
       if (this._saveUserPrefsTimer) {
         clearTimeout(this._saveUserPrefsTimer);
@@ -5852,7 +5885,9 @@
         this._isApplyingUserPrefs ||
         this._isCapturingExportSnapshots ||
         this._isAudioReplayActive ||
-        this._isApplyingAudioTimelineState
+        this._isApplyingAudioTimelineState ||
+        this.isStudentAudioVideoOnlyMode ||
+        this._isIsolatedScreenAnnotateWindow()
       ) return;
       const prefs = this._collectCurrentUserPreferences();
       const isLoggedIn = Boolean(this.cloudUser && this.cloudUser.uid);
@@ -5889,6 +5924,36 @@
       if (prevLocalUid !== curUid && this._saveUserPrefsTimer) {
         clearTimeout(this._saveUserPrefsTimer);
         this._saveUserPrefsTimer = null;
+      }
+      if (this._isIsolatedScreenAnnotateWindow()) {
+        if (this._saveUserPrefsTimer) {
+          clearTimeout(this._saveUserPrefsTimer);
+          this._saveUserPrefsTimer = null;
+        }
+        if (prevLocalUid !== curUid) {
+          this._lastAppliedLocalPrefsUid = curUid;
+          try {
+            const raw = localStorage.getItem(this._getUserPrefsStorageKey(curUid));
+            if (raw) {
+              const localPrefs = JSON.parse(raw);
+              if (localPrefs && typeof localPrefs === 'object') {
+                this._applyUserPreferences(localPrefs, true, { preserveSlideCanvasState: true });
+              }
+            }
+            const latestPenStyle = localStorage.getItem('graphly_ink_pen_style_v1');
+            if (latestPenStyle && ['ballpen', 'flat', 'fountain', 'brush'].includes(latestPenStyle)) {
+              this.inkPenStyle = latestPenStyle;
+              if (typeof document !== 'undefined') {
+                document.querySelectorAll('[data-pen-style]').forEach(chip => {
+                  chip.classList.toggle('active', chip.dataset.penStyle === latestPenStyle);
+                });
+              }
+            }
+          } catch (_) { }
+        }
+        this._hydratedRemotePrefsUid = (curUid === 'guest') ? null : curUid;
+        this._pendingPrefsWriteUid = null;
+        return;
       }
       const isSharedView = this._isSharedUrlViewActive();
       const shouldPreserveLiveCanvas = () => Boolean(
@@ -12136,8 +12201,8 @@
       }
 
       if (!this._isApplyingAudioTimelineState) {
-        this._preReplayLiveState = null;
         this.stopAudioPlayback(false);
+        this._preReplayLiveState = null;
         this.audioSyncData = slideData.audioSyncData
           ? this._expandAudioSyncData(JSON.parse(JSON.stringify(slideData.audioSyncData)))
           : null;
@@ -28321,7 +28386,8 @@
             keepSlideBarOnHide: Boolean(this.keepSlideBarOnHide),
             isInkMode: Boolean(this.isInkMode),
             isBottomInkBarHidden: Boolean(this.isBottomInkBarHidden),
-            isQuickPillRemoteOpen: Boolean(this.isQuickPillRemoteOpen)
+            isQuickPillRemoteOpen: Boolean(this.isQuickPillRemoteOpen),
+            inkPenStyle: this.inkPenStyle || 'ballpen'
           };
         }
         this.isStudentAudioVideoOnlyMode = true;
@@ -28448,6 +28514,14 @@
         document.body.classList.toggle('ink-mode-active', this.isInkMode);
         if (typeof this.syncInkUiVisibility === 'function') {
           this.syncInkUiVisibility({ clampPillPosition: Boolean(this.isQuickPillRemoteOpen) });
+        }
+        if (savedUi.inkPenStyle && ['ballpen', 'flat', 'fountain', 'brush'].includes(savedUi.inkPenStyle)) {
+          this.inkPenStyle = savedUi.inkPenStyle;
+          if (typeof document !== 'undefined') {
+            document.querySelectorAll('[data-pen-style]').forEach(chip => {
+              chip.classList.toggle('active', chip.dataset.penStyle === savedUi.inkPenStyle);
+            });
+          }
         }
       }
       if (typeof this._syncReplayFixedStageLayout === 'function') this._syncReplayFixedStageLayout();

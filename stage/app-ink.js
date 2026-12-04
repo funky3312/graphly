@@ -11782,9 +11782,11 @@
     setInkPenStyle(styleKey, showMsg = true) {
       if (!['ballpen', 'flat', 'fountain', 'brush'].includes(styleKey)) return;
       this.inkPenStyle = styleKey;
-      try {
-        localStorage.setItem('graphly_ink_pen_style_v1', styleKey);
-      } catch (err) { }
+      if (!(typeof this._isIsolatedScreenAnnotateWindow === 'function' && this._isIsolatedScreenAnnotateWindow())) {
+        try {
+          localStorage.setItem('graphly_ink_pen_style_v1', styleKey);
+        } catch (err) { }
+      }
       document.querySelectorAll('.ink-pen-style-chip').forEach(chip => {
         chip.classList.toggle('active', chip.dataset.penStyle === styleKey);
       });

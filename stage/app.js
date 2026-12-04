@@ -12616,6 +12616,18 @@
         if (restoreState) {
           this._applyAudioWorkspaceKeyframe(restoreState);
         }
+      } else if (
+        wasReplayActive &&
+        !restoreFinal &&
+        !this.isStudentAudioVideoOnlyMode &&
+        savedPreReplay &&
+        savedPreReplay.inkPenStyle &&
+        ['ballpen', 'flat', 'fountain', 'brush'].includes(savedPreReplay.inkPenStyle)
+      ) {
+        this.inkPenStyle = savedPreReplay.inkPenStyle;
+        document.querySelectorAll('[data-pen-style]').forEach(b => {
+          b.classList.toggle('active', b.dataset.penStyle === savedPreReplay.inkPenStyle);
+        });
       }
       this._currentAppliedAudioKeyframe = null;
       this._lastAppliedAudioStateObj = null;
