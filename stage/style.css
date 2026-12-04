@@ -10797,7 +10797,7 @@ body.theme-light .viewer-top-btn-share.is-copied {
   min-width: 84px;
 }
 
-.viewer-fab-watch-video {
+.viewer-top-btn.viewer-fab-watch-video {
   height: 46px;
   min-width: 132px;
   padding: 0 20px;
@@ -11258,7 +11258,7 @@ body.theme-light .viewer-floating-page-toast {
     transform: translateY(18px);
   }
 
-  .viewer-fab-watch-video {
+  .viewer-top-btn.viewer-fab-watch-video {
     height: 36px;
     min-width: 98px;
     padding: 0 14px;
@@ -11315,7 +11315,7 @@ body.theme-light .viewer-floating-page-toast {
     gap: 3px;
   }
 
-  .viewer-fab-watch-video {
+  .viewer-top-btn.viewer-fab-watch-video {
     height: 35px;
     min-width: 94px;
     padding: 0 13px;
