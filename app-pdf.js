@@ -1709,32 +1709,57 @@
     async _renderPdfDocPageToCanvas(pdfDocProxy, srcPageNum, targetMinPxW = 2400, opts = null) {
       if (!pdfDocProxy || typeof pdfDocProxy.getPage !== 'function') return null;
       const safePage = Math.max(1, Math.min(pdfDocProxy.numPages || 1, Number(srcPageNum) || 1));
-      const page = await pdfDocProxy.getPage(safePage);
-      const baseVp = page.getViewport({ scale: 1.0 });
-      const forExport = Boolean(opts && opts.forExport === true);
-      const isIOS = (typeof this.isIOSOrIPad === 'function') && this.isIOSOrIPad();
-      const effMinPxW = forExport
-        ? Math.max(2800, Number(targetMinPxW) || 2800)
-        : Math.min(2400, Math.max(1600, Number(targetMinPxW) || 2400));
-      const maxSidePx = forExport ? 4032 : (isIOS ? 2688 : 3200);
-      const maxAreaPx = forExport ? 15500000 : (isIOS ? 5800000 : 7200000);
-      const rawScale = Math.max(2.0, Math.min(4.7, effMinPxW / Math.max(1, baseVp.width)));
-      const maxSideScale = maxSidePx / Math.max(1, baseVp.width, baseVp.height);
-      const maxAreaScale = Math.sqrt(maxAreaPx / Math.max(1, baseVp.width * baseVp.height));
-      const renderScale = Math.max(1.0, Math.min(rawScale, maxSideScale, maxAreaScale));
-      const vp = page.getViewport({ scale: renderScale });
-      const offC = document.createElement('canvas');
-      offC.width = Math.round(vp.width);
-      offC.height = Math.round(vp.height);
-      const ctx = offC.getContext('2d', { alpha: false }) || offC.getContext('2d');
-      if (ctx) {
-        ctx.imageSmoothingEnabled = true;
-        ctx.imageSmoothingQuality = 'high';
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, offC.width, offC.height);
-        await page.render({ canvasContext: ctx, viewport: vp }).promise;
+      const docUid = pdfDocProxy._graphlyDocUid || '';
+      const inflightKey = docUid ? `uid_${docUid}_${safePage}` : '';
+      if (inflightKey) {
+        if (!(this._pdfPageInflightRenderMap instanceof Map)) {
+          this._pdfPageInflightRenderMap = new Map();
+        }
+        this._pdfPageInflightRenderMap.set(inflightKey, (this._pdfPageInflightRenderMap.get(inflightKey) || 0) + 1);
       }
-      return offC;
+      let page = null;
+      try {
+        page = await pdfDocProxy.getPage(safePage);
+        const baseVp = page.getViewport({ scale: 1.0 });
+        const forExport = Boolean(opts && opts.forExport === true);
+        const isIOS = (typeof this.isIOSOrIPad === 'function') && this.isIOSOrIPad();
+        const effMinPxW = forExport
+          ? Math.max(2800, Number(targetMinPxW) || 2800)
+          : Math.min(2400, Math.max(1600, Number(targetMinPxW) || 2400));
+        const maxSidePx = forExport ? 4032 : (isIOS ? 2688 : 3200);
+        const maxAreaPx = forExport ? 15500000 : (isIOS ? 5800000 : 7200000);
+        const rawScale = Math.max(2.0, Math.min(4.7, effMinPxW / Math.max(1, baseVp.width)));
+        const maxSideScale = maxSidePx / Math.max(1, baseVp.width, baseVp.height);
+        const maxAreaScale = Math.sqrt(maxAreaPx / Math.max(1, baseVp.width * baseVp.height));
+        const renderScale = Math.max(1.0, Math.min(rawScale, maxSideScale, maxAreaScale));
+        const vp = page.getViewport({ scale: renderScale });
+        const offC = document.createElement('canvas');
+        offC.width = Math.round(vp.width);
+        offC.height = Math.round(vp.height);
+        const ctx = offC.getContext('2d', { alpha: false }) || offC.getContext('2d');
+        if (ctx) {
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = 'high';
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, offC.width, offC.height);
+          await page.render({ canvasContext: ctx, viewport: vp }).promise;
+        }
+        return offC;
+      } finally {
+        if (inflightKey && this._pdfPageInflightRenderMap instanceof Map) {
+          const nextCnt = (this._pdfPageInflightRenderMap.get(inflightKey) || 1) - 1;
+          if (nextCnt <= 0) this._pdfPageInflightRenderMap.delete(inflightKey);
+          else this._pdfPageInflightRenderMap.set(inflightKey, nextCnt);
+        }
+        if (
+          page &&
+          typeof page.cleanup === 'function' &&
+          typeof this._canSafelyCleanupPdfPage === 'function' &&
+          this._canSafelyCleanupPdfPage(docUid, safePage)
+        ) {
+          try { page.cleanup(); } catch (_) { }
+        }
+      }
     }
 
     async _embedSubsetPdfIntoSlidesIfAvailable(slides, effFilter = null) {
@@ -3154,24 +3179,29 @@
       pbd._loadingPromise = new Promise((resolve) => {
         const imgObj = new Image();
         imgObj.onload = () => {
-          pbd._loadingPromise = null;
-          if (!this._isValidPdfBoardCanvas(pbd.canvas)) {
-            const offC = document.createElement('canvas');
-            offC.width = imgObj.naturalWidth || pbd.pixelW || 1200;
-            offC.height = imgObj.naturalHeight || pbd.pixelH || 1680;
-            const offCtx = offC.getContext('2d');
-            if (offCtx) {
-              offCtx.drawImage(imgObj, 0, 0);
+          try {
+            if (!this._isValidPdfBoardCanvas(pbd.canvas)) {
+              const offC = document.createElement('canvas');
+              offC.width = imgObj.naturalWidth || pbd.pixelW || 1200;
+              offC.height = imgObj.naturalHeight || pbd.pixelH || 1680;
+              const offCtx = offC.getContext('2d');
+              if (offCtx) {
+                offCtx.drawImage(imgObj, 0, 0);
+              }
+              offC._cachedDataUrl = pbd.dataUrl;
+              pbd.canvas = offC;
+              pbd.pixelW = offC.width;
+              pbd.pixelH = offC.height;
+              this._syncPdfBoardResolvedAspectIfNeeded(pbd, offC);
+              this._putPdfPageCanvasInCache(pbd.pageNum, offC, pbd.dataUrl, pbd.pdfDocUid || '', srcPageNum);
             }
-            offC._cachedDataUrl = pbd.dataUrl;
-            pbd.canvas = offC;
-            pbd.pixelW = offC.width;
-            pbd.pixelH = offC.height;
-            this._syncPdfBoardResolvedAspectIfNeeded(pbd, offC);
-            this._putPdfPageCanvasInCache(pbd.pageNum, offC, pbd.dataUrl, pbd.pdfDocUid || '', srcPageNum);
+            this.requestRender();
+          } catch (err) {
+            console.error('[PDFBoard] image rasterize error:', err);
+          } finally {
+            pbd._loadingPromise = null;
+            resolve(pbd.canvas || null);
           }
-          this.requestRender();
-          resolve(pbd.canvas);
         };
         imgObj.onerror = () => {
           pbd._loadingPromise = null;

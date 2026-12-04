@@ -163,7 +163,8 @@
       return {
         currentInkColor: this.currentInkColor || '',
         savedPenColor: this.savedPenColor || '',
-        savedHighlighterColor: this.savedHighlighterColor || ''
+        savedHighlighterColor: this.savedHighlighterColor || '',
+        inkPenStyle: this.inkPenStyle || 'ballpen'
       };
     }
 
@@ -172,6 +173,14 @@
       if (inkBk.savedPenColor) this.savedPenColor = inkBk.savedPenColor;
       if (inkBk.savedHighlighterColor) this.savedHighlighterColor = inkBk.savedHighlighterColor;
       if (inkBk.currentInkColor) this.currentInkColor = inkBk.currentInkColor;
+      if (inkBk.inkPenStyle && ['ballpen', 'flat', 'fountain', 'brush'].includes(inkBk.inkPenStyle)) {
+        this.inkPenStyle = inkBk.inkPenStyle;
+        if (typeof document !== 'undefined') {
+          document.querySelectorAll('[data-pen-style]').forEach(chip => {
+            chip.classList.toggle('active', chip.dataset.penStyle === inkBk.inkPenStyle);
+          });
+        }
+      }
       if (typeof this.updateInkPaletteUI === 'function') {
         try { this.updateInkPaletteUI(); } catch (_) { }
       }
@@ -5207,6 +5216,15 @@
       return `graphly_user_prefs_v1_${targetUid}`;
     }
 
+    _isIsolatedScreenAnnotateWindow() {
+      if (typeof window === 'undefined') return false;
+      if (window.__GRAPHLY_DESKTOP__ && window.__GRAPHLY_DESKTOP__.isIsolatedSaCanvas) return true;
+      if (window.location && typeof window.location.search === 'string') {
+        if (/[?&]sa_isolated=1(?:&|$)/.test(window.location.search)) return true;
+      }
+      return false;
+    }
+
     _isSharedUrlViewActive() {
       if (this._initialSharedCloudPkg || this._initialSharedData) return true;
       if (typeof window !== 'undefined' && window.location) {
@@ -5786,6 +5804,19 @@
           if (document.hidden) flushIfPending();
         });
       }
+      window.addEventListener('storage', (ev) => {
+        if (!ev || ev.key !== 'graphly_ink_pen_style_v1') return;
+        const nextStyle = ev.newValue;
+        if (!nextStyle || !['ballpen', 'flat', 'fountain', 'brush'].includes(nextStyle)) return;
+        if (this._isAudioReplayActive || this.isStudentAudioVideoOnlyMode || this._isApplyingAudioTimelineState) return;
+        if (this.inkPenStyle === nextStyle) return;
+        this.inkPenStyle = nextStyle;
+        if (typeof document !== 'undefined') {
+          document.querySelectorAll('[data-pen-style]').forEach(chip => {
+            chip.classList.toggle('active', chip.dataset.penStyle === nextStyle);
+          });
+        }
+      });
     }
 
     flushSaveUserPreferencesNow() {
@@ -5794,7 +5825,9 @@
         this._isApplyingUserPrefs ||
         this._isCapturingExportSnapshots ||
         this._isAudioReplayActive ||
-        this._isApplyingAudioTimelineState
+        this._isApplyingAudioTimelineState ||
+        this.isStudentAudioVideoOnlyMode ||
+        this._isIsolatedScreenAnnotateWindow()
       ) return Promise.resolve(false);
       if (this._saveUserPrefsTimer) {
         clearTimeout(this._saveUserPrefsTimer);
@@ -5852,7 +5885,9 @@
         this._isApplyingUserPrefs ||
         this._isCapturingExportSnapshots ||
         this._isAudioReplayActive ||
-        this._isApplyingAudioTimelineState
+        this._isApplyingAudioTimelineState ||
+        this.isStudentAudioVideoOnlyMode ||
+        this._isIsolatedScreenAnnotateWindow()
       ) return;
       const prefs = this._collectCurrentUserPreferences();
       const isLoggedIn = Boolean(this.cloudUser && this.cloudUser.uid);
@@ -5889,6 +5924,36 @@
       if (prevLocalUid !== curUid && this._saveUserPrefsTimer) {
         clearTimeout(this._saveUserPrefsTimer);
         this._saveUserPrefsTimer = null;
+      }
+      if (this._isIsolatedScreenAnnotateWindow()) {
+        if (this._saveUserPrefsTimer) {
+          clearTimeout(this._saveUserPrefsTimer);
+          this._saveUserPrefsTimer = null;
+        }
+        if (prevLocalUid !== curUid) {
+          this._lastAppliedLocalPrefsUid = curUid;
+          try {
+            const raw = localStorage.getItem(this._getUserPrefsStorageKey(curUid));
+            if (raw) {
+              const localPrefs = JSON.parse(raw);
+              if (localPrefs && typeof localPrefs === 'object') {
+                this._applyUserPreferences(localPrefs, true, { preserveSlideCanvasState: true });
+              }
+            }
+            const latestPenStyle = localStorage.getItem('graphly_ink_pen_style_v1');
+            if (latestPenStyle && ['ballpen', 'flat', 'fountain', 'brush'].includes(latestPenStyle)) {
+              this.inkPenStyle = latestPenStyle;
+              if (typeof document !== 'undefined') {
+                document.querySelectorAll('[data-pen-style]').forEach(chip => {
+                  chip.classList.toggle('active', chip.dataset.penStyle === latestPenStyle);
+                });
+              }
+            }
+          } catch (_) { }
+        }
+        this._hydratedRemotePrefsUid = (curUid === 'guest') ? null : curUid;
+        this._pendingPrefsWriteUid = null;
+        return;
       }
       const isSharedView = this._isSharedUrlViewActive();
       const shouldPreserveLiveCanvas = () => Boolean(
@@ -10851,17 +10916,25 @@
 
     _deleteAllSlideRuntimeProps(slidesOrSlide) {
       const list = Array.isArray(slidesOrSlide) ? slidesOrSlide : (slidesOrSlide ? [slidesOrSlide] : []);
+      const liveSlides = (this._viewerPkg && Array.isArray(this._viewerPkg.playlistSlides) && typeof this._isSmartNoteViewerOverlayOpen === 'function' && this._isSmartNoteViewerOverlayOpen())
+        ? new Set(this._viewerPkg.playlistSlides)
+        : null;
       for (let i = 0; i < list.length; i++) {
         const s = list[i];
         if (!s || typeof s !== 'object') continue;
         delete s._runtimeUndoStack;
         delete s._runtimeRedoStack;
         delete s._inkLruId;
-        delete s._viewerBlobUrl;
-        delete s._viewerPaperBlobUrl;
-        delete s._viewerPaperCanvas;
-        delete s._viewerPaperRenderPromise;
-        delete s._viewerDynamicSnapGenerated;
+        if (!liveSlides || !liveSlides.has(s)) {
+          if ((s._viewerBlobUrl || s._viewerPaperBlobUrl || s._viewerPaperCanvas) && typeof this._revokeSlideViewerBlobUrl === 'function') {
+            this._revokeSlideViewerBlobUrl(s);
+          }
+          delete s._viewerBlobUrl;
+          delete s._viewerPaperBlobUrl;
+          delete s._viewerPaperCanvas;
+          delete s._viewerPaperRenderPromise;
+          delete s._viewerDynamicSnapGenerated;
+        }
       }
       return slidesOrSlide;
     }
@@ -11421,7 +11494,7 @@
       const extraGraphs = [];
       if (this.extraGraphCards && this.extraGraphCards.length > 0) {
         this.extraGraphCards.forEach(c => {
-          if (c && c.el && document.body.contains(c.el)) {
+          if (c && !c._tempReplayGraphCard && c.el && document.body.contains(c.el)) {
             if (typeof this._getMutablePipCardSnapshot === 'function') {
               const liveExtraSnap = this._getMutablePipCardSnapshot(c);
               if (liveExtraSnap) {
@@ -11652,6 +11725,10 @@
             try { cv._bakeCanvas.width = 0; cv._bakeCanvas.height = 0; } catch (_) { }
             cv._bakeCanvas = null;
           }
+          cv._bakeValid = false;
+          cv._displaySyncedCount = -1;
+          cv._displaySyncedGeoSig = '';
+          cv._needsSizeSync = true;
           try { cv.width = 0; cv.height = 0; } catch (_) { }
         });
       };
@@ -12136,8 +12213,8 @@
       }
 
       if (!this._isApplyingAudioTimelineState) {
-        this._preReplayLiveState = null;
         this.stopAudioPlayback(false);
+        this._preReplayLiveState = null;
         this.audioSyncData = slideData.audioSyncData
           ? this._expandAudioSyncData(JSON.parse(JSON.stringify(slideData.audioSyncData)))
           : null;
@@ -12984,6 +13061,7 @@
 
     async _fetchFirestoreDocWithRetry(url, fetchOpts = undefined, maxRetries = 2) {
       const retryableStatuses = new Set([408, 429, 500, 502, 503, 504]);
+      const TIMEOUT_MS = 15000;
       let lastRes = null;
       let lastErr = null;
       for (let attempt = 0; attempt <= maxRetries; attempt++) {
@@ -12991,8 +13069,14 @@
           const delayMs = attempt === 1 ? 220 : 550;
           await new Promise(r => setTimeout(r, delayMs));
         }
+        const canAbort = typeof AbortController === 'function' && !(fetchOpts && fetchOpts.signal);
+        const ctrl = canAbort ? new AbortController() : null;
+        const timerId = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch (_) { } }, TIMEOUT_MS) : null;
         try {
-          const r = fetchOpts ? await fetch(url, fetchOpts) : await fetch(url);
+          const effOpts = ctrl
+            ? (fetchOpts ? { ...fetchOpts, signal: ctrl.signal } : { signal: ctrl.signal })
+            : fetchOpts;
+          const r = effOpts ? await fetch(url, effOpts) : await fetch(url);
           if (r && r.ok) return r;
           lastRes = r;
           if (r && !retryableStatuses.has(r.status)) {
@@ -13000,6 +13084,8 @@
           }
         } catch (err) {
           lastErr = err;
+        } finally {
+          if (timerId) clearTimeout(timerId);
         }
       }
       if (lastRes) return lastRes;
@@ -13174,7 +13260,12 @@
       const slides = Array.isArray(obj.playlistSlides)
         ? obj.playlistSlides
         : (obj.slideData ? [obj.slideData] : (obj.pdfPageBoardData ? [obj] : []));
-      this._deleteAllSlideRuntimeProps(slides);
+      if (!obj._dedupRestored) {
+        this._deleteAllSlideRuntimeProps(slides);
+        try {
+          Object.defineProperty(obj, '_dedupRestored', { value: true, writable: true, configurable: true, enumerable: false });
+        } catch (_) { }
+      }
       if (typeof this._extractAndQueueEmbeddedPdfFromSlidesSync === 'function') {
         this._extractAndQueueEmbeddedPdfFromSlidesSync(slides);
       }
@@ -19631,6 +19722,11 @@
           }
           return;
         }
+        if (typeof document !== 'undefined' && document.body && document.body.classList.contains('viewer-graph-touch-mode')) {
+          this._viewerGraphTouchHistoryArmed = false;
+          this.exitViewerGraphTouchModeToViewer({ fromPopstate: true });
+          return;
+        }
         if (this._isAutoBackupBypassedContext()) return;
         if (this._isSmartNoteViewerOverlayOpen()) return;
         if (!this.hasUnsavedWorkToProtect()) {
@@ -19693,7 +19789,7 @@
       //  학생 숙제 세션(_isSharedEditDerivedSession)은 [나가기]를 눌러 닫아도 100% 그대로 백업 보존!)
       const flushOnHiddenOrHide = () => {
         if (this._isAutoBackupBypassedContext()) return;
-        if (this.isAudioRecording || this._isStartingAudioRecording) return;
+        if (this.isAudioRecording || this._isStartingAudioRecording || this.isAudioPlaying || this._isAudioReplayActive) return;
         this._flushWorkspaceAutoBackupNow({ reason: 'pagehide' }).catch(() => { });
       };
       window.addEventListener('pagehide', () => {
@@ -19811,7 +19907,9 @@
         this._isDraggingOrResizingAnyCard ||
         this.isAudioRecording ||
         this._isStartingAudioRecording ||
-        this._stoppingAudioRecordingPromise
+        this._stoppingAudioRecordingPromise ||
+        this.isAudioPlaying ||
+        this._isAudioReplayActive
       );
     }
 
@@ -20183,6 +20281,7 @@
       if (this._isPureSharedViewerSession || this._isSmartNoteViewerOverlayOpen() || this.isStudentAudioVideoOnlyMode) return false;
       if (this._localPreviewOriginalBackup || this._localEditBackupBeforeOriginSolution) return false;
       if (reason === 'idle' && this._isActivelyBusyForAutoBackup()) return false;
+      if (this.isAudioPlaying || this._isAudioReplayActive) return false;
       if (this.isAudioRecording && reason !== 'record_stop') return false;
       if (typeof this.hasUnsavedEditsBeforeFileOpen === 'function' && !this.hasUnsavedEditsBeforeFileOpen()) {
         return false;
@@ -27521,7 +27620,30 @@
             return;
           }
 
-          activePointers.set(e.pointerId, { id: e.pointerId, x: e.clientX, y: e.clientY });
+          // 🖊️ 애플펜슬(pen) 접촉 시 잔류 손날(touch) 포인터 정리 및 장시간(8초 초과) 고착된 유령 포인터 자동 청소
+          const nowDownMs = performance.now();
+          if (activePointers.size > 0) {
+            activePointers.forEach((pt, pid) => {
+              const isStaleGhost = (typeof pt.updatedAt === 'number') && (nowDownMs - pt.updatedAt > 8000);
+              const isPalmTouchBeforePen = (e.pointerType === 'pen' && pt.pointerType === 'touch');
+              if (isStaleGhost || isPalmTouchBeforePen) {
+                try {
+                  if (viewport.hasPointerCapture && viewport.hasPointerCapture(pid)) {
+                    viewport.releasePointerCapture(pid);
+                  }
+                } catch (_) { }
+                activePointers.delete(pid);
+              }
+            });
+            if (activePointers.size < 2 && this._isViewerPinching) {
+              this._isViewerPinching = false;
+              pinchId1 = null;
+              pinchId2 = null;
+              wasMultiTouch = false;
+            }
+          }
+
+          activePointers.set(e.pointerId, { id: e.pointerId, x: e.clientX, y: e.clientY, pointerType: e.pointerType || 'mouse', updatedAt: nowDownMs });
           this._viewerActivePointerCount = activePointers.size;
           if (activePointers.size === 1) {
             pointerDownTarget = e.target || null;
@@ -27613,7 +27735,14 @@
 
         window.addEventListener('pointermove', (e) => {
           if (!activePointers.has(e.pointerId)) return;
-          activePointers.set(e.pointerId, { id: e.pointerId, x: e.clientX, y: e.clientY });
+          const prevPt = activePointers.get(e.pointerId);
+          activePointers.set(e.pointerId, {
+            id: e.pointerId,
+            x: e.clientX,
+            y: e.clientY,
+            pointerType: (prevPt && prevPt.pointerType) || e.pointerType || 'mouse',
+            updatedAt: performance.now()
+          });
 
           if (activePointers.size === 2) {
             this._viewerSuppressHotspotClickUntil = performance.now() + 350;
@@ -28077,8 +28206,33 @@
         };
         this._resetSmartViewerGestureState = resetViewerPointerGestureState;
 
+        const clearGhostTouchPointersWhenKernelEmpty = (ev) => {
+          if (ev && ev.touches && ev.touches.length === 0 && activePointers.size > 0) {
+            let hadTouchGhost = false;
+            activePointers.forEach((pt, pid) => {
+              if (!pt || pt.pointerType === 'touch') {
+                hadTouchGhost = true;
+                try {
+                  if (viewport.hasPointerCapture && viewport.hasPointerCapture(pid)) {
+                    viewport.releasePointerCapture(pid);
+                  }
+                } catch (_) { }
+                activePointers.delete(pid);
+              }
+            });
+            if (hadTouchGhost && activePointers.size === 0) {
+              resetViewerPointerGestureState();
+            } else {
+              this._viewerActivePointerCount = activePointers.size;
+            }
+          }
+        };
+
         window.addEventListener('pointerup', handlePointerFinish);
         window.addEventListener('pointercancel', handlePointerFinish);
+        window.addEventListener('touchend', clearGhostTouchPointersWhenKernelEmpty, { passive: true });
+        window.addEventListener('touchcancel', clearGhostTouchPointersWhenKernelEmpty, { passive: true });
+        window.addEventListener('orientationchange', resetViewerPointerGestureState);
         window.addEventListener('blur', resetViewerPointerGestureState);
         window.addEventListener('contextmenu', resetViewerPointerGestureState);
         document.addEventListener('visibilitychange', () => {
@@ -28277,6 +28431,16 @@
       this._pushStudentVideoHistorySync();
       this._clearSmartViewerAutoHide(true);
       this._hideSmartViewerFloatingPageToast();
+      // 스마트 뷰어 백그라운드 프리워밍·복합타일·지연 타이머를 즉시 무효화하여 영상 모드 진입 직후 슬라이드 덮어쓰기 데드락 원천 차단
+      this._viewerPrewarmToken = (this._viewerPrewarmToken || 0) + 1;
+      this._viewerPdfHiResToken = (this._viewerPdfHiResToken || 0) + 1;
+      if (this._viewerDeferredPostTurnTimer) {
+        clearTimeout(this._viewerDeferredPostTurnTimer);
+        this._viewerDeferredPostTurnTimer = null;
+      }
+      if (typeof this._resetSmartViewerGestureState === 'function') {
+        this._resetSmartViewerGestureState();
+      }
       try {
         if (autoPlay && typeof this._unlockAudioPlayerForMobileGesture === 'function') {
           this._unlockAudioPlayerForMobileGesture(true);
@@ -28284,6 +28448,12 @@
         this._commitPendingViewerCarouselImmediately();
         this._setSmartViewerCarouselAnimating(false);
         this._clearSmartViewerPreloadedImages();
+        if (this._viewerSnapshotMutexPromise) {
+          await Promise.race([
+            this._viewerSnapshotMutexPromise.catch(() => { }),
+            new Promise((r) => setTimeout(r, 1200))
+          ]);
+        }
         if (typeof this._ensureCloudShareAudioLoaded === 'function') {
           await this._ensureCloudShareAudioLoaded(pkg);
         }
@@ -28293,8 +28463,14 @@
         if (!slides.length) return;
         const initIdxCheck = Math.max(0, Math.min(slides.length - 1, pkg.currentIndex || 0));
         const initSlideCheck = slides[initIdxCheck] || slides[0];
-        if (initSlideCheck && initSlideCheck.audioSyncData && initSlideCheck.audioSyncData._isLazyAudioStub) {
-          if (typeof this.showImportantAlertModal === 'function') {
+        const isInvalidTargetAudio = Boolean(
+          !initSlideCheck ||
+          !initSlideCheck.audioSyncData ||
+          initSlideCheck.audioSyncData._isLazyAudioStub ||
+          !(Number(initSlideCheck.audioSyncData.durationMs) > 0)
+        );
+        if (isInvalidTargetAudio) {
+          if (initSlideCheck && initSlideCheck.audioSyncData && initSlideCheck.audioSyncData._isLazyAudioStub && typeof this.showImportantAlertModal === 'function') {
             this.showImportantAlertModal({
               title: '영상 불러오기 실패',
               descHtml: '네트워크 연결이 불안정하여 해설 영상 데이터를 불러오지 못했습니다.<br>연결 상태를 확인한 뒤 다시 시도해 주세요.',
@@ -28321,7 +28497,8 @@
             keepSlideBarOnHide: Boolean(this.keepSlideBarOnHide),
             isInkMode: Boolean(this.isInkMode),
             isBottomInkBarHidden: Boolean(this.isBottomInkBarHidden),
-            isQuickPillRemoteOpen: Boolean(this.isQuickPillRemoteOpen)
+            isQuickPillRemoteOpen: Boolean(this.isQuickPillRemoteOpen),
+            inkPenStyle: this.inkPenStyle || 'ballpen'
           };
         }
         this.isStudentAudioVideoOnlyMode = true;
@@ -28334,6 +28511,9 @@
 
         const overlay = document.getElementById('smartNoteViewerOverlay');
         if (overlay) overlay.style.display = 'none';
+        if (typeof this._teardownSmartViewerGpuAndDomResources === 'function') {
+          this._teardownSmartViewerGpuAndDomResources(true);
+        }
         if (typeof this._syncIosTopGuardColor === 'function') this._syncIosTopGuardColor();
         const touchBar = document.getElementById('viewerGraphTouchBar');
         if (touchBar) touchBar.style.display = 'none';
@@ -28370,6 +28550,7 @@
 
         this.applyCloudSharePackage(normalizedPkg);
         await this._waitForSlideImagesReady();
+        if (!this.isStudentAudioVideoOnlyMode) return;
 
         const maxDur = (this.audioSyncData && Number(this.audioSyncData.durationMs) > 0)
           ? Number(this.audioSyncData.durationMs)
@@ -28449,6 +28630,14 @@
         if (typeof this.syncInkUiVisibility === 'function') {
           this.syncInkUiVisibility({ clampPillPosition: Boolean(this.isQuickPillRemoteOpen) });
         }
+        if (savedUi.inkPenStyle && ['ballpen', 'flat', 'fountain', 'brush'].includes(savedUi.inkPenStyle)) {
+          this.inkPenStyle = savedUi.inkPenStyle;
+          if (typeof document !== 'undefined') {
+            document.querySelectorAll('[data-pen-style]').forEach(chip => {
+              chip.classList.toggle('active', chip.dataset.penStyle === savedUi.inkPenStyle);
+            });
+          }
+        }
       }
       if (typeof this._syncReplayFixedStageLayout === 'function') this._syncReplayFixedStageLayout();
       if (typeof this.syncAudioRecordUI === 'function') this.syncAudioRecordUI();
@@ -28460,6 +28649,9 @@
     async openCurrentWorkspaceInSmartViewer() {
       if (typeof this._blockActionDuringAudioRecording === 'function' && this._blockActionDuringAudioRecording()) {
         return;
+      }
+      if ((this.isAudioPlaying || this._isAudioReplayActive) && typeof this.stopAudioPlayback === 'function') {
+        this.stopAudioPlayback(true);
       }
       if (!this.isDrawerCollapsed && typeof this.closeDrawer === 'function') {
         this.closeDrawer();
@@ -28557,6 +28749,10 @@
     _setSlideViewerPaperCanvas(slide, paperCv) {
       if (!slide) return;
       if (slide._viewerPaperCanvas && slide._viewerPaperCanvas !== paperCv) {
+        if (slide._viewerPaperCanvas._halfMipCanvas) {
+          try { slide._viewerPaperCanvas._halfMipCanvas.width = 0; slide._viewerPaperCanvas._halfMipCanvas.height = 0; } catch (_) { }
+          slide._viewerPaperCanvas._halfMipCanvas = null;
+        }
         try { slide._viewerPaperCanvas.width = 0; slide._viewerPaperCanvas.height = 0; } catch (_) { }
       }
       const nextGen = (slide._viewerPaperGen || 0) + 1;
@@ -28715,6 +28911,9 @@
       }
       if (slide._viewerPendingAsyncPaper) {
         slide._viewerPendingAsyncPaper = false;
+      }
+      if (slide._viewerUsesVectorInk) {
+        slide._viewerUsesVectorInk = false;
       }
       if (slide._viewerPaperBlobUrl) {
         this._revokeSlideViewerPaperBlobUrl(slide);
@@ -29718,25 +29917,27 @@
           if (stagingCv) {
             try { stagingCv.width = 0; stagingCv.height = 0; } catch (_) { }
           }
-          this.screenWidth = backup.sw;
-          this.screenHeight = backup.sh;
-          this.panX = backup.panX;
-          this.panY = backup.panY;
-          this.xSpan = backup.xSpan;
-          this.ySpan = backup.ySpan;
-          this.lockAspect = backup.lockAspect;
-          this.boardPanX = backup.boardPanX;
-          this.boardPanY = backup.boardPanY;
-          this.boardZoom = backup.boardZoom;
-          this.boardZoomOffsetX = backup.boardZoomOffsetX;
-          this.boardZoomOffsetY = backup.boardZoomOffsetY;
           this._exportCropOffset = backup.exportCropOffset;
           this._exportBaseSpanX = backup.exportBaseSpanX;
           this._activeExportFilter = prevFilter;
           this._omitStickersForViewerSnapshot = prevOmitStickers;
           this.exportTransparent = prevTransparent;
-          if (typeof document !== 'undefined' && document.body) {
-            document.body.classList.toggle('theme-light', prevBodyLight);
+          if (!this.isStudentAudioVideoOnlyMode && !this._isAudioReplayActive) {
+            this.screenWidth = backup.sw;
+            this.screenHeight = backup.sh;
+            this.panX = backup.panX;
+            this.panY = backup.panY;
+            this.xSpan = backup.xSpan;
+            this.ySpan = backup.ySpan;
+            this.lockAspect = backup.lockAspect;
+            this.boardPanX = backup.boardPanX;
+            this.boardPanY = backup.boardPanY;
+            this.boardZoom = backup.boardZoom;
+            this.boardZoomOffsetX = backup.boardZoomOffsetX;
+            this.boardZoomOffsetY = backup.boardZoomOffsetY;
+            if (typeof document !== 'undefined' && document.body) {
+              document.body.classList.toggle('theme-light', prevBodyLight);
+            }
           }
         }
       });
@@ -30772,12 +30973,14 @@
           }
           if (!splitOk) {
             await this._runExclusiveViewerSnapshotTask(async () => {
+              if (!this._isSmartNoteViewerOverlayOpen() || this.isStudentAudioVideoOnlyMode || this._isAudioReplayActive) return;
               if (this._getSlideViewerImageSrc(slide) && !slide._viewerPendingAsyncPaper) return;
               await this._bakeGeneralSlideViewerSnapshot(slide, effFilter);
             });
           }
         } else {
           await this._runExclusiveViewerSnapshotTask(async () => {
+            if (!this._isSmartNoteViewerOverlayOpen() || this.isStudentAudioVideoOnlyMode || this._isAudioReplayActive) return;
             if (this._getSlideViewerImageSrc(slide) && !slide._viewerPendingAsyncPaper) return;
             await this._bakeGeneralSlideViewerSnapshot(slide, effFilter);
           });
@@ -30813,7 +31016,7 @@
     }
 
     async _bakeGeneralSlideViewerSnapshot(slide, effFilter = null) {
-      if (!slide) return;
+      if (!slide || this.isStudentAudioVideoOnlyMode || this._isAudioReplayActive) return;
       this._viewerDidMutateLiveWorkspace = true;
       if (this._viewerPkg) this._viewerPkg._didMutateLiveWorkspace = true;
       const prevStickerHotspots = Array.isArray(slide.viewerStickerHotspots) ? slide.viewerStickerHotspots : null;
@@ -30835,6 +31038,7 @@
         this._syncSmartViewerThemeForSlide(activeSlide);
       }
       await this._waitForSlideImagesReady();
+      if (this.isStudentAudioVideoOnlyMode || this._isAudioReplayActive) return;
 
       let snap = null;
       let cleanupBaseCropOverrides = null;
@@ -30904,6 +31108,9 @@
         } else {
           this._viewerCompositeMountedSlide = null;
           this._viewerCompositeSmartBounds = null;
+        }
+        if (this._isSmartNoteViewerOverlayOpen() && typeof this._releaseEditorIdleCanvasesForViewer === 'function') {
+          this._releaseEditorIdleCanvasesForViewer();
         }
       }
     }
@@ -31143,8 +31350,9 @@
       }
       if (btnWatchVideo) {
         btnWatchVideo.style.display = hasAnyPkgAudio ? 'inline-flex' : 'none';
-        btnWatchVideo.disabled = !hasSlideAudio;
-        btnWatchVideo.setAttribute('aria-disabled', hasSlideAudio ? 'false' : 'true');
+        const shouldDisableBtn = !hasSlideAudio || Boolean(this._isEnteringAudioLecture);
+        btnWatchVideo.disabled = shouldDisableBtn;
+        btnWatchVideo.setAttribute('aria-disabled', shouldDisableBtn ? 'true' : 'false');
         btnWatchVideo.title = hasSlideAudio ? '해설 영상 보기' : '해설 영상 없음';
       }
       const btnShareLink = document.getElementById('btnViewerShareLink');
@@ -31336,6 +31544,9 @@
         if (typeof this._resetSmartViewerGestureState === 'function') {
           this._resetSmartViewerGestureState();
         }
+        if ((this.isAudioPlaying || this._isAudioReplayActive) && typeof this.stopAudioPlayback === 'function') {
+          this.stopAudioPlayback(true);
+        }
         this.exitStudentAudioVideoOnlyMode();
         if (this.virtualStylusEl) {
           this.virtualStylusEl.style.display = 'none';
@@ -31472,8 +31683,13 @@
       const switchSeq = (this._viewerSwitchSeq = (this._viewerSwitchSeq || 0) + 1);
       const prevIdx = typeof this._viewerSlideIdx === 'number' ? this._viewerSlideIdx : idx;
       this._viewerSlideIdx = idx;
+      this._isViewerCarouselGliding = false;
       const slide = this._viewerPkg.playlistSlides[idx];
       const total = this._viewerPkg.playlistSlides.length;
+      const keepEvictRadius = this._isViewerTouchTabletOrMobile() ? 2 : 3;
+      if (total > keepEvictRadius * 2 + 1) {
+        this._evictDistantViewerSlideSnapshots(idx, keepEvictRadius);
+      }
 
       // 🚀 [네이티브 PDF급 0.00ms 논블로킹 가로 스와이프]:
       // 아직 프리워밍 전인 벡터 PDF 슬라이드도 메인 스레드 대기(await) 없이 종이+벡터 필기 스테이지가 0.00ms에 즉시 미끄러져 출발하고,
@@ -31518,24 +31734,45 @@
           slide._viewerPendingAsyncPaper = true;
         }
         this._ensureSlideViewerSnapshot(slide, { skipDecodeWait: true }).then(() => {
-          if (!this._isSmartNoteViewerOverlayOpen()) return;
-          const slidesCur = (this._viewerPkg && this._viewerPkg.playlistSlides) || [];
-          if (slidesCur[this._viewerSlideIdx || 0] !== slide) return;
-          const stNow = document.getElementById('smartNoteViewerStage');
-          if (stNow && stNow.classList.contains('swipe-animating')) {
-            const nPaperNow = document.getElementById(swipeDir === 'next' ? 'smartNoteViewerNextPaperCanvas' : 'smartNoteViewerPrevPaperCanvas');
-            const nImgNow = document.getElementById(swipeDir === 'next' ? 'smartNoteViewerNextImg' : 'smartNoteViewerPrevImg');
-            const nw = (nImgNow && parseFloat(nImgNow.style.width)) || this._viewerBaseW || 1000;
-            const nh = (nImgNow && parseFloat(nImgNow.style.height)) || this._viewerBaseH || 1400;
-            this._paintViewerPaperCanvas(nPaperNow, slide, nw, nh, true);
-          } else {
-            const mainPaperNow = document.getElementById('smartNoteViewerPaperCanvas');
-            const zNow = this._viewerZoom || 1.0;
-            const mw = Math.max(2, Math.round(((this._viewerBaseW || 1000) * zNow) / 2) * 2);
-            const mh = Math.max(2, Math.round(((this._viewerBaseH || 1400) * zNow) / 2) * 2);
-            this._paintViewerPaperCanvas(mainPaperNow, slide, mw, mh, false);
+          if (!this._isSmartNoteViewerOverlayOpen()) {
+            this._revokeSlideViewerBlobUrl(slide);
+            return;
           }
-        }).catch(() => { });
+          const slidesCur = (this._viewerPkg && this._viewerPkg.playlistSlides) || [];
+          const curIdxNow = this._viewerSlideIdx || 0;
+          const slideIdxNow = slidesCur.indexOf(slide);
+          if (slideIdxNow < 0 || Math.abs(slideIdxNow - curIdxNow) > keepEvictRadius) {
+            this._revokeSlideViewerBlobUrl(slide);
+            return;
+          }
+          if (slideIdxNow === curIdxNow) {
+            const stNow = document.getElementById('smartNoteViewerStage');
+            if (stNow && stNow.classList.contains('swipe-animating') && this._isViewerCarouselGliding) {
+              const nPaperNow = document.getElementById(swipeDir === 'next' ? 'smartNoteViewerNextPaperCanvas' : 'smartNoteViewerPrevPaperCanvas');
+              const nImgNow = document.getElementById(swipeDir === 'next' ? 'smartNoteViewerNextImg' : 'smartNoteViewerPrevImg');
+              const nw = (nImgNow && parseFloat(nImgNow.style.width)) || this._viewerBaseW || 1000;
+              const nh = (nImgNow && parseFloat(nImgNow.style.height)) || this._viewerBaseH || 1400;
+              this._paintViewerPaperCanvas(nPaperNow, slide, nw, nh, true);
+            } else {
+              const mainPaperNow = document.getElementById('smartNoteViewerPaperCanvas');
+              const zNow = this._viewerZoom || 1.0;
+              const mw = Math.max(2, Math.round(((this._viewerBaseW || 1000) * zNow) / 2) * 2);
+              const mh = Math.max(2, Math.round(((this._viewerBaseH || 1400) * zNow) / 2) * 2);
+              this._paintViewerPaperCanvas(mainPaperNow, slide, mw, mh, false);
+            }
+          } else if (Math.abs(slideIdxNow - curIdxNow) === 1 && !this._isViewerCarouselGliding) {
+            const isNextNeighbor = (slideIdxNow === curIdxNow + 1);
+            const nbPaper = document.getElementById(isNextNeighbor ? 'smartNoteViewerNextPaperCanvas' : 'smartNoteViewerPrevPaperCanvas');
+            const nbImg = document.getElementById(isNextNeighbor ? 'smartNoteViewerNextImg' : 'smartNoteViewerPrevImg');
+            const nw = (nbImg && parseFloat(nbImg.style.width)) || this._viewerBaseW || 1000;
+            const nh = (nbImg && parseFloat(nbImg.style.height)) || this._viewerBaseH || 1400;
+            this._paintViewerPaperCanvas(nbPaper, slide, nw, nh, true);
+          }
+        }).catch(() => { }).finally(() => {
+          if (slide._viewerPendingAsyncPaper) {
+            slide._viewerPendingAsyncPaper = false;
+          }
+        });
       } else if (!this._getSlideViewerImageSrc(slide)) {
         await this._ensureSlideViewerSnapshot(slide, { skipDecodeWait: isHorizTurn });
         if (this._viewerSwitchSeq !== switchSeq) return;
@@ -31624,12 +31861,14 @@
           : Math.max(280, Math.min(410, Math.round((275 + 135 * remainRatio) - Math.min(60, absVel * 36))));
 
         this._syncSmartViewerThemeForSlide(slide);
+        this._isViewerCarouselGliding = true;
         this._setSmartViewerCarouselAnimating(true, durationMs);
         this._viewerPanX = swipeDir === 'next' ? -stride : stride;
         this._applySmartViewerTransform();
         this._syncSmartViewerHeaderControls(idx, total, slide, prevIdx !== idx);
 
         const commitCarousel = (lightweightInterrupt = false) => {
+          this._isViewerCarouselGliding = false;
           this._viewerLastSlideSwitchAt = (typeof performance !== 'undefined' && typeof performance.now === 'function')
             ? performance.now()
             : Date.now();
@@ -31798,6 +32037,7 @@
           this._viewerSnapBackTimer = null;
           if (!this._viewerCarouselTimer) {
             this._setSmartViewerCarouselAnimating(false);
+            this._applySmartViewerTransform();
           }
         }, 370);
         this._viewerPanX = 0;
@@ -32182,6 +32422,16 @@
       } catch (_) { }
       this._activeViewerHotspot = hotspot;
       this._viewerSlideIdx = slideIdx;
+      if (typeof this._resetSmartViewerGestureState === 'function') {
+        this._resetSmartViewerGestureState();
+      }
+      if (!this._viewerGraphTouchHistoryArmed && typeof window !== 'undefined' && window.history && typeof window.history.pushState === 'function') {
+        try {
+          const curState = (window.history.state && typeof window.history.state === 'object') ? window.history.state : {};
+          window.history.pushState({ ...curState, _graphlyViewerGraphTouch: 1 }, document.title, window.location.href);
+          this._viewerGraphTouchHistoryArmed = true;
+        } catch (_) { }
+      }
 
       this._clearSmartViewerAutoHide(true);
       this._hideSmartViewerFloatingPageToast();
@@ -32419,7 +32669,21 @@
       }
     }
 
-    exitViewerGraphTouchModeToViewer() {
+    exitViewerGraphTouchModeToViewer(options = null) {
+      const fromPopstate = Boolean(options && options.fromPopstate);
+      if (fromPopstate) {
+        this._viewerGraphTouchHistoryArmed = false;
+      } else if (this._viewerGraphTouchHistoryArmed) {
+        this._viewerGraphTouchHistoryArmed = false;
+        if (typeof window !== 'undefined' && window.history && typeof window.history.back === 'function') {
+          this._suppressStudentVideoPopstateUntilMs = ((typeof performance !== 'undefined') ? performance.now() : Date.now()) + 450;
+          try {
+            window.history.back();
+          } catch (_) {
+            this._suppressStudentVideoPopstateUntilMs = 0;
+          }
+        }
+      }
       document.body.classList.remove('viewer-graph-touch-mode');
       if (typeof this._viewerTouchSavedUseViewfinder === 'boolean') {
         this.useViewfinder = this._viewerTouchSavedUseViewfinder;

@@ -10455,7 +10455,7 @@ body.theme-light .viewer-top-divider {
 /* 우하단 단독 [▶ 영상보기] FAB (영상이 1개 이상 있는 노트에서만 노출 · 우상단과 우측 끝선 정렬 일치) */
 .smart-viewer-bottom-fab {
   position: absolute;
-  bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(20px + env(safe-area-inset-bottom, 0px));
   right: calc(14px + env(safe-area-inset-right, 0px));
   display: inline-flex;
   align-items: center;
@@ -10473,7 +10473,7 @@ body.theme-light .viewer-top-divider {
 }
 
 .smart-note-viewer-overlay.viewer-immersive-fullscreen .smart-viewer-bottom-fab {
-  transform: translateY(18px);
+  transform: translateY(22px);
   opacity: 0;
   pointer-events: none !important;
 }
@@ -10797,14 +10797,20 @@ body.theme-light .viewer-top-btn-share.is-copied {
   min-width: 84px;
 }
 
-.viewer-fab-watch-video {
-  height: 38px;
-  min-width: 108px;
-  padding: 0 16px;
-  font-size: 13px;
+.viewer-top-btn.viewer-fab-watch-video {
+  height: 46px;
+  min-width: 132px;
+  padding: 0 20px;
+  font-size: 15px;
   font-weight: 800;
-  gap: 6px;
+  gap: 7px;
   letter-spacing: -0.2px;
+}
+
+.viewer-fab-watch-video svg {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
 }
 
 .viewer-top-btn-fullscreen {
@@ -11206,8 +11212,8 @@ body.theme-light .viewer-floating-page-toast {
   }
 
   .smart-viewer-bottom-fab {
-    bottom: calc(14px + env(safe-area-inset-bottom, 0px));
-    right: calc(12px + env(safe-area-inset-right, 0px));
+    bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+    right: calc(10px + env(safe-area-inset-right, 0px));
   }
 
   .smart-viewer-header .viewer-zoom-group {
@@ -11229,13 +11235,6 @@ body.theme-light .viewer-floating-page-toast {
     font-size: 11.5px;
   }
 
-  .viewer-fab-watch-video {
-    height: 36px;
-    min-width: 98px;
-    padding: 0 14px;
-    font-size: 12.5px;
-  }
-
   .viewer-top-btn-share {
     min-width: 58px;
   }
@@ -11243,6 +11242,33 @@ body.theme-light .viewer-floating-page-toast {
   .viewer-top-btn-fullscreen {
     width: 30px;
     padding: 0;
+  }
+}
+
+/* 📱 스마트폰 전용 (세로 ≤600px 또는 가로 높이 ≤500px): 우하단 [▶ 영상보기] FAB는 기존 컴팩트 규격 100% 유지
+   (아이패드 미니 세로 744px · 일반 아이패드 세로 768px · 갤럭시탭 세로 753px는 기본 46px 대형 규격 유지) */
+@media (max-width: 600px),
+(max-height: 500px) {
+  .smart-viewer-bottom-fab {
+    bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+    right: calc(12px + env(safe-area-inset-right, 0px));
+  }
+
+  .smart-note-viewer-overlay.viewer-immersive-fullscreen .smart-viewer-bottom-fab {
+    transform: translateY(18px);
+  }
+
+  .viewer-top-btn.viewer-fab-watch-video {
+    height: 36px;
+    min-width: 98px;
+    padding: 0 14px;
+    font-size: 12.5px;
+    gap: 6px;
+  }
+
+  .viewer-fab-watch-video svg {
+    width: 13px;
+    height: 13px;
   }
 }
 
@@ -11289,7 +11315,7 @@ body.theme-light .viewer-floating-page-toast {
     gap: 3px;
   }
 
-  .viewer-fab-watch-video {
+  .viewer-top-btn.viewer-fab-watch-video {
     height: 35px;
     min-width: 94px;
     padding: 0 13px;
