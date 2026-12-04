@@ -13941,11 +13941,10 @@
         anchorEl.addEventListener('click', () => {
           const ua = (typeof navigator !== 'undefined' && navigator.userAgent) ? navigator.userAgent : '';
           if (/Edg\//i.test(ua) && typeof this.showToast === 'function') {
-            this.showToast('Edge 다운로드 차단 시 우측 상단 [⋯ → 유지]를 누르거나 Chrome에서 받아주세요.');
+            this.showToast('Edge 다운로드 차단 시 우측 상단 [⋯ → 유지]를 누르거나 Chrome에서 받아주세요.', { important: true });
           }
         });
       };
-      bindEdgeDownloadHint(document.getElementById('linkSettingsTopWinDownload'));
       bindEdgeDownloadHint(document.getElementById('linkSettingsPcDownload'));
 
       this.setScreenAnnotateUiMode(this.screenAnnotateUiMode || 'all', false, false);
@@ -14072,17 +14071,12 @@
       const isMacHost = /Macintosh|Mac OS X/i.test(ua)
         && (typeof navigator === 'undefined' || Number(navigator.maxTouchPoints || 0) <= 1);
 
-      const topDlBar = document.getElementById('settingsTopDesktopDownloadBar');
       const promoCard = document.getElementById('settingsPcPromoCard');
       const promoText = document.getElementById('lblSettingsPcPromoText');
       const promoSubHint = document.getElementById('lblSettingsPcPromoSubHint');
       const dlLink = document.getElementById('linkSettingsPcDownload');
       const controlsWrap = document.getElementById('settingsPcControlsWrap');
       const capSec = document.getElementById('settingsPcQuickCaptureSection');
-
-      if (topDlBar) {
-        topDlBar.style.display = (envMode === 'web-desktop' && !isMacHost) ? 'flex' : 'none';
-      }
 
       if (promoCard) {
         if (isDesktopApp) {
