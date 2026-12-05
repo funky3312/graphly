@@ -1845,6 +1845,32 @@
       return '';
     }
 
+    _notifyProblemCardInteractionStart() {
+      this._whiteCardRectsCacheSig = null;
+      if (this._inkBakeHasDarkContrast) {
+        this._inkBakeDirty = true;
+        this.requestRender();
+      }
+    }
+
+    _syncBoardDarkContrastAfterProblemCardChange(el = null) {
+      if (el && el.isConnected !== false && typeof this.updateProblemCardPosition === 'function') {
+        this.updateProblemCardPosition(true, el);
+      }
+      this._whiteCardRectsCacheSig = null;
+      const needCanvasSync = Boolean(
+        this._hasAnyWhiteBoardStrokeInCache ||
+        this._inkBakeHasDarkContrast ||
+        this._isAudioReplayActive ||
+        this.isStudentAudioVideoOnlyMode ||
+        (Array.isArray(this.inkStrokes) && this.inkStrokes.length > 0 && !this.isMonochromeMode && this.isGraphCovered && !this.pdfPageBoardData)
+      );
+      if (needCanvasSync) {
+        this._inkBakeDirty = true;
+        this.requestRender();
+      }
+    }
+
     spawnExtraProblemCard(dataUrl, pageNum = 1, initialWidth = null, sourceCanvas = null, options = null) {
       if (!this.extraProblemCards) this.extraProblemCards = [];
       const caseIdx = (options && options.explicitIndex) ? options.explicitIndex : (this.extraProblemCards.length + 2);
@@ -1922,10 +1948,18 @@
       const extraImgEl = el.querySelector('.problem-card-img');
       if (extraImgEl) {
         extraImgEl.addEventListener('load', () => {
+          el._cachedRawBodyH = 0;
+          this._whiteCardRectsCacheSig = null;
+          if (el.isConnected !== false) {
+            this.updateProblemCardPosition(true, el);
+          }
           const extraCvs = el.querySelector('.problem-card-canvas');
           if (extraCvs) extraCvs._needsSizeSync = true;
           if (!this._isDrawingCardInk && typeof el._renderCardInkCanvas === 'function') {
             el._renderCardInkCanvas();
+          }
+          if (!this._isDeserializingSlide) {
+            this._syncBoardDarkContrastAfterProblemCardChange(null);
           }
         });
         if (safeDataUrl) {
@@ -1942,6 +1976,9 @@
         ? { ...options.pdfCropRef }
         : null;
       if (incomingCropRef) el._pdfCropRef = incomingCropRef;
+      if (sourceCanvas && sourceCanvas.width > 0 && sourceCanvas.height > 0) {
+        el._sourceAspect = sourceCanvas.height / sourceCanvas.width;
+      }
       const cardItem = { cardUid: assignedProbUid, el, baseX: Math.round(baseX), baseY: Math.round(baseY), isMin: startMin, isPdfPageCard, pdfPageNum, pdfCropRef: incomingCropRef, sourceCanvas: sourceCanvas || null };
       if (startMin) {
         el.classList.add('minimized', 'pip-locked-mode');
@@ -1981,6 +2018,7 @@
         }
         const chev = el.querySelector('.card-fold-chevron');
         if (chev) chev.textContent = nextMin ? '▸' : '▾';
+        this._syncBoardDarkContrastAfterProblemCardChange(el);
       };
       el._toggleCardMin = toggleExtraMin;
 
@@ -2065,7 +2103,7 @@
         delete el._cachedDragH;
         if (typeof cardItem.baseX === 'number') el.style.left = `${cardItem.baseX}px`;
         if (typeof cardItem.baseY === 'number') el.style.top = `${cardItem.baseY}px`;
-        this.updateProblemCardPosition(true, el);
+        this._syncBoardDarkContrastAfterProblemCardChange(el);
       };
       window.addEventListener('pointermove', (e) => {
         if (!isDragging || el.isConnected === false) return;
@@ -2082,8 +2120,11 @@
         if (!dragMoved) {
           if (Math.hypot(dx, dy) <= 5) return;
           dragMoved = true;
+          this._isDraggingOrResizingAnyCard = true;
+          this._notifyProblemCardInteractionStart();
+        } else {
+          this._isDraggingOrResizingAnyCard = true;
         }
-        this._isDraggingOrResizingAnyCard = true;
         if (this.isGraphCovered && this.pdfPageBoardData) {
           const nextX = Math.round(initX + dx);
           const nextY = Math.round(initY + dy);
@@ -2124,6 +2165,9 @@
           this.updateProblemCardPosition(true, el);
           if (wasMoved) {
             el._justDraggedTime = performance.now();
+            this._syncBoardDarkContrastAfterProblemCardChange(null);
+          } else {
+            this._whiteCardRectsCacheSig = null;
           }
           if (!isCancel) {
             this._handleProblemCardPointerEndStealthOrDoubleTap(el, tapX, tapY, wasMoved, startedOnHeader, e);
@@ -2202,6 +2246,7 @@
             el._renderCardInkCanvas();
           }
           if (typeof el._syncCardLaserSize === 'function') el._syncCardLaserSize();
+          this._syncBoardDarkContrastAfterProblemCardChange(el);
         };
 
         rHandle.addEventListener('pointerdown', (e) => {
@@ -2242,11 +2287,16 @@
           if (e.pointerType === 'pen') {
             this._lastPenActiveTime = Date.now();
           }
-          if (!resizeMoved && Math.hypot(e.clientX - rStartX, e.clientY - rStartY) > 3) {
+          if (!resizeMoved) {
+            if (Math.hypot(e.clientX - rStartX, e.clientY - rStartY) <= 3) return;
             resizeMoved = true;
+            this._isDraggingOrResizingAnyCard = true;
+            this._activeCardResizeEl = el;
+            this._notifyProblemCardInteractionStart();
+          } else {
+            this._isDraggingOrResizingAnyCard = true;
+            this._activeCardResizeEl = el;
           }
-          this._isDraggingOrResizingAnyCard = true;
-          this._activeCardResizeEl = el;
           pendingResizeEv = { clientX: e.clientX, clientY: e.clientY };
           if (!resizeRafId) {
             resizeRafId = requestAnimationFrame(() => {
@@ -2279,6 +2329,11 @@
           activeResizePointerType = null;
           this._isDraggingOrResizingAnyCard = false;
           if (this._activeCardResizeEl === el) this._activeCardResizeEl = null;
+          if (wasResizeMoved) {
+            this._syncBoardDarkContrastAfterProblemCardChange(el);
+          } else {
+            this._whiteCardRectsCacheSig = null;
+          }
           const extraCvs = el.querySelector('.problem-card-canvas');
           if (extraCvs) extraCvs._needsSizeSync = true;
           if (typeof el._renderCardInkCanvas === 'function' && el._cardInkStrokes && el._cardInkStrokes.length > 0) {
@@ -2356,6 +2411,7 @@
           }
           el.remove();
           this.extraProblemCards = this.extraProblemCards.filter(c => c !== cardItem);
+          this._syncBoardDarkContrastAfterProblemCardChange(null);
           if (this.isAudioRecording) {
             this._recordAudioWorkspaceStateIfNeeded(true);
           }
@@ -3011,7 +3067,7 @@
           delete widget._cachedDragH;
           if (typeof this.problemCardBaseX === 'number') widget.style.left = `${this.problemCardBaseX}px`;
           if (typeof this.problemCardBaseY === 'number') widget.style.top = `${this.problemCardBaseY}px`;
-          this.updateProblemCardPosition(true, widget);
+          this._syncBoardDarkContrastAfterProblemCardChange(widget);
         };
         window.addEventListener('pointermove', (e) => {
           if (!isDragging) return;
@@ -3028,8 +3084,11 @@
           if (!dragMoved) {
             if (Math.hypot(dx, dy) <= 5) return;
             dragMoved = true;
+            this._isDraggingOrResizingAnyCard = true;
+            this._notifyProblemCardInteractionStart();
+          } else {
+            this._isDraggingOrResizingAnyCard = true;
           }
-          this._isDraggingOrResizingAnyCard = true;
           if (this.isGraphCovered && this.pdfPageBoardData) {
             const nextX = Math.round(initialBaseX + dx);
             const nextY = Math.round(initialBaseY + dy);
@@ -3072,6 +3131,9 @@
             this.syncProblemCardRectFromWidget();
             if (wasMoved) {
               widget._justDraggedTime = performance.now();
+              this._syncBoardDarkContrastAfterProblemCardChange(null);
+            } else {
+              this._whiteCardRectsCacheSig = null;
             }
             if (!isCancel) {
               this._handleProblemCardPointerEndStealthOrDoubleTap(widget, tapX, tapY, wasMoved, startedOnHeader, e);
@@ -3166,6 +3228,7 @@
             if (this._activeCardResizeEl === widget) this._activeCardResizeEl = null;
             widget.style.width = `${Math.round(startW)}px`;
             this.syncProblemCardRectFromWidget();
+            this._syncBoardDarkContrastAfterProblemCardChange(widget);
           };
         }
 
@@ -3208,11 +3271,16 @@
           if (e.pointerType === 'pen') {
             this._lastPenActiveTime = Date.now();
           }
-          if (!resizeMoved && Math.hypot(e.clientX - startX, e.clientY - startY) > 3) {
+          if (!resizeMoved) {
+            if (Math.hypot(e.clientX - startX, e.clientY - startY) <= 3) return;
             resizeMoved = true;
+            this._isDraggingOrResizingAnyCard = true;
+            this._activeCardResizeEl = widget;
+            this._notifyProblemCardInteractionStart();
+          } else {
+            this._isDraggingOrResizingAnyCard = true;
+            this._activeCardResizeEl = widget;
           }
-          this._isDraggingOrResizingAnyCard = true;
-          this._activeCardResizeEl = widget;
           pendingResizeEv = { clientX: e.clientX, clientY: e.clientY };
           if (!resizeRafId) {
             resizeRafId = requestAnimationFrame(() => {
@@ -3247,6 +3315,11 @@
           this._isDraggingOrResizingAnyCard = false;
           if (this._activeCardResizeEl === widget) this._activeCardResizeEl = null;
           this.syncProblemCardRectFromWidget();
+          if (wasResizeMoved) {
+            this._syncBoardDarkContrastAfterProblemCardChange(widget);
+          } else {
+            this._whiteCardRectsCacheSig = null;
+          }
           if (wasResizeMoved && typeof this._scheduleSettledCardHiDpiRefresh === 'function') {
             this._scheduleSettledCardHiDpiRefresh();
           }
@@ -3294,6 +3367,7 @@
           const newW = Math.min(window.innerWidth * 0.85, curW + 60);
           widget.style.width = `${newW}px`;
           this.syncProblemCardRectFromWidget();
+          this._syncBoardDarkContrastAfterProblemCardChange(widget);
         };
       }
       if (btnZoomOut) {
@@ -3302,6 +3376,7 @@
           const newW = Math.max(280, curW - 60);
           widget.style.width = `${newW}px`;
           this.syncProblemCardRectFromWidget();
+          this._syncBoardDarkContrastAfterProblemCardChange(widget);
         };
       }
 

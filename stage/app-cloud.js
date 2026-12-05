@@ -11816,6 +11816,14 @@
                 if (this.problemCardImage === cachedProbImg && cachedProbImg.naturalWidth > 0 && cachedProbImg.naturalHeight > 0) {
                   this.problemCardAspect = cachedProbImg.naturalHeight / cachedProbImg.naturalWidth;
                   this.syncProblemCardRectFromWidget();
+                  if (typeof this._syncBoardDarkContrastAfterProblemCardChange === 'function') {
+                    this._syncBoardDarkContrastAfterProblemCardChange(pWidget);
+                  } else {
+                    if (typeof this.updateProblemCardPosition === 'function') this.updateProblemCardPosition(true, pWidget);
+                    this._whiteCardRectsCacheSig = null;
+                    this._inkBakeDirty = true;
+                    this.requestRender();
+                  }
                 }
               };
             }

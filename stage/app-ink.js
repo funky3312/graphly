@@ -11553,14 +11553,47 @@
           const list = job.strokes;
           const total = list.length;
           let drawn = 0;
+          let sliceWhiteStrokes = null;
           while (job.cursor < total) {
             const st = list[job.cursor++];
             if (st) {
               this.renderSingleStroke(ovCtx, st, null, true);
+              if (isBoardTarget && this._isWhiteBoardContrastStroke(st)) {
+                if (!sliceWhiteStrokes) sliceWhiteStrokes = [];
+                sliceWhiteStrokes.push(st);
+              }
               drawn++;
             }
             if ((drawn & 7) === 0 && (nowPerf() - sliceStart) >= budgetMs) {
               break;
+            }
+          }
+          if (sliceWhiteStrokes && sliceWhiteStrokes.length > 0 && this.isGraphCovered && !this.pdfPageBoardData && !this._isDraggingOrResizingAnyCard) {
+            const darkLayout = this._getDarkContrastBoardCardLayout();
+            const cardRects = darkLayout.rects;
+            for (let rIdx = 0; rIdx < cardRects.length; rIdx++) {
+              const r = cardRects[rIdx];
+              if (!r || r.w <= 2 || r.h <= 2) continue;
+              if (r.x + r.w < ovMinX || r.x > ovMaxX || r.y + r.h < ovMinY || r.y > ovMaxY) continue;
+              let clipped = false;
+              for (let wi = 0; wi < sliceWhiteStrokes.length; wi++) {
+                const wst = sliceWhiteStrokes[wi];
+                const sb = (wst.shape && typeof this._getStrokeVisualScreenBounds === 'function')
+                  ? this._getStrokeVisualScreenBounds(wst, true)
+                  : this._getStrokeScreenBounds(wst, true);
+                if (sb && (sb.maxX < r.x || sb.minX > r.x + r.w || sb.maxY < r.y || sb.minY > r.y + r.h)) continue;
+                if (!clipped) {
+                  ovCtx.save();
+                  ovCtx.beginPath();
+                  ovCtx.rect(r.x, r.y, r.w, r.h);
+                  ovCtx.clip();
+                  clipped = true;
+                }
+                this.renderSingleStroke(ovCtx, wst, '#0f172a', true);
+              }
+              if (clipped) {
+                ovCtx.restore();
+              }
             }
           }
           ovCtx.restore();
@@ -13395,6 +13428,51 @@
       return stroke.isHighlighter ? 1 : 3;
     }
 
+    // 🌟 [문제 카드 바디 CSS 폭·높이 무리플로우 공용 측정기]:
+    // .problem-card-header가 우상단 옆구리 캡슐(position: absolute)로 분리되어 카드 바디 상단 오프셋은 항상 0px이며,
+    // 이미지 디코딩 전 테두리 높이(2px) 오캐싱 및 동일 폭 이미지 교체 시 캐시 고착을 원천 차단합니다.
+    _measureProblemCardBodyCssSize(el, isCardDragging = false) {
+      if (!el) return { cssW: 0, rawBodyH: 0 };
+      const imgEl = el._cachedImgEl || (el.querySelector ? (el._cachedImgEl = el.querySelector('.problem-card-img')) : null);
+      const natW = (imgEl && imgEl.complete && imgEl.naturalWidth > 0) ? imgEl.naturalWidth : 0;
+      const natH = (imgEl && imgEl.complete && imgEl.naturalHeight > 0) ? imgEl.naturalHeight : 0;
+      const imgDimSig = natW > 0 ? `${natW}x${natH}` : '';
+      const curWidthStr = el.style ? el.style.width : '';
+      if (el._cachedLastWidthStr !== curWidthStr || (imgDimSig && el._cachedImgDimSig !== imgDimSig)) {
+        el._cachedLastWidthStr = curWidthStr;
+        if (imgDimSig) el._cachedImgDimSig = imgDimSig;
+        el._cachedCssW = 0;
+        el._cachedRawBodyH = 0;
+      }
+      const cssW = (isCardDragging && el._cachedDragW > 0)
+        ? el._cachedDragW
+        : (parseFloat(curWidthStr) || el._cachedCssW || (el._cachedCssW = el.offsetWidth) || 480);
+      const bodyEl = el._cachedBodyEl || (el.querySelector ? (el._cachedBodyEl = el.querySelector('.problem-card-body')) : null);
+      const styleBodyH = (bodyEl && bodyEl.style) ? parseFloat(bodyEl.style.height) : 0;
+      let rawBodyH = 0;
+      if (styleBodyH > 0) {
+        rawBodyH = styleBodyH;
+        el._cachedRawBodyH = styleBodyH;
+      } else if (el._cachedRawBodyH > 4) {
+        rawBodyH = el._cachedRawBodyH;
+      } else {
+        const measuredH = bodyEl ? bodyEl.offsetHeight : 0;
+        if (measuredH > 4) {
+          rawBodyH = measuredH;
+          el._cachedRawBodyH = measuredH;
+        } else if (natW > 0 && natH > 0) {
+          rawBodyH = Math.max(8, Math.round(Math.max(1, cssW - 2) * (natH / natW)) + 2);
+          el._cachedRawBodyH = rawBodyH;
+        } else if (el._sourceAspect > 0) {
+          rawBodyH = Math.max(8, Math.round(Math.max(1, cssW - 2) * el._sourceAspect) + 2);
+        } else if (el._pdfCropRef && el._pdfCropRef.nw > 0 && el._pdfCropRef.nh > 0 && el._pdfCropRef.pageW > 0 && el._pdfCropRef.pageH > 0) {
+          const refAspect = (el._pdfCropRef.nh * el._pdfCropRef.pageH) / (el._pdfCropRef.nw * el._pdfCropRef.pageW);
+          rawBodyH = Math.max(8, Math.round(Math.max(1, cssW - 2) * refAspect) + 2);
+        }
+      }
+      return { cssW, rawBodyH };
+    }
+
     // 🌟 [다크 칠판 문제 카드 보드 좌표 시그니처 & 무리플로우 화면 사각형 계산기]:
     // 팬·핀치·휠 줌 중에는 보드 로컬 좌표(baseX, baseY, cssW, rawBodyH)가 불변이므로 시그니처가 100% 유지되어
     // 오프스크린 inkBakeCanvas에 구워둔 먹색(#0f172a) 반전 획을 0.00ms GPU 텍스처 변환만으로 함께 이동·확대하고,
@@ -13431,29 +13509,14 @@
 
       const appendBoardWidgetRect = (el, baseX, baseY, tag) => {
         if (!el || (el.style && el.style.display === 'none') || (el.classList && el.classList.contains('minimized'))) return;
-        if (el._cachedLastWidthStr !== el.style.width) {
-          el._cachedLastWidthStr = el.style.width;
-          el._cachedCssW = 0;
-          el._cachedRawBodyH = 0;
-        }
-        const cssW = parseFloat(el.style.width) || el._cachedCssW || (el._cachedCssW = el.offsetWidth) || 480;
-        const bodyEl = el._cachedBodyEl || (el.querySelector ? (el._cachedBodyEl = el.querySelector('.problem-card-body')) : null);
-        const styleBodyH = bodyEl && bodyEl.style ? parseFloat(bodyEl.style.height) : 0;
-        const rawBodyH = (styleBodyH > 0)
-          ? styleBodyH
-          : (el._cachedRawBodyH || (el._cachedRawBodyH = (bodyEl && bodyEl.offsetHeight) || el.offsetHeight || 200));
-        if (styleBodyH > 0) el._cachedRawBodyH = styleBodyH;
-        const hdrEl = el._cachedHdrEl || (el.querySelector ? (el._cachedHdrEl = el.querySelector('.problem-card-header')) : null);
-        const hdrCssH = (typeof el._cachedHdrCssH === 'number')
-          ? el._cachedHdrCssH
-          : (el._cachedHdrCssH = (hdrEl && hdrEl.offsetHeight) || 0);
+        const { cssW, rawBodyH } = this._measureProblemCardBodyCssSize(el, false);
 
-        sig += `|${tag}:${Math.round(baseX * 10)},${Math.round(baseY * 10)},${Math.round(cssW * 10)},${Math.round(rawBodyH * 10)},${Math.round(hdrCssH * 10)}`;
+        sig += `|${tag}:${Math.round(baseX * 10)},${Math.round(baseY * 10)},${Math.round(cssW * 10)},${Math.round(rawBodyH * 10)}`;
         const s = this.boardToScreen(baseX, baseY);
         const w = cssW * bz;
         const h = rawBodyH * bz;
         if (w > 2 && h > 2) {
-          rects.push({ x: s.x, y: s.y + hdrCssH * bz, w, h });
+          rects.push({ x: s.x, y: s.y, w, h });
         }
       };
 
@@ -13893,16 +13956,9 @@
       const curThemeKey = this.currentThemeKey || 'white_paper';
       const curTheme = (this.canvasThemes && this.canvasThemes[curThemeKey]) || { isLight: true };
       const isLight = Boolean(curTheme.isLight || this.isMonochromeMode);
-      let darkProbClip = '';
-      if (!isLight && !this.isMonochromeMode && typeof this.hasActiveProblemCard === 'function' && this.hasActiveProblemCard()) {
-        if (typeof this.syncProblemCardRectFromWidget === 'function') {
-          this.syncProblemCardRectFromWidget();
-        }
-        if (this.problemCardRect) {
-          const r = this.problemCardRect;
-          darkProbClip = `${Math.round(r.x)},${Math.round(r.y)},${Math.round(r.w)},${Math.round(r.h)}`;
-        }
-      }
+      const darkProbClip = (!isLight && !this.isMonochromeMode && this.isGraphCovered && !this.pdfPageBoardData && typeof this._getDarkContrastBoardCardLayout === 'function')
+        ? (this._getDarkContrastBoardCardLayout().sig || '')
+        : '';
       return [
         strokes.length,
         hash.toString(36),
@@ -14030,7 +14086,9 @@
         sig,
         boardCanvas: boardCv,
         graphCanvas: graphCv,
-        camera: { ...cam }
+        camera: { ...cam },
+        hasAnyWhiteBoard: Boolean(this._hasAnyWhiteBoardStrokeInCache),
+        hasDarkContrast: Boolean(this._inkBakeHasDarkContrast)
       });
       return true;
     }
@@ -14068,6 +14126,8 @@
       this._hasBakedStrokes = true;
       this._hasBakedBoardStrokes = Boolean(entry.boardCanvas);
       this._hasBakedGraphStrokes = Boolean(entry.graphCanvas);
+      this._hasAnyWhiteBoardStrokeInCache = Boolean(entry.hasAnyWhiteBoard);
+      this._inkBakeHasDarkContrast = Boolean(entry.hasDarkContrast);
       this._inkBakeDirty = false;
       this._inkBakeCamera = { ...entry.camera };
 
@@ -14261,6 +14321,8 @@
             }
           }
         }
+        const hadBakedWhiteBefore = Boolean(this._hasBakedBoardStrokes && this._hasAnyWhiteBoardStrokeInCache);
+        const prevBakedDarkSig = this._inkBakeDarkCardSig || '';
         const incWhiteBoardList = [];
         for (let i = 0; i < queue.length; i++) {
           const st = queue[i];
@@ -14283,6 +14345,21 @@
         }
         if (incWhiteBoardList.length > 0 && this.isGraphCovered && !this.pdfPageBoardData && !this._isDraggingOrResizingAnyCard) {
           const darkLayout = this._getDarkContrastBoardCardLayout();
+          if (hadBakedWhiteBefore && prevBakedDarkSig !== (darkLayout.sig || '')) {
+            if (savedCam) {
+              this.panX = savedCam.panX;
+              this.panY = savedCam.panY;
+              this.zoomLevel = savedCam.zoomLevel;
+              this.boardPanX = savedCam.boardPanX;
+              this.boardPanY = savedCam.boardPanY;
+              this.boardZoom = savedCam.boardZoom;
+              this.boardZoomOffsetX = savedCam.boardZoomOffsetX;
+              this.boardZoomOffsetY = savedCam.boardZoomOffsetY;
+              savedCam = null;
+            }
+            this.rebuildInkCache();
+            return;
+          }
           this._inkBakeDarkCardSig = darkLayout.sig;
           if (darkLayout.rects.length > 0) {
             if (this._bakeDarkContrastStrokesToBakeCtx(incWhiteBoardList, darkLayout.rects)) {
@@ -15286,7 +15363,8 @@
             const el = ep && ep.el;
             if (!el) continue;
             const eMin = (el.classList && el.classList.contains('minimized')) ? 1 : 0;
-            layoutSig += `|E${i}:${el.style ? el.style.display : ''},${el.style ? el.style.left : ''},${el.style ? el.style.top : ''},${el.style ? el.style.width : ''},${el.style ? el.style.transform : ''},${eMin}`;
+            const eBodyH = eMin ? 0 : Math.round(this._measureProblemCardBodyCssSize(el, false).rawBodyH || 0);
+            layoutSig += `|E${i}:${el.style ? el.style.display : ''},${el.style ? el.style.left : ''},${el.style ? el.style.top : ''},${el.style ? el.style.width : ''},${el.style ? el.style.transform : ''},${eMin},${eBodyH}`;
           }
         }
         if (this._whiteCardRectsCacheSig === layoutSig && Array.isArray(this._whiteCardRectsCacheVal)) {
@@ -15339,6 +15417,7 @@
           if (widgetEl && typeof document !== 'undefined') {
             if (widgetEl.style && widgetEl.style.display === 'none') return;
             if (widgetEl.classList && widgetEl.classList.contains('minimized')) return;
+            if (!isExport && ((widgetEl.classList && widgetEl.classList.contains('is-dragging-card')) || this._activeCardResizeEl === widgetEl)) return;
             if (useFastCachedRect && widgetEl._cachedScreenBodyRect && widgetEl._cachedScreenBodyRect.w > 2 && widgetEl._cachedScreenBodyRect.h > 2) {
               const cr = widgetEl._cachedScreenBodyRect;
               rects.push({

@@ -7644,14 +7644,23 @@
         }
 
         if (el.classList && !el.classList.contains('minimized')) {
-          if (el._cachedLastWidthStr !== el.style.width) {
-            el._cachedLastWidthStr = el.style.width;
-            el._cachedCssW = 0;
-            el._cachedRawBodyH = 0;
+          const isGraphWidget = el.classList.contains('graph-card-widget');
+          let cssCardW = 480;
+          let rawBodyH = 0;
+          if (!isGraphWidget && typeof this._measureProblemCardBodyCssSize === 'function') {
+            const measured = this._measureProblemCardBodyCssSize(el, isCardDragging);
+            cssCardW = measured.cssW || 480;
+            rawBodyH = measured.rawBodyH || 0;
+          } else {
+            if (el._cachedLastWidthStr !== el.style.width) {
+              el._cachedLastWidthStr = el.style.width;
+              el._cachedCssW = 0;
+              el._cachedRawBodyH = 0;
+            }
+            cssCardW = (isCardDragging && el._cachedDragW > 0)
+              ? el._cachedDragW
+              : (parseFloat(el.style.width) || el._cachedCssW || (el._cachedCssW = el.offsetWidth) || 480);
           }
-          const cssCardW = (isCardDragging && el._cachedDragW > 0)
-            ? el._cachedDragW
-            : (parseFloat(el.style.width) || el._cachedCssW || (el._cachedCssW = el.offsetWidth) || 480);
           const screenRight = screenLeft + cssCardW * effScale;
           const viewW = this.screenWidth || (typeof window !== 'undefined' ? window.innerWidth : 1440);
           const viewH = this.screenHeight || (typeof window !== 'undefined' ? window.innerHeight : 900);
@@ -7667,26 +7676,20 @@
             el._probSideDockLeft = flipLeft;
             el.classList.toggle('prob-side-dock-left', flipLeft);
           }
-          if (!el.classList.contains('graph-card-widget')) {
-            const bodyEl = el._cachedBodyEl || (el._cachedBodyEl = el.querySelector('.problem-card-body'));
-            const styleBodyH = bodyEl ? parseFloat(bodyEl.style.height) : 0;
-            const rawBodyH = (styleBodyH > 0)
-              ? styleBodyH
-              : (el._cachedRawBodyH || (el._cachedRawBodyH = (bodyEl && bodyEl.offsetHeight) || el.offsetHeight || 200));
-            if (styleBodyH > 0) el._cachedRawBodyH = styleBodyH;
+          if (!isGraphWidget) {
             const hdrEl = el._cachedHdrEl || (el._cachedHdrEl = el.querySelector('.problem-card-header'));
-            const hdrCssH = (typeof el._cachedHdrCssH === 'number')
-              ? el._cachedHdrCssH
-              : (el._cachedHdrCssH = (hdrEl && hdrEl.offsetHeight) || 0);
-            el._cachedScreenBodyRect = {
-              x: screenLeft,
-              y: screenTop + hdrCssH * effScale,
-              w: cssCardW * effScale,
-              h: rawBodyH * effScale
-            };
+            el._cachedScreenBodyRect = rawBodyH > 2
+              ? {
+                x: screenLeft,
+                y: screenTop,
+                w: cssCardW * effScale,
+                h: rawBodyH * effScale
+              }
+              : null;
+            const dockBodyH = rawBodyH > 0 ? rawBodyH : 200;
             let dockTopPx = 0;
             if (screenTop < 0) {
-              dockTopPx = Math.max(0, Math.min(Math.max(0, Math.round(rawBodyH - 64)), Math.round((4 - screenTop) / Math.max(0.2, effScale))));
+              dockTopPx = Math.max(0, Math.min(Math.max(0, Math.round(dockBodyH - 64)), Math.round((4 - screenTop) / Math.max(0.2, effScale))));
             }
             if (el._probDockTopPx !== dockTopPx) {
               el._probDockTopPx = dockTopPx;
