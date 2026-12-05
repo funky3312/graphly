@@ -14127,8 +14127,19 @@
         });
       }
 
+      const vaultPromoBanner = (typeof this.getEffectiveSharePromoBanner === 'function')
+        ? this.getEffectiveSharePromoBanner()
+        : null;
+
       return {
-        skeleton: { v: 1, vaultUpdatedAt, slideCount: slides.length, slides: skeletonSlides },
+        skeleton: {
+          v: 1,
+          vaultUpdatedAt,
+          slideCount: slides.length,
+          _hasVaultPromoBanner: true,
+          promoBanner: vaultPromoBanner,
+          slides: skeletonSlides
+        },
         prob: { v: 1, vaultUpdatedAt, slides: probSlides },
         graph: { v: 1, vaultUpdatedAt, slides: graphSlides },
         ink: { v: 1, vaultUpdatedAt, slides: inkSlides },
@@ -14722,15 +14733,25 @@
         refs.audioKey && slides.some(s => s && s.audioSyncData && s.audioSyncData._isLazyAudioStub)
       );
 
+      const skStamp = Number(skeletonData.vaultUpdatedAt) || 0;
+      const ptrStamp = Number(pointerPkg.vaultUpdatedAt) || 0;
+      const wasOverwrittenAfterShare = ptrStamp > 0
+        ? (skStamp > 0 && skStamp !== ptrStamp)
+        : (skStamp > 0 && skStamp > Number(pointerPkg.createdAt || 0));
+      const resolvedPromoBanner = (skeletonData._hasVaultPromoBanner && wasOverwrittenAfterShare)
+        ? (skeletonData.promoBanner || null)
+        : pointerPkg.promoBanner;
+
       const assembled = {
         ...pointerPkg,
+        promoBanner: resolvedPromoBanner,
         playlistSlides: slides,
         isPlaylist: slides.length > 1 || Boolean(pointerPkg.isPlaylist),
         slideCount: slides.length,
         _fromVaultPointer: true,
         _vaultSkeletonKey: refs.skeletonKey,
         _vaultAudioKey: refs.audioKey || '',
-        _vaultUpdatedAt: Number(skeletonData.vaultUpdatedAt) || Number(pointerPkg.vaultUpdatedAt) || 0,
+        _vaultUpdatedAt: skStamp || ptrStamp,
         _hasLazyAudio: hasAudioStub,
         _lazyAudioLoaded: false
       };
@@ -26929,7 +26950,11 @@
         const shareReadStatus = { httpStatus: 0 };
         if (!pkg) {
           try {
-            pkg = await this._firestoreRestReadDoc('shared_workspaces', shortId, forceFreshVaultFetch, false, shareReadStatus);
+            const isOnlineShareFetch = Boolean(
+              typeof navigator === 'undefined' || navigator.onLine !== false
+            );
+            const skipVaultLocalCache = Boolean(forceFreshVaultFetch || isOnlineShareFetch);
+            pkg = await this._firestoreRestReadDoc('shared_workspaces', shortId, skipVaultLocalCache, false, shareReadStatus);
             if (pkg && typeof pkg === 'object') {
               delete pkg._isLocalPreview;
               delete pkg._isPromoBannerDraftPreview;
@@ -26943,7 +26968,7 @@
               this.showShareUnavailableModal('deleted');
               return;
             }
-            if (pkg && forceFreshVaultFetch) {
+            if (pkg && skipVaultLocalCache) {
               pkg._forceSkipVaultCache = true;
             }
             if (pkg) {
