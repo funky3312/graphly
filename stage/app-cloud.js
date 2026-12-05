@@ -28023,15 +28023,16 @@
               this._refreshSmartViewerAutoHideIfVisible(3000);
               return;
             }
-            // 그래프/스티커 핫스팟 위를 툭 탭한 경우는 핫스팟 고유 클릭 동작에 위임 (모바일/펜에서는 touchstart preventDefault + setPointerCapture로 합성 click/e.target이 바뀌므로 downTarget 기준 직접 트리거)
+            // 그래프/스티커 핫스팟 위를 툭 탭한 경우는 핫스팟 고유 클릭 동작에 위임 (마우스/펜/터치 모두 setPointerCapture·preventDefault로 합성 click 타겟이 뷰포트로 바뀌므로 downTarget 기준 직접 트리거)
             const rawTapTarget = (downTargetSnap && downTargetSnap.closest) ? downTargetSnap : e.target;
             const hitHotspot = (rawTapTarget && rawTapTarget.closest)
               ? rawTapTarget.closest('.viewer-graph-hotspot, .viewer-sticker-hotspot')
               : null;
             if (hitHotspot) {
-              if (e.pointerType !== 'mouse' && (nowUp - lastManualHotspotTapAt) > 220) {
+              if ((nowUp - lastManualHotspotTapAt) > 220) {
                 lastManualHotspotTapAt = nowUp;
                 hitHotspot.click();
+                this._viewerSuppressHotspotClickUntil = Math.max(this._viewerSuppressHotspotClickUntil || 0, performance.now() + 120);
               }
               this._refreshSmartViewerAutoHideIfVisible(3000);
               return;
