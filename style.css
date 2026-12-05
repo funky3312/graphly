@@ -24458,7 +24458,7 @@ body:not(.theme-light) #panelPresets #quadModePanel .section-title {
   border-radius: 0;
   padding: 0;
   gap: 4px;
-  margin-bottom: 7px;
+  margin-bottom: 0;
 }
 
 body:not(.theme-light) #panelPresets #quadModePanel .quad-mode-grid {
