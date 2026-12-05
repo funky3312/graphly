@@ -14933,27 +14933,51 @@
               this.drawTextLabels(sCtx, true);
             });
           } else if (gs.kind === 'image' && gs.dataUrl && typeof Image !== 'undefined') {
-            if (!cache.img || cache.imgUrl !== gs.dataUrl) {
-              const imgObj = new Image();
-              cache.img = imgObj;
-              cache.imgUrl = gs.dataUrl;
-              imgObj.onload = () => {
+            const bindStampImgDecodeTrigger = (targetImg) => {
+              if (!targetImg || targetImg._stampDecodeHooked) return;
+              targetImg._stampDecodeHooked = true;
+              let fired = false;
+              const onReady = () => {
+                if (fired || cache.img !== targetImg) return;
+                if (!targetImg.complete || !(targetImg.naturalWidth > 0)) return;
+                fired = true;
                 cache.key = '';
                 this._invalidateInkOverview();
                 this._inkBakeDirty = true;
                 this.requestRender();
               };
+              if (typeof targetImg.addEventListener === 'function') {
+                targetImg.addEventListener('load', onReady, { once: true });
+              } else {
+                targetImg.onload = onReady;
+              }
+              if (typeof targetImg.decode === 'function') {
+                targetImg.decode().then(onReady).catch(() => { });
+              }
+            };
+            if (!cache.img || cache.imgUrl !== gs.dataUrl) {
+              const imgObj = new Image();
+              cache.img = imgObj;
+              cache.imgUrl = gs.dataUrl;
               const safeUrl = (typeof this._sanitizeCardImageUrl === 'function')
                 ? this._sanitizeCardImageUrl(gs.dataUrl)
                 : gs.dataUrl;
-              if (safeUrl) imgObj.src = safeUrl;
+              if (safeUrl) {
+                imgObj.src = safeUrl;
+                bindStampImgDecodeTrigger(imgObj);
+              }
             }
             const decodedImgReady = Boolean(cache.img && cache.img.complete && cache.img.naturalWidth > 0);
+            if (!decodedImgReady && cache.img) {
+              bindStampImgDecodeTrigger(cache.img);
+            }
             const liveFallbackReady = Boolean(
               !decodedImgReady &&
               cache.liveDrawable &&
               ((cache.liveDrawable.tagName === 'CANVAS' && !cache.liveDrawable._evicted && cache.liveDrawable.width > 4) ||
-                (cache.liveDrawable.complete && cache.liveDrawable.naturalWidth > 0))
+                (cache.liveDrawable.complete && cache.liveDrawable.naturalWidth > 0 &&
+                  (!cache.liveDrawableSrc || cache.liveDrawable.src === cache.liveDrawableSrc ||
+                    (typeof cache.liveDrawable.getAttribute === 'function' && cache.liveDrawable.getAttribute('src') === cache.liveDrawableSrc))))
             );
             const drawSrc = decodedImgReady ? cache.img : (liveFallbackReady ? cache.liveDrawable : null);
             if (hasTempStampOverride) {

@@ -11666,11 +11666,39 @@
         return null;
       }
 
+      const resolvedCropRef = (() => {
+        const rawR = isPrimary
+          ? (this.problemCardData && this.problemCardData.pdfCropRef)
+          : (cardRef && (cardRef.pdfCropRef || (cardRef.el && cardRef.el._pdfCropRef)));
+        return (rawR && typeof rawR === 'object') ? { ...rawR } : null;
+      })();
+
+      const isMatchingDecodedStandaloneImg = (cand) => Boolean(
+        cand &&
+        cand.tagName === 'IMG' &&
+        cand !== imgEl &&
+        cand.complete &&
+        cand.naturalWidth > 0 &&
+        (cand.src === resolvedDataUrl || (typeof cand.getAttribute === 'function' && cand.getAttribute('src') === resolvedDataUrl))
+      );
+
+      let standaloneDecodedImg = null;
+      if (isPrimary && isMatchingDecodedStandaloneImg(this.problemCardImage)) {
+        standaloneDecodedImg = this.problemCardImage;
+      } else if (resolvedCropRef && this._cropBlobUrlCache && typeof this._getCropRefCacheKey === 'function') {
+        const cHit = this._cropBlobUrlCache.get(this._getCropRefCacheKey(resolvedCropRef));
+        if (cHit && isMatchingDecodedStandaloneImg(cHit.img)) {
+          standaloneDecodedImg = cHit.img;
+        }
+      }
+
       let readyDrawable = null;
       if (liveSourceCanvas) {
         readyDrawable = liveSourceCanvas;
+      } else if (standaloneDecodedImg) {
+        readyDrawable = standaloneDecodedImg;
       } else if (imgEl && imgEl.complete && imgEl.naturalWidth > 0) {
-        readyDrawable = imgEl.cloneNode(false);
+        readyDrawable = imgEl;
       }
 
       const fallbackAspect = (liveSourceCanvas && liveSourceCanvas.width > 0)
@@ -11747,25 +11775,21 @@
           logicalW,
           logicalH,
           dataUrl: resolvedDataUrl,
-          pdfCropRef: (() => {
-            const rawR = isPrimary
-              ? (this.problemCardData && this.problemCardData.pdfCropRef)
-              : (cardRef && (cardRef.pdfCropRef || (cardRef.el && cardRef.el._pdfCropRef)));
-            return (rawR && typeof rawR === 'object') ? { ...rawR } : null;
-          })(),
+          pdfCropRef: resolvedCropRef,
           cardStrokes: compactCardStrokes
         }
       };
 
-      if (readyDrawable && typeof document !== 'undefined') {
+      if ((readyDrawable || standaloneDecodedImg) && typeof document !== 'undefined') {
         try {
           Object.defineProperty(stampStroke, '_stampCache', {
             value: {
               canvas: document.createElement('canvas'),
               key: '',
-              img: (readyDrawable.tagName === 'IMG') ? readyDrawable : null,
-              imgUrl: (readyDrawable.tagName === 'IMG') ? resolvedDataUrl : '',
-              liveDrawable: readyDrawable
+              img: standaloneDecodedImg || null,
+              imgUrl: standaloneDecodedImg ? resolvedDataUrl : '',
+              liveDrawable: standaloneDecodedImg ? null : readyDrawable,
+              liveDrawableSrc: (!standaloneDecodedImg && readyDrawable && readyDrawable.tagName === 'IMG') ? resolvedDataUrl : ''
             },
             writable: true,
             configurable: true,
