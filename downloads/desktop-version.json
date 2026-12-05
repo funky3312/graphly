@@ -1,13 +1,13 @@
 {
-  "version": "1.2.9",
-  "notes": "Graphly와 Graphly Screen 독립 실행·필기 보존 복귀 및 최신 웹 엔진(v308) 통합 업데이트 (v1.2.9)",
-  "publishedAt": "2026-12-04",
+  "version": "1.2.10",
+  "notes": "상단 타이틀바 펜·터치 창 이동 지원, 스크린 판서 미니리모컨 2×2 개편 및 최신 웹 엔진(v311) 통합 업데이트 (v1.2.10)",
+  "publishedAt": "2026-12-05",
   "url": "https://graphly.net/downloads/GraphlySetup_Windows_x64.exe",
-  "sha256": "a47a9cb4b64978343c2fcc047c7c2c6eb13d66df20b1a37e7f67911e04037e5a",
-  "size": 6049193,
+  "sha256": "38635eadfc0efd382291faa120c67685beed64e6673c9cf9f8659f31e021fef8",
+  "size": 6059955,
   "windows": {
     "url": "https://graphly.net/downloads/GraphlySetup_Windows_x64.exe",
-    "sha256": "a47a9cb4b64978343c2fcc047c7c2c6eb13d66df20b1a37e7f67911e04037e5a",
-    "size": 6049193
+    "sha256": "38635eadfc0efd382291faa120c67685beed64e6673c9cf9f8659f31e021fef8",
+    "size": 6059955
   }
 }
