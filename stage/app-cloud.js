@@ -19858,14 +19858,10 @@
         this._activeSlideOriginSharedIdx = null;
       }
       if (typeof document !== 'undefined' && document.body) {
-        document.body.classList.toggle('shared-edit-derived-session', isAct);
+        document.body.classList.remove('shared-edit-derived-session');
         const btnOriginSol = document.getElementById('btnQuickOriginSolution');
         if (btnOriginSol) {
           btnOriginSol.style.display = this._hasOriginSolutionBtnEnabled ? 'inline-flex' : 'none';
-        }
-        const btnExp = document.getElementById('btnExport');
-        if (btnExp) {
-          btnExp.title = isAct ? '공유 · 제출' : '내보내기';
         }
       }
     }

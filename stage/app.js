@@ -15667,10 +15667,7 @@
         def.buttonIds.forEach(btnId => {
           const el = document.getElementById(btnId);
           if (el) {
-            const baseTitleText = (btnId === 'btnExport' && this._isSharedEditDerivedSession)
-              ? '공유 · 제출'
-              : def.baseTitle;
-            el.title = `${baseTitleText}${keyLabel}`;
+            el.title = `${def.baseTitle}${keyLabel}`;
           }
         });
       });
