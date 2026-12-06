@@ -423,7 +423,7 @@ class GraphApp {
     this.textLabels = [];              // 생성된 자유 수식 텍스트 라벨 배열 [{id, mathX, mathY, text, fontSize, ...}]
     this.isTextToolMode = false;       // 텍스트 도구 활성 여부 (단축키 T)
     this.textLabelFontSize = 20;       // 자유 텍스트 기본 20 pt (확장 범위: 12~52 pt)
-    this.showAxisLabels = false;       // 대표님 기획: 기본 축 이름표 (x, y, O) 자동 표시 여부 (기본값: false / 체크 해제)
+    this.showAxisLabels = true;        // 대표님 기획: 기본 축 이름표 (x, y, O) 자동 표시 여부 (기본값: true / 켜짐)
     this.axisLabelFontSize = 22;       // 축 이름표 폰트 크기 기본 22 pt (확장 범위: 12~48 pt)
     try {
       const savedTxtSz = parseInt(localStorage.getItem('graphly_text_label_size_v1'), 10);
