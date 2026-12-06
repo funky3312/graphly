@@ -3368,6 +3368,9 @@
           widget.style.width = `${newW}px`;
           this.syncProblemCardRectFromWidget();
           this._syncBoardDarkContrastAfterProblemCardChange(widget);
+          if (typeof this._scheduleSettledCardHiDpiRefresh === 'function') {
+            this._scheduleSettledCardHiDpiRefresh();
+          }
         };
       }
       if (btnZoomOut) {

@@ -1194,12 +1194,41 @@
 
     async _hydrateCurrentWorkspacePdfCropRefs() {
       const tasks = [];
+      const canEditActivePlaylistSlide = () => Boolean(
+        !this._isAudioReplayActive &&
+        !this.isStudentAudioVideoOnlyMode &&
+        !this._isCapturingExportSnapshots &&
+        this.isLessonPlaylistActive &&
+        Array.isArray(this.lessonPlaylistSlides) &&
+        this.lessonPlaylistSlides[this.lessonPlaylistIndex]
+      );
+      const needsVectorCropHydration = (ref, curUrl, hasDomLoaded) => {
+        if (!hasDomLoaded) return true;
+        const hasLivePdf = Boolean(
+          ref &&
+          ref.pdfDocUid &&
+          typeof this._hasLivePdfSourceForBoard === 'function' &&
+          this._hasLivePdfSourceForBoard({ pdfDocUid: ref.pdfDocUid })
+        );
+        if (!hasLivePdf) return false;
+        const cacheKey = typeof this._getCropRefCacheKey === 'function' ? this._getCropRefCacheKey(ref) : '';
+        const hasValidBlobCache = Boolean(
+          curUrl &&
+          String(curUrl).startsWith('blob:') &&
+          cacheKey &&
+          this._cropBlobUrlCache &&
+          this._cropBlobUrlCache.has(cacheKey)
+        );
+        return !hasValidBlobCache;
+      };
+
       if (this.problemCardData && this.problemCardData.pdfCropRef) {
         const curUrl = this.problemCardData.imgUrl || '';
         const pImg = (typeof document !== 'undefined') ? document.getElementById('problemCardImg') : null;
         const hasLoaded = Boolean(curUrl && pImg && pImg.src && pImg.complete && pImg.naturalWidth > 4);
-        if (!hasLoaded) {
+        if (needsVectorCropHydration(this.problemCardData.pdfCropRef, curUrl, hasLoaded)) {
           const capturedData = this.problemCardData;
+          const capturedUid = this.problemCardUid || null;
           tasks.push(this._ensureProblemCropBlobUrlFromRef(capturedData.pdfCropRef).then((res) => {
             if (!res || !res.blobUrl || this.problemCardData !== capturedData) return;
             capturedData.imgUrl = res.blobUrl;
@@ -1207,6 +1236,15 @@
             const liveImg = (typeof document !== 'undefined') ? document.getElementById('problemCardImg') : null;
             if (liveImg && liveImg.src !== res.blobUrl) liveImg.src = res.blobUrl;
             this.problemCardImage = res.img || liveImg || null;
+            this._whiteCardRectsCacheSig = null;
+            if (canEditActivePlaylistSlide()) {
+              const curSlide = this.lessonPlaylistSlides[this.lessonPlaylistIndex];
+              if (curSlide && curSlide.primaryProblemCard && (!capturedUid || !curSlide.primaryProblemCard.cardUid || curSlide.primaryProblemCard.cardUid === capturedUid)) {
+                curSlide.primaryProblemCard.imgSrc = res.blobUrl;
+                if (res.aspect > 0) curSlide.primaryProblemCard.problemCardAspect = res.aspect;
+                delete curSlide.viewerSnapshotDataUrl;
+              }
+            }
             if (this._replayLiveCardsBackup) {
               const bk = this._replayLiveCardsBackup;
               if (bk.primaryProb) {
@@ -1224,6 +1262,7 @@
             if (!res.img && liveImg && !liveImg.complete) {
               liveImg.onload = () => {
                 if (this.problemCardData === capturedData) {
+                  this._whiteCardRectsCacheSig = null;
                   this.syncProblemCardRectFromWidget();
                   this.renderProblemCardCanvas();
                   this.requestRender();
@@ -1242,12 +1281,28 @@
           const ref = c && (c.pdfCropRef || (c.el && c.el._pdfCropRef));
           if (!ref || !c.el) continue;
           const imgEl = c.el.querySelector('.problem-card-img');
-          const hasLoaded = Boolean(imgEl && imgEl.getAttribute('src') && imgEl.complete && imgEl.naturalWidth > 4);
-          if (!hasLoaded) {
+          const curExtraUrl = (imgEl && imgEl.getAttribute('src')) || '';
+          const hasLoaded = Boolean(curExtraUrl && imgEl.complete && imgEl.naturalWidth > 4);
+          if (needsVectorCropHydration(ref, curExtraUrl, hasLoaded)) {
+            const extraIdx = i;
             tasks.push(this._ensureProblemCropBlobUrlFromRef(ref).then((res) => {
               if (!res || !res.blobUrl || !c.el) return;
               const liveImg = c.el.querySelector('.problem-card-img');
               if (liveImg && liveImg.src !== res.blobUrl) liveImg.src = res.blobUrl;
+              this._whiteCardRectsCacheSig = null;
+              if (canEditActivePlaylistSlide()) {
+                const curSlide = this.lessonPlaylistSlides[this.lessonPlaylistIndex];
+                if (curSlide && Array.isArray(curSlide.extraProblems)) {
+                  const cUid = c.cardUid || c.el._cardUid || '';
+                  const matchedEp = (cUid && curSlide.extraProblems.find((ep) => ep && ep.cardUid === cUid))
+                    || curSlide.extraProblems[extraIdx]
+                    || null;
+                  if (matchedEp) {
+                    matchedEp.dataUrl = res.blobUrl;
+                    delete curSlide.viewerSnapshotDataUrl;
+                  }
+                }
+              }
               if (this._replayLiveCardsBackup) {
                 const bk = this._replayLiveCardsBackup;
                 const cUid = c.cardUid || c.el._cardUid;
@@ -1272,14 +1327,15 @@
         for (let i = 0; i < this.inkStrokes.length; i++) {
           const st = this.inkStrokes[i];
           if (!st || !st.isProblemStamp || !st.graphStamp || !st.graphStamp.pdfCropRef) continue;
+          const curStampUrl = st.graphStamp.dataUrl || '';
           const hasLoaded = Boolean(
-            st.graphStamp.dataUrl &&
+            curStampUrl &&
             st._stampCache &&
             st._stampCache.img &&
             st._stampCache.img.complete &&
             st._stampCache.img.naturalWidth > 4
           );
-          if (!hasLoaded) {
+          if (needsVectorCropHydration(st.graphStamp.pdfCropRef, curStampUrl, hasLoaded)) {
             tasks.push(this._ensureProblemCropBlobUrlFromRef(st.graphStamp.pdfCropRef).then((res) => {
               if (!res || !res.blobUrl || !st.graphStamp) return;
               st.graphStamp.dataUrl = res.blobUrl;
@@ -1298,7 +1354,11 @@
                 if (res.img) {
                   st._stampCache.img = res.img;
                   st._stampCache.imgUrl = res.blobUrl;
+                  st._stampCache.liveDrawable = null;
                 }
+              }
+              if (canEditActivePlaylistSlide()) {
+                this._slideDirty = true;
               }
               this._inkBakeDirty = true;
               this.requestRender();
@@ -1722,12 +1782,15 @@
         page = await pdfDocProxy.getPage(safePage);
         const baseVp = page.getViewport({ scale: 1.0 });
         const forExport = Boolean(opts && opts.forExport === true);
+        const forViewerPaper = Boolean(opts && opts.forViewerPaper === true);
         const isIOS = (typeof this.isIOSOrIPad === 'function') && this.isIOSOrIPad();
+        const defaultMinPxW = isIOS ? 2400 : 2800;
+        const maxNormalMinPxW = (isIOS && !forViewerPaper) ? 2400 : 2800;
         const effMinPxW = forExport
           ? Math.max(2800, Number(targetMinPxW) || 2800)
-          : Math.min(2400, Math.max(1600, Number(targetMinPxW) || 2400));
-        const maxSidePx = forExport ? 4032 : (isIOS ? 2688 : 3200);
-        const maxAreaPx = forExport ? 15500000 : (isIOS ? 5800000 : 7200000);
+          : Math.min(maxNormalMinPxW, Math.max(1600, Number(targetMinPxW) || defaultMinPxW));
+        const maxSidePx = forExport ? 4032 : (isIOS ? 2688 : 3584);
+        const maxAreaPx = forExport ? 15500000 : (isIOS ? 5800000 : 10800000);
         const rawScale = Math.max(2.0, Math.min(4.7, effMinPxW / Math.max(1, baseVp.width)));
         const maxSideScale = maxSidePx / Math.max(1, baseVp.width, baseVp.height);
         const maxAreaScale = Math.sqrt(maxAreaPx / Math.max(1, baseVp.width * baseVp.height));
@@ -3146,7 +3209,8 @@
                 if (!liveDoc) return null;
                 const existingCv = this._getPdfPageCanvasFromCache(pbd.pageNum, pbd.dataUrl, pbd.pdfDocUid || '', srcPageNum);
                 if (existingCv) return existingCv;
-                const offC = await this._renderPdfDocPageToCanvas(liveDoc, srcPageNum, 2400);
+                const isIOSBoard = (typeof this.isIOSOrIPad === 'function') && this.isIOSOrIPad();
+                const offC = await this._renderPdfDocPageToCanvas(liveDoc, srcPageNum, isIOSBoard ? 2400 : 2800);
                 if (offC) {
                   offC._cachedDataUrl = pbd.dataUrl || '';
                   this._putPdfPageCanvasInCache(pbd.pageNum, offC, pbd.dataUrl || '', pbd.pdfDocUid || '', srcPageNum);
@@ -3333,7 +3397,10 @@
         const liveVecDoc = docUid ? this._getLivePdfDocForUid(docUid) : null;
         const hasLiveVectorDoc = Boolean(liveVecDoc && typeof liveVecDoc.getPage === 'function');
         const baseTexW = (pageCanvas && (pageCanvas.width || pageCanvas.naturalWidth)) || 2400;
-        needsHiResZoom = Boolean(hasLiveVectorDoc && (this.zoomLevel || 1.0) > 1.15 && (drawW * effDpr) > (baseTexW * 1.08));
+        const curBoardZoom = this.zoomLevel || 1.0;
+        const hwDpr = Math.min(2.5, Math.max(1.0, (typeof window !== 'undefined' && window.devicePixelRatio) || 1.0));
+        const checkDpr = curBoardZoom > 1.15 ? effDpr : hwDpr;
+        needsHiResZoom = Boolean(hasLiveVectorDoc && (drawW * checkDpr) > (baseTexW * 1.06));
         if (!needsHiResZoom) {
           if (this._pdfBoardHiResTile || this._pdfBoardHiResTileTimer || this._pdfBoardHiResTileRenderTask) {
             this._invalidatePdfBoardHiResTile(true);
@@ -3964,7 +4031,8 @@
       const targetPage = validPages[0];
       let pageCanvas = this._getPdfPageCanvasFromCache(targetPage, '', activeDocUid, targetPage);
       if (!pageCanvas) {
-        pageCanvas = await this._renderPdfDocPageToCanvas(this.pdfDoc, targetPage, 2400);
+        const isIOSOpen = (typeof this.isIOSOrIPad === 'function') && this.isIOSOrIPad();
+        pageCanvas = await this._renderPdfDocPageToCanvas(this.pdfDoc, targetPage, isIOSOpen ? 2400 : 2800);
         if (!pageCanvas) {
           this.showToast('⚠️ 선택한 PDF 페이지를 렌더링하지 못했습니다.');
           return false;
@@ -6862,10 +6930,17 @@
 
               this._isBuildingBatchCropSlide = true;
               let newSlideObj = null;
+              let batchPlacedTarget = null;
               try {
                 this.resetBoardAndProblemCardsForNext();
                 this.audioSyncData = null;
                 this.setProblemCard(dataUrl, pageNum, cropCanvas, targetCardWidth, { pdfCropRef });
+                if (this._lastPlacedProblemCardTarget) {
+                  batchPlacedTarget = {
+                    ...this._lastPlacedProblemCardTarget,
+                    cardUid: this.problemCardUid || null
+                  };
+                }
                 newSlideObj = this.serializeFullSlideState(String(insertAt + 1));
               } finally {
                 this._isBuildingBatchCropSlide = false;
@@ -6883,6 +6958,11 @@
               this._renumberDefaultPlaylistSlideTitles();
               if (typeof this._remapPlaylistAudioNextSlideIndices === 'function') {
                 this._remapPlaylistAudioNextSlideIndices(this.lessonPlaylistSlides);
+              }
+
+              if (batchPlacedTarget && newSlideObj) {
+                batchPlacedTarget.slideRef = newSlideObj;
+                this._upgradeCroppedProblemCardToVectorUltraHD(pageNum, normCrop, batchPlacedTarget, activeDocUid);
               }
 
               const insertedIdx = insertAt;
@@ -7011,8 +7091,11 @@
             }
             if (placedTarget && Array.isArray(this.lessonPlaylistSlides) && this.lessonPlaylistSlides[this.lessonPlaylistIndex]) {
               placedTarget.slideRef = this.lessonPlaylistSlides[this.lessonPlaylistIndex];
-              if (placedTarget.type === 'extra' && Array.isArray(this.extraProblemCards)) {
+              if (placedTarget.type === 'primary') {
+                placedTarget.cardUid = this.problemCardUid || null;
+              } else if (placedTarget.type === 'extra' && Array.isArray(this.extraProblemCards)) {
                 placedTarget.extraIndex = Math.max(0, this.extraProblemCards.indexOf(placedTarget.cardItem));
+                placedTarget.cardUid = (placedTarget.cardItem && placedTarget.cardItem.cardUid) || null;
               }
             }
             this.closePdfModal();
@@ -7137,6 +7220,26 @@
         }
         try {
           if (!normCrop || normCrop.nw <= 0 || normCrop.nh <= 0) return;
+          if (this.isPdfModalOpen) {
+            let waitGuard = 0;
+            while (
+              this.isPdfModalOpen &&
+              waitGuard < 7 &&
+              (this._pdfPinchState || this._isPdfModalFastScrolling || this._isPdfViewportPanning || this._pdfViewportInertiaRaf || this._activePdfModalRenderJob)
+            ) {
+              waitGuard++;
+              await new Promise((r) => setTimeout(r, 90));
+            }
+          }
+          if (
+            targetRef &&
+            targetRef.slideRef &&
+            this.isLessonPlaylistActive &&
+            Array.isArray(this.lessonPlaylistSlides) &&
+            !this.lessonPlaylistSlides.includes(targetRef.slideRef)
+          ) {
+            return;
+          }
           const resolvedUid = explicitDocUid || (this.pdfDoc && this.pdfDoc._graphlyDocUid) || '';
           const cropRef = resolvedUid
             ? this._normalizePdfCropRef({ pdfDocUid: resolvedUid, pageNum, normCrop })
@@ -7216,6 +7319,16 @@
             }
           };
 
+          if (
+            targetRef &&
+            targetRef.slideRef &&
+            this.isLessonPlaylistActive &&
+            Array.isArray(this.lessonPlaylistSlides) &&
+            !this.lessonPlaylistSlides.includes(targetRef.slideRef)
+          ) {
+            return;
+          }
+
           if (targetRef && targetRef.slideRef) {
             const sRef = targetRef.slideRef;
             if (targetRef.type === 'primary' && sRef.primaryProblemCard) {
@@ -7246,6 +7359,7 @@
           );
 
           const syncPlaylistIdle = () => {
+            if (this.isPdfModalOpen) return;
             if (isBusyWritingNow()) {
               setTimeout(syncPlaylistIdle, 160);
               return;
@@ -7258,7 +7372,7 @@
             }
           };
           const schedulePlaylistSync = () => {
-            if (!this.isLessonPlaylistActive) return;
+            if (!this.isLessonPlaylistActive || this.isPdfModalOpen) return;
             if (typeof window.requestIdleCallback === 'function') {
               window.requestIdleCallback(syncPlaylistIdle, { timeout: 300 });
             } else {
@@ -7267,6 +7381,16 @@
           };
 
           const applyUltraDomSwapWhenIdle = () => {
+            if (this.isPdfModalOpen && targetRef && targetRef.slideRef) return;
+            if (
+              targetRef &&
+              targetRef.slideRef &&
+              this.isLessonPlaylistActive &&
+              Array.isArray(this.lessonPlaylistSlides) &&
+              !this.lessonPlaylistSlides.includes(targetRef.slideRef)
+            ) {
+              return;
+            }
             if (isBusyWritingNow()) {
               setTimeout(applyUltraDomSwapWhenIdle, 120);
               return;
@@ -7298,6 +7422,7 @@
                 if (imgEl) imgEl.src = ultraDataUrl;
                 releaseTempCropCanvas(extraCard.sourceCanvas);
                 extraCard.sourceCanvas = null;
+                this._whiteCardRectsCacheSig = null;
                 if (extraCard.el.isConnected !== false || (targetRef && targetRef.stampedStroke)) {
                   schedulePlaylistSync();
                   if (!isBusyWritingNow()) this.requestRender();
@@ -7315,6 +7440,7 @@
                 if (imgEl) imgEl.src = ultraDataUrl;
                 releaseTempCropCanvas(lastExtra.sourceCanvas);
                 lastExtra.sourceCanvas = null;
+                this._whiteCardRectsCacheSig = null;
                 if (lastExtra.el.isConnected !== false) {
                   schedulePlaylistSync();
                   if (!isBusyWritingNow()) this.requestRender();
@@ -7322,8 +7448,14 @@
                 return;
               }
             }
-            const isMatchingPrimary = targetRef && targetRef.problemCardData
-              ? (this.problemCardData === targetRef.problemCardData)
+            const curActiveSlide = (this.isLessonPlaylistActive && Array.isArray(this.lessonPlaylistSlides))
+              ? this.lessonPlaylistSlides[this.lessonPlaylistIndex]
+              : null;
+            const isMatchingPrimary = targetRef && (targetRef.problemCardData || targetRef.slideRef)
+              ? Boolean(
+                  (targetRef.problemCardData && this.problemCardData === targetRef.problemCardData) ||
+                  (targetRef.slideRef && curActiveSlide === targetRef.slideRef && (!targetRef.cardUid || !this.problemCardUid || this.problemCardUid === targetRef.cardUid))
+                )
               : Boolean(this.problemCardData && this.problemCardData.pageNum === pageNum);
             if (isMatchingPrimary && this.problemCardData) {
               this.problemCardData.imgUrl = ultraDataUrl;
@@ -7333,6 +7465,7 @@
               const pImg = document.getElementById('problemCardImg');
               if (pImg) pImg.src = ultraDataUrl;
               this.problemCardImage = decodedUltraImg || pImg || null;
+              this._whiteCardRectsCacheSig = null;
               this.syncProblemCardRectFromWidget();
               schedulePlaylistSync();
               if (!isBusyWritingNow()) this.requestRender();
@@ -7999,14 +8132,41 @@
           });
           if (!res || !res.blobUrl || this._boardCropHiResToken !== token) continue;
 
+          const canSyncSlideNow = Boolean(
+            !this._isAudioReplayActive &&
+            !this.isStudentAudioVideoOnlyMode &&
+            !this._isCapturingExportSnapshots &&
+            this.isLessonPlaylistActive &&
+            Array.isArray(this.lessonPlaylistSlides) &&
+            this.lessonPlaylistSlides[this.lessonPlaylistIndex]
+          );
+          const curSlideForSync = canSyncSlideNow ? this.lessonPlaylistSlides[this.lessonPlaylistIndex] : null;
+
           if (job.kind === 'primary' && this.problemCardData === job.pData) {
             this.problemCardData.imgUrl = res.blobUrl;
             const liveImg = (typeof document !== 'undefined') ? document.getElementById('problemCardImg') : null;
             if (liveImg && liveImg.src !== res.blobUrl) liveImg.src = res.blobUrl;
             if (res.img) this.problemCardImage = res.img;
+            this._whiteCardRectsCacheSig = null;
+            if (curSlideForSync && curSlideForSync.primaryProblemCard) {
+              curSlideForSync.primaryProblemCard.imgSrc = res.blobUrl;
+              if (res.aspect > 0) curSlideForSync.primaryProblemCard.problemCardAspect = res.aspect;
+              delete curSlideForSync.viewerSnapshotDataUrl;
+            }
           } else if (job.kind === 'extra' && job.card && job.card.el && job.card.el.isConnected !== false) {
             const liveImg = job.card.el.querySelector('.problem-card-img');
             if (liveImg && liveImg.src !== res.blobUrl) liveImg.src = res.blobUrl;
+            this._whiteCardRectsCacheSig = null;
+            if (curSlideForSync && Array.isArray(curSlideForSync.extraProblems)) {
+              const cUid = job.card.cardUid || job.card.el._cardUid || '';
+              const eIdx = Array.isArray(this.extraProblemCards) ? this.extraProblemCards.indexOf(job.card) : -1;
+              const matchedEp = (cUid && curSlideForSync.extraProblems.find((ep) => ep && ep.cardUid === cUid))
+                || (eIdx >= 0 ? curSlideForSync.extraProblems[eIdx] : null);
+              if (matchedEp) {
+                matchedEp.dataUrl = res.blobUrl;
+                delete curSlideForSync.viewerSnapshotDataUrl;
+              }
+            }
           } else if (job.kind === 'stamp' && job.stroke && job.stroke.graphStamp) {
             job.stroke.graphStamp.dataUrl = res.blobUrl;
             if (job.stroke._stampCache) {
@@ -8016,6 +8176,9 @@
                 job.stroke._stampCache.imgUrl = res.blobUrl;
                 job.stroke._stampCache.liveDrawable = null;
               }
+            }
+            if (canSyncSlideNow) {
+              this._slideDirty = true;
             }
             stampUpdated = true;
           }

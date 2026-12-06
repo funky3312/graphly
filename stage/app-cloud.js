@@ -11232,6 +11232,9 @@
         for (let i = 0; i < this.extraProblemCards.length; i++) {
           const ep = this.extraProblemCards[i];
           if (ep && ep.el) {
+            const epImg = ep.el.querySelector('.problem-card-img');
+            const epSrc = (epImg && epImg.getAttribute('src')) || '';
+            mixStr(epSrc ? String(epSrc.length) : '');
             mix(Math.round(ep.baseX || 0));
             mix(Math.round(ep.baseY || 0));
             mixStr(ep.el.style.width || '');
@@ -29034,7 +29037,7 @@
       // 🌟 iPadOS Safari WebKit 전체 캔버스 메모리 상한(288MB) 초과로 인한 확대 시 잉크/캔버스 증발을 원천 차단하기 위해
       // 태블릿/모바일은 100% Retina 물리 픽셀을 충분히 덮는 2,160px(~26MB)로, 데스크톱 PC는 2,800px로 최적화 렌더링!
       const targetW = isTouchPad ? 2160 : 2800;
-      const offC = await this._renderPdfDocPageToCanvas(liveDoc, srcPageNum, targetW);
+      const offC = await this._renderPdfDocPageToCanvas(liveDoc, srcPageNum, targetW, { forViewerPaper: !isTouchPad });
       if (!offC) return null;
       if (!pbd.pixelW || offC.width > pbd.pixelW) {
         pbd.pixelW = offC.width;
