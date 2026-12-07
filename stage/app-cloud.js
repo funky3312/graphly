@@ -164,7 +164,27 @@
         currentInkColor: this.currentInkColor || '',
         savedPenColor: this.savedPenColor || '',
         savedHighlighterColor: this.savedHighlighterColor || '',
-        inkPenStyle: this.inkPenStyle || 'ballpen'
+        inkPenStyle: this.inkPenStyle || 'ballpen',
+        activeInkTool: this.activeInkTool || 'pen',
+        isPenDashed: Boolean(this.isPenDashed),
+        quickShapeMode: this.quickShapeMode || null,
+        currentInkSize: (typeof this.currentInkSize === 'number' && this.currentInkSize > 0) ? this.currentInkSize : 3.0,
+        currentHighlighterSize: (typeof this.currentHighlighterSize === 'number' && this.currentHighlighterSize > 0) ? this.currentHighlighterSize : 16,
+        preferredInkUiMode: this.preferredInkUiMode || 'bar',
+        pillModules: this.pillModules ? { ...this.pillModules } : null,
+        pillRemotePos: (this.pillRemotePos && typeof this._sanitizePillRemotePos === 'function')
+          ? this._sanitizePillRemotePos(this.pillRemotePos)
+          : (this.pillRemotePos ? { ...this.pillRemotePos } : null),
+        inkDockPosition: this.inkDockPosition || 'bottom',
+        isDrawerCollapsed: this.isDrawerCollapsed !== false,
+        activeDrawerPanel: this.activeDrawerPanel || 'panelPresets',
+        showGuides: Boolean(this.showGuides),
+        isDropLineMode: Boolean(this.isDropLineMode),
+        preDropLineInkTool: this._preDropLineInkTool || null,
+        isTextToolMode: Boolean(this.isTextToolMode),
+        isGraphSnapMode: Boolean(this.isGraphSnapMode),
+        isPdfToGraphCropMode: Boolean(this.isPdfToGraphCropMode),
+        isPdfCropChoiceMenuOpen: Boolean(this._isPdfCropChoiceMenuOpen)
       };
     }
 
@@ -181,8 +201,195 @@
           });
         }
       }
+      if (inkBk.preferredInkUiMode === 'pill' || inkBk.preferredInkUiMode === 'bar') {
+        this.preferredInkUiMode = inkBk.preferredInkUiMode;
+      }
+      if (inkBk.pillModules && typeof inkBk.pillModules === 'object') {
+        this.pillModules = { ...(this.pillModules || {}), ...inkBk.pillModules };
+      }
+      if (inkBk.pillRemotePos && typeof inkBk.pillRemotePos === 'object') {
+        this.pillRemotePos = (typeof this._sanitizePillRemotePos === 'function')
+          ? this._sanitizePillRemotePos(inkBk.pillRemotePos)
+          : { ...inkBk.pillRemotePos };
+      }
+      if (inkBk.inkDockPosition && ['left', 'bottom', 'right'].includes(inkBk.inkDockPosition)) {
+        this.inkDockPosition = inkBk.inkDockPosition;
+        if (typeof document !== 'undefined') {
+          const inkBarEl = document.getElementById('inkFloatingToolbar');
+          if (inkBarEl) inkBarEl.dataset.dockPos = inkBk.inkDockPosition;
+        }
+      }
+      if (inkBk.activeInkTool) {
+        this.activeInkTool = inkBk.activeInkTool;
+      }
+      if (typeof inkBk.isPenDashed === 'boolean') {
+        this.isPenDashed = Boolean(inkBk.isPenDashed && this.activeInkTool === 'pen');
+      }
+      if (inkBk.quickShapeMode !== undefined) {
+        const qm = inkBk.quickShapeMode;
+        this.quickShapeMode = (
+          (this.activeInkTool === 'pen' || this.activeInkTool === 'highlighter') &&
+          (qm === 'line' || qm === 'arc' || qm === 'rect' || qm === 'circle' || qm === 'triangle')
+        ) ? qm : null;
+      }
+      if (typeof document !== 'undefined') {
+        const toolNow = this.activeInkTool || 'pen';
+        const btnSelect = document.getElementById('btnInkSelect');
+        const btnPen = document.getElementById('btnInkPen');
+        const btnHighlighter = document.getElementById('btnInkHighlighter');
+        const btnEraser = document.getElementById('btnInkEraser');
+        const btnLasso = document.getElementById('btnInkLasso');
+        const btnLaser = document.getElementById('btnInkLaser');
+        const btnSticker = document.getElementById('btnInkSticker');
+        if (btnSelect) btnSelect.classList.toggle('active', toolNow === 'select');
+        if (btnPen) btnPen.classList.toggle('active', Boolean(toolNow === 'pen' && !this.quickShapeMode));
+        if (btnHighlighter) btnHighlighter.classList.toggle('active', toolNow === 'highlighter');
+        if (btnEraser) btnEraser.classList.toggle('active', toolNow === 'eraser');
+        if (btnLasso) btnLasso.classList.toggle('active', toolNow === 'lasso');
+        if (btnLaser) btnLaser.classList.toggle('active', toolNow === 'laser');
+        if (btnSticker) btnSticker.classList.toggle('active', toolNow === 'sticker');
+        if (document.body) {
+          document.body.classList.toggle('ink-select-tool-active', Boolean(this.isInkMode && toolNow === 'select'));
+          document.body.classList.toggle('ink-laser-tool-active', Boolean(this.isInkMode && toolNow === 'laser'));
+          document.body.classList.toggle('ink-sticker-tool-active', Boolean(this.isInkMode && toolNow === 'sticker'));
+          document.body.classList.toggle('ink-lasso-tool-active', Boolean(this.isInkMode && toolNow === 'lasso'));
+        }
+      }
+      if (typeof this.syncPenDashUI === 'function') {
+        try { this.syncPenDashUI(); } catch (_) { }
+      }
+      if (typeof this.syncQuickShapeUI === 'function') {
+        try { this.syncQuickShapeUI(); } catch (_) { }
+      }
+      if (typeof inkBk.currentInkSize === 'number' && inkBk.currentInkSize > 0) {
+        const clampedInk = Math.max(1.0, Math.min(24.0, parseFloat(Number(inkBk.currentInkSize).toFixed(1))));
+        this.currentInkSize = clampedInk;
+        if (typeof document !== 'undefined') {
+          const lblVal = document.getElementById('lblCurrentInkSize');
+          if (lblVal) lblVal.textContent = clampedInk.toFixed(1);
+          const lblFlyout = document.getElementById('lblFlyoutSizeVal');
+          if (lblFlyout) lblFlyout.textContent = `${clampedInk} pt`;
+          const slider = document.getElementById('sliderInkSize');
+          if (slider) slider.value = clampedInk;
+          const previewDot = document.getElementById('inkSizePreviewDot');
+          if (previewDot) {
+            const dotPx = Math.min(30, Math.max(3, clampedInk * 2.2));
+            previewDot.style.width = `${dotPx}px`;
+            previewDot.style.height = `${dotPx}px`;
+          }
+          const tbDot = document.getElementById('inkSizeToolbarDot');
+          if (tbDot) {
+            const tbPx = Math.min(10, Math.max(3, clampedInk * 1.1));
+            tbDot.style.width = `${tbPx}px`;
+            tbDot.style.height = `${tbPx}px`;
+          }
+          document.querySelectorAll('.ink-size-btn').forEach(btn => {
+            const btnSize = parseFloat(btn.dataset.size);
+            btn.classList.toggle('active', Math.abs(btnSize - clampedInk) < 0.2);
+          });
+        }
+      }
+      if (typeof inkBk.currentHighlighterSize === 'number' && inkBk.currentHighlighterSize > 0) {
+        const clampedHl = Math.max(6, Math.min(44, Math.round(Number(inkBk.currentHighlighterSize) || 16)));
+        this.currentHighlighterSize = clampedHl;
+        if (typeof document !== 'undefined') {
+          const lblHl = document.getElementById('lblCurrentHighlighterSize');
+          if (lblHl) lblHl.textContent = String(clampedHl);
+          const sliderHl = document.getElementById('sliderHighlighterSize');
+          if (sliderHl) sliderHl.value = clampedHl;
+          const hlGlow = document.getElementById('stylusHighlighterGlow');
+          if (hlGlow) {
+            hlGlow.setAttribute('r', String(Math.max(4, Math.min(15, +(clampedHl * 0.42).toFixed(1)))));
+          }
+        }
+      }
       if (typeof this.updateInkPaletteUI === 'function') {
         try { this.updateInkPaletteUI(); } catch (_) { }
+      }
+      if (this.currentInkColor && typeof this._applyCurrentToolColorUI === 'function') {
+        try { this._applyCurrentToolColorUI(this.currentInkColor); } catch (_) { }
+      }
+      if (typeof this.syncQuickPillRemoteUI === 'function') {
+        try { this.syncQuickPillRemoteUI(); } catch (_) { }
+      }
+      if (typeof this._applyPillRemotePositionToDom === 'function') {
+        try { this._applyPillRemotePositionToDom(); } catch (_) { }
+      }
+      if (typeof inkBk.showGuides === 'boolean') {
+        this.showGuides = inkBk.showGuides;
+        if (typeof document !== 'undefined') {
+          const chkG = document.getElementById('chkGuides');
+          if (chkG) chkG.checked = this.showGuides;
+          const btnGrid = document.getElementById('btnQuickGrid');
+          if (btnGrid) btnGrid.classList.toggle('active', this.showGuides);
+        }
+      }
+      if (typeof inkBk.isDropLineMode === 'boolean') {
+        this.isDropLineMode = inkBk.isDropLineMode;
+        this._preDropLineInkTool = inkBk.preDropLineInkTool || null;
+        this.dropLineHoverCandidate = null;
+        this._isAimingDropLine = false;
+        if (typeof document !== 'undefined') {
+          const btnDl = document.getElementById('btnQuickDropLine');
+          if (btnDl) btnDl.classList.toggle('active', this.isDropLineMode);
+          const cEl = this.canvas && this.canvas.parentElement;
+          if (cEl) cEl.classList.toggle('drop-line-active', this.isDropLineMode);
+        }
+      }
+      if (typeof inkBk.isTextToolMode === 'boolean') {
+        this.isTextToolMode = inkBk.isTextToolMode;
+        if (typeof document !== 'undefined') {
+          const btnTxt = document.getElementById('btnQuickText');
+          if (btnTxt) btnTxt.classList.toggle('active', this.isTextToolMode);
+          const cEl = this.canvas && this.canvas.parentElement;
+          if (cEl) cEl.classList.toggle('text-tool-active', this.isTextToolMode);
+        }
+      }
+      if (
+        typeof inkBk.isGraphSnapMode === 'boolean' ||
+        typeof inkBk.isPdfToGraphCropMode === 'boolean' ||
+        typeof inkBk.isPdfCropChoiceMenuOpen === 'boolean'
+      ) {
+        if (typeof inkBk.isGraphSnapMode === 'boolean') this.isGraphSnapMode = inkBk.isGraphSnapMode;
+        if (typeof inkBk.isPdfToGraphCropMode === 'boolean') this.isPdfToGraphCropMode = inkBk.isPdfToGraphCropMode;
+        if (typeof inkBk.isPdfCropChoiceMenuOpen === 'boolean') this._isPdfCropChoiceMenuOpen = inkBk.isPdfCropChoiceMenuOpen;
+        this.isGraphSnapDragging = false;
+        this.isPdfToGraphCropDragging = false;
+        this._activeSnapDragRect = null;
+        if (typeof document !== 'undefined') {
+          const dragBox = document.getElementById('graphSnapDragBox');
+          if (dragBox) dragBox.style.display = 'none';
+          const hasSnapCross = Boolean(this.isGraphSnapMode || this.isPdfToGraphCropMode);
+          if (document.body) document.body.classList.toggle('graph-snap-crosshair', hasSnapCross);
+          if (this.canvas && this.canvas.classList) this.canvas.classList.toggle('graph-snap-crosshair', hasSnapCross);
+        }
+        if (typeof this.syncGraphSnapBarUI === 'function') {
+          try { this.syncGraphSnapBarUI(); } catch (_) { }
+        }
+      }
+      if (typeof inkBk.isDrawerCollapsed === 'boolean' && typeof document !== 'undefined') {
+        const viewerOpenNow = Boolean(
+          (typeof this._isSmartNoteViewerOverlayOpen === 'function' && this._isSmartNoteViewerOverlayOpen()) ||
+          this.isStudentAudioVideoOnlyMode ||
+          this._isCapturingExportSnapshots
+        );
+        const railDrawerEl = document.getElementById('railDrawer');
+        const sidebarRailEl = document.getElementById('sidebarRail');
+        if (inkBk.isDrawerCollapsed) {
+          this.isDrawerCollapsed = true;
+          if (inkBk.activeDrawerPanel) this.activeDrawerPanel = inkBk.activeDrawerPanel;
+          if (railDrawerEl) railDrawerEl.classList.remove('open');
+          if (sidebarRailEl) sidebarRailEl.classList.add('drawer-collapsed');
+          const iconToggle = document.getElementById('iconToggleDrawer');
+          if (iconToggle) iconToggle.textContent = '▶';
+          document.querySelectorAll('.rail-btn[data-panel]').forEach(b => b.classList.remove('active'));
+        } else if (!viewerOpenNow && typeof this.openDrawer === 'function') {
+          if (railDrawerEl) railDrawerEl.classList.remove('open');
+          this.openDrawer(inkBk.activeDrawerPanel || this.activeDrawerPanel || 'panelPresets');
+        }
+      }
+      if (typeof this.updateInkCursor === 'function') {
+        try { this.updateInkCursor(); } catch (_) { }
       }
     }
 
@@ -25545,7 +25752,7 @@
           const bannerEl = this._renderPromoBannerPillDOM(validBanner, 'ending');
           bannerEl.addEventListener('pointerdown', () => {
             this._clearAudioEndingCountdown(true);
-          }, { passive: true });
+          }, { passive: true, capture: true });
           bannerWrap.appendChild(bannerEl);
           bannerWrap.style.display = 'flex';
         } else {
@@ -28592,7 +28799,8 @@
             isInkMode: Boolean(this.isInkMode),
             isBottomInkBarHidden: Boolean(this.isBottomInkBarHidden),
             isQuickPillRemoteOpen: Boolean(this.isQuickPillRemoteOpen),
-            inkPenStyle: this.inkPenStyle || 'ballpen'
+            inkPenStyle: this.inkPenStyle || 'ballpen',
+            inkToolPrefs: this._captureInkColorPrefsBackup()
           };
         }
         this.isStudentAudioVideoOnlyMode = true;
@@ -28708,6 +28916,16 @@
         this._restoreTempReplayProblemCards();
       }
       document.body.classList.remove('student-audio-video-only');
+      if (wasStudentVideo) {
+        if (typeof this._clearAudioReplaySmartUiState === 'function') {
+          this._clearAudioReplaySmartUiState();
+        }
+        if (typeof document !== 'undefined') {
+          const pwPopEl = document.getElementById('pwRegionPopover');
+          if (pwPopEl) pwPopEl.style.display = 'none';
+        }
+        this._openPwRegionIdx = null;
+      }
       if (wasStudentVideo && savedUi) {
         this.keepInkBarOnHide = Boolean(savedUi.keepInkBarOnHide);
         this.keepSlideBarOnHide = Boolean(savedUi.keepSlideBarOnHide);
@@ -28721,16 +28939,18 @@
         this.isBottomInkBarHidden = Boolean(savedUi.isBottomInkBarHidden);
         this.isQuickPillRemoteOpen = Boolean(savedUi.isQuickPillRemoteOpen);
         document.body.classList.toggle('ink-mode-active', this.isInkMode);
-        if (typeof this.syncInkUiVisibility === 'function') {
-          this.syncInkUiVisibility({ clampPillPosition: Boolean(this.isQuickPillRemoteOpen) });
-        }
-        if (savedUi.inkPenStyle && ['ballpen', 'flat', 'fountain', 'brush'].includes(savedUi.inkPenStyle)) {
+        if (savedUi.inkToolPrefs) {
+          this._restoreInkColorPrefsBackup(savedUi.inkToolPrefs);
+        } else if (savedUi.inkPenStyle && ['ballpen', 'flat', 'fountain', 'brush'].includes(savedUi.inkPenStyle)) {
           this.inkPenStyle = savedUi.inkPenStyle;
           if (typeof document !== 'undefined') {
             document.querySelectorAll('[data-pen-style]').forEach(chip => {
               chip.classList.toggle('active', chip.dataset.penStyle === savedUi.inkPenStyle);
             });
           }
+        }
+        if (typeof this.syncInkUiVisibility === 'function') {
+          this.syncInkUiVisibility({ clampPillPosition: Boolean(this.isQuickPillRemoteOpen) });
         }
       }
       if (typeof this._syncReplayFixedStageLayout === 'function') this._syncReplayFixedStageLayout();
@@ -28744,9 +28964,16 @@
       if (typeof this._blockActionDuringAudioRecording === 'function' && this._blockActionDuringAudioRecording()) {
         return;
       }
+      if (this.activeEditingLabel && typeof this.commitEditingDropLineLabel === 'function') {
+        this.commitEditingDropLineLabel();
+      }
+      if (this.activeEditingTextId && typeof this.commitEditingTextLabel === 'function') {
+        this.commitEditingTextLabel();
+      }
       if ((this.isAudioPlaying || this._isAudioReplayActive) && typeof this.stopAudioPlayback === 'function') {
         this.stopAudioPlayback(true);
       }
+      const preViewerInkPrefs = this._captureInkColorPrefsBackup();
       if (!this.isDrawerCollapsed && typeof this.closeDrawer === 'function') {
         this.closeDrawer();
       }
@@ -28799,7 +29026,7 @@
         themeKey: this.currentThemeKey || 'white_paper',
         boardPaperType: this.boardPaperType || 'blank',
         isMonochromeMode: Boolean(this.isMonochromeMode),
-        inkColorPrefs: this._captureInkColorPrefsBackup()
+        inkColorPrefs: preViewerInkPrefs
       };
 
       this._localEditBackupBeforeFilteredPreview = null;
@@ -28808,6 +29035,7 @@
         createdAt: Date.now(),
         _isLocalPreview: true,
         _isLocalDirectWorkspacePreview: true,
+        _savedLocalInkColorPrefs: preViewerInkPrefs,
         promoBanner: this.getEffectiveSharePromoBanner(),
         exportScope: previewSlides.length > 1 ? 'all' : 'current',
         exportFilter: { includeProblem: true, includeGraph: true, includeInk: true, includeAudio: true },
@@ -33064,7 +33292,46 @@
         this.virtualStylusEl.style.display = 'none';
       }
       document.body.classList.add('viewer-graph-touch-mode');
-      this._viewerTouchSavedUseViewfinder = Boolean(this.useViewfinder);
+      if (this.activeEditingLabel && typeof this.commitEditingDropLineLabel === 'function') {
+        this.commitEditingDropLineLabel();
+      }
+      if (this.activeEditingTextId && typeof this.commitEditingTextLabel === 'function') {
+        this.commitEditingTextLabel();
+      }
+      if (!this._viewerTouchSavedGraphModePrefs) {
+        this._viewerTouchSavedGraphModePrefs = {
+          showGuides: Boolean(this.showGuides),
+          isDropLineMode: Boolean(this.isDropLineMode),
+          preDropLineInkTool: this._preDropLineInkTool || null,
+          isTextToolMode: Boolean(this.isTextToolMode),
+          isGraphSnapMode: Boolean(this.isGraphSnapMode),
+          isPdfToGraphCropMode: Boolean(this.isPdfToGraphCropMode),
+          isPdfCropChoiceMenuOpen: Boolean(this._isPdfCropChoiceMenuOpen)
+        };
+      }
+      this.isDropLineMode = false;
+      this.dropLineHoverCandidate = null;
+      this._isAimingDropLine = false;
+      this.isTextToolMode = false;
+      this.isGraphSnapMode = false;
+      this.isGraphSnapDragging = false;
+      this.isPdfToGraphCropMode = false;
+      this.isPdfToGraphCropDragging = false;
+      this._isPdfCropChoiceMenuOpen = false;
+      this._activeSnapDragRect = null;
+      const touchDragBox = document.getElementById('graphSnapDragBox');
+      if (touchDragBox) touchDragBox.style.display = 'none';
+      const touchCanvasParent = this.canvas && this.canvas.parentElement;
+      if (touchCanvasParent) {
+        touchCanvasParent.classList.remove('drop-line-active', 'text-tool-active');
+      }
+      document.body.classList.remove('graph-snap-crosshair');
+      if (this.canvas && this.canvas.classList) {
+        this.canvas.classList.remove('graph-snap-crosshair');
+      }
+      if (typeof this._viewerTouchSavedUseViewfinder !== 'boolean') {
+        this._viewerTouchSavedUseViewfinder = Boolean(this.useViewfinder);
+      }
       this.useViewfinder = false;
       const pwPopTouch = document.getElementById('pwRegionPopover');
       if (pwPopTouch) pwPopTouch.style.display = 'none';
@@ -33262,6 +33529,45 @@
     }
 
     _restoreSavedViewerTouchInkState(keepStylusHidden = false) {
+      if (this._viewerTouchSavedGraphModePrefs) {
+        const gp = this._viewerTouchSavedGraphModePrefs;
+        this._viewerTouchSavedGraphModePrefs = null;
+        this.showGuides = Boolean(gp.showGuides);
+        this.isDropLineMode = Boolean(gp.isDropLineMode);
+        this._preDropLineInkTool = gp.preDropLineInkTool || null;
+        this.dropLineHoverCandidate = null;
+        this._isAimingDropLine = false;
+        this.isTextToolMode = Boolean(gp.isTextToolMode);
+        this.isGraphSnapMode = Boolean(gp.isGraphSnapMode);
+        this.isGraphSnapDragging = false;
+        this.isPdfToGraphCropMode = Boolean(gp.isPdfToGraphCropMode);
+        this.isPdfToGraphCropDragging = false;
+        this._isPdfCropChoiceMenuOpen = Boolean(gp.isPdfCropChoiceMenuOpen);
+        this._activeSnapDragRect = null;
+        if (typeof document !== 'undefined') {
+          const chkG = document.getElementById('chkGuides');
+          if (chkG) chkG.checked = this.showGuides;
+          const btnGrid = document.getElementById('btnQuickGrid');
+          if (btnGrid) btnGrid.classList.toggle('active', this.showGuides);
+          const btnDl = document.getElementById('btnQuickDropLine');
+          if (btnDl) btnDl.classList.toggle('active', this.isDropLineMode);
+          const btnTxt = document.getElementById('btnQuickText');
+          if (btnTxt) btnTxt.classList.toggle('active', this.isTextToolMode);
+          const dragBox = document.getElementById('graphSnapDragBox');
+          if (dragBox) dragBox.style.display = 'none';
+          const cParent = this.canvas && this.canvas.parentElement;
+          if (cParent) {
+            cParent.classList.toggle('drop-line-active', this.isDropLineMode);
+            cParent.classList.toggle('text-tool-active', this.isTextToolMode);
+          }
+          const hasSnapCross = Boolean(this.isGraphSnapMode || this.isPdfToGraphCropMode);
+          if (document.body) document.body.classList.toggle('graph-snap-crosshair', hasSnapCross);
+          if (this.canvas && this.canvas.classList) this.canvas.classList.toggle('graph-snap-crosshair', hasSnapCross);
+        }
+        if (typeof this.syncGraphSnapBarUI === 'function') {
+          this.syncGraphSnapBarUI();
+        }
+      }
       if (typeof this._viewerTouchSavedIsInkMode !== 'boolean') return;
       const savedInkMode = this._viewerTouchSavedIsInkMode;
       const savedTool = this._viewerTouchSavedActiveInkTool;
@@ -33276,6 +33582,7 @@
       }
       if (typeof document !== 'undefined' && document.body) {
         document.body.classList.toggle('ink-mode-active', Boolean(this.isInkMode));
+        document.body.classList.toggle('ink-select-tool-active', Boolean(this.isInkMode && this.activeInkTool === 'select'));
         document.body.classList.toggle('ink-laser-tool-active', Boolean(this.isInkMode && this.activeInkTool === 'laser'));
         document.body.classList.toggle('ink-sticker-tool-active', Boolean(this.isInkMode && this.activeInkTool === 'sticker'));
         document.body.classList.toggle('ink-lasso-tool-active', Boolean(this.isInkMode && this.activeInkTool === 'lasso'));
@@ -33888,6 +34195,16 @@
       if (typeof this._blockActionDuringAudioRecording === 'function' && this._blockActionDuringAudioRecording()) {
         return;
       }
+      if (this.activeEditingLabel && typeof this.commitEditingDropLineLabel === 'function') {
+        this.commitEditingDropLineLabel();
+      }
+      if (this.activeEditingTextId && typeof this.commitEditingTextLabel === 'function') {
+        this.commitEditingTextLabel();
+      }
+      if ((this.isAudioPlaying || this._isAudioReplayActive) && typeof this.stopAudioPlayback === 'function') {
+        this.stopAudioPlayback(true);
+      }
+      const preOriginInkPrefs = this._captureInkColorPrefsBackup();
       if (!this.isDrawerCollapsed && typeof this.closeDrawer === 'function') {
         this.closeDrawer();
       }
@@ -33929,7 +34246,7 @@
         themeKey: this.currentThemeKey || 'white_paper',
         boardPaperType: this.boardPaperType || 'blank',
         isMonochromeMode: Boolean(this.isMonochromeMode),
-        inkColorPrefs: this._captureInkColorPrefsBackup()
+        inkColorPrefs: preOriginInkPrefs
       };
 
       let matchedOriginIdx = 0;
@@ -33952,6 +34269,7 @@
       }
       const maxOriginIdx = Math.max(0, originPkgClone.playlistSlides.length - 1);
       originPkgClone._isOriginSolutionOverlay = true;
+      originPkgClone._savedLocalInkColorPrefs = preOriginInkPrefs;
       originPkgClone.currentIndex = Math.max(0, Math.min(maxOriginIdx, matchedOriginIdx));
       await this.openSmartNoteViewer(originPkgClone, true);
     }

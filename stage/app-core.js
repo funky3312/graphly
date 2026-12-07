@@ -1698,8 +1698,84 @@ class GraphApp {
     this.updateUndoRedoUI();
   }
 
+  _rebindDetachedCardUndoEntry(entry) {
+    if (!entry || !entry.cardEl || typeof document === 'undefined' || !document.body || document.body.contains(entry.cardEl)) {
+      return;
+    }
+    const uid = entry.cardKey || entry.cardEl._cardUid || '';
+    if (!uid) return;
+    let liveEl = null;
+    if (Array.isArray(this.extraProblemCards)) {
+      const foundProb = this.extraProblemCards.find(c => c && c.el && (c.cardUid === uid || c.el._cardUid === uid));
+      if (foundProb && foundProb.el) liveEl = foundProb.el;
+    }
+    if (!liveEl && Array.isArray(this.extraGraphCards)) {
+      const foundGraph = this.extraGraphCards.find(c => c && c.el && (c.cardUid === uid || c.el._cardUid === uid));
+      if (foundGraph && foundGraph.el) liveEl = foundGraph.el;
+    }
+    if (!liveEl) return;
+    entry.cardEl = liveEl;
+    if (entry.type === 'card_sticker_add' || entry.type === 'card_sticker_delete') {
+      entry.stickersArr = (typeof this.getCardStickersArray === 'function')
+        ? this.getCardStickersArray(liveEl)
+        : liveEl._cardStickers;
+      if (typeof liveEl._renderCardStickers === 'function') {
+        entry.renderFn = () => liveEl._renderCardStickers();
+      }
+    } else {
+      if (!Array.isArray(liveEl._cardInkStrokes)) liveEl._cardInkStrokes = [];
+      entry.strokesArr = liveEl._cardInkStrokes;
+      if (typeof liveEl._renderCardInkCanvas === 'function') {
+        entry.renderFn = () => liveEl._renderCardInkCanvas();
+      }
+    }
+  }
+
+  _isMatchingCardStrokeForHistory(cand, ref) {
+    if (!cand || !ref) return false;
+    if (cand === ref) return true;
+    if (ref.id && cand.id) return cand.id === ref.id;
+    if (
+      !cand.id &&
+      !ref.id &&
+      Array.isArray(cand.points) &&
+      Array.isArray(ref.points) &&
+      cand.points.length === ref.points.length &&
+      cand.color === ref.color &&
+      cand.points[0] &&
+      ref.points[0] &&
+      Math.abs((cand.points[0].nx || 0) - (ref.points[0].nx || 0)) < 2e-4 &&
+      Math.abs((cand.points[0].ny || 0) - (ref.points[0].ny || 0)) < 2e-4
+    ) {
+      return true;
+    }
+    return false;
+  }
+
+  _isMatchingBoardStrokeForHistory(cand, ref) {
+    if (!cand || !ref) return false;
+    if (cand === ref) return true;
+    if (ref.id && cand.id) return cand.id === ref.id;
+    if (
+      !cand.id &&
+      !ref.id &&
+      Array.isArray(cand.points) &&
+      Array.isArray(ref.points) &&
+      cand.points.length === ref.points.length &&
+      cand.color === ref.color &&
+      cand.points[0] &&
+      ref.points[0] &&
+      Math.abs((cand.points[0].x || 0) - (ref.points[0].x || 0)) < 0.12 &&
+      Math.abs((cand.points[0].y || 0) - (ref.points[0].y || 0)) < 0.12
+    ) {
+      return true;
+    }
+    return false;
+  }
+
   _resolveCardUndoStrokesArray(entry) {
     if (!entry) return null;
+    this._rebindDetachedCardUndoEntry(entry);
     if (entry.cardKind === 'problem') {
       if (!Array.isArray(this.problemInkStrokes)) this.problemInkStrokes = [];
       return this.problemInkStrokes;
@@ -1776,8 +1852,11 @@ class GraphApp {
     if (typeof prevSnap === 'object' && prevSnap !== null && (prevSnap.type === 'sticker_add' || prevSnap.type === 'sticker_delete')) {
       if (!Array.isArray(this.boardStickers)) this.boardStickers = [];
       if (prevSnap.type === 'sticker_add') {
-        const idx = this.boardStickers.indexOf(prevSnap.sticker);
-        if (idx !== -1) this.boardStickers.splice(idx, 1);
+        const idx = this.boardStickers.findIndex(s => s === prevSnap.sticker || (s && prevSnap.sticker && s.id && s.id === prevSnap.sticker.id));
+        if (idx !== -1) {
+          const removed = this.boardStickers.splice(idx, 1)[0];
+          if (removed) prevSnap.sticker = removed;
+        }
       } else {
         this.boardStickers.push(prevSnap.sticker);
       }
@@ -1792,6 +1871,7 @@ class GraphApp {
       return;
     }
     if (typeof prevSnap === 'object' && prevSnap !== null && (prevSnap.type === 'card_sticker_add' || prevSnap.type === 'card_sticker_delete')) {
+      this._rebindDetachedCardUndoEntry(prevSnap);
       const arr = (prevSnap.cardEl && typeof this.getCardStickersArray === 'function')
         ? this.getCardStickersArray(prevSnap.cardEl)
         : prevSnap.stickersArr;
@@ -1827,19 +1907,9 @@ class GraphApp {
       let removedCardStroke = null;
       if (Array.isArray(targetArr)) {
         let idx = targetArr.indexOf(prevSnap.stroke);
-        if (idx === -1 && targetArr.length > 0 && prevSnap.stroke && prevSnap.stroke.points) {
+        if (idx === -1 && targetArr.length > 0 && prevSnap.stroke) {
           for (let k = targetArr.length - 1; k >= 0; k--) {
-            const cand = targetArr[k];
-            if (
-              cand &&
-              cand.points &&
-              cand.points.length === prevSnap.stroke.points.length &&
-              cand.color === prevSnap.stroke.color &&
-              cand.points[0] &&
-              prevSnap.stroke.points[0] &&
-              cand.points[0].nx === prevSnap.stroke.points[0].nx &&
-              cand.points[0].ny === prevSnap.stroke.points[0].ny
-            ) {
+            if (this._isMatchingCardStrokeForHistory(targetArr[k], prevSnap.stroke)) {
               idx = k;
               break;
             }
@@ -1904,19 +1974,8 @@ class GraphApp {
     if (typeof prevSnap === 'object' && prevSnap !== null && prevSnap.type === 'stroke_add') {
       let idx = this.inkStrokes.indexOf(prevSnap.stroke);
       if (idx === -1 && prevSnap.stroke) {
-        const sRef = prevSnap.stroke;
         for (let k = this.inkStrokes.length - 1; k >= 0; k--) {
-          const cand = this.inkStrokes[k];
-          if (!cand) continue;
-          if (sRef.id ? cand.id === sRef.id : (
-            !cand.id &&
-            cand.points && sRef.points &&
-            cand.points.length === sRef.points.length &&
-            cand.color === sRef.color &&
-            cand.points[0] && sRef.points[0] &&
-            cand.points[0].x === sRef.points[0].x &&
-            cand.points[0].y === sRef.points[0].y
-          )) {
+          if (this._isMatchingBoardStrokeForHistory(this.inkStrokes[k], prevSnap.stroke)) {
             idx = k;
             break;
           }
@@ -2068,8 +2127,11 @@ class GraphApp {
       if (nextSnap.type === 'sticker_add') {
         this.boardStickers.push(nextSnap.sticker);
       } else {
-        const idx = this.boardStickers.indexOf(nextSnap.sticker);
-        if (idx !== -1) this.boardStickers.splice(idx, 1);
+        const idx = this.boardStickers.findIndex(s => s === nextSnap.sticker || (s && nextSnap.sticker && s.id && s.id === nextSnap.sticker.id));
+        if (idx !== -1) {
+          const removed = this.boardStickers.splice(idx, 1)[0];
+          if (removed) nextSnap.sticker = removed;
+        }
       }
       this.undoStack.push(nextSnap);
       this.isHistoryProcessing = false;
@@ -2082,6 +2144,7 @@ class GraphApp {
       return;
     }
     if (typeof nextSnap === 'object' && nextSnap !== null && (nextSnap.type === 'card_sticker_add' || nextSnap.type === 'card_sticker_delete')) {
+      this._rebindDetachedCardUndoEntry(nextSnap);
       const arr = (nextSnap.cardEl && typeof this.getCardStickersArray === 'function')
         ? this.getCardStickersArray(nextSnap.cardEl)
         : nextSnap.stickersArr;
@@ -2135,24 +2198,25 @@ class GraphApp {
     if (typeof nextSnap === 'object' && nextSnap !== null && nextSnap.type === 'card_strokes_erase') {
       const targetArr = this._resolveCardUndoStrokesArray(nextSnap);
       if (Array.isArray(targetArr) && Array.isArray(nextSnap.batches)) {
-        const toRemove = new Set();
+        const toRemoveRefs = [];
         for (let b = 0; b < nextSnap.batches.length; b++) {
           const batch = nextSnap.batches[b];
           if (!Array.isArray(batch)) continue;
           for (let i = 0; i < batch.length; i++) {
-            if (batch[i] && batch[i].stroke) toRemove.add(batch[i].stroke);
+            if (batch[i] && batch[i].stroke) toRemoveRefs.push(batch[i].stroke);
           }
         }
-        if (toRemove.size > 0) {
+        if (toRemoveRefs.length > 0) {
           if (this.isAudioRecording && typeof this._archiveStrokeRemovedDuringRecording === 'function') {
             const ck = nextSnap.cardKey || (nextSnap.cardEl && typeof this.getAudioCardKey === 'function' ? this.getAudioCardKey(nextSnap.cardEl) : null);
             const recCardRedoEraseT = Math.max(0, Math.round(this.getAudioRecordElapsedMs()));
-            toRemove.forEach(st => this._archiveStrokeRemovedDuringRecording(st, recCardRedoEraseT, ck ? { cardKey: ck } : null));
+            toRemoveRefs.forEach(st => this._archiveStrokeRemovedDuringRecording(st, recCardRedoEraseT, ck ? { cardKey: ck } : null));
           }
           let writeIdx = 0;
           for (let i = 0; i < targetArr.length; i++) {
             const st = targetArr[i];
-            if (!toRemove.has(st)) {
+            const shouldDrop = toRemoveRefs.some(ref => this._isMatchingCardStrokeForHistory(st, ref));
+            if (!shouldDrop) {
               targetArr[writeIdx++] = st;
             }
           }
@@ -2200,20 +2264,20 @@ class GraphApp {
     // 🌟 [0ms 초고속 지우개 획 삭제 다시 실행]
     if (typeof nextSnap === 'object' && nextSnap !== null && nextSnap.type === 'strokes_erase') {
       if (Array.isArray(this.inkStrokes) && Array.isArray(nextSnap.batches)) {
-        const toRemove = new Set();
+        const toRemoveRefs = [];
         for (let b = 0; b < nextSnap.batches.length; b++) {
           const batch = nextSnap.batches[b];
           if (!Array.isArray(batch)) continue;
           for (let i = 0; i < batch.length; i++) {
-            if (batch[i] && batch[i].stroke) toRemove.add(batch[i].stroke);
+            if (batch[i] && batch[i].stroke) toRemoveRefs.push(batch[i].stroke);
           }
         }
-        if (toRemove.size > 0) {
+        if (toRemoveRefs.length > 0) {
           if (this.isAudioRecording && typeof this._archiveStrokeRemovedDuringRecording === 'function') {
             const recRedoEraseT = Math.max(0, Math.round(this.getAudioRecordElapsedMs()));
-            toRemove.forEach(st => this._archiveStrokeRemovedDuringRecording(st, recRedoEraseT));
+            toRemoveRefs.forEach(st => this._archiveStrokeRemovedDuringRecording(st, recRedoEraseT));
           }
-          this.inkStrokes = this.inkStrokes.filter(st => !toRemove.has(st));
+          this.inkStrokes = this.inkStrokes.filter(st => !toRemoveRefs.some(ref => this._isMatchingBoardStrokeForHistory(st, ref)));
         }
       }
       this.undoStack.push(nextSnap);
