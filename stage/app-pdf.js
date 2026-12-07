@@ -1009,24 +1009,292 @@
       return `${norm.pdfDocUid}|${norm.pageNum}|${nc.nx},${nc.ny},${nc.nw},${nc.nh}`;
     }
 
-    async _canvasToRuntimeCropBlobUrl(canvas, quality = 0.94) {
-      if (!canvas || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
-        return canvas ? this.encodeCanvasSmartWebP(canvas, quality, true) : '';
+    _registerLiveCropBlobUrl(url) {
+      if (!url || typeof url !== 'string' || !url.startsWith('blob:')) return;
+      if (!this._liveCropBlobUrlSet) this._liveCropBlobUrlSet = new Set();
+      this._liveCropBlobUrlSet.add(url);
+    }
+
+    _isLiveCropBlobUrl(url) {
+      if (!url || typeof url !== 'string') return false;
+      if (!url.startsWith('blob:')) return true;
+      return Boolean(this._liveCropBlobUrlSet && this._liveCropBlobUrlSet.has(url));
+    }
+
+    _collectReferencedCropBlobUrls() {
+      const keep = new Set();
+      const addIfBlob = (u) => {
+        if (typeof u === 'string' && u.startsWith('blob:')) keep.add(u);
+      };
+      const addFromJsonStr = (str) => {
+        if (typeof str !== 'string' || str.indexOf('blob:') === -1) return;
+        const re = /blob:[^\s"'\\<>]+/g;
+        let m;
+        while ((m = re.exec(str)) !== null) {
+          if (m[0]) keep.add(m[0]);
+        }
+      };
+      const scanStrokes = (arr) => {
+        if (!Array.isArray(arr)) return;
+        for (let i = 0; i < arr.length; i++) {
+          const raw = arr[i];
+          const st = (raw && raw.stroke) ? raw.stroke : raw;
+          if (!st) continue;
+          if (st.graphStamp && st.graphStamp.dataUrl) addIfBlob(st.graphStamp.dataUrl);
+          if (st._stampCache && st._stampCache.imgUrl) addIfBlob(st._stampCache.imgUrl);
+        }
+      };
+      const scanAudioObj = (aud) => {
+        if (!aud || typeof aud !== 'object') return;
+        if (aud.cardAssetPool && typeof aud.cardAssetPool === 'object') {
+          Object.values(aud.cardAssetPool).forEach((it) => {
+            if (it && it.dataUrl) addIfBlob(it.dataUrl);
+          });
+        }
+        scanStrokes(aud.strokes);
+        scanStrokes(aud.erasedStrokes);
+      };
+      const visitedSlides = new Set();
+      const visitedStacks = new Set();
+      const scanSlides = (slides) => {
+        if (!Array.isArray(slides) || visitedSlides.has(slides)) return;
+        visitedSlides.add(slides);
+        for (let i = 0; i < slides.length; i++) {
+          const s = slides[i];
+          if (!s) continue;
+          if (s.primaryProblemCard) {
+            addIfBlob(s.primaryProblemCard.imgSrc);
+            if (s.primaryProblemCard.problemCardData) addIfBlob(s.primaryProblemCard.problemCardData.imgUrl);
+          }
+          if (Array.isArray(s.extraProblems)) {
+            for (let j = 0; j < s.extraProblems.length; j++) {
+              if (s.extraProblems[j]) addIfBlob(s.extraProblems[j].dataUrl);
+            }
+          }
+          if (typeof s.historyJson === 'string') addFromJsonStr(s.historyJson);
+          else if (s.historyJson && typeof s.historyJson === 'object') scanStrokes(s.historyJson.inkStrokes);
+          scanAudioObj(s.audioSyncData);
+          if (Array.isArray(s._runtimeUndoStack)) scanStack(s._runtimeUndoStack);
+          if (Array.isArray(s._runtimeRedoStack)) scanStack(s._runtimeRedoStack);
+        }
+      };
+      const scanStack = (stack) => {
+        if (!Array.isArray(stack) || visitedStacks.has(stack)) return;
+        visitedStacks.add(stack);
+        for (let i = 0; i < stack.length; i++) {
+          const entry = stack[i];
+          if (!entry) continue;
+          if (typeof entry === 'string') {
+            addFromJsonStr(entry);
+            continue;
+          }
+          if (typeof entry !== 'object') continue;
+          if (Array.isArray(entry.items)) scanStrokes(entry.items);
+          if (Array.isArray(entry.removed)) scanStrokes(entry.removed);
+          if (entry.stampedStroke) scanStrokes([entry.stampedStroke]);
+          if (entry.type === 'workspace_snapshot' && entry.snapshot && typeof entry.snapshot === 'object') {
+            const ws = entry.snapshot;
+            if (ws.problemCardData) addIfBlob(ws.problemCardData.imgUrl);
+            if (Array.isArray(ws.extraProblemCards)) {
+              for (let j = 0; j < ws.extraProblemCards.length; j++) {
+                if (ws.extraProblemCards[j]) addIfBlob(ws.extraProblemCards[j].dataUrl || ws.extraProblemCards[j].imgSrc);
+              }
+            }
+            scanStrokes(ws.inkStrokes);
+            scanAudioObj(ws.savedAudioSyncData);
+            if (Array.isArray(ws.lessonPlaylistSlides)) scanSlides(ws.lessonPlaylistSlides);
+          }
+        }
+      };
+
+      if (this._cropBlobUrlCache instanceof Map) {
+        for (const val of this._cropBlobUrlCache.values()) {
+          if (val && val.blobUrl) addIfBlob(val.blobUrl);
+        }
       }
-      const canWebP = typeof this._canEncodeCanvasWebP === 'function' && this._canEncodeCanvasWebP();
-      const mime = canWebP ? 'image/webp' : 'image/jpeg';
-      const effQ = (mime === 'image/jpeg') ? Math.min(0.95, Math.max(0.82, quality)) : quality;
+      if (this.problemCardData) addIfBlob(this.problemCardData.imgUrl);
+      if (typeof document !== 'undefined') {
+        const pImg = document.getElementById('problemCardImg');
+        if (pImg) addIfBlob(pImg.getAttribute('src') || pImg.src);
+      }
+      if (Array.isArray(this.extraProblemCards)) {
+        for (let i = 0; i < this.extraProblemCards.length; i++) {
+          const c = this.extraProblemCards[i];
+          if (!c || !c.el) continue;
+          const imgEl = c.el.querySelector('.problem-card-img');
+          if (imgEl) addIfBlob(imgEl.getAttribute('src') || imgEl.src);
+        }
+      }
+      scanStrokes(this.inkStrokes);
+      scanAudioObj(this.audioSyncData);
+      if (this._replayLiveCardsBackup) {
+        const bk = this._replayLiveCardsBackup;
+        if (bk.primaryProb) {
+          addIfBlob(bk.primaryProb.imgSrc);
+          if (bk.primaryProb.problemCardData) addIfBlob(bk.primaryProb.problemCardData.imgUrl);
+        }
+        if (bk.byUid && typeof bk.byUid === 'object') {
+          Object.values(bk.byUid).forEach((v) => { if (v) addIfBlob(v.dataUrl); });
+        }
+        if (Array.isArray(bk.extraProbs)) {
+          bk.extraProbs.forEach((ep) => { if (ep) addIfBlob(ep.dataUrl); });
+        }
+      }
+      scanSlides(this.lessonPlaylistSlides);
+      scanStack(this.undoStack);
+      scanStack(this.redoStack);
+      return keep;
+    }
+
+    _retireAndFlushCropBlobUrls(candidateUrl = '', maxRetiredKeep = 20) {
+      if (!Array.isArray(this._retiredCropBlobUrls)) this._retiredCropBlobUrls = [];
+      if (candidateUrl && typeof candidateUrl === 'string' && candidateUrl.startsWith('blob:')) {
+        if (!this._retiredCropBlobUrls.includes(candidateUrl)) {
+          this._retiredCropBlobUrls.push(candidateUrl);
+        }
+      }
+      if (this._retiredCropBlobUrls.length <= maxRetiredKeep) return;
+      const inUse = this._collectReferencedCropBlobUrls();
+      const survivors = [];
+      let revocableCount = 0;
+      for (let i = 0; i < this._retiredCropBlobUrls.length; i++) {
+        const u = this._retiredCropBlobUrls[i];
+        if (!u || !u.startsWith('blob:')) continue;
+        if (!inUse.has(u)) revocableCount++;
+      }
+      let toRevoke = Math.max(0, this._retiredCropBlobUrls.length - maxRetiredKeep);
+      for (let i = 0; i < this._retiredCropBlobUrls.length; i++) {
+        const u = this._retiredCropBlobUrls[i];
+        if (!u || !u.startsWith('blob:')) continue;
+        if (toRevoke > 0 && revocableCount > 0 && !inUse.has(u)) {
+          toRevoke--;
+          revocableCount--;
+          if (this._liveCropBlobUrlSet) this._liveCropBlobUrlSet.delete(u);
+          try { URL.revokeObjectURL(u); } catch (_) { }
+        } else {
+          survivors.push(u);
+        }
+      }
+      this._retiredCropBlobUrls = survivors;
+    }
+
+    _calcCardTargetDisplayPxW(widgetEl = null, fallbackCssW = 520) {
+      const isIOS = (typeof this.isIOSOrIPad === 'function') && this.isIOSOrIPad();
+      const hwDpr = Math.min(3.0, Math.max(1.0, (typeof window !== 'undefined' && window.devicePixelRatio) || 1.0));
+      const maxCap = isIOS ? 2880 : 3584;
+      let innerCssW = 0;
+      if (
+        widgetEl &&
+        widgetEl.isConnected !== false &&
+        widgetEl.style &&
+        widgetEl.style.display !== 'none' &&
+        (!widgetEl.classList || !widgetEl.classList.contains('minimized'))
+      ) {
+        const imgEl = (widgetEl.id === 'problemCardWidget')
+          ? ((typeof document !== 'undefined') ? document.getElementById('problemCardImg') : null)
+          : (widgetEl.querySelector ? widgetEl.querySelector('.problem-card-img') : null);
+        const imgRect = (imgEl && typeof imgEl.getBoundingClientRect === 'function') ? imgEl.getBoundingClientRect() : null;
+        if (imgRect && imgRect.width > 8) {
+          innerCssW = imgRect.width;
+        } else {
+          const wRect = typeof widgetEl.getBoundingClientRect === 'function' ? widgetEl.getBoundingClientRect() : null;
+          const stageScale = (typeof this._getCardCurrentStageScale === 'function')
+            ? Math.max(0.2, this._getCardCurrentStageScale(widgetEl))
+            : 1.0;
+          if (wRect && wRect.width > 8) {
+            innerCssW = Math.max(24, wRect.width - 2 * stageScale);
+          } else {
+            const rawStyleW = parseFloat(widgetEl.style.width) || fallbackCssW || 520;
+            innerCssW = Math.max(24, rawStyleW - 2) * stageScale;
+          }
+        }
+      } else {
+        const stageScale = (this.isGraphCovered && !this.pdfPageBoardData)
+          ? Math.max(0.25, Math.min(4.0, this.boardZoom || 1.0))
+          : 1.0;
+        const rawW = (widgetEl && widgetEl.style && parseFloat(widgetEl.style.width)) || fallbackCssW || 520;
+        innerCssW = Math.max(24, rawW - 2) * stageScale;
+      }
+      const pxW = Math.max(96, Math.min(maxCap, Math.round(innerCssW * hwDpr)));
+      return {
+        pxW,
+        supersampleLowDpr: hwDpr < 1.75,
+        maxSideCap: maxCap,
+        maxAreaCap: isIOS ? 6200000 : 8800000
+      };
+    }
+
+    _calcStampTargetDisplayPxW(stroke) {
+      const isIOS = (typeof this.isIOSOrIPad === 'function') && this.isIOSOrIPad();
+      const canvasDpr = (typeof this.getCanvasDpr === 'function')
+        ? this.getCanvasDpr()
+        : Math.min(2.5, Math.max(2.0, (typeof window !== 'undefined' && window.devicePixelRatio) || 2.0));
+      const effScale = Math.min(4.0, Math.max(2.0, canvasDpr));
+      const maxCap = isIOS ? 2880 : 3584;
+      const maxArea = isIOS ? 6800000 : 10000000;
+      let sw = 0;
+      let sh = 0;
+      if (stroke && Array.isArray(stroke.points) && stroke.points.length >= 2) {
+        const isPdfSt = Boolean(stroke.onPdfBoard);
+        const p0 = isPdfSt
+          ? (typeof this.mathToScreen === 'function' ? this.mathToScreen(stroke.points[0].x, stroke.points[0].y) : null)
+          : (typeof this.boardToScreen === 'function' ? this.boardToScreen(stroke.points[0].x, stroke.points[0].y) : null);
+        const p1 = isPdfSt
+          ? (typeof this.mathToScreen === 'function' ? this.mathToScreen(stroke.points[1].x, stroke.points[1].y) : null)
+          : (typeof this.boardToScreen === 'function' ? this.boardToScreen(stroke.points[1].x, stroke.points[1].y) : null);
+        if (p0 && p1) {
+          sw = Math.abs(p1.x - p0.x);
+          sh = Math.abs(p1.y - p0.y);
+        }
+      }
+      if (!(sw > 8)) {
+        sw = (stroke && stroke.graphStamp && Number(stroke.graphStamp.logicalW)) || 520;
+      }
+      if (!(sh > 8)) {
+        const refAspect = (stroke && stroke.graphStamp && stroke.graphStamp.pdfCropRef && stroke.graphStamp.pdfCropRef.aspect) || 0.72;
+        sh = Math.max(24, sw * refAspect);
+      }
+      const rawPxW = Math.max(96, sw * effScale);
+      const rawPxH = Math.max(48, sh * effScale);
+      let clampRatio = 1.0;
+      if (rawPxW > maxCap || rawPxH > maxCap) {
+        clampRatio = Math.min(clampRatio, maxCap / Math.max(rawPxW, rawPxH));
+      }
+      if (rawPxW * rawPxH > maxArea) {
+        clampRatio = Math.min(clampRatio, Math.sqrt(maxArea / (rawPxW * rawPxH)));
+      }
+      const pxW = Math.max(96, Math.min(maxCap, Math.round((rawPxW * clampRatio) / 2) * 2));
+      return {
+        pxW,
+        supersampleLowDpr: false,
+        maxSideCap: maxCap,
+        maxAreaCap: maxArea
+      };
+    }
+
+    async _canvasToRuntimeCropBlobUrl(canvas, quality = 0.94, useLosslessPng = true) {
+      if (!canvas || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
+        return canvas ? this.encodeCanvasSmartWebP(canvas, useLosslessPng ? 1.0 : quality, !useLosslessPng) : '';
+      }
+      const mime = useLosslessPng
+        ? 'image/png'
+        : ((typeof this._canEncodeCanvasWebP === 'function' && this._canEncodeCanvasWebP()) ? 'image/webp' : 'image/jpeg');
+      const effQ = useLosslessPng
+        ? undefined
+        : ((mime === 'image/jpeg') ? Math.min(0.95, Math.max(0.82, quality)) : quality);
       if (typeof canvas.toBlob === 'function') {
         try {
           const blob = await new Promise((resolve) => {
             canvas.toBlob((b) => resolve(b || null), mime, effQ);
           });
           if (blob && blob.size > 0) {
-            return URL.createObjectURL(blob);
+            const url = URL.createObjectURL(blob);
+            this._registerLiveCropBlobUrl(url);
+            return url;
           }
         } catch (_) { }
       }
-      return this.encodeCanvasSmartWebP(canvas, quality, true);
+      return this.encodeCanvasSmartWebP(canvas, useLosslessPng ? 1.0 : quality, !useLosslessPng);
     }
 
     async _ensureProblemCropBlobUrlFromRef(rawRef, opts = null) {
@@ -1034,22 +1302,60 @@
       if (!norm) return null;
       if (!this._cropBlobUrlCache) this._cropBlobUrlCache = new Map();
       if (!this._cropBlobInFlightMap) this._cropBlobInFlightMap = new Map();
-      const reqMinW = (opts && opts.targetMinWidthPx > 0) ? Math.round(opts.targetMinWidthPx) : 0;
+      const exactPxW = (opts && opts.exactDisplayPxW > 0) ? Math.round(opts.exactDisplayPxW) : 0;
+      const reqMinW = exactPxW > 0
+        ? exactPxW
+        : ((opts && opts.targetMinWidthPx > 0) ? Math.round(opts.targetMinWidthPx) : 0);
+      const supersampleLowDpr = Boolean(opts && opts.supersampleLowDpr);
       const isIOSCheck = (typeof this.isIOSOrIPad === 'function') && this.isIOSOrIPad();
-      const checkSideCap = (opts && opts.maxSideCap > 0) ? opts.maxSideCap : (isIOSCheck ? 2560 : 3072);
-      const checkAreaCap = (opts && opts.maxAreaCap > 0) ? opts.maxAreaCap : (isIOSCheck ? 4600000 : 6800000);
-      const isHitSufficient = (h) => Boolean(
-        h &&
-        h.blobUrl &&
-        (!reqMinW ||
-          (h.pxW || 0) >= reqMinW * 0.92 ||
+      const checkSideCap = (opts && opts.maxSideCap > 0) ? opts.maxSideCap : (isIOSCheck ? 2880 : 3584);
+      const checkAreaCap = (opts && opts.maxAreaCap > 0) ? opts.maxAreaCap : (isIOSCheck ? 6200000 : 8800000);
+      const baseKey = this._getCropRefCacheKey(norm);
+      if (!baseKey) return null;
+
+      let effectiveExactPxW = exactPxW;
+      let useDefaultScreenFit = false;
+      if (!effectiveExactPxW && !reqMinW) {
+        const defaultSpec = this._calcCardTargetDisplayPxW(null, 520);
+        effectiveExactPxW = defaultSpec.pxW;
+        useDefaultScreenFit = true;
+      }
+      const wantSupersample = (exactPxW > 0)
+        ? supersampleLowDpr
+        : (useDefaultScreenFit ? (((typeof window !== 'undefined' && window.devicePixelRatio) || 1.0) < 1.75) : false);
+      const bucketW = effectiveExactPxW > 0 ? effectiveExactPxW : (reqMinW || 0);
+      const cacheKey = bucketW > 0
+        ? `${baseKey}|w${bucketW}${wantSupersample ? 's' : 'd'}`
+        : baseKey;
+
+      const isHitSufficient = (h) => {
+        if (!h || !h.blobUrl || !this._isLiveCropBlobUrl(h.blobUrl)) return false;
+        if (effectiveExactPxW > 0) {
+          if (Math.abs((h.pxW || 0) - effectiveExactPxW) <= Math.max(2, Math.round(effectiveExactPxW * 0.02))) {
+            return true;
+          }
+          if (
+            (h.pxW || 0) < effectiveExactPxW &&
+            (h.hitScaleCap ||
+              Math.max(h.pxW || 0, h.pxH || 0) >= (checkSideCap - 4) ||
+              ((h.pxW || 0) * (h.pxH || 0)) >= (checkAreaCap * 0.95))
+          ) {
+            return true;
+          }
+          return false;
+        }
+        return Boolean(
+          !reqMinW ||
+          (h.pxW || 0) >= reqMinW * 0.94 ||
           h.hitScaleCap ||
           Math.max(h.pxW || 0, h.pxH || 0) >= (checkSideCap - 4) ||
-          ((h.pxW || 0) * (h.pxH || 0)) >= (checkAreaCap * 0.95))
-      );
+          ((h.pxW || 0) * (h.pxH || 0)) >= (checkAreaCap * 0.95)
+        );
+      };
+
       const trimOldCropDecodedImages = () => {
-        if (!this._cropBlobUrlCache || this._cropBlobUrlCache.size <= 12) return;
-        const staleCount = this._cropBlobUrlCache.size - 12;
+        if (!this._cropBlobUrlCache || this._cropBlobUrlCache.size <= 16) return;
+        const staleCount = this._cropBlobUrlCache.size - 16;
         let idx = 0;
         for (const val of this._cropBlobUrlCache.values()) {
           if (idx >= staleCount) break;
@@ -1057,12 +1363,13 @@
           idx++;
         }
       };
-      const cacheKey = this._getCropRefCacheKey(norm);
+
       if (cacheKey && this._cropBlobUrlCache.has(cacheKey)) {
         const hit = this._cropBlobUrlCache.get(cacheKey);
         if (isHitSufficient(hit)) {
           this._cropBlobUrlCache.delete(cacheKey);
           this._cropBlobUrlCache.set(cacheKey, hit);
+          this._cropBlobUrlCache.set(baseKey, hit);
           trimOldCropDecodedImages();
           return hit;
         }
@@ -1098,28 +1405,53 @@
           const rawCropW = Math.max(1, nc.nw * baseVp.width);
           const rawCropH = Math.max(1, nc.nh * baseVp.height);
           const isIOS = (typeof this.isIOSOrIPad === 'function') && this.isIOSOrIPad();
-          const desiredMinWidthPx = reqMinW > 0 ? reqMinW : (isIOS ? 2000 : 2300);
-          const maxSideCap = (opts && opts.maxSideCap > 0) ? opts.maxSideCap : (isIOS ? 2560 : 3072);
-          const maxAreaCap = (opts && opts.maxAreaCap > 0) ? opts.maxAreaCap : (isIOS ? 4600000 : 6800000);
-          const maxVecScale = 20.0;
-          let renderScale = Math.max(2.6, Math.min(maxVecScale, desiredMinWidthPx / rawCropW));
-          if (Math.max(rawCropW, rawCropH) * renderScale > maxSideCap) {
-            renderScale = maxSideCap / Math.max(rawCropW, rawCropH);
+          const desiredWidthPx = effectiveExactPxW > 0
+            ? effectiveExactPxW
+            : (reqMinW > 0 ? reqMinW : (isIOS ? 1040 : 1200));
+          const maxSideCap = (opts && opts.maxSideCap > 0) ? opts.maxSideCap : (isIOS ? 2880 : 3584);
+          const maxAreaCap = (opts && opts.maxAreaCap > 0) ? opts.maxAreaCap : (isIOS ? 6200000 : 8800000);
+          const maxVecScale = 24.0;
+          const minVecScale = effectiveExactPxW > 0 ? 0.25 : 1.0;
+          let outScale = Math.max(minVecScale, Math.min(maxVecScale, desiredWidthPx / rawCropW));
+          if (Math.max(rawCropW, rawCropH) * outScale > maxSideCap) {
+            outScale = maxSideCap / Math.max(rawCropW, rawCropH);
           }
-          if ((rawCropW * renderScale) * (rawCropH * renderScale) > maxAreaCap) {
-            renderScale = Math.sqrt(maxAreaCap / Math.max(1, rawCropW * rawCropH));
+          if ((rawCropW * outScale) * (rawCropH * outScale) > maxAreaCap) {
+            outScale = Math.sqrt(maxAreaCap / Math.max(1, rawCropW * rawCropH));
           }
-          targetW = Math.max(2, Math.round(rawCropW * renderScale));
-          targetH = Math.max(2, Math.round(rawCropH * renderScale));
-          hitScaleCap = Boolean(renderScale >= (maxVecScale - 0.05));
+          targetW = Math.max(2, Math.round(rawCropW * outScale));
+          targetH = Math.max(2, Math.round(rawCropH * outScale));
+          hitScaleCap = Boolean(outScale >= (maxVecScale - 0.05));
+          aspect = +((rawCropH / rawCropW) || (targetH / Math.max(1, targetW))).toFixed(5);
+
+          // 저배율 PC(DPR < 1.75)의 DOM <img> 카드는 2x 슈퍼샘플링 후 물리 픽셀(1:1)로 단 1회 정밀 다운샘플링
+          let renderW = targetW;
+          let renderH = targetH;
+          if (wantSupersample) {
+            const ssSideCap = Math.min(3840, Math.max(maxSideCap, targetW * 2, targetH * 2));
+            const ssAreaCap = Math.min(10500000, Math.max(maxAreaCap, (targetW * 2) * (targetH * 2)));
+            let ssFactor = 2.0;
+            if (Math.max(targetW, targetH) * ssFactor > ssSideCap) {
+              ssFactor = ssSideCap / Math.max(1, targetW, targetH);
+            }
+            if ((targetW * ssFactor) * (targetH * ssFactor) > ssAreaCap) {
+              ssFactor = Math.sqrt(ssAreaCap / Math.max(1, targetW * targetH));
+            }
+            if (ssFactor >= 1.25) {
+              renderW = Math.max(targetW, Math.round(targetW * ssFactor));
+              renderH = Math.max(targetH, Math.round(targetH * ssFactor));
+            }
+          }
+
+          const renderScale = renderW / rawCropW;
           const cropVp = page.getViewport({
             scale: renderScale,
             offsetX: -nc.nx * baseVp.width * renderScale,
             offsetY: -nc.ny * baseVp.height * renderScale
           });
           const vecCanvas = document.createElement('canvas');
-          vecCanvas.width = targetW;
-          vecCanvas.height = targetH;
+          vecCanvas.width = renderW;
+          vecCanvas.height = renderH;
           const vCtx = vecCanvas.getContext('2d', { alpha: false }) || vecCanvas.getContext('2d');
           if (!vCtx) {
             try { vecCanvas.width = 0; vecCanvas.height = 0; } catch (_) { }
@@ -1128,12 +1460,35 @@
           vCtx.imageSmoothingEnabled = true;
           vCtx.imageSmoothingQuality = 'high';
           vCtx.fillStyle = '#ffffff';
-          vCtx.fillRect(0, 0, targetW, targetH);
+          vCtx.fillRect(0, 0, renderW, renderH);
           await page.render({ canvasContext: vCtx, viewport: cropVp }).promise;
-          aspect = +(targetH / Math.max(1, targetW)).toFixed(5);
-          blobUrl = await this._canvasToRuntimeCropBlobUrl(vecCanvas, 0.94);
-          vecCanvas._evicted = true;
-          try { vecCanvas.width = 1; vecCanvas.height = 1; } catch (_) { }
+
+          if (renderW !== targetW || renderH !== targetH) {
+            const outCanvas = document.createElement('canvas');
+            outCanvas.width = targetW;
+            outCanvas.height = targetH;
+            const oCtx = outCanvas.getContext('2d', { alpha: false }) || outCanvas.getContext('2d');
+            if (oCtx) {
+              oCtx.fillStyle = '#ffffff';
+              oCtx.fillRect(0, 0, targetW, targetH);
+              oCtx.imageSmoothingEnabled = true;
+              try { oCtx.imageSmoothingQuality = 'high'; } catch (_) { }
+              oCtx.drawImage(vecCanvas, 0, 0, targetW, targetH);
+              vecCanvas._evicted = true;
+              try { vecCanvas.width = 1; vecCanvas.height = 1; } catch (_) { }
+              blobUrl = await this._canvasToRuntimeCropBlobUrl(outCanvas, 1.0, true);
+              outCanvas._evicted = true;
+              try { outCanvas.width = 1; outCanvas.height = 1; } catch (_) { }
+            } else {
+              blobUrl = await this._canvasToRuntimeCropBlobUrl(vecCanvas, 1.0, true);
+              vecCanvas._evicted = true;
+              try { vecCanvas.width = 1; vecCanvas.height = 1; } catch (_) { }
+            }
+          } else {
+            blobUrl = await this._canvasToRuntimeCropBlobUrl(vecCanvas, 1.0, true);
+            vecCanvas._evicted = true;
+            try { vecCanvas.width = 1; vecCanvas.height = 1; } catch (_) { }
+          }
         } finally {
           if (releaseSlot) releaseSlot();
         }
@@ -1159,29 +1514,33 @@
         }
 
         const entry = { blobUrl, aspect, img: decodedImg, pxW: targetW, pxH: targetH, hitScaleCap };
+        let replacedOldUrl = '';
         if (cacheKey && this._cropBlobUrlCache.has(cacheKey)) {
           const prevEntry = this._cropBlobUrlCache.get(cacheKey);
           this._cropBlobUrlCache.delete(cacheKey);
           if (prevEntry && prevEntry.blobUrl && prevEntry.blobUrl !== blobUrl && String(prevEntry.blobUrl).startsWith('blob:')) {
-            if (!Array.isArray(this._retiredCropBlobUrls)) this._retiredCropBlobUrls = [];
-            this._retiredCropBlobUrls.push(prevEntry.blobUrl);
-            while (this._retiredCropBlobUrls.length > 24) {
-              const expiredUrl = this._retiredCropBlobUrls.shift();
-              try { URL.revokeObjectURL(expiredUrl); } catch (_) { }
-            }
+            replacedOldUrl = prevEntry.blobUrl;
           }
         }
-        while (this._cropBlobUrlCache.size >= 60) {
+        while (this._cropBlobUrlCache.size >= 64) {
           const oldestK = this._cropBlobUrlCache.keys().next().value;
           if (oldestK === undefined) break;
           const oldVal = this._cropBlobUrlCache.get(oldestK);
           this._cropBlobUrlCache.delete(oldestK);
           if (oldVal) oldVal.img = null;
-          if (oldVal && typeof oldVal.blobUrl === 'string' && oldVal.blobUrl.startsWith('blob:')) {
-            try { URL.revokeObjectURL(oldVal.blobUrl); } catch (_) { }
+          if (oldVal && typeof oldVal.blobUrl === 'string' && oldVal.blobUrl.startsWith('blob:') && oldVal.blobUrl !== blobUrl) {
+            if (!Array.isArray(this._retiredCropBlobUrls)) this._retiredCropBlobUrls = [];
+            if (!this._retiredCropBlobUrls.includes(oldVal.blobUrl)) {
+              this._retiredCropBlobUrls.push(oldVal.blobUrl);
+            }
           }
         }
         this._cropBlobUrlCache.set(cacheKey, entry);
+        if (baseKey && baseKey !== cacheKey) {
+          this._cropBlobUrlCache.delete(baseKey);
+          this._cropBlobUrlCache.set(baseKey, entry);
+        }
+        this._retireAndFlushCropBlobUrls(replacedOldUrl, 20);
         trimOldCropDecodedImages();
         return entry;
       })().catch(() => null).finally(() => {
@@ -1202,7 +1561,8 @@
         Array.isArray(this.lessonPlaylistSlides) &&
         this.lessonPlaylistSlides[this.lessonPlaylistIndex]
       );
-      const needsVectorCropHydration = (ref, curUrl, hasDomLoaded) => {
+      const needsVectorCropHydration = (ref, curUrl, hasDomLoaded, spec = null, curNatW = 0, curNatH = 0) => {
+        if (!curUrl || !this._isLiveCropBlobUrl(curUrl)) return true;
         if (!hasDomLoaded) return true;
         const hasLivePdf = Boolean(
           ref &&
@@ -1211,9 +1571,20 @@
           this._hasLivePdfSourceForBoard({ pdfDocUid: ref.pdfDocUid })
         );
         if (!hasLivePdf) return false;
+        const desiredPxW = (spec && spec.pxW > 0) ? spec.pxW : 0;
+        if (desiredPxW > 0 && curNatW > 0) {
+          const hitCap = Boolean(
+            curNatW < desiredPxW &&
+            spec &&
+            (Math.max(curNatW, curNatH || 0) >= (spec.maxSideCap - 4) ||
+              (curNatW * (curNatH || 0)) >= (spec.maxAreaCap * 0.95))
+          );
+          if (!hitCap && Math.abs(curNatW - desiredPxW) >= Math.max(2, Math.round(desiredPxW * 0.025))) {
+            return true;
+          }
+        }
         const cacheKey = typeof this._getCropRefCacheKey === 'function' ? this._getCropRefCacheKey(ref) : '';
         const hasValidBlobCache = Boolean(
-          curUrl &&
           String(curUrl).startsWith('blob:') &&
           cacheKey &&
           this._cropBlobUrlCache &&
@@ -1222,14 +1593,23 @@
         return !hasValidBlobCache;
       };
 
+      const pWidgetHydrate = (typeof document !== 'undefined') ? document.getElementById('problemCardWidget') : null;
       if (this.problemCardData && this.problemCardData.pdfCropRef) {
         const curUrl = this.problemCardData.imgUrl || '';
         const pImg = (typeof document !== 'undefined') ? document.getElementById('problemCardImg') : null;
-        const hasLoaded = Boolean(curUrl && pImg && pImg.src && pImg.complete && pImg.naturalWidth > 4);
-        if (needsVectorCropHydration(this.problemCardData.pdfCropRef, curUrl, hasLoaded)) {
+        const curNatW = (pImg && pImg.complete && pImg.naturalWidth > 4) ? pImg.naturalWidth : 0;
+        const curNatH = (pImg && pImg.complete && pImg.naturalHeight > 4) ? pImg.naturalHeight : 0;
+        const hasLoaded = Boolean(curUrl && pImg && pImg.src && curNatW > 4);
+        const cardSpec = this._calcCardTargetDisplayPxW(pWidgetHydrate, 520);
+        if (needsVectorCropHydration(this.problemCardData.pdfCropRef, curUrl, hasLoaded, cardSpec, curNatW, curNatH)) {
           const capturedData = this.problemCardData;
           const capturedUid = this.problemCardUid || null;
-          tasks.push(this._ensureProblemCropBlobUrlFromRef(capturedData.pdfCropRef).then((res) => {
+          tasks.push(this._ensureProblemCropBlobUrlFromRef(capturedData.pdfCropRef, {
+            exactDisplayPxW: cardSpec.pxW,
+            supersampleLowDpr: cardSpec.supersampleLowDpr,
+            maxSideCap: cardSpec.maxSideCap,
+            maxAreaCap: cardSpec.maxAreaCap
+          }).then((res) => {
             if (!res || !res.blobUrl || this.problemCardData !== capturedData) return;
             capturedData.imgUrl = res.blobUrl;
             if (res.aspect > 0) this.problemCardAspect = res.aspect;
@@ -1282,13 +1662,22 @@
           if (!ref || !c.el) continue;
           const imgEl = c.el.querySelector('.problem-card-img');
           const curExtraUrl = (imgEl && imgEl.getAttribute('src')) || '';
-          const hasLoaded = Boolean(curExtraUrl && imgEl.complete && imgEl.naturalWidth > 4);
-          if (needsVectorCropHydration(ref, curExtraUrl, hasLoaded)) {
+          const curNatW = (imgEl && imgEl.complete && imgEl.naturalWidth > 4) ? imgEl.naturalWidth : 0;
+          const curNatH = (imgEl && imgEl.complete && imgEl.naturalHeight > 4) ? imgEl.naturalHeight : 0;
+          const hasLoaded = Boolean(curExtraUrl && curNatW > 4);
+          const extraSpec = this._calcCardTargetDisplayPxW(c.el, 480);
+          if (needsVectorCropHydration(ref, curExtraUrl, hasLoaded, extraSpec, curNatW, curNatH)) {
             const extraIdx = i;
-            tasks.push(this._ensureProblemCropBlobUrlFromRef(ref).then((res) => {
+            tasks.push(this._ensureProblemCropBlobUrlFromRef(ref, {
+              exactDisplayPxW: extraSpec.pxW,
+              supersampleLowDpr: extraSpec.supersampleLowDpr,
+              maxSideCap: extraSpec.maxSideCap,
+              maxAreaCap: extraSpec.maxAreaCap
+            }).then((res) => {
               if (!res || !res.blobUrl || !c.el) return;
               const liveImg = c.el.querySelector('.problem-card-img');
               if (liveImg && liveImg.src !== res.blobUrl) liveImg.src = res.blobUrl;
+              c.el._cachedRawBodyH = 0;
               this._whiteCardRectsCacheSig = null;
               if (canEditActivePlaylistSlide()) {
                 const curSlide = this.lessonPlaylistSlides[this.lessonPlaylistIndex];
@@ -1328,15 +1717,21 @@
           const st = this.inkStrokes[i];
           if (!st || !st.isProblemStamp || !st.graphStamp || !st.graphStamp.pdfCropRef) continue;
           const curStampUrl = st.graphStamp.dataUrl || '';
-          const hasLoaded = Boolean(
-            curStampUrl &&
-            st._stampCache &&
-            st._stampCache.img &&
-            st._stampCache.img.complete &&
-            st._stampCache.img.naturalWidth > 4
-          );
-          if (needsVectorCropHydration(st.graphStamp.pdfCropRef, curStampUrl, hasLoaded)) {
-            tasks.push(this._ensureProblemCropBlobUrlFromRef(st.graphStamp.pdfCropRef).then((res) => {
+          const curNatW = (st._stampCache && st._stampCache.img && st._stampCache.img.complete && st._stampCache.img.naturalWidth > 4)
+            ? st._stampCache.img.naturalWidth
+            : 0;
+          const curNatH = (st._stampCache && st._stampCache.img && st._stampCache.img.complete && st._stampCache.img.naturalHeight > 4)
+            ? st._stampCache.img.naturalHeight
+            : 0;
+          const hasLoaded = Boolean(curStampUrl && curNatW > 4);
+          const stampSpec = this._calcStampTargetDisplayPxW(st);
+          if (needsVectorCropHydration(st.graphStamp.pdfCropRef, curStampUrl, hasLoaded, stampSpec, curNatW, curNatH)) {
+            tasks.push(this._ensureProblemCropBlobUrlFromRef(st.graphStamp.pdfCropRef, {
+              exactDisplayPxW: stampSpec.pxW,
+              supersampleLowDpr: false,
+              maxSideCap: stampSpec.maxSideCap,
+              maxAreaCap: stampSpec.maxAreaCap
+            }).then((res) => {
               if (!res || !res.blobUrl || !st.graphStamp) return;
               st.graphStamp.dataUrl = res.blobUrl;
               if (!st._stampCache && typeof document !== 'undefined') {
@@ -1360,6 +1755,9 @@
               if (canEditActivePlaylistSlide()) {
                 this._slideDirty = true;
               }
+              if (typeof this._invalidateInkOverview === 'function') {
+                this._invalidateInkOverview();
+              }
               this._inkBakeDirty = true;
               this.requestRender();
             }));
@@ -1370,9 +1768,15 @@
         const pool = this.audioSyncData.cardAssetPool;
         if (pool && typeof pool === 'object') {
           Object.entries(pool).forEach(([poolUid, item]) => {
-            if (item && item.pdfCropRef && !item.dataUrl) {
+            if (item && item.pdfCropRef && (!item.dataUrl || !this._isLiveCropBlobUrl(item.dataUrl))) {
               const effUid = item.uid || poolUid;
-              tasks.push(this._ensureProblemCropBlobUrlFromRef(item.pdfCropRef).then((res) => {
+              const poolSpec = this._calcCardTargetDisplayPxW(null, item.cardW || 520);
+              tasks.push(this._ensureProblemCropBlobUrlFromRef(item.pdfCropRef, {
+                exactDisplayPxW: poolSpec.pxW,
+                supersampleLowDpr: poolSpec.supersampleLowDpr,
+                maxSideCap: poolSpec.maxSideCap,
+                maxAreaCap: poolSpec.maxAreaCap
+              }).then((res) => {
                 if (res && res.blobUrl) {
                   item.dataUrl = res.blobUrl;
                   if (effUid && this._replayLiveCardsBackup && this._replayLiveCardsBackup.byUid && this._replayLiveCardsBackup.byUid[effUid]) {
@@ -1387,8 +1791,14 @@
         for (const strokeArr of [this.audioSyncData.strokes, this.audioSyncData.erasedStrokes]) {
           if (Array.isArray(strokeArr)) {
             strokeArr.forEach((st) => {
-              if (st && st.isProblemStamp && st.graphStamp && st.graphStamp.pdfCropRef && !st.graphStamp.dataUrl) {
-                tasks.push(this._ensureProblemCropBlobUrlFromRef(st.graphStamp.pdfCropRef).then((res) => {
+              if (st && st.isProblemStamp && st.graphStamp && st.graphStamp.pdfCropRef && (!st.graphStamp.dataUrl || !this._isLiveCropBlobUrl(st.graphStamp.dataUrl))) {
+                const audStampSpec = this._calcStampTargetDisplayPxW(st);
+                tasks.push(this._ensureProblemCropBlobUrlFromRef(st.graphStamp.pdfCropRef, {
+                  exactDisplayPxW: audStampSpec.pxW,
+                  supersampleLowDpr: false,
+                  maxSideCap: audStampSpec.maxSideCap,
+                  maxAreaCap: audStampSpec.maxAreaCap
+                }).then((res) => {
                   if (res && res.blobUrl) st.graphStamp.dataUrl = res.blobUrl;
                 }));
               }
@@ -3397,10 +3807,11 @@
         const liveVecDoc = docUid ? this._getLivePdfDocForUid(docUid) : null;
         const hasLiveVectorDoc = Boolean(liveVecDoc && typeof liveVecDoc.getPage === 'function');
         const baseTexW = (pageCanvas && (pageCanvas.width || pageCanvas.naturalWidth)) || 2400;
-        const curBoardZoom = this.zoomLevel || 1.0;
-        const hwDpr = Math.min(2.5, Math.max(1.0, (typeof window !== 'undefined' && window.devicePixelRatio) || 1.0));
-        const checkDpr = curBoardZoom > 1.15 ? effDpr : hwDpr;
-        needsHiResZoom = Boolean(hasLiveVectorDoc && (drawW * checkDpr) > (baseTexW * 1.06));
+        const targetMainTexW = drawW * effDpr;
+        needsHiResZoom = Boolean(
+          hasLiveVectorDoc &&
+          (targetMainTexW > baseTexW * 1.03 || targetMainTexW < baseTexW * 0.97)
+        );
         if (!needsHiResZoom) {
           if (this._pdfBoardHiResTile || this._pdfBoardHiResTileTimer || this._pdfBoardHiResTileRenderTask) {
             this._invalidatePdfBoardHiResTile(true);
@@ -4602,7 +5013,7 @@
 
             const baseVp = page.getViewport({ scale: 1.0 });
             const isIOS = (typeof this.isIOSOrIPad === 'function') && this.isIOSOrIPad();
-            let tileDpr = Math.min(isIOS ? 2.1 : 2.4, Math.max(1.5, req.effDpr || 2.0));
+            let tileDpr = Math.min(isIOS ? 2.1 : 2.5, Math.max(1.5, req.effDpr || 2.0));
             const maxSideScale = (isIOS ? 2880 : 3584) / Math.max(1, req.localW, req.localH);
             const maxAreaScale = Math.sqrt((isIOS ? 6800000 : 10500000) / Math.max(1, req.localW * req.localH));
             tileDpr = Math.max(1.0, Math.min(tileDpr, maxSideScale, maxAreaScale));
@@ -6938,7 +7349,8 @@
                 if (this._lastPlacedProblemCardTarget) {
                   batchPlacedTarget = {
                     ...this._lastPlacedProblemCardTarget,
-                    cardUid: this.problemCardUid || null
+                    cardUid: this.problemCardUid || null,
+                    initialCardWidth: targetCardWidth
                   };
                 }
                 newSlideObj = this.serializeFullSlideState(String(insertAt + 1));
@@ -7051,6 +7463,9 @@
             // 문제 카드 고정 (일반 진입/새 캔버스 진입/[현재 캔버스에 추가] 시 현재 슬라이드에 추가/배치, [다음 캡처]로 진입 시 새 슬라이드 캔버스에 고정!)
             this.setProblemCard(dataUrl, pageNum, cropCanvas, targetCardWidth, { pdfCropRef });
             const placedTarget = this._lastPlacedProblemCardTarget || null;
+            if (placedTarget) {
+              placedTarget.initialCardWidth = targetCardWidth;
+            }
 
             if (replaceMode) {
               this._finalizeAppendedCaptureSlide('');
@@ -7240,74 +7655,50 @@
           ) {
             return;
           }
-          const resolvedUid = explicitDocUid || (this.pdfDoc && this.pdfDoc._graphlyDocUid) || '';
+          let resolvedUid = explicitDocUid || (this.pdfDoc && this.pdfDoc._graphlyDocUid) || '';
+          if (!resolvedUid && this.pdfDoc) {
+            resolvedUid = `pdfdoc_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+            this.pdfDoc._graphlyDocUid = resolvedUid;
+          }
           const cropRef = resolvedUid
             ? this._normalizePdfCropRef({ pdfDocUid: resolvedUid, pageNum, normCrop })
             : null;
+          if (!cropRef) return;
 
-          let ultraDataUrl = '';
-          let ultraAspect = null;
-          let decodedUltraImg = null;
-
-          if (cropRef) {
-            const hydrated = await this._ensureProblemCropBlobUrlFromRef(cropRef);
-            if (hydrated && hydrated.blobUrl) {
-              ultraDataUrl = hydrated.blobUrl;
-              ultraAspect = hydrated.aspect || null;
-              decodedUltraImg = hydrated.img || null;
-              if (ultraAspect) cropRef.aspect = ultraAspect;
+          let upgradeSpec = null;
+          if (targetRef && targetRef.stampedStroke) {
+            upgradeSpec = this._calcStampTargetDisplayPxW(targetRef.stampedStroke);
+          } else {
+            const curActiveForSpec = (this.isLessonPlaylistActive && Array.isArray(this.lessonPlaylistSlides))
+              ? this.lessonPlaylistSlides[this.lessonPlaylistIndex]
+              : null;
+            const isDetachedBatchSlide = Boolean(targetRef && targetRef.slideRef && curActiveForSpec !== targetRef.slideRef);
+            let liveWidgetEl = null;
+            if (!isDetachedBatchSlide) {
+              if (targetRef && targetRef.type === 'extra' && targetRef.cardItem && targetRef.cardItem.el) {
+                liveWidgetEl = targetRef.cardItem.el;
+              } else if (!targetRef || targetRef.type === 'primary') {
+                liveWidgetEl = (typeof document !== 'undefined') ? document.getElementById('problemCardWidget') : null;
+              }
             }
+            const fallbackCardW = (targetRef && targetRef.initialCardWidth > 0)
+              ? targetRef.initialCardWidth
+              : ((targetRef && targetRef.type === 'extra') ? 480 : 520);
+            upgradeSpec = this._calcCardTargetDisplayPxW(liveWidgetEl, fallbackCardW);
           }
 
-          if (!ultraDataUrl) {
-            if (!this.pdfDoc) return;
-            const page = await this.pdfDoc.getPage(pageNum);
-            const baseVp = page.getViewport({ scale: 1.0 });
-            const rawCropW = Math.max(1, normCrop.nw * baseVp.width);
-            const rawCropH = Math.max(1, normCrop.nh * baseVp.height);
-            const desiredMinWidthPx = 2200;
-            let ultraScale = Math.max(2.6, Math.min(20.0, desiredMinWidthPx / rawCropW));
-            const maxDim = Math.max(rawCropW, rawCropH) * ultraScale;
-            if (maxDim > 2880) {
-              ultraScale = 2880 / Math.max(rawCropW, rawCropH);
-            }
-            const maxAreaPx = 6200000;
-            if ((rawCropW * ultraScale) * (rawCropH * ultraScale) > maxAreaPx) {
-              ultraScale = Math.sqrt(maxAreaPx / Math.max(1, rawCropW * rawCropH));
-            }
-            const fullVp = page.getViewport({
-              scale: ultraScale,
-              offsetX: -normCrop.nx * baseVp.width * ultraScale,
-              offsetY: -normCrop.ny * baseVp.height * ultraScale
-            });
-            const targetW = Math.max(1, Math.round(rawCropW * ultraScale));
-            const targetH = Math.max(1, Math.round(rawCropH * ultraScale));
-            const vecCanvas = document.createElement('canvas');
-            vecCanvas.width = targetW;
-            vecCanvas.height = targetH;
-            const vCtx = vecCanvas.getContext('2d', { alpha: false }) || vecCanvas.getContext('2d');
-            vCtx.imageSmoothingEnabled = true;
-            vCtx.imageSmoothingQuality = 'high';
-            vCtx.fillStyle = '#ffffff';
-            vCtx.fillRect(0, 0, targetW, targetH);
-            await page.render({ canvasContext: vCtx, viewport: fullVp }).promise;
-            ultraAspect = (vecCanvas.width > 0 && vecCanvas.height > 0) ? (vecCanvas.height / vecCanvas.width) : null;
-            ultraDataUrl = await this._canvasToRuntimeCropBlobUrl(vecCanvas, 0.94);
-            vecCanvas._evicted = true;
-            try { vecCanvas.width = 1; vecCanvas.height = 1; } catch (_) { }
-            if (!ultraDataUrl) return;
-            if (typeof Image !== 'undefined') {
-              try {
-                const preImg = new Image();
-                preImg.decoding = 'async';
-                preImg.src = ultraDataUrl;
-                if (typeof preImg.decode === 'function') {
-                  await preImg.decode().catch(() => { });
-                }
-                decodedUltraImg = preImg;
-              } catch (_) { }
-            }
-          }
+          const hydrated = await this._ensureProblemCropBlobUrlFromRef(cropRef, {
+            exactDisplayPxW: upgradeSpec.pxW,
+            supersampleLowDpr: upgradeSpec.supersampleLowDpr,
+            maxSideCap: upgradeSpec.maxSideCap,
+            maxAreaCap: upgradeSpec.maxAreaCap
+          });
+          if (!hydrated || !hydrated.blobUrl) return;
+
+          const ultraDataUrl = hydrated.blobUrl;
+          const ultraAspect = hydrated.aspect || null;
+          const decodedUltraImg = hydrated.img || null;
+          if (ultraAspect) cropRef.aspect = ultraAspect;
 
           const releaseTempCropCanvas = (cv) => {
             if (cv && typeof cv.getContext === 'function' && cv.width > 1) {
@@ -7516,9 +7907,9 @@
         : (parseFloat(widget._savedExpandedWidth) || (Number.isFinite(rawStyleW) && rawStyleW >= 180 ? rawStyleW : 0) || (!isMin && measuredWidgetRect ? measuredWidgetRect.width : 520) || 520);
       const effW = w;
       const aspect = this.problemCardAspect || 0.72;
-      const imgW = effW;
-      const imgH = Math.round(imgW * aspect);
-      const h = imgH;
+      const innerImgW = Math.max(1, effW - 2);
+      const imgH = Math.max(6, Math.round(innerImgW * aspect));
+      const h = imgH + 2;
 
       if (body && !isMin) {
         body.style.height = `${h}px`;
@@ -7674,7 +8065,10 @@
           const curStageZoom = isPdfBoard ? (this.zoomLevel || 1.0) : bz;
           const prevStageZ = this._settledProblemStampStageZoom || 1.0;
           const prevSpanSum = this._settledProblemStampSpanSum || 0;
-          if (curStageZoom > prevStageZ + 0.05 || stampSpanSum > prevSpanSum * 1.04) {
+          if (
+            Math.abs(curStageZoom - prevStageZ) > 0.04 ||
+            Math.abs(stampSpanSum - prevSpanSum) > Math.max(4, prevSpanSum * 0.03)
+          ) {
             needCardHiDpiSchedule = true;
           }
         }
@@ -7798,7 +8192,7 @@
           const viewW = this.screenWidth || (typeof window !== 'undefined' ? window.innerWidth : 1440);
           const viewH = this.screenHeight || (typeof window !== 'undefined' ? window.innerHeight : 900);
           const desiredBoost = (this.isGraphCovered && screenRight >= -40 && screenLeft <= viewW + 40 && screenTop <= viewH + 40)
-            ? Math.max(1.0, Math.min(3.5, Math.round(effScale * 20) / 20))
+            ? Math.max(0.2, Math.min(4.0, Math.round(effScale * 20) / 20))
             : 1.0;
           if (Math.abs((el._settledZoomBoost || 1.0) - desiredBoost) > 0.04) {
             needCardHiDpiSchedule = true;
@@ -7957,7 +8351,7 @@
             ? this._getCardCurrentStageScale(el)
             : 1.0;
           const desired = (this.isGraphCovered && inView)
-            ? Math.max(1.0, Math.min(3.5, Math.round(rawScale * 20) / 20))
+            ? Math.max(0.2, Math.min(4.0, Math.round(rawScale * 20) / 20))
             : 1.0;
           if (Math.abs((el._settledZoomBoost || 1.0) - desired) <= 0.03) return;
           el._settledZoomBoost = desired;
@@ -8043,11 +8437,19 @@
         this._settledProblemStampSpanSum = spanSum;
       }
 
-      const isIOS = (typeof this.isIOSOrIPad === 'function') && this.isIOSOrIPad();
-      const dpr = Math.min(2.0, Math.max(1.5, (typeof window !== 'undefined' && window.devicePixelRatio) || 1.5));
-      const maxZoomSideCap = isIOS ? 3072 : 3584;
-      const maxZoomAreaCap = isIOS ? 6200000 : 8800000;
       const jobs = [];
+      const needsResRefresh = (curNatW, curNatH, spec) => {
+        if (!(curNatW > 0)) return true;
+        const reqPxW = spec.pxW;
+        if (
+          curNatW < reqPxW &&
+          (Math.max(curNatW, curNatH || 0) >= (spec.maxSideCap - 4) ||
+            (curNatW * (curNatH || 0)) >= (spec.maxAreaCap * 0.95))
+        ) {
+          return false;
+        }
+        return Math.abs(reqPxW - curNatW) >= Math.max(2, Math.round(curNatW * 0.025));
+      };
 
       const pWidget = (typeof document !== 'undefined') ? document.getElementById('problemCardWidget') : null;
       if (
@@ -8061,10 +8463,11 @@
         const inView = r.width > 8 && r.height > 8 && r.right >= -40 && r.left <= viewW + 40 && r.bottom >= -40 && r.top <= viewH + 40;
         if (inView) {
           const pImg = document.getElementById('problemCardImg');
-          const curNatW = (pImg && pImg.naturalWidth) || (this.problemCardImage && this.problemCardImage.naturalWidth) || 0;
-          const reqPxW = Math.min(maxZoomSideCap, Math.round(r.width * dpr));
-          if (curNatW > 0 && reqPxW > curNatW * 1.14) {
-            jobs.push({ kind: 'primary', ref: this.problemCardData.pdfCropRef, reqPxW, pData: this.problemCardData });
+          const curNatW = (pImg && pImg.complete && pImg.naturalWidth) || (this.problemCardImage && this.problemCardImage.naturalWidth) || 0;
+          const curNatH = (pImg && pImg.complete && pImg.naturalHeight) || (this.problemCardImage && this.problemCardImage.naturalHeight) || 0;
+          const spec = this._calcCardTargetDisplayPxW(pWidget, 520);
+          if (needsResRefresh(curNatW, curNatH, spec)) {
+            jobs.push({ kind: 'primary', ref: this.problemCardData.pdfCropRef, spec, pData: this.problemCardData });
           }
         }
       }
@@ -8078,10 +8481,11 @@
           const inView = r.width > 8 && r.height > 8 && r.right >= -40 && r.left <= viewW + 40 && r.bottom >= -40 && r.top <= viewH + 40;
           if (!inView) continue;
           const imgEl = c.el.querySelector('.problem-card-img');
-          const curNatW = (imgEl && imgEl.naturalWidth) || 0;
-          const reqPxW = Math.min(maxZoomSideCap, Math.round(r.width * dpr));
-          if (curNatW > 0 && reqPxW > curNatW * 1.14) {
-            jobs.push({ kind: 'extra', ref, reqPxW, card: c });
+          const curNatW = (imgEl && imgEl.complete && imgEl.naturalWidth) || 0;
+          const curNatH = (imgEl && imgEl.complete && imgEl.naturalHeight) || 0;
+          const spec = this._calcCardTargetDisplayPxW(c.el, 480);
+          if (needsResRefresh(curNatW, curNatH, spec)) {
+            jobs.push({ kind: 'extra', ref, spec, card: c });
           }
         }
       }
@@ -8105,10 +8509,11 @@
           const sw = maxX - minX;
           const sh = maxY - minY;
           if (!(sw > 8 && sh > 8 && maxX >= -40 && minX <= viewW + 40 && maxY >= -40 && minY <= viewH + 40)) continue;
-          const curNatW = (st._stampCache && st._stampCache.img && st._stampCache.img.naturalWidth) || 0;
-          const reqPxW = Math.min(maxZoomSideCap, Math.round(sw * dpr));
-          if (curNatW > 0 && reqPxW > curNatW * 1.14) {
-            jobs.push({ kind: 'stamp', ref: st.graphStamp.pdfCropRef, reqPxW, stroke: st });
+          const curNatW = (st._stampCache && st._stampCache.img && st._stampCache.img.complete && st._stampCache.img.naturalWidth) || 0;
+          const curNatH = (st._stampCache && st._stampCache.img && st._stampCache.img.complete && st._stampCache.img.naturalHeight) || 0;
+          const spec = this._calcStampTargetDisplayPxW(st);
+          if (needsResRefresh(curNatW, curNatH, spec)) {
+            jobs.push({ kind: 'stamp', ref: st.graphStamp.pdfCropRef, spec, stroke: st });
           }
         }
       }
@@ -8120,15 +8525,17 @@
 
       (async () => {
         let stampUpdated = false;
+        let cardUpdated = false;
         for (let i = 0; i < jobs.length; i++) {
           const job = jobs[i];
           if (this._boardCropHiResToken !== token || this.isPdfModalOpen || this.isDrawingInk || this.isStylusDrawing || this._isDrawingCardInk) {
             break;
           }
           const res = await this._ensureProblemCropBlobUrlFromRef(job.ref, {
-            targetMinWidthPx: job.reqPxW,
-            maxSideCap: maxZoomSideCap,
-            maxAreaCap: maxZoomAreaCap
+            exactDisplayPxW: job.spec.pxW,
+            supersampleLowDpr: job.spec.supersampleLowDpr,
+            maxSideCap: job.spec.maxSideCap,
+            maxAreaCap: job.spec.maxAreaCap
           });
           if (!res || !res.blobUrl || this._boardCropHiResToken !== token) continue;
 
@@ -8144,10 +8551,13 @@
 
           if (job.kind === 'primary' && this.problemCardData === job.pData) {
             this.problemCardData.imgUrl = res.blobUrl;
+            if (res.aspect > 0) this.problemCardAspect = res.aspect;
             const liveImg = (typeof document !== 'undefined') ? document.getElementById('problemCardImg') : null;
             if (liveImg && liveImg.src !== res.blobUrl) liveImg.src = res.blobUrl;
             if (res.img) this.problemCardImage = res.img;
             this._whiteCardRectsCacheSig = null;
+            this.syncProblemCardRectFromWidget();
+            cardUpdated = true;
             if (curSlideForSync && curSlideForSync.primaryProblemCard) {
               curSlideForSync.primaryProblemCard.imgSrc = res.blobUrl;
               if (res.aspect > 0) curSlideForSync.primaryProblemCard.problemCardAspect = res.aspect;
@@ -8156,7 +8566,9 @@
           } else if (job.kind === 'extra' && job.card && job.card.el && job.card.el.isConnected !== false) {
             const liveImg = job.card.el.querySelector('.problem-card-img');
             if (liveImg && liveImg.src !== res.blobUrl) liveImg.src = res.blobUrl;
+            job.card.el._cachedRawBodyH = 0;
             this._whiteCardRectsCacheSig = null;
+            cardUpdated = true;
             if (curSlideForSync && Array.isArray(curSlideForSync.extraProblems)) {
               const cUid = job.card.cardUid || job.card.el._cardUid || '';
               const eIdx = Array.isArray(this.extraProblemCards) ? this.extraProblemCards.indexOf(job.card) : -1;
@@ -8183,11 +8595,13 @@
             stampUpdated = true;
           }
         }
-        if (stampUpdated && !this.isDrawingInk && !this.isStylusDrawing && !this._isDrawingCardInk) {
-          if (typeof this._invalidateInkOverview === 'function') {
+        if ((stampUpdated || cardUpdated) && !this.isDrawingInk && !this.isStylusDrawing && !this._isDrawingCardInk) {
+          if (stampUpdated && typeof this._invalidateInkOverview === 'function') {
             this._invalidateInkOverview();
           }
-          this._inkBakeDirty = true;
+          if (stampUpdated) {
+            this._inkBakeDirty = true;
+          }
           this.requestRender();
         }
       })();

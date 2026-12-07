@@ -12276,6 +12276,9 @@
       if (!this._isCapturingExportSnapshots && typeof this._hydrateCurrentWorkspacePdfCropRefs === 'function') {
         this._hydrateCurrentWorkspacePdfCropRefs().catch(() => { });
       }
+      if (!this._isCapturingExportSnapshots && typeof this._scheduleSettledCardHiDpiRefresh === 'function') {
+        this._scheduleSettledCardHiDpiRefresh();
+      }
       this.render();
       if (!this._isCapturingExportSnapshots) {
         this._loadedSlideRef = slideData;
@@ -24765,10 +24768,30 @@
           }
         : null;
 
-      const snap = this.captureCurrentSlideViewerSnapshot(
-        { includeProblem: true, includeGraph: true, includeInk: true },
-        true
-      );
+      const promoFilter = { includeProblem: true, includeGraph: true, includeInk: true };
+      let cleanupPromoCropOv = null;
+      if (typeof this._prepareViewerPdfCropVectorOverrides === 'function') {
+        const promoSb = this.getSmartExportBounds(promoFilter);
+        try {
+          cleanupPromoCropOv = await this._prepareViewerPdfCropVectorOverrides({
+            activeFilter: promoFilter,
+            cropX: promoSb ? (promoSb.x || 0) : 0,
+            cropY: promoSb ? (promoSb.y || 0) : 0,
+            vecScaleX: 2.8,
+            vecScaleY: 2.8
+          });
+        } catch (_) {
+          cleanupPromoCropOv = null;
+        }
+      }
+      let snap;
+      try {
+        snap = this.captureCurrentSlideViewerSnapshot(promoFilter, true);
+      } finally {
+        if (typeof cleanupPromoCropOv === 'function') {
+          try { cleanupPromoCropOv(); } catch (_) { }
+        }
+      }
       if (snap && snap.canvas) {
         try { snap.canvas.width = 1; snap.canvas.height = 1; } catch (_) { }
       }
@@ -34301,6 +34324,14 @@
       ) {
         this._syncReplayFixedStageLayout();
         this.updateCanvasRect();
+      }
+
+      if (
+        !this._isCapturingExportSnapshots &&
+        (prevW !== targetCssW || prevH !== targetCssH) &&
+        typeof this._scheduleSettledCardHiDpiRefresh === 'function'
+      ) {
+        this._scheduleSettledCardHiDpiRefresh();
       }
     }
 

@@ -1657,6 +1657,14 @@ class GraphApp {
     }
     this._inkBakeDirty = true;
     this.updateIntersections();
+    if (!this._isCapturingExportSnapshots) {
+      if (typeof this._hydrateCurrentWorkspacePdfCropRefs === 'function') {
+        this._hydrateCurrentWorkspacePdfCropRefs().catch(() => { });
+      }
+      if (typeof this._scheduleSettledCardHiDpiRefresh === 'function') {
+        this._scheduleSettledCardHiDpiRefresh();
+      }
+    }
     this.render();
   }
 

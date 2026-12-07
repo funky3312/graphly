@@ -3380,6 +3380,9 @@
           widget.style.width = `${newW}px`;
           this.syncProblemCardRectFromWidget();
           this._syncBoardDarkContrastAfterProblemCardChange(widget);
+          if (typeof this._scheduleSettledCardHiDpiRefresh === 'function') {
+            this._scheduleSettledCardHiDpiRefresh();
+          }
         };
       }
 
@@ -11868,6 +11871,9 @@
 
       this._inkBakeDirty = true;
       this.render();
+      if (resolvedCropRef && typeof this._scheduleSettledCardHiDpiRefresh === 'function') {
+        this._scheduleSettledCardHiDpiRefresh();
+      }
 
       if (this.isLessonPlaylistActive && typeof this.saveCurrentSlideIntoPlaylist === 'function') {
         this.saveCurrentSlideIntoPlaylist();
