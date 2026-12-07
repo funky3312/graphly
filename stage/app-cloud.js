@@ -30145,6 +30145,21 @@
           exportCropOffset: this._exportCropOffset,
           exportBaseSpanX: this._exportBaseSpanX
         };
+        const restoreUnshiftedStageAndCards = () => {
+          this.panX = backup.panX;
+          this.panY = backup.panY;
+          this.xSpan = backup.xSpan;
+          this.ySpan = backup.ySpan;
+          this.lockAspect = backup.lockAspect;
+          this.boardPanX = backup.boardPanX;
+          this.boardPanY = backup.boardPanY;
+          this.boardZoom = backup.boardZoom;
+          this.boardZoomOffsetX = backup.boardZoomOffsetX;
+          this.boardZoomOffsetY = backup.boardZoomOffsetY;
+          this._exportCropOffset = backup.exportCropOffset;
+          this._exportBaseSpanX = backup.exportBaseSpanX;
+          this._applyViewerLogicalStageSizeAndSyncCards(targetStageW, targetStageH);
+        };
         const applyCroppedCamera = () => {
           const origX = targetStageW / 2 + backup.panX;
           const origY = targetStageH / 2 + backup.panY;
@@ -30272,7 +30287,7 @@
           const visCropR = ((localX + localW) / Math.max(1, zoomedW)) * sw;
           const visCropB = ((localY + localH) / Math.max(1, zoomedH)) * sh;
 
-          this._applyViewerLogicalStageSizeAndSyncCards(targetStageW, targetStageH);
+          restoreUnshiftedStageAndCards();
           applyCroppedCamera();
           cleanupCropOverrides = await this._prepareViewerPdfCropVectorOverrides({
             activeFilter,
@@ -30286,7 +30301,7 @@
             isCancelled: () => (this._viewerPdfHiResToken !== token || !this._isSmartNoteViewerOverlayOpen())
           });
           if (this._viewerPdfHiResToken !== token || !this._isSmartNoteViewerOverlayOpen()) return null;
-          this._applyViewerLogicalStageSizeAndSyncCards(targetStageW, targetStageH);
+          restoreUnshiftedStageAndCards();
           applyCroppedCamera();
 
           if ((localW < zoomedW - 4 || localH < zoomedH - 4) && Array.isArray(this.inkStrokes) && this.inkStrokes.length > 24) {
