@@ -4499,6 +4499,9 @@
             this.canvas.classList.toggle('is-hover-selection', isOverAfter);
           }
           this.syncLassoActionBarUI();
+          if (typeof this._scheduleSettledCardHiDpiRefresh === 'function') {
+            this._scheduleSettledCardHiDpiRefresh();
+          }
           this.render();
           return;
         }
@@ -4536,6 +4539,9 @@
             this.canvas.classList.toggle('is-hover-selection', isOverAfter);
           }
           this.syncLassoActionBarUI();
+          if (typeof this._scheduleSettledCardHiDpiRefresh === 'function') {
+            this._scheduleSettledCardHiDpiRefresh();
+          }
           this.render();
           return;
         }
@@ -14194,11 +14200,65 @@
     }
   }
 
+  async _getExportCanvasWithVectorCrops(filterOpts = null, precomputedBounds = undefined, customScale = null) {
+    const activeFilter = filterOpts || this.exportFilter || { includeProblem: true, includeGraph: true, includeInk: true };
+    const useVfCrop = Boolean(precomputedBounds === undefined && this.useViewfinder && !this.isGraphCovered);
+    let smartBounds;
+    if (precomputedBounds !== undefined) {
+      smartBounds = precomputedBounds;
+    } else if (useVfCrop) {
+      const vf = this.getVfScreenRect();
+      smartBounds = { x: vf.x, y: vf.y, width: vf.w, height: vf.h, w: vf.w, h: vf.h };
+    } else {
+      smartBounds = this.getSmartExportBounds(activeFilter);
+    }
+
+    let cleanupCropOv = null;
+    if (activeFilter.includeProblem !== false && typeof this._prepareViewerPdfCropVectorOverrides === 'function') {
+      const dpi = this.exportDPI || 300;
+      const isBoardExport = Boolean(this.isGraphCovered && !this.pdfPageBoardData && !useVfCrop);
+      const boardZoomNorm = isBoardExport ? Math.max(0.2, Math.min(4.0, this.boardZoom || 1.0)) : 1.0;
+      const defaultScale = useVfCrop
+        ? (((this.vfTargetWIn || 2.5) * dpi) / Math.max(1, smartBounds ? smartBounds.width : 1))
+        : (((dpi >= 600) ? 3.5 : 2.8) / boardZoomNorm);
+      const scaleFactor = customScale || defaultScale;
+      const sw = smartBounds ? smartBounds.width : this.screenWidth;
+      const sh = smartBounds ? smartBounds.height : this.screenHeight;
+      const isIOSCanvas = (typeof this.isIOSOrIPad === 'function') && this.isIOSOrIPad();
+      const maxPx = isIOSCanvas ? 4032 : 8192;
+      const maxArea = isIOSCanvas ? 15500000 : 33554432;
+      const areaCap = Math.sqrt(maxArea / Math.max(1, sw * sh));
+      const effScale = Math.min(scaleFactor, maxPx / Math.max(1, sw), maxPx / Math.max(1, sh), areaCap);
+      const vecScale = Math.min(isIOSCanvas ? 3.2 : 4.2, Math.max(2.4, effScale * 1.35));
+      try {
+        cleanupCropOv = await this._prepareViewerPdfCropVectorOverrides({
+          activeFilter,
+          cropX: smartBounds ? (smartBounds.x || 0) : 0,
+          cropY: smartBounds ? (smartBounds.y || 0) : 0,
+          vecScaleX: vecScale,
+          vecScaleY: vecScale,
+          maxSideCap: isIOSCanvas ? 3072 : 4096,
+          maxAreaCap: isIOSCanvas ? 6800000 : 11000000
+        });
+      } catch (_) {
+        cleanupCropOv = null;
+      }
+    }
+
+    try {
+      return this.getExportCanvas(filterOpts, smartBounds, customScale);
+    } finally {
+      if (typeof cleanupCropOv === 'function') {
+        try { cleanupCropOv(); } catch (_) { }
+      }
+    }
+  }
+
   async copyToClipboard(filterOpts = null) {
     try {
       const buildHighDpiPngBlob = async () => {
         await this._waitForSlideImagesReady();
-        const exp = this.getExportCanvas(filterOpts);
+        const exp = await this._getExportCanvasWithVectorCrops(filterOpts);
         const rawBlob = await new Promise((res) => exp.canvas.toBlob(res, 'image/png'));
         try { exp.canvas.width = 1; exp.canvas.height = 1; } catch (e) { }
         if (!rawBlob) throw new Error('PNG_BLOB_FAILED');
@@ -14239,7 +14299,7 @@
     try {
       await this._waitForSlideImagesReady();
     } catch (e) { }
-    const exp = this.getExportCanvas(filterOpts);
+    const exp = await this._getExportCanvasWithVectorCrops(filterOpts);
     return new Promise((resolve) => {
       exp.canvas.toBlob(async (rawBlob) => {
         try { exp.canvas.width = 1; exp.canvas.height = 1; } catch (e) { }
@@ -14979,6 +15039,20 @@
         }
       } catch (_) { }
     }
+    for (let i = 0; i < plans.length; i++) {
+      if (plans[i].mode === 'crop_board_vector' && typeof this._forEachPdfCropRefInSlide === 'function') {
+        let missingAnyEmbed = false;
+        this._forEachPdfCropRefInSlide(slides[i], (r) => {
+          const k = this._getCropRefCacheKey(r);
+          if (!k || !embeddedCropByKey.get(k)) {
+            missingAnyEmbed = true;
+          }
+        });
+        if (missingAnyEmbed) {
+          plans[i] = { mode: 'raster_jpeg' };
+        }
+      }
+    }
 
     const attachRecorderToPage = (pdfPage, recorder) => {
       const streamText = recorder.getStreamString();
@@ -15067,9 +15141,16 @@
 
     const addRasterJpegFallbackPage = async (sl) => {
       ensureWorkspaceBackedUp();
-      this.deserializeFullSlideState(sl);
-      await this._waitForSlideImagesReady();
-      const exp = this.getExportCanvas(effFilter);
+      const prevCapFlag = this._isCapturingExportSnapshots;
+      this._isCapturingExportSnapshots = true;
+      let exp = null;
+      try {
+        this.deserializeFullSlideState(sl);
+        await this._waitForSlideImagesReady();
+        exp = await this._getExportCanvasWithVectorCrops(effFilter);
+      } finally {
+        this._isCapturingExportSnapshots = prevCapFlag;
+      }
       const curTheme = this.canvasThemes[this.currentThemeKey] || this.canvasThemes.white_paper;
       const bgColor = (!this.isMonochromeMode && curTheme && curTheme.bg) ? curTheme.bg : '#ffffff';
       try {
@@ -15272,34 +15353,54 @@
                   }
                 }
                 if (!placedVectorCrop) {
-                  const cardScale = 2.6;
-                  const locCv = document.createElement('canvas');
-                  locCv.width = Math.max(4, Math.round(relW * cardScale));
-                  locCv.height = Math.max(4, Math.round(relH * cardScale));
-                  const lCtx = locCv.getContext('2d', { alpha: false }) || locCv.getContext('2d');
-                  if (lCtx) {
-                    lCtx.fillStyle = '#ffffff';
-                    lCtx.fillRect(0, 0, locCv.width, locCv.height);
-                    lCtx.save();
-                    lCtx.scale(cardScale, cardScale);
-                    lCtx.translate(-(pageX + relX), -(pageY + relY));
-                    this.drawFloatingCardsForExport(lCtx, {
-                      onlyCardEl: el,
-                      omitCardStickers: true,
-                      includeProblem: !isGraphCard,
-                      includeGraph: isGraphCard,
-                      includeInk: false
-                    });
-                    lCtx.restore();
-                    const cardJpg = this._extractPdfJpegPageFromCanvas(locCv, '#ffffff');
-                    try { locCv.width = 1; locCv.height = 1; } catch (_) { }
-                    if (cardJpg && cardJpg.jpegBytes && cardJpg.jpegBytes.byteLength > 0) {
-                      const embJpg = await outDoc.embedJpg(cardJpg.jpegBytes);
-                      const pdfX = meta.cbX + relX * sxToPt;
-                      const pdfW = relW * sxToPt;
-                      const pdfH = relH * syToPt;
-                      const pdfY = meta.cbY + meta.cbH - (relY + relH) * syToPt;
-                      cp.drawImage(embJpg, { x: pdfX, y: pdfY, width: pdfW, height: pdfH });
+                  let cleanupHybridCardOv = null;
+                  if (!isGraphCard && typeof this._prepareViewerPdfCropVectorOverrides === 'function') {
+                    try {
+                      cleanupHybridCardOv = await this._prepareViewerPdfCropVectorOverrides({
+                        activeFilter: { includeProblem: true, includeGraph: false, includeInk: false },
+                        cropX: 0,
+                        cropY: 0,
+                        vecScaleX: 3.0,
+                        vecScaleY: 3.0
+                      });
+                    } catch (_) {
+                      cleanupHybridCardOv = null;
+                    }
+                  }
+                  try {
+                    const cardScale = 2.6;
+                    const locCv = document.createElement('canvas');
+                    locCv.width = Math.max(4, Math.round(relW * cardScale));
+                    locCv.height = Math.max(4, Math.round(relH * cardScale));
+                    const lCtx = locCv.getContext('2d', { alpha: false }) || locCv.getContext('2d');
+                    if (lCtx) {
+                      lCtx.fillStyle = '#ffffff';
+                      lCtx.fillRect(0, 0, locCv.width, locCv.height);
+                      lCtx.save();
+                      lCtx.scale(cardScale, cardScale);
+                      lCtx.translate(-(pageX + relX), -(pageY + relY));
+                      this.drawFloatingCardsForExport(lCtx, {
+                        onlyCardEl: el,
+                        omitCardStickers: true,
+                        includeProblem: !isGraphCard,
+                        includeGraph: isGraphCard,
+                        includeInk: false
+                      });
+                      lCtx.restore();
+                      const cardJpg = this._extractPdfJpegPageFromCanvas(locCv, '#ffffff');
+                      try { locCv.width = 1; locCv.height = 1; } catch (_) { }
+                      if (cardJpg && cardJpg.jpegBytes && cardJpg.jpegBytes.byteLength > 0) {
+                        const embJpg = await outDoc.embedJpg(cardJpg.jpegBytes);
+                        const pdfX = meta.cbX + relX * sxToPt;
+                        const pdfW = relW * sxToPt;
+                        const pdfH = relH * syToPt;
+                        const pdfY = meta.cbY + meta.cbH - (relY + relH) * syToPt;
+                        cp.drawImage(embJpg, { x: pdfX, y: pdfY, width: pdfW, height: pdfH });
+                      }
+                    }
+                  } finally {
+                    if (typeof cleanupHybridCardOv === 'function') {
+                      try { cleanupHybridCardOv(); } catch (_) { }
                     }
                   }
                 }
@@ -15691,9 +15792,38 @@
             if (!backupCurrent && typeof this.serializeFullSlideState === 'function') {
               backupCurrent = this.serializeFullSlideState('viewer_pdf_backup');
             }
-            this.deserializeFullSlideState(sl);
-            await this._waitForSlideImagesReady();
-            const snap = this.captureCurrentSlideViewerSnapshot(pkg.exportFilter || null, false);
+            const prevViewerCapFlag = this._isCapturingExportSnapshots;
+            this._isCapturingExportSnapshots = true;
+            let snap;
+            try {
+              this.deserializeFullSlideState(sl);
+              await this._waitForSlideImagesReady();
+              let cleanupViewerPdfOv = null;
+              if (typeof this._prepareViewerPdfCropVectorOverrides === 'function') {
+                const effF = pkg.exportFilter || { includeProblem: true, includeGraph: true, includeInk: true };
+                const sbPdf = this.getSmartExportBounds(effF);
+                try {
+                  cleanupViewerPdfOv = await this._prepareViewerPdfCropVectorOverrides({
+                    activeFilter: effF,
+                    cropX: sbPdf ? (sbPdf.x || 0) : 0,
+                    cropY: sbPdf ? (sbPdf.y || 0) : 0,
+                    vecScaleX: 3.0,
+                    vecScaleY: 3.0
+                  });
+                } catch (_) {
+                  cleanupViewerPdfOv = null;
+                }
+              }
+              try {
+                snap = this.captureCurrentSlideViewerSnapshot(pkg.exportFilter || null, false);
+              } finally {
+                if (typeof cleanupViewerPdfOv === 'function') {
+                  try { cleanupViewerPdfOv(); } catch (_) { }
+                }
+              }
+            } finally {
+              this._isCapturingExportSnapshots = prevViewerCapFlag;
+            }
             dataUrl = snap.dataUrl;
             if (Math.abs(i - activeViewerIdx) <= 6) {
               sl.viewerSnapshotDataUrl = dataUrl;
@@ -15816,20 +15946,26 @@
       const backupCurrent = this.serializeFullSlideState('backup');
       const pageItems = [];
       try {
-        for (let i = 0; i < targetSlides.length; i++) {
-          this.deserializeFullSlideState(targetSlides[i]);
-          await this._waitForSlideImagesReady();
-          const exp = this.getExportCanvas(effFilter);
-          const curTheme = this.canvasThemes[this.currentThemeKey] || this.canvasThemes.white_paper;
-          const bgColor = (!this.isMonochromeMode && curTheme && curTheme.bg) ? curTheme.bg : '#ffffff';
-          try {
-            const pageObj = this._extractPdfJpegPageFromCanvas(exp.canvas, bgColor);
-            if (pageObj) pageItems.push(pageObj);
-          } finally {
-            if (exp && exp.canvas) {
-              try { exp.canvas.width = 1; exp.canvas.height = 1; } catch (e) { }
+        const prevExportLoopFlag = this._isCapturingExportSnapshots;
+        this._isCapturingExportSnapshots = true;
+        try {
+          for (let i = 0; i < targetSlides.length; i++) {
+            this.deserializeFullSlideState(targetSlides[i]);
+            await this._waitForSlideImagesReady();
+            const exp = await this._getExportCanvasWithVectorCrops(effFilter);
+            const curTheme = this.canvasThemes[this.currentThemeKey] || this.canvasThemes.white_paper;
+            const bgColor = (!this.isMonochromeMode && curTheme && curTheme.bg) ? curTheme.bg : '#ffffff';
+            try {
+              const pageObj = this._extractPdfJpegPageFromCanvas(exp.canvas, bgColor);
+              if (pageObj) pageItems.push(pageObj);
+            } finally {
+              if (exp && exp.canvas) {
+                try { exp.canvas.width = 1; exp.canvas.height = 1; } catch (e) { }
+              }
             }
           }
+        } finally {
+          this._isCapturingExportSnapshots = prevExportLoopFlag;
         }
         const pdfBlob = this.buildMultiPagePdfBlobFromCanvases(pageItems);
         if (pdfBlob) {
