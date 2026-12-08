@@ -617,6 +617,102 @@
       }
     }
 
+    _initWebAnalyticsIfEligible() {
+      try {
+        if (this._webAnalyticsBooted || typeof window === 'undefined' || typeof document === 'undefined') return;
+        if (window.__graphlyGa4Booted) {
+          this._webAnalyticsBooted = true;
+          return;
+        }
+        if (
+          window.__GRAPHLY_DESKTOP__ ||
+          (typeof this._isIsolatedScreenAnnotateWindow === 'function' && this._isIsolatedScreenAnnotateWindow())
+        ) {
+          return;
+        }
+        const loc = window.location;
+        if (!loc || !/^https?:$/i.test(String(loc.protocol || ''))) return;
+
+        const host = String(loc.hostname || '').trim().toLowerCase();
+        const rawPath = String(loc.pathname || '/');
+        const rawSearch = String(loc.search || '');
+        const isGaTest = /(?:^|[?&])ga_test=1(?:&|$)/.test(rawSearch);
+        const isProdHost = (host === 'graphly.net' || host === 'www.graphly.net');
+        const isStagePath = /^\/stage(?:\/|$)/i.test(rawPath);
+        const isProPath = /^\/pro(?:\/|$)/i.test(rawPath);
+        if (isProPath) return;
+        if (!isGaTest && (!isProdHost || isStagePath)) return;
+
+        const measurementId = String((this._firebaseConfig && this._firebaseConfig.measurementId) || '').trim();
+        if (!/^G-[A-Z0-9]+$/i.test(measurementId)) return;
+
+        this._webAnalyticsBooted = true;
+        window.__graphlyGa4Booted = true;
+
+        const isSharedEntry = Boolean(
+          typeof this._isSharedUrlViewActive === 'function' && this._isSharedUrlViewActive()
+        );
+        const originSnap = String(loc.origin || 'https://graphly.net');
+        let safeQuery = '';
+        if (rawSearch) {
+          try {
+            const srcParams = new URLSearchParams(rawSearch);
+            const keptParams = new URLSearchParams();
+            ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'ref'].forEach((k) => {
+              if (!srcParams.has(k)) return;
+              const val = String(srcParams.get(k) || '').trim();
+              if (val) keptParams.set(k, val.slice(0, 120));
+            });
+            const qs = keptParams.toString();
+            if (qs) safeQuery = `?${qs}`;
+          } catch (_) { }
+        }
+        const basePrefix = isStagePath ? '/stage' : '';
+        const normPath = isSharedEntry ? `${basePrefix}/shared-viewer` : `${basePrefix}/`;
+        const normLocation = `${originSnap}${normPath}${safeQuery}`;
+        const baseDocTitle = String(document.title || 'Graphly.net').trim() || 'Graphly.net';
+        const normTitle = isSharedEntry
+          ? (isStagePath ? '[STAGE] Graphly - 공유 노트 뷰어' : 'Graphly - 공유 노트 뷰어')
+          : baseDocTitle;
+
+        const bootGtag = () => {
+          try {
+            if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+            const mountTarget = document.head || document.body;
+            if (!mountTarget) return;
+            window.dataLayer = window.dataLayer || [];
+            if (typeof window.gtag !== 'function') {
+              window.gtag = function () { window.dataLayer.push(arguments); };
+            }
+            window.gtag('js', new Date());
+            const cfg = {
+              page_path: normPath,
+              page_location: normLocation,
+              page_title: normTitle
+            };
+            if (isGaTest) {
+              cfg.debug_mode = true;
+            }
+            window.gtag('config', measurementId, cfg);
+
+            const scriptEl = document.createElement('script');
+            scriptEl.async = true;
+            scriptEl.src = `https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(measurementId)}`;
+            scriptEl.onerror = () => { };
+            mountTarget.appendChild(scriptEl);
+          } catch (_) { }
+        };
+
+        if (document.readyState === 'complete') {
+          setTimeout(bootGtag, 1200);
+        } else {
+          window.addEventListener('load', () => {
+            setTimeout(bootGtag, 1200);
+          }, { once: true });
+        }
+      } catch (_) { }
+    }
+
     initCloudHubAndPlaylist() {
       this._firebaseProjectId = 'graphly-net';
       this._firebaseConfig = {
@@ -628,6 +724,7 @@
         appId: "1:934768067823:web:c7601110f7d4878680071a",
         measurementId: "G-FRVVPNGN57"
       };
+      this._initWebAnalyticsIfEligible();
 
       this._cloudIdAuthTab = 'login';
       this._explicitAuthSeq = 0;
