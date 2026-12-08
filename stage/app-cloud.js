@@ -14454,11 +14454,17 @@
           } else {
             if (slide.primaryProblemCard) {
               slide.primaryProblemCard.problemInkStrokes = [];
+              if (!incInk) {
+                this._resetStickerArrayRevealedState(slide.primaryProblemCard.problemCardStickers);
+              }
             }
             slide.extraProblems.forEach((ep) => {
               if (ep) {
                 ep.problemInkStrokes = [];
                 ep.cardInkStrokes = [];
+                if (!incInk) {
+                  this._resetStickerArrayRevealedState(ep.cardStickers);
+                }
               }
             });
           }
@@ -14508,13 +14514,31 @@
           } else {
             if (slide.primaryGraphCard) {
               slide.primaryGraphCard.graphInkStrokes = [];
+              if (!incInk) {
+                this._resetStickerArrayRevealedState(slide.primaryGraphCard.graphCardStickers);
+                if (slide.primaryGraphCard.primaryGraphCardSnapshot) {
+                  slide.primaryGraphCard.primaryGraphCardSnapshot = this._stripGraphSnapshotInkValue(slide.primaryGraphCard.primaryGraphCardSnapshot);
+                }
+                if (slide.primaryGraphCard.graphCardData && slide.primaryGraphCard.graphCardData.graphSnapshot) {
+                  slide.primaryGraphCard.graphCardData.graphSnapshot = this._stripGraphSnapshotInkValue(slide.primaryGraphCard.graphCardData.graphSnapshot);
+                }
+              }
             }
             slide.extraGraphs.forEach((eg) => {
               if (eg) {
                 eg.graphInkStrokes = [];
                 eg.cardInkStrokes = [];
+                if (!incInk) {
+                  this._resetStickerArrayRevealedState(eg.cardStickers);
+                  if (eg.graphSnapshot) {
+                    eg.graphSnapshot = this._stripGraphSnapshotInkValue(eg.graphSnapshot);
+                  }
+                }
               }
             });
+            if (!incInk && slide.coveredGraphStateBackup) {
+              slide.coveredGraphStateBackup = this._stripGraphSnapshotInkValue(slide.coveredGraphStateBackup);
+            }
           }
         } else {
           slide.primaryGraphCard = null;
@@ -14523,8 +14547,10 @@
         }
 
         // 3) HistoryJson 재조립
+        let recomposedHistoryObj = null;
         if (sk.hasHistoryJson) {
           const hObj = sk.historyBase ? JSON.parse(JSON.stringify(sk.historyBase)) : {};
+          recomposedHistoryObj = hObj;
           if (incGraph && gr && gr.historyGraph && typeof gr.historyGraph === 'object') {
             Object.keys(gr.historyGraph).forEach((gk) => {
               hObj[gk] = JSON.parse(JSON.stringify(gr.historyGraph[gk]));
@@ -14561,6 +14587,11 @@
                 const clonedSt = JSON.parse(JSON.stringify(entry.st));
                 if (cardInkMap && Array.isArray(cardInkMap[entry.order]) && clonedSt.graphStamp) {
                   clonedSt.graphStamp.cardStrokes = JSON.parse(JSON.stringify(cardInkMap[entry.order]));
+                } else if (!incInk && clonedSt.graphStamp) {
+                  clonedSt.graphStamp.cardStrokes = [];
+                  if (clonedSt.graphStamp.snap && typeof clonedSt.graphStamp.snap === 'object') {
+                    clonedSt.graphStamp.snap.graphInkStrokes = [];
+                  }
                 }
                 combinedStrokes.push({ order: entry.order || 0, st: clonedSt });
               });
@@ -14571,6 +14602,11 @@
                 const clonedSt = JSON.parse(JSON.stringify(entry.st));
                 if (cardInkMap && Array.isArray(cardInkMap[entry.order]) && clonedSt.graphStamp) {
                   clonedSt.graphStamp.cardStrokes = JSON.parse(JSON.stringify(cardInkMap[entry.order]));
+                } else if (!incInk && clonedSt.graphStamp) {
+                  clonedSt.graphStamp.cardStrokes = [];
+                  if (clonedSt.graphStamp.snap && typeof clonedSt.graphStamp.snap === 'object') {
+                    clonedSt.graphStamp.snap.graphInkStrokes = [];
+                  }
                 }
                 combinedStrokes.push({ order: entry.order || 0, st: clonedSt });
               });
@@ -14602,6 +14638,9 @@
           if (sk.hadBoardStickersProp || combinedStickers.length > 0) {
             combinedStickers.sort((a, b) => (a.order || 0) - (b.order || 0));
             hObj.boardStickers = combinedStickers.map(entry => JSON.parse(JSON.stringify(entry.stk)));
+            if (!incInk) {
+              this._resetStickerArrayRevealedState(hObj.boardStickers);
+            }
           }
 
           // 그래프만 단독 공유 시(!incProb && !incInk && incGraph) 칠판 덮개 아래 백업된 실시간 그래프 자동 언커버 (칠판 위 박제된 그래프 스탬프가 없을 때만)
@@ -14637,6 +14676,13 @@
           };
         } else {
           slide.audioSyncData = null;
+        }
+
+        if (incProb && !incGraph) {
+          this._restoreProblemBoardStateWhenGraphExcluded(slide, recomposedHistoryObj, Boolean(slide.audioSyncData));
+          if (recomposedHistoryObj && sk.historyWasString) {
+            slide.historyJson = JSON.stringify(recomposedHistoryObj);
+          }
         }
 
         // 5) Snapshot 복원 (전체 통합본 공유 시 0.00초 즉시 오픈용)
@@ -23999,6 +24045,77 @@
       return this._remapPlaylistAudioNextSlideIndices([this._fastCloneSlideValue(singleSlide)]);
     }
 
+    _resetStickerArrayRevealedState(arr) {
+      if (!Array.isArray(arr)) return;
+      arr.forEach((stk) => {
+        if (stk && typeof stk === 'object') {
+          stk.revealed = false;
+        }
+      });
+    }
+
+    _stripGraphSnapshotInkValue(snapVal) {
+      if (!snapVal) return snapVal;
+      if (typeof snapVal === 'object') {
+        snapVal.graphInkStrokes = [];
+        return snapVal;
+      }
+      if (typeof snapVal === 'string') {
+        try {
+          const parsed = JSON.parse(snapVal);
+          if (parsed && typeof parsed === 'object') {
+            parsed.graphInkStrokes = [];
+            return JSON.stringify(parsed);
+          }
+        } catch (e) { }
+      }
+      return snapVal;
+    }
+
+    _restoreProblemBoardStateWhenGraphExcluded(slide, hObj = null, hasRetainedAudio = false) {
+      if (!slide || typeof slide !== 'object' || slide.isGraphCovered) return;
+      if (typeof this._slideHasProblemLayer !== 'function' || !this._slideHasProblemLayer(slide)) return;
+
+      slide.isGraphCovered = true;
+
+      if (slide.pdfPageBoardData && slide.primaryProblemCard) {
+        if (hasRetainedAudio) {
+          slide.retainedPdfAudioProbCard = true;
+          slide.primaryProblemCard.display = 'none';
+        } else {
+          slide.primaryProblemCard = null;
+          slide.retainedPdfAudioProbCard = false;
+        }
+      } else if (slide.primaryProblemCard && !slide.retainedPdfAudioProbCard) {
+        slide.primaryProblemCard.display = 'flex';
+      }
+
+      if (slide.suspendedPdfBoardState && typeof slide.suspendedPdfBoardState === 'object') {
+        const s = slide.suspendedPdfBoardState;
+        if (hObj && typeof hObj === 'object') {
+          hObj.panX = (typeof s.panX === 'number' && Number.isFinite(s.panX)) ? s.panX : 0;
+          hObj.panY = (typeof s.panY === 'number' && Number.isFinite(s.panY)) ? s.panY : 0;
+          hObj.xSpan = (typeof s.xSpan === 'number' && s.xSpan > 0) ? s.xSpan : 11.5;
+          hObj.ySpan = (typeof s.ySpan === 'number' && s.ySpan > 0)
+            ? s.ySpan
+            : ((slide.pdfPageBoardData && slide.pdfPageBoardData.baseYSpan) || 8.4);
+          hObj.zoomLevel = (typeof s.zoomLevel === 'number' && s.zoomLevel > 0) ? s.zoomLevel : 1.0;
+        }
+        slide.suspendedPdfBoardState = null;
+        slide.savedLayer2BoardPan = null;
+      } else if (slide.savedLayer2BoardPan && typeof slide.savedLayer2BoardPan === 'object') {
+        const p = slide.savedLayer2BoardPan;
+        if (hObj && typeof hObj === 'object') {
+          hObj.boardPanX = (typeof p.x === 'number' && Number.isFinite(p.x)) ? p.x : 0;
+          hObj.boardPanY = (typeof p.y === 'number' && Number.isFinite(p.y)) ? p.y : 0;
+          if (typeof p.zoom === 'number' && p.zoom > 0) hObj.boardZoom = p.zoom;
+          if (typeof p.zOx === 'number' && Number.isFinite(p.zOx)) hObj.boardZoomOffsetX = p.zOx;
+          if (typeof p.zOy === 'number' && Number.isFinite(p.zOy)) hObj.boardZoomOffsetY = p.zOy;
+        }
+        slide.savedLayer2BoardPan = null;
+      }
+    }
+
     _applyExportFilterToSlideData(rawSlide, filterOpts = null) {
       const slide = this._fastCloneSlideValue(rawSlide);
       if (!filterOpts) return slide;
@@ -24020,34 +24137,18 @@
       } else if (!incInk) {
         if (slide.primaryProblemCard) {
           slide.primaryProblemCard.problemInkStrokes = [];
+          this._resetStickerArrayRevealedState(slide.primaryProblemCard.problemCardStickers);
         }
         if (Array.isArray(slide.extraProblems)) {
           slide.extraProblems.forEach(ep => {
             if (ep) {
               ep.problemInkStrokes = [];
               ep.cardInkStrokes = [];
+              this._resetStickerArrayRevealedState(ep.cardStickers);
             }
           });
         }
       }
-
-      const stripGraphSnapshotInk = (snapVal) => {
-        if (!snapVal) return snapVal;
-        if (typeof snapVal === 'object') {
-          snapVal.graphInkStrokes = [];
-          return snapVal;
-        }
-        if (typeof snapVal === 'string') {
-          try {
-            const parsed = JSON.parse(snapVal);
-            if (parsed && typeof parsed === 'object') {
-              parsed.graphInkStrokes = [];
-              return JSON.stringify(parsed);
-            }
-          } catch (e) { }
-        }
-        return snapVal;
-      };
 
       if (!incGraph) {
         slide.primaryGraphCard = null;
@@ -24056,11 +24157,12 @@
       } else if (!incInk) {
         if (slide.primaryGraphCard) {
           slide.primaryGraphCard.graphInkStrokes = [];
+          this._resetStickerArrayRevealedState(slide.primaryGraphCard.graphCardStickers);
           if (slide.primaryGraphCard.primaryGraphCardSnapshot) {
-            slide.primaryGraphCard.primaryGraphCardSnapshot = stripGraphSnapshotInk(slide.primaryGraphCard.primaryGraphCardSnapshot);
+            slide.primaryGraphCard.primaryGraphCardSnapshot = this._stripGraphSnapshotInkValue(slide.primaryGraphCard.primaryGraphCardSnapshot);
           }
           if (slide.primaryGraphCard.graphCardData && slide.primaryGraphCard.graphCardData.graphSnapshot) {
-            slide.primaryGraphCard.graphCardData.graphSnapshot = stripGraphSnapshotInk(slide.primaryGraphCard.graphCardData.graphSnapshot);
+            slide.primaryGraphCard.graphCardData.graphSnapshot = this._stripGraphSnapshotInkValue(slide.primaryGraphCard.graphCardData.graphSnapshot);
           }
         }
         if (Array.isArray(slide.extraGraphs)) {
@@ -24068,11 +24170,15 @@
             if (eg) {
               eg.graphInkStrokes = [];
               eg.cardInkStrokes = [];
+              this._resetStickerArrayRevealedState(eg.cardStickers);
               if (eg.graphSnapshot) {
-                eg.graphSnapshot = stripGraphSnapshotInk(eg.graphSnapshot);
+                eg.graphSnapshot = this._stripGraphSnapshotInkValue(eg.graphSnapshot);
               }
             }
           });
+        }
+        if (slide.coveredGraphStateBackup) {
+          slide.coveredGraphStateBackup = this._stripGraphSnapshotInkValue(slide.coveredGraphStateBackup);
         }
       }
 
@@ -24086,6 +24192,7 @@
         });
       }
 
+      let parsedHistoryObj = null;
       if (slide.historyJson) {
         try {
           const hObj = typeof slide.historyJson === 'string' ? JSON.parse(slide.historyJson) : slide.historyJson;
@@ -24098,8 +24205,13 @@
             });
             if (!incInk) {
               hObj.inkStrokes.forEach(st => {
-                if (st && st.graphStamp && Array.isArray(st.graphStamp.cardStrokes)) {
-                  st.graphStamp.cardStrokes = [];
+                if (st && st.graphStamp) {
+                  if (Array.isArray(st.graphStamp.cardStrokes)) {
+                    st.graphStamp.cardStrokes = [];
+                  }
+                  if (st.graphStamp.snap && typeof st.graphStamp.snap === 'object') {
+                    st.graphStamp.snap.graphInkStrokes = [];
+                  }
                 }
               });
             }
@@ -24111,6 +24223,9 @@
               if ((stk.isStampedCardSticker && !stk.fromProblemStamp) || stk.target === 'graph') return incGraph;
               return incInk;
             });
+            if (!incInk) {
+              this._resetStickerArrayRevealedState(hObj.boardStickers);
+            }
           }
           const hasBoardGraphStamp = Array.isArray(hObj.inkStrokes) && hObj.inkStrokes.some(st => st && st.isGraphStamp && !st.isProblemStamp);
           if (!incGraph) {
@@ -24125,8 +24240,16 @@
             }
             slide.isGraphCovered = false;
           }
+          parsedHistoryObj = hObj;
           slide.historyJson = hObj;
         } catch (e) { }
+      }
+
+      if (incProb && !incGraph) {
+        this._restoreProblemBoardStateWhenGraphExcluded(slide, parsedHistoryObj, Boolean(slide.audioSyncData));
+        if (parsedHistoryObj) {
+          slide.historyJson = parsedHistoryObj;
+        }
       }
       return slide;
     }
@@ -24147,33 +24270,13 @@
 
       const sanitizeKeyframe = (kf) => {
         if (!kf || typeof kf !== 'object') return kf;
-        if (!incInk) {
-          kf.boardStickers = [];
-          kf.problemCardStickers = [];
-          kf.graphCardStickers = [];
-          kf.lassoState = null;
-          kf.stickerDraft = null;
-          kf.cardStickerDraft = null;
-          if (kf.graphCardPipSnap && typeof kf.graphCardPipSnap === 'object') {
-            kf.graphCardPipSnap.graphInkStrokes = [];
-          }
-          if (kf.graphCardSnap && typeof kf.graphCardSnap === 'object') {
-            kf.graphCardSnap.graphInkStrokes = [];
-          }
-          if (Array.isArray(kf.extraGraphStates)) {
-            kf.extraGraphStates.forEach((st) => {
-              if (!st) return;
-              st.stickers = [];
-              if (st.pipSnap && typeof st.pipSnap === 'object') {
-                st.pipSnap.graphInkStrokes = [];
-              }
-            });
-          }
-          if (Array.isArray(kf.extraProbStates)) {
-            kf.extraProbStates.forEach((st) => {
-              if (st) st.stickers = [];
-            });
-          }
+        if (Array.isArray(kf.boardStickers) && (!incProb || !incGraph || !incInk)) {
+          kf.boardStickers = kf.boardStickers.filter((stk) => {
+            if (!stk) return false;
+            if (stk.fromProblemStamp || stk.onPdfBoard) return incProb;
+            if ((stk.isStampedCardSticker && !stk.fromProblemStamp) || stk.target === 'graph') return incGraph;
+            return incInk;
+          });
         }
         if (!incProb) {
           kf.probCardVisible = false;
@@ -24196,6 +24299,34 @@
           kf.extraGraphsCount = 0;
           kf.extraGraphStates = [];
           kf.graphCardStickers = [];
+        }
+        if (!incInk) {
+          kf.lassoState = null;
+          kf.stickerDraft = null;
+          kf.cardStickerDraft = null;
+          if (kf.graphCardPipSnap && typeof kf.graphCardPipSnap === 'object') {
+            kf.graphCardPipSnap.graphInkStrokes = [];
+          }
+          if (kf.graphCardSnap && typeof kf.graphCardSnap === 'object') {
+            kf.graphCardSnap.graphInkStrokes = [];
+          }
+          this._resetStickerArrayRevealedState(kf.boardStickers);
+          this._resetStickerArrayRevealedState(kf.problemCardStickers);
+          this._resetStickerArrayRevealedState(kf.graphCardStickers);
+          if (Array.isArray(kf.extraGraphStates)) {
+            kf.extraGraphStates.forEach((st) => {
+              if (!st) return;
+              this._resetStickerArrayRevealedState(st.stickers);
+              if (st.pipSnap && typeof st.pipSnap === 'object') {
+                st.pipSnap.graphInkStrokes = [];
+              }
+            });
+          }
+          if (Array.isArray(kf.extraProbStates)) {
+            kf.extraProbStates.forEach((st) => {
+              if (st) this._resetStickerArrayRevealedState(st.stickers);
+            });
+          }
         }
         return kf;
       };
@@ -24228,8 +24359,11 @@
             delete expanded.cardAssetPool[uid];
             return;
           }
-          if (!incInk && Array.isArray(entry.cardStrokes)) {
-            entry.cardStrokes = [];
+          if (!incInk) {
+            if (Array.isArray(entry.cardStrokes)) {
+              entry.cardStrokes = [];
+            }
+            this._resetStickerArrayRevealedState(entry.cardStickers);
           }
         });
       }
@@ -24242,6 +24376,16 @@
         expanded.erasedStrokes = Array.isArray(expanded.erasedStrokes)
           ? expanded.erasedStrokes.filter(e => e && (e.isProblemStamp ? incProb : (e.isGraphStamp ? incGraph : false)))
           : [];
+        expanded.erasedStrokes.forEach((e) => {
+          if (e && e.graphStamp) {
+            if (Array.isArray(e.graphStamp.cardStrokes)) {
+              e.graphStamp.cardStrokes = [];
+            }
+            if (e.graphStamp.snap && typeof e.graphStamp.snap === 'object') {
+              e.graphStamp.snap.graphInkStrokes = [];
+            }
+          }
+        });
       } else if (Array.isArray(expanded.erasedStrokes)) {
         expanded.erasedStrokes = expanded.erasedStrokes.filter((entry) => {
           if (!entry) return false;
