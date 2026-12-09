@@ -333,7 +333,9 @@
         strokeColor = stroke.isHighlighter ? '#cbd5e1' : '#000000';
       } else if (stroke.isHighlighter) {
         const cardThemeObj = (this.canvasThemes && this.canvasThemes[this.currentThemeKey]) || { isLight: true };
-        const cardSurfaceLight = Boolean(isProbCard || cardThemeObj.isLight);
+        const cardSurfaceLight = (typeof options.surfaceIsLight === 'boolean')
+          ? options.surfaceIsLight
+          : Boolean(isProbCard || cardThemeObj.isLight);
         strokeColor = this.resolveHighlighterStrokeColor(strokeColor, cardSurfaceLight);
         if (typeof this.resolveHighlighterAlpha === 'function') {
           hlAlpha = this.resolveHighlighterAlpha(strokeColor, cardSurfaceLight);
@@ -7258,10 +7260,19 @@
       // 창모드 기본 크기(430x353, ySpan=5.1 -> unitScale ≈ 34.6px/unit)는 전체화면 그래프 모드(unitScale ≈ 75px/unit)의 축소판이므로,
       // 창모드 위에 글씨/수식을 쓸 때는 약 0.54배 세필로 샤프하게 그려지고,
       // 전체화면([⛶]) 전환 시에는 1:1 비율 그대로 자연스러운 판서 굵기로 매칭되도록 수학 단위 스케일(unitScale)에 연동!
-      const snap = typeof this._getMutablePipCardSnapshot === 'function'
-        ? this._getMutablePipCardSnapshot(cardRef || 'primary')
-        : null;
-      if (snap && snap._isPipCardSnapshot) {
+      let snap = null;
+      if (arguments.length === 0 || cardRef === 'primary') {
+        snap = typeof this._getMutablePipCardSnapshot === 'function'
+          ? this._getMutablePipCardSnapshot('primary')
+          : null;
+      } else if (cardRef && typeof cardRef === 'object') {
+        if (cardRef._isPipCardSnapshot && !cardRef.el) {
+          snap = cardRef;
+        } else if (cardRef.el && typeof this._getMutablePipCardSnapshot === 'function') {
+          snap = this._getMutablePipCardSnapshot(cardRef);
+        }
+      }
+      if (snap && snap._isPipCardSnapshot && !snap.isNAxisStudioCard) {
         const isTrig = Array.isArray(snap.graphs) && snap.graphs.some(g => g && ["sin_1period", "cos_1period", "tan_1period"].includes(g.type));
         const ySpan = snap.ySpan || (isTrig ? 5.0 : 5.1);
         const zoom = snap.zoomLevel || 1.0;
@@ -10975,6 +10986,8 @@
         : [];
 
       let stampPayload = null;
+      let readyGraphImgDrawable = null;
+      let readyGraphImgSrc = '';
       if (snapObj && !snapObj.isNAxisStudioCard && Array.isArray(snapObj.graphs) && snapObj.graphs.length > 0) {
         const snapClone = JSON.parse(JSON.stringify(snapObj));
         snapClone.isPipLocked = true;
@@ -11022,11 +11035,26 @@
           this.showToast('⚠️ 스탬프로 찍을 그래프가 없습니다.');
           return null;
         }
+        const liveGraphSrcCanvas = isPrimary
+          ? ((this.graphCardImage && typeof this.graphCardImage.getContext === 'function' && !this.graphCardImage._evicted && this.graphCardImage.width > 4)
+            ? this.graphCardImage
+            : null)
+          : ((cardRef.sourceCanvas && typeof cardRef.sourceCanvas.getContext === 'function' && !cardRef.sourceCanvas._evicted && cardRef.sourceCanvas.width > 4)
+            ? cardRef.sourceCanvas
+            : null);
+        if (imgEl && imgEl.complete && imgEl.naturalWidth > 0) {
+          readyGraphImgDrawable = imgEl;
+          readyGraphImgSrc = fallbackDataUrl;
+        } else if (liveGraphSrcCanvas) {
+          readyGraphImgDrawable = liveGraphSrcCanvas;
+        }
+        const curCardTheme = (this.canvasThemes && this.canvasThemes[this.currentThemeKey]) || { isLight: true };
         stampPayload = {
           kind: 'image',
           logicalW: cardW,
           logicalH: cardH,
           dataUrl: fallbackDataUrl,
+          surfaceIsLight: Boolean(curCardTheme.isLight || this.isMonochromeMode),
           cardStrokes: compactCardStrokes,
           nAxisStudioState: (snapObj && snapObj.isNAxisStudioCard && snapObj.nAxisStudioState)
             ? JSON.parse(JSON.stringify(snapObj.nAxisStudioState))
@@ -11065,6 +11093,24 @@
         points: [ptTL, ptBR],
         graphStamp: stampPayload
       };
+
+      if (readyGraphImgDrawable && typeof document !== 'undefined') {
+        try {
+          Object.defineProperty(stampStroke, '_stampCache', {
+            value: {
+              canvas: document.createElement('canvas'),
+              key: '',
+              img: null,
+              imgUrl: '',
+              liveDrawable: readyGraphImgDrawable,
+              liveDrawableSrc: readyGraphImgSrc
+            },
+            writable: true,
+            configurable: true,
+            enumerable: false
+          });
+        } catch (_) { }
+      }
 
       if (!Array.isArray(this.inkStrokes)) this.inkStrokes = [];
       this.inkStrokes.push(stampStroke);

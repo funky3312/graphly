@@ -15019,10 +15019,11 @@
 
           if (!omitStampCardInk && Array.isArray(gs.cardStrokes) && gs.cardStrokes.length > 0 && typeof this._renderSingleCardInkStroke === 'function') {
             const isProbCardStamp = Boolean(gs.isProblemCard);
+            const isVectorGraphStamp = Boolean(!isProbCardStamp && gs.kind === 'vector');
             const sizeScale = isProbCardStamp
               ? Math.max(0.6, logicalW / (Number(gs.refCardW) || 520))
               : ((typeof this.getPipCardFinePenScale === 'function')
-                ? this.getPipCardFinePenScale('primary', logicalW, logicalH)
+                ? this.getPipCardFinePenScale((isVectorGraphStamp && gs.snap) ? gs.snap : null, logicalW, logicalH)
                 : 1.0);
             const resolveCardStrokeForSurface = (cs) => {
               if (!cs || cs.isHighlighter || this.isMonochromeMode) return cs;
@@ -15031,6 +15032,9 @@
                 if (cLow === '#ffffff' || cLow === '#fff') {
                   return { ...cs, color: '#1e293b' };
                 }
+                return cs;
+              }
+              if (!isVectorGraphStamp) {
                 return cs;
               }
               if (effIsLight && (cLow === '#ffffff' || cLow === '#fff' || cLow === '#f8fafc')) {
@@ -15050,7 +15054,8 @@
                 defaultHlMin: 10
               }
               : {
-                isProbCard: effIsLight,
+                isProbCard: isVectorGraphStamp ? effIsLight : false,
+                surfaceIsLight: (!isVectorGraphStamp && typeof gs.surfaceIsLight === 'boolean') ? gs.surfaceIsLight : undefined,
                 applyStreamline: true,
                 minPenWidth: 0.85,
                 minHlWidth: 3,
