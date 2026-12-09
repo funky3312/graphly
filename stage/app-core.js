@@ -4033,6 +4033,9 @@ class GraphApp {
         document.body.classList.remove('theme-light');
       }
     }
+    if (typeof this._syncIosTopGuardColor === 'function') {
+      this._syncIosTopGuardColor();
+    }
 
     this._inkBakeDirty = true;
     if (typeof this._applyCurrentToolColorUI === 'function' && this.currentInkColor) {

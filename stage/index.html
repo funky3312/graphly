@@ -22,6 +22,7 @@
   <meta name="twitter:title" content="설치 없이 쓰는 스마트 노트">
   <meta name="twitter:description" content="필기노트와 영상을 링크 하나로">
   <meta name="twitter:image" content="https://graphly.net/og-image.png?v=20261118_175">
+  <meta name="color-scheme" content="only light">
   <meta name="theme-color" content="#ffffff">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
@@ -37,7 +38,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=STIX+Two+Text:ital,wght@0,400..700;1,400..700&family=Gaegu:wght@700&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261209_320">
+  <link rel="stylesheet" href="style.css?v=20261209_321">
   <script>
     (function () {
       try {
@@ -47,6 +48,8 @@
         var hasQueryShare = /(?:\?|&)(?:s|cloud)=[A-Za-z0-9_-]{6,64}(?:&|$)/.test(q) || /(?:\?|&)(?:share|student)=[^&]+/.test(q);
         if (hasHashShare || hasQueryShare) {
           document.documentElement.classList.add('shared-viewer-booting');
+          var mt = document.querySelector('meta[name="theme-color"]');
+          if (mt) mt.setAttribute('content', '#eef2f6');
           window.__graphlyBootVeilTimer = setTimeout(function () {
             document.documentElement.classList.remove('shared-viewer-booting');
           }, 8000);
@@ -4529,15 +4532,15 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js" defer></script>
-  <script src="engine.js?v=20261209_320"></script>
-  <script src="app-core.js?v=20261209_320"></script>
-  <script src="app-ink.js?v=20261209_320"></script>
-  <script src="app-pdf.js?v=20261209_320"></script>
-  <script src="app-cards.js?v=20261209_320"></script>
-  <script src="app-cloud.js?v=20261209_320"></script>
-  <script src="app-canvas.js?v=20261209_320"></script>
-  <script src="app-toolkit.js?v=20261209_320"></script>
-  <script src="app.js?v=20261209_320"></script>
+  <script src="engine.js?v=20261209_321"></script>
+  <script src="app-core.js?v=20261209_321"></script>
+  <script src="app-ink.js?v=20261209_321"></script>
+  <script src="app-pdf.js?v=20261209_321"></script>
+  <script src="app-cards.js?v=20261209_321"></script>
+  <script src="app-cloud.js?v=20261209_321"></script>
+  <script src="app-canvas.js?v=20261209_321"></script>
+  <script src="app-toolkit.js?v=20261209_321"></script>
+  <script src="app.js?v=20261209_321"></script>
 
   <!-- [📐 수학 시각화 도구 선택 모달 (하위 호환 숨김 유지용 DOM — 좌측 서랍 #panelToolkit으로 일원화됨)] -->
   <div id="modalMathToolkitLauncher" class="n-axis-studio-backdrop math-toolkit-backdrop" style="display: none;">
@@ -5608,7 +5611,7 @@
 
     </div>
   </div>
-  <script src="app-intro.js?v=20261209_320"></script>
+  <script src="app-intro.js?v=20261209_321"></script>
 
   <script>
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {

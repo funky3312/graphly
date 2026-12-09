@@ -29,6 +29,10 @@
   font-family: -apple-system, BlinkMacSystemFont, "Pretendard", "Segoe UI", Roboto, "Malgun Gothic", sans-serif;
 }
 
+html {
+  color-scheme: only light;
+}
+
 html,
 body {
   touch-action: none !important;
@@ -43,6 +47,7 @@ body {
 body {
   background-color: var(--bg-dark);
   color: var(--text-main);
+  color-scheme: dark;
   height: 100vh;
   height: 100dvh;
   display: flex;
@@ -50,11 +55,20 @@ body {
   overflow: hidden;
 }
 
-html:has(body.theme-light),
 body.theme-light {
   --app-root-bg: #ffffff;
   background-color: #ffffff !important;
-  color-scheme: light;
+  color-scheme: only light;
+}
+
+html:has(body.theme-light) {
+  --app-root-bg: #ffffff;
+  background-color: #ffffff !important;
+  color-scheme: only light;
+}
+
+html:has(body:not(.theme-light)) {
+  color-scheme: dark;
 }
 
 /* iOS/iPadOS 26+(Liquid Glass) 홈 화면 웹앱(PWA Standalone) 상단 상태바·스크롤 엣지 블러(UIScrollEdgeEffect) 원천 차단:
@@ -31405,7 +31419,7 @@ body.ios-top-guard-active #graphlyIntroModal.intro-modal-backdrop {
   max-height: calc(100dvh - 32px);
   background: #ffffff;
   color: #0f172a;
-  color-scheme: light;
+  color-scheme: only light;
   border-radius: 24px;
   border: 1px solid rgba(226, 232, 240, 0.94);
   box-shadow:

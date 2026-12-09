@@ -5576,7 +5576,11 @@
           window.__graphlyBootVeilTimer = null;
         }
         if (typeof document !== 'undefined' && document.documentElement) {
+          const hadVeil = document.documentElement.classList.contains('shared-viewer-booting');
           document.documentElement.classList.remove('shared-viewer-booting');
+          if (hadVeil && typeof this._syncIosTopGuardColor === 'function') {
+            this._syncIosTopGuardColor();
+          }
         }
       } catch (_) { }
     }
@@ -35018,16 +35022,26 @@
 
     _syncIosTopGuardColor() {
       if (typeof document === 'undefined' || !document.body) return;
+      const docEl = document.documentElement;
+      const isScreenAnnotate = Boolean(
+        document.body.classList.contains('screen-annotate-mode') ||
+        document.body.classList.contains('gdesk-sa-isolated-canvas') ||
+        (docEl && docEl.classList.contains('screen-annotate-html'))
+      );
       const curTheme = (this.canvasThemes && this.canvasThemes[this.currentThemeKey]) || null;
-      const baseBg = (curTheme && curTheme.bg) ? curTheme.bg : '#ffffff';
-      if (document.documentElement) {
-        document.documentElement.style.setProperty('--app-root-bg', baseBg);
-        document.documentElement.style.backgroundColor = baseBg;
+      const baseBg = this.isMonochromeMode
+        ? '#ffffff'
+        : ((curTheme && curTheme.bg) ? curTheme.bg : '#ffffff');
+      const rootFill = isScreenAnnotate ? 'transparent' : baseBg;
+      if (docEl) {
+        docEl.style.setProperty('--app-root-bg', rootFill);
+        docEl.style.backgroundColor = rootFill;
       }
-      document.body.style.setProperty('--app-root-bg', baseBg);
-      document.body.style.backgroundColor = baseBg;
+      document.body.style.setProperty('--app-root-bg', rootFill);
+      document.body.style.backgroundColor = rootFill;
 
-      const isLight = document.body.classList.contains('theme-light');
+      const isBootingVeil = Boolean(docEl && docEl.classList.contains('shared-viewer-booting'));
+      const isLight = isBootingVeil || document.body.classList.contains('theme-light');
       const svOverlay = document.getElementById('smartNoteViewerOverlay');
       const isViewerVisible = Boolean(
         svOverlay &&
@@ -35037,14 +35051,32 @@
       const isReplayFixed = document.body.classList.contains('replay-fixed-stage');
 
       let guardBg = baseBg;
-      if (isViewerVisible) {
+      if (isBootingVeil) {
+        guardBg = '#eef2f6';
+      } else if (isViewerVisible) {
         guardBg = isLight ? '#eef2f6' : '#0b0f19';
       } else if (isReplayFixed) {
         guardBg = isLight ? '#eef2f6' : baseBg;
       }
       document.body.style.setProperty('--ios-top-guard-bg', guardBg);
-      if (document.documentElement) {
-        document.documentElement.style.setProperty('--ios-top-guard-bg', guardBg);
+      if (docEl) {
+        docEl.style.setProperty('--ios-top-guard-bg', guardBg);
+      }
+
+      const targetScheme = isLight ? 'only light' : 'dark';
+      if (docEl && docEl.style.colorScheme !== targetScheme) {
+        docEl.style.colorScheme = targetScheme;
+      }
+      if (document.body.style.colorScheme !== targetScheme) {
+        document.body.style.colorScheme = targetScheme;
+      }
+      const metaScheme = this._metaColorSchemeEl || (this._metaColorSchemeEl = document.querySelector('meta[name="color-scheme"]'));
+      if (metaScheme && metaScheme.getAttribute('content') !== targetScheme) {
+        metaScheme.setAttribute('content', targetScheme);
+      }
+      const metaTheme = this._metaThemeColorEl || (this._metaThemeColorEl = document.querySelector('meta[name="theme-color"]'));
+      if (metaTheme && metaTheme.getAttribute('content') !== guardBg) {
+        metaTheme.setAttribute('content', guardBg);
       }
     }
 
@@ -35053,6 +35085,7 @@
       const isIOS = this.isIOSOrIPad();
       if (!isIOS) {
         document.body.classList.remove('ios-top-guard-active', 'ios-standalone-pwa');
+        this._syncIosTopGuardColor();
         return;
       }
       const isNativeDomFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
