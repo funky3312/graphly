@@ -342,6 +342,17 @@
         }
       } else if (isProbCard && (strokeColor.toLowerCase() === '#ffffff' || strokeColor.toLowerCase() === '#fff')) {
         strokeColor = '#0f172a';
+      } else if (options.adaptNeutralInkToTheme) {
+        const cardThemeObj = (this.canvasThemes && this.canvasThemes[this.currentThemeKey]) || { isLight: true };
+        const cardSurfaceLight = (typeof options.surfaceIsLight === 'boolean')
+          ? options.surfaceIsLight
+          : Boolean(cardThemeObj.isLight);
+        const cLow = strokeColor.toLowerCase();
+        if (cardSurfaceLight && (cLow === '#ffffff' || cLow === '#fff' || cLow === '#f8fafc')) {
+          strokeColor = '#1e293b';
+        } else if (!cardSurfaceLight && (cLow === '#1e293b' || cLow === '#0f172a' || cLow === '#000000' || cLow === '#222f3e' || cLow === '#2d3436')) {
+          strokeColor = '#f8fafc';
+        }
       }
 
       const baseSize = (stroke.size || 3.5) * sizeScale;
@@ -1031,7 +1042,7 @@
       const bCanvas = canvas._bakeCanvas;
       const bCtx = bCanvas.getContext('2d');
       if (!bCtx) return;
-      const geoSig = `${canvas.width}x${canvas.height}|${sizeScale.toFixed(4)}|${this.isMonochromeMode ? 1 : 0}`;
+      const geoSig = `${canvas.width}x${canvas.height}|${sizeScale.toFixed(4)}|${this.isMonochromeMode ? 1 : 0}|${this.currentThemeKey || 'white_paper'}|${options.adaptNeutralInkToTheme ? 1 : 0}`;
 
       if (bCanvas.width !== canvas.width || bCanvas.height !== canvas.height) {
         bCanvas.width = canvas.width;
@@ -1441,6 +1452,9 @@
       if (gWidget && typeof gWidget._renderCardStickers === 'function') gWidget._renderCardStickers();
       this.graphCardBaseX = undefined;
       this.graphCardBaseY = undefined;
+      if (this._editingGraphCardTarget === 'primary') {
+        this._editingGraphCardTarget = null;
+      }
       if (typeof this.closeRailAddTargetPopover === 'function') {
         this.closeRailAddTargetPopover();
       }
@@ -1479,6 +1493,7 @@
       }
       this._graphCaseCounter = 0;
       this._graphSessionArchived = false;
+      this._editingGraphCardTarget = null;
       this.isGraphCovered = true;
       this._coveredGraphStateBackup = null;
       this._suspendedPdfBoardState = null;
@@ -1494,6 +1509,9 @@
       this.boardStickers = [];
       this.problemCardStickers = [];
       this.graphCardStickers = [];
+      if (typeof this.syncWorkspaceStickerOverlay === 'function') {
+        this.syncWorkspaceStickerOverlay();
+      }
       const pWStickerReset = (typeof document !== 'undefined') ? document.getElementById('problemCardWidget') : null;
       if (pWStickerReset && typeof pWStickerReset._renderCardStickers === 'function') pWStickerReset._renderCardStickers();
       const gWStickerReset = (typeof document !== 'undefined') ? document.getElementById('graphCardWidget') : null;
@@ -1515,6 +1533,12 @@
       this.isPiecewisePeriodic = false;
       this.periodicStepY = 0;
       this.isPiecewiseLocked = false;
+      this.axisLabelX = 'x';
+      this.axisLabelY = 'y';
+      const inAxisXReset = (typeof document !== 'undefined') ? document.getElementById('inputAxisNameX') : null;
+      if (inAxisXReset) inAxisXReset.value = 'x';
+      const inAxisYReset = (typeof document !== 'undefined') ? document.getElementById('inputAxisNameY') : null;
+      if (inAxisYReset) inAxisYReset.value = 'y';
 
       this.showAxes = false;
       this.showGuides = false;
@@ -3863,6 +3887,16 @@
           const extraGraphRef = (!isProbExtra && Array.isArray(this.extraGraphCards))
             ? this.extraGraphCards.find(c => c && c.el === cardWidgetEl)
             : null;
+          const extraSnap = (extraGraphRef && typeof this._getMutablePipCardSnapshot === 'function')
+            ? this._getMutablePipCardSnapshot(extraGraphRef)
+            : null;
+          const adaptExtraNeutralInk = Boolean(
+            !isProbExtra &&
+            extraSnap &&
+            !extraSnap.isNAxisStudioCard &&
+            Array.isArray(extraSnap.graphs) &&
+            extraSnap.graphs.length > 0
+          );
           const sizeScale = isProbExtra
             ? Math.max(0.6, w / 480)
             : (typeof this.getPipCardFinePenScale === 'function'
@@ -3880,6 +3914,7 @@
               activeStroke,
               commitStroke,
               isProbCard: isProbExtra,
+              adaptNeutralInkToTheme: adaptExtraNeutralInk,
               applyStreamline: true,
               minPenWidth: isProbExtra ? 1.5 : 0.85,
               minHlWidth: 3,
@@ -4730,6 +4765,9 @@
           };
           const curArr = this.getCardStickersArray(cardWidgetEl);
           curArr.push(newStk);
+          if (cardWidgetEl.classList && cardWidgetEl.classList.contains('graph-card-widget') && typeof this._ensurePipCardInkMathCoordsByWidget === 'function') {
+            this._ensurePipCardInkMathCoordsByWidget(cardWidgetEl, false);
+          }
           this.undoStack.push({
             type: 'card_sticker_add',
             cardEl: cardWidgetEl,
@@ -5348,6 +5386,15 @@
       window.addEventListener('pointercancel', finishCardLassoInteraction, { capture: true });
     }
 
+    _commitActiveGraphInlineEditors() {
+      if (this.activeEditingLabel && typeof this.commitEditingDropLineLabel === 'function') {
+        this.commitEditingDropLineLabel();
+      }
+      if (this.activeEditingTextId && typeof this.commitEditingTextLabel === 'function') {
+        this.commitEditingTextLabel();
+      }
+    }
+
     // 🌟 [각 그래프 보관 카드(#1, #2, #3...) 전용 0.5KB 초경량 순수 그래프 상태 타임머신 스냅샷] 🌟
     getPureGraphSnapshot() {
       return JSON.stringify({
@@ -5369,6 +5416,8 @@
         showXAxis: this.showXAxis !== false,
         showYAxis: this.showYAxis !== false,
         showGridNumbers: Boolean(this.showGridNumbers),
+        axisLabelX: (typeof this.axisLabelX === 'string') ? this.axisLabelX : 'x',
+        axisLabelY: (typeof this.axisLabelY === 'string') ? this.axisLabelY : 'y',
         dropLines: this.dropLines || [],
         textLabels: this.textLabels || [],
         graphInkStrokes: (this.inkStrokes || []).filter(s => s && (s.target || 'board') === 'graph' && !s.onPdfBoard && !s.isGraphStamp)
@@ -5439,6 +5488,16 @@
           this.showGridNumbers = Boolean(data.showGridNumbers);
           const chkGN = document.getElementById('chkGridNumbers');
           if (chkGN) chkGN.checked = this.showGridNumbers;
+        }
+        if (typeof data.axisLabelX === 'string') {
+          this.axisLabelX = data.axisLabelX;
+          const inAxisX = document.getElementById('inputAxisNameX');
+          if (inAxisX) inAxisX.value = this.axisLabelX;
+        }
+        if (typeof data.axisLabelY === 'string') {
+          this.axisLabelY = data.axisLabelY;
+          const inAxisY = document.getElementById('inputAxisNameY');
+          if (inAxisY) inAxisY.value = this.axisLabelY;
         }
         if (Array.isArray(data.dropLines)) {
           this.dropLines = JSON.parse(JSON.stringify(data.dropLines));
@@ -5542,6 +5601,8 @@
     }
 
     enterBoardMode() {
+      this._commitActiveGraphInlineEditors();
+      this._editingGraphCardTarget = null;
       this.isCurveSelected = false;
       this.selectedHandleIdx = null;
       this.draggedHandleIdx = null;
@@ -5568,7 +5629,15 @@
       }
       if (this.extraGraphCards && this.extraGraphCards.length > 0) {
         this.extraGraphCards.forEach(c => {
-          if (c && c.el) c.el.style.display = 'flex';
+          if (c && c.el) {
+            c.el.style.display = 'flex';
+            this.syncPipCardLockUI(c);
+            this.renderPipGraphCard(c);
+            this.bakePipGraphCardToImg(c);
+            if (typeof c.el._renderCardInkCanvas === 'function') {
+              c.el._renderCardInkCanvas();
+            }
+          }
         });
       }
       if (this.extraProblemCards && this.extraProblemCards.length > 0) {
@@ -5582,6 +5651,10 @@
         });
       }
       this.updateProblemCardPosition();
+      if (gWidget && this._hasPrimaryGraphCard && this.graphCardData) {
+        this.syncGraphCardRectFromWidget();
+        this.bakePipGraphCardToImg('primary');
+      }
 
       if (typeof this.closeDrawer === 'function' && !this.isDrawerCollapsed && (this.activeDrawerPanel === 'panelPresets' || this.activeDrawerPanel === 'panelPiecewise')) {
         this.closeDrawer();
@@ -5595,6 +5668,7 @@
     }
 
     enterGraphModeFromBoard(options = {}) {
+      this._editingGraphCardTarget = null;
       this.isPdfToGraphCropMode = false;
       this.isPdfToGraphCropDragging = false;
       this.isGraphSnapMode = false;
@@ -5665,6 +5739,12 @@
         this.isPiecewiseLocked = false;
         this.dropLines = [];
         this.textLabels = [];
+        this.axisLabelX = 'x';
+        this.axisLabelY = 'y';
+        const inAxisXNew = document.getElementById('inputAxisNameX');
+        if (inAxisXNew) inAxisXNew.value = 'x';
+        const inAxisYNew = document.getElementById('inputAxisNameY');
+        if (inAxisYNew) inAxisYNew.value = 'y';
         if (this.inkStrokes && this.inkStrokes.length > 0) {
           if (this.isAudioRecording && !this._isPausedStandbyOnSlide && typeof this._archiveStrokeRemovedDuringRecording === 'function') {
             const nowT = Math.max(0, Math.round(this.getAudioRecordElapsedMs()));
@@ -5675,6 +5755,12 @@
             });
           }
           this.inkStrokes = this.inkStrokes.filter(s => s && ((s.target || 'board') === 'board' || s.onPdfBoard || s.isGraphStamp));
+        }
+        if (Array.isArray(this.boardStickers) && this.boardStickers.length > 0) {
+          this.boardStickers = this.boardStickers.filter(s => s && ((s.target || 'board') !== 'graph' || Boolean(s.onPdfBoard)));
+          if (typeof this.syncWorkspaceStickerOverlay === 'function') {
+            this.syncWorkspaceStickerOverlay();
+          }
         }
         this.panX = 0;
         this.panY = 0;
@@ -5898,6 +5984,7 @@
     }
 
     _restoreBoardModeStateAfterGraph() {
+      this._commitActiveGraphInlineEditors();
       this.isCurveSelected = false;
       this.selectedHandleIdx = null;
       this.draggedHandleIdx = null;
@@ -6031,9 +6118,19 @@
     // 🌟 [새 스샷 촬영 없이 방금 판서하던 칠판(판서 모드) 화면으로 즉시 복귀 (카드에서 크게 열었던 경우 자동 반영)] 🌟
     returnToCoveredBoard() {
       if (!this.hasBoardStateToReturn()) return;
+      this._commitActiveGraphInlineEditors();
       const spawnedNewInSession = Boolean(this._hasSpawnedNewCardInSession);
       this._hasSpawnedNewCardInSession = false;
       this._lastSpawnedPipCardRef = null;
+
+      const clearResidualGraphStickers = () => {
+        if (Array.isArray(this.boardStickers) && this.boardStickers.length > 0) {
+          this.boardStickers = this.boardStickers.filter(s => s && ((s.target || 'board') !== 'graph' || Boolean(s.onPdfBoard)));
+          if (typeof this.syncWorkspaceStickerOverlay === 'function') {
+            this.syncWorkspaceStickerOverlay();
+          }
+        }
+      };
 
       if (spawnedNewInSession) {
         this._editingGraphCardTarget = null;
@@ -6048,6 +6145,7 @@
           }
           this.inkStrokes = this.inkStrokes.filter(s => s && (s.target !== 'graph' || s.onPdfBoard || s.isGraphStamp));
         }
+        clearResidualGraphStickers();
         if (typeof this.clearInkCache === 'function') this.clearInkCache();
         this._restoreBoardModeStateAfterGraph();
         this.showToast('📋 추가된 그래프 창들과 함께 필기 모드로 돌아왔습니다.');
@@ -6074,6 +6172,7 @@
           }
           this.inkStrokes = this.inkStrokes.filter(s => s && (s.target !== 'graph' || s.onPdfBoard || s.isGraphStamp));
         }
+        clearResidualGraphStickers();
         if (typeof this.clearInkCache === 'function') this.clearInkCache();
         this._restoreBoardModeStateAfterGraph();
         this._closePipGraphCardByRef(editingTarget, false);
@@ -6083,6 +6182,8 @@
 
       if ((hadEditingCard || hasLiveGraphsToSync) && typeof this._syncFullGraphBackToEditingPipCard === 'function') {
         this._syncFullGraphBackToEditingPipCard();
+      } else {
+        clearResidualGraphStickers();
       }
       this._restoreBoardModeStateAfterGraph();
       this.showToast((hadEditingCard || hasLiveGraphsToSync)
@@ -6175,6 +6276,7 @@
 
     captureGraphSnapshot(cropRect) {
       if (!cropRect || cropRect.w < 30 || cropRect.h < 30) return;
+      this._commitActiveGraphInlineEditors();
 
       const rx = Math.max(0, Math.round(cropRect.x));
       const ry = Math.max(0, Math.round(cropRect.y));
@@ -7054,7 +7156,6 @@
         this._ensurePipCardInkMathCoords(activeTarget);
       }
       this.deselectAllPipGraphCards();
-      this._editingGraphCardTarget = activeTarget;
       const effSnapshot = (activeTarget && typeof this._getMutablePipCardSnapshot === 'function' && this._getMutablePipCardSnapshot(activeTarget))
         ? JSON.stringify(this._getMutablePipCardSnapshot(activeTarget))
         : (targetSnapshot || (caseIdx === 1 ? (this.primaryGraphCardSnapshot || (this.graphCardData && this.graphCardData.graphSnapshot)) : null));
@@ -7078,6 +7179,7 @@
       if (this.isNAxisStudioOpen && typeof this.closeNAxisStudioModal === 'function') {
         this.closeNAxisStudioModal();
       }
+      this._editingGraphCardTarget = activeTarget;
 
       if (this.pdfPageBoardData) {
         this._suspendedPdfBoardState = {
@@ -7133,6 +7235,12 @@
           });
         }
         this.inkStrokes = this.inkStrokes.filter(s => s && ((s.target || 'board') === 'board' || s.onPdfBoard || s.isGraphStamp));
+      }
+      if (Array.isArray(this.boardStickers) && this.boardStickers.length > 0) {
+        this.boardStickers = this.boardStickers.filter(s => s && ((s.target || 'board') !== 'graph' || Boolean(s.onPdfBoard)));
+        if (typeof this.syncWorkspaceStickerOverlay === 'function') {
+          this.syncWorkspaceStickerOverlay();
+        }
       }
       this.dropLines = [];
       this.textLabels = [];
@@ -7343,6 +7451,15 @@
       const w = (gCanvas._logicalW > 0) ? gCanvas._logicalW : (gCanvas.width / dpr);
       const h = (gCanvas._logicalH > 0) ? gCanvas._logicalH : (gCanvas.height / dpr);
       const sizeScale = this.getPipCardFinePenScale('primary', w, h);
+      const primarySnap = (this._hasPrimaryGraphCard && this.graphCardData && typeof this._getMutablePipCardSnapshot === 'function')
+        ? this._getMutablePipCardSnapshot('primary')
+        : null;
+      const adaptPrimaryNeutralInk = Boolean(
+        primarySnap &&
+        !primarySnap.isNAxisStudioCard &&
+        Array.isArray(primarySnap.graphs) &&
+        primarySnap.graphs.length > 0
+      );
       this._renderCardInkWithBakeCache(
         gCanvas,
         this.graphInkStrokes,
@@ -7355,6 +7472,7 @@
           activeStroke,
           commitStroke,
           isProbCard: false,
+          adaptNeutralInkToTheme: adaptPrimaryNeutralInk,
           applyStreamline: true,
           minPenWidth: 0.85,
           minHlWidth: 3,
@@ -8517,6 +8635,8 @@
         showAsymptotes: this.showAsymptotes,
         showInverseGuide: this.showInverseGuide,
         showGridNumbers: this.showGridNumbers,
+        axisLabelX: this.axisLabelX,
+        axisLabelY: this.axisLabelY,
         usePiecewise: this.usePiecewise,
         piecewiseBoundaries: this.piecewiseBoundaries,
         piecewiseFuncMap: this.piecewiseFuncMap,
@@ -8574,6 +8694,8 @@
         this.showAsymptotes = Boolean(backup.showAsymptotes);
         this.showInverseGuide = Boolean(snapObj.showInverseGuide);
         this.showGridNumbers = Boolean(backup.showGridNumbers);
+        this.axisLabelX = (typeof snapObj.axisLabelX === 'string') ? snapObj.axisLabelX : ((typeof backup.axisLabelX === 'string') ? backup.axisLabelX : 'x');
+        this.axisLabelY = (typeof snapObj.axisLabelY === 'string') ? snapObj.axisLabelY : ((typeof backup.axisLabelY === 'string') ? backup.axisLabelY : 'y');
         this.usePiecewise = Boolean(snapObj.usePiecewise);
         this.piecewiseBoundaries = snapObj.piecewiseBoundaries || [];
         this.piecewiseFuncMap = snapObj.piecewiseFuncMap || [];
@@ -8624,6 +8746,8 @@
         snapObj.showXAxis = this.showXAxis !== false;
         snapObj.showYAxis = this.showYAxis !== false;
         snapObj.showInverseGuide = this.showInverseGuide;
+        snapObj.axisLabelX = this.axisLabelX;
+        snapObj.axisLabelY = this.axisLabelY;
         snapObj.dropLines = this.dropLines;
         snapObj._pipRenderedScissors = this.renderedScissors;
         snapObj._pipRenderedDropLineLabels = this.renderedDropLineLabels;
@@ -8685,7 +8809,12 @@
       const snap = this._getMutablePipCardSnapshot(cardRef);
       if (!snap || snap.isNAxisStudioCard) return;
       const strokes = targetStroke ? [targetStroke] : this._getPipCardInkStrokesArray(cardRef);
-      if (!strokes || strokes.length === 0) return;
+      const stickers = (!targetStroke && typeof this.getCardStickersArray === 'function')
+        ? this.getCardStickersArray(widget)
+        : null;
+      const hasStrokes = Boolean(strokes && strokes.length > 0);
+      const hasStickers = Boolean(stickers && stickers.length > 0);
+      if (!hasStrokes && !hasStickers) return;
 
       const bodyEl = isPrimary ? document.getElementById('graphCardBody') : widget.querySelector('.problem-card-body');
       const aspect = isPrimary ? (this.graphCardAspect || 0.82) : (cardRef.aspect || 0.82);
@@ -8693,75 +8822,106 @@
       const cardH = Math.max(60, Math.round((bodyEl && parseFloat(bodyEl.style.height)) || (cardW * aspect)));
 
       this._withPipCardGraphState(snap, cardW, cardH, () => {
-        strokes.forEach(st => {
-          if (!st || !Array.isArray(st.points)) return;
-          st.points.forEach(pt => {
-            if (pt && (forceAll || typeof pt.mx !== 'number' || typeof pt.my !== 'number')) {
-              const m = this.screenToMath((pt.nx || 0) * cardW, (pt.ny || 0) * cardH);
-              pt.mx = m.x;
-              pt.my = m.y;
+        if (hasStrokes) {
+          strokes.forEach(st => {
+            if (!st || !Array.isArray(st.points)) return;
+            st.points.forEach(pt => {
+              if (pt && (forceAll || typeof pt.mx !== 'number' || typeof pt.my !== 'number')) {
+                const m = this.screenToMath((pt.nx || 0) * cardW, (pt.ny || 0) * cardH);
+                pt.mx = m.x;
+                pt.my = m.y;
+              }
+            });
+            if (st.isShape && st.cardShape) {
+              const cs = st.cardShape;
+              if (cs.start && typeof cs.start.nx === 'number' && (forceAll || typeof cs.start.mx !== 'number')) {
+                const m = this.screenToMath(cs.start.nx * cardW, cs.start.ny * cardH);
+                cs.start.mx = m.x;
+                cs.start.my = m.y;
+              }
+              if (cs.end && typeof cs.end.nx === 'number' && (forceAll || typeof cs.end.mx !== 'number')) {
+                const m = this.screenToMath(cs.end.nx * cardW, cs.end.ny * cardH);
+                cs.end.mx = m.x;
+                cs.end.my = m.y;
+              }
+              if (cs.center && typeof cs.center.nx === 'number' && (forceAll || typeof cs.center.mx !== 'number')) {
+                const mc = this.screenToMath(cs.center.nx * cardW, cs.center.ny * cardH);
+                const mr = this.screenToMath((cs.center.nx + (cs.rx || 0.05)) * cardW, (cs.center.ny + (cs.ry || cs.rx || 0.05)) * cardH);
+                cs.center.mx = mc.x;
+                cs.center.my = mc.y;
+                cs.mrx = Math.abs(mr.x - mc.x);
+                cs.mry = Math.abs(mr.y - mc.y);
+              }
+              if (cs.min && typeof cs.min.nx === 'number' && (forceAll || typeof cs.min.mx !== 'number')) {
+                const mMin = this.screenToMath(cs.min.nx * cardW, cs.min.ny * cardH);
+                cs.min.mx = mMin.x;
+                cs.min.my = mMin.y;
+              }
+              if (cs.max && typeof cs.max.nx === 'number' && (forceAll || typeof cs.max.mx !== 'number')) {
+                const mMax = this.screenToMath(cs.max.nx * cardW, cs.max.ny * cardH);
+                cs.max.mx = mMax.x;
+                cs.max.my = mMax.y;
+              }
+              if (Array.isArray(cs.pts)) {
+                cs.pts.forEach(vp => {
+                  if (vp && typeof vp.nx === 'number' && (forceAll || typeof vp.mx !== 'number')) {
+                    const mv = this.screenToMath(vp.nx * cardW, vp.ny * cardH);
+                    vp.mx = mv.x;
+                    vp.my = mv.y;
+                  }
+                });
+              }
+              if (typeof cs.x1 === 'number' && (forceAll || typeof cs.mx1 !== 'number')) {
+                const m1 = this.screenToMath(cs.x1 * cardW, cs.y1 * cardH);
+                const m2 = this.screenToMath(cs.x2 * cardW, cs.y2 * cardH);
+                cs.mx1 = m1.x; cs.my1 = m1.y;
+                cs.mx2 = m2.x; cs.my2 = m2.y;
+              }
+              if (typeof cs.cx === 'number' && (forceAll || typeof cs.mcx !== 'number')) {
+                const mc = this.screenToMath(cs.cx * cardW, cs.cy * cardH);
+                const mr = this.screenToMath((cs.cx + (cs.rx || 0)) * cardW, (cs.cy + (cs.ry || 0)) * cardH);
+                cs.mcx = mc.x; cs.mcy = mc.y;
+                cs.mrx = Math.abs(mr.x - mc.x);
+                cs.mry = Math.abs(mr.y - mc.y);
+              }
             }
           });
-          if (st.isShape && st.cardShape) {
-            const cs = st.cardShape;
-            if (cs.start && typeof cs.start.nx === 'number' && (forceAll || typeof cs.start.mx !== 'number')) {
-              const m = this.screenToMath(cs.start.nx * cardW, cs.start.ny * cardH);
-              cs.start.mx = m.x;
-              cs.start.my = m.y;
+        }
+        if (hasStickers) {
+          stickers.forEach(stk => {
+            if (!stk) return;
+            if (
+              forceAll ||
+              typeof stk.mx1 !== 'number' || !Number.isFinite(stk.mx1) ||
+              typeof stk.my1 !== 'number' || !Number.isFinite(stk.my1) ||
+              typeof stk.mx2 !== 'number' || !Number.isFinite(stk.mx2) ||
+              typeof stk.my2 !== 'number' || !Number.isFinite(stk.my2)
+            ) {
+              const nx1 = Number(stk.nx) || 0;
+              const ny1 = Number(stk.ny) || 0;
+              const nx2 = nx1 + (Number(stk.nw) || 0);
+              const ny2 = ny1 + (Number(stk.nh) || 0);
+              const m1 = this.screenToMath(nx1 * cardW, ny1 * cardH);
+              const m2 = this.screenToMath(nx2 * cardW, ny2 * cardH);
+              stk.mx1 = m1.x;
+              stk.my1 = m1.y;
+              stk.mx2 = m2.x;
+              stk.my2 = m2.y;
             }
-            if (cs.end && typeof cs.end.nx === 'number' && (forceAll || typeof cs.end.mx !== 'number')) {
-              const m = this.screenToMath(cs.end.nx * cardW, cs.end.ny * cardH);
-              cs.end.mx = m.x;
-              cs.end.my = m.y;
-            }
-            if (cs.center && typeof cs.center.nx === 'number' && (forceAll || typeof cs.center.mx !== 'number')) {
-              const mc = this.screenToMath(cs.center.nx * cardW, cs.center.ny * cardH);
-              const mr = this.screenToMath((cs.center.nx + (cs.rx || 0.05)) * cardW, (cs.center.ny + (cs.ry || cs.rx || 0.05)) * cardH);
-              cs.center.mx = mc.x;
-              cs.center.my = mc.y;
-              cs.mrx = Math.abs(mr.x - mc.x);
-              cs.mry = Math.abs(mr.y - mc.y);
-            }
-            if (cs.min && typeof cs.min.nx === 'number' && (forceAll || typeof cs.min.mx !== 'number')) {
-              const mMin = this.screenToMath(cs.min.nx * cardW, cs.min.ny * cardH);
-              cs.min.mx = mMin.x;
-              cs.min.my = mMin.y;
-            }
-            if (cs.max && typeof cs.max.nx === 'number' && (forceAll || typeof cs.max.mx !== 'number')) {
-              const mMax = this.screenToMath(cs.max.nx * cardW, cs.max.ny * cardH);
-              cs.max.mx = mMax.x;
-              cs.max.my = mMax.y;
-            }
-            if (Array.isArray(cs.pts)) {
-              cs.pts.forEach(vp => {
-                if (vp && typeof vp.nx === 'number' && (forceAll || typeof vp.mx !== 'number')) {
-                  const mv = this.screenToMath(vp.nx * cardW, vp.ny * cardH);
-                  vp.mx = mv.x;
-                  vp.my = mv.y;
-                }
-              });
-            }
-            if (typeof cs.x1 === 'number' && (forceAll || typeof cs.mx1 !== 'number')) {
-              const m1 = this.screenToMath(cs.x1 * cardW, cs.y1 * cardH);
-              const m2 = this.screenToMath(cs.x2 * cardW, cs.y2 * cardH);
-              cs.mx1 = m1.x; cs.my1 = m1.y;
-              cs.mx2 = m2.x; cs.my2 = m2.y;
-            }
-            if (typeof cs.cx === 'number' && (forceAll || typeof cs.mcx !== 'number')) {
-              const mc = this.screenToMath(cs.cx * cardW, cs.cy * cardH);
-              const mr = this.screenToMath((cs.cx + (cs.rx || 0)) * cardW, (cs.cy + (cs.ry || 0)) * cardH);
-              cs.mcx = mc.x; cs.mcy = mc.y;
-              cs.mrx = Math.abs(mr.x - mc.x);
-              cs.mry = Math.abs(mr.y - mc.y);
-            }
-          }
-        });
+          });
+        }
       });
     }
 
     _reprojectPipCardInkFromMathCoords(cardRef, cardW, cardH) {
+      const { widget } = this._getPipCardWidgetAndSnapRaw(cardRef);
       const strokes = this._getPipCardInkStrokesArray(cardRef);
-      if (!strokes || strokes.length === 0) return;
+      const stickers = (widget && typeof this.getCardStickersArray === 'function')
+        ? this.getCardStickersArray(widget)
+        : null;
+      const hasStrokes = Boolean(strokes && strokes.length > 0);
+      const hasStickers = Boolean(stickers && stickers.length > 0);
+      if (!hasStrokes && !hasStickers) return;
       const snap = this._getMutablePipCardSnapshot(cardRef);
       if (!snap || snap.isNAxisStudioCard) return;
 
@@ -8769,76 +8929,103 @@
       const effH = Math.max(60, Math.round(cardH || 353));
 
       this._withPipCardGraphState(snap, effW, effH, () => {
-        strokes.forEach(st => {
-          if (!st || !Array.isArray(st.points)) return;
-          st.points.forEach(pt => {
-            if (pt && typeof pt.mx === 'number' && typeof pt.my === 'number') {
-              const s = this.mathToScreen(pt.mx, pt.my);
-              pt.nx = s.x / effW;
-              pt.ny = s.y / effH;
+        if (hasStrokes) {
+          strokes.forEach(st => {
+            if (!st || !Array.isArray(st.points)) return;
+            st.points.forEach(pt => {
+              if (pt && typeof pt.mx === 'number' && typeof pt.my === 'number') {
+                const s = this.mathToScreen(pt.mx, pt.my);
+                pt.nx = s.x / effW;
+                pt.ny = s.y / effH;
+              }
+            });
+            if (st.isShape && st.cardShape) {
+              const cs = st.cardShape;
+              if (cs.start && typeof cs.start.mx === 'number' && typeof cs.start.my === 'number') {
+                const s = this.mathToScreen(cs.start.mx, cs.start.my);
+                cs.start.nx = s.x / effW;
+                cs.start.ny = s.y / effH;
+              }
+              if (cs.end && typeof cs.end.mx === 'number' && typeof cs.end.my === 'number') {
+                const s = this.mathToScreen(cs.end.mx, cs.end.my);
+                cs.end.nx = s.x / effW;
+                cs.end.ny = s.y / effH;
+              }
+              if (cs.center && typeof cs.center.mx === 'number' && typeof cs.center.my === 'number') {
+                const sc = this.mathToScreen(cs.center.mx, cs.center.my);
+                const sr = this.mathToScreen(cs.center.mx + (cs.mrx || 0.2), cs.center.my - (cs.mry || cs.mrx || 0.2));
+                cs.center.nx = sc.x / effW;
+                cs.center.ny = sc.y / effH;
+                cs.rx = Math.abs(sr.x - sc.x) / effW;
+                cs.ry = Math.abs(sr.y - sc.y) / effH;
+              }
+              if (cs.min && typeof cs.min.mx === 'number' && typeof cs.min.my === 'number' &&
+                cs.max && typeof cs.max.mx === 'number' && typeof cs.max.my === 'number') {
+                const sMin = this.mathToScreen(cs.min.mx, cs.min.my);
+                const sMax = this.mathToScreen(cs.max.mx, cs.max.my);
+                cs.min.nx = Math.min(sMin.x, sMax.x) / effW;
+                cs.min.ny = Math.min(sMin.y, sMax.y) / effH;
+                cs.max.nx = Math.max(sMin.x, sMax.x) / effW;
+                cs.max.ny = Math.max(sMin.y, sMax.y) / effH;
+              }
+              if (Array.isArray(cs.pts)) {
+                cs.pts.forEach(vp => {
+                  if (vp && typeof vp.mx === 'number' && typeof vp.my === 'number') {
+                    const sv = this.mathToScreen(vp.mx, vp.my);
+                    vp.nx = sv.x / effW;
+                    vp.ny = sv.y / effH;
+                  }
+                });
+              }
+              if (typeof cs.mx1 === 'number' && typeof cs.my1 === 'number') {
+                const s1 = this.mathToScreen(cs.mx1, cs.my1);
+                const s2 = this.mathToScreen(cs.mx2, cs.my2);
+                cs.x1 = s1.x / effW; cs.y1 = s1.y / effH;
+                cs.x2 = s2.x / effW; cs.y2 = s2.y / effH;
+              }
+              if (typeof cs.mcx === 'number' && typeof cs.mcy === 'number') {
+                const sc = this.mathToScreen(cs.mcx, cs.mcy);
+                const sr = this.mathToScreen(cs.mcx + (cs.mrx || 0), cs.mcy - (cs.mry || 0));
+                cs.cx = sc.x / effW; cs.cy = sc.y / effH;
+                cs.rx = Math.abs(sr.x - sc.x) / effW;
+                cs.ry = Math.abs(sr.y - sc.y) / effH;
+              }
             }
           });
-          if (st.isShape && st.cardShape) {
-            const cs = st.cardShape;
-            if (cs.start && typeof cs.start.mx === 'number' && typeof cs.start.my === 'number') {
-              const s = this.mathToScreen(cs.start.mx, cs.start.my);
-              cs.start.nx = s.x / effW;
-              cs.start.ny = s.y / effH;
+        }
+        if (hasStickers) {
+          stickers.forEach(stk => {
+            if (!stk) return;
+            if (
+              typeof stk.mx1 === 'number' && Number.isFinite(stk.mx1) &&
+              typeof stk.my1 === 'number' && Number.isFinite(stk.my1) &&
+              typeof stk.mx2 === 'number' && Number.isFinite(stk.mx2) &&
+              typeof stk.my2 === 'number' && Number.isFinite(stk.my2)
+            ) {
+              const s1 = this.mathToScreen(stk.mx1, stk.my1);
+              const s2 = this.mathToScreen(stk.mx2, stk.my2);
+              if (s1 && s2 && Number.isFinite(s1.x) && Number.isFinite(s1.y) && Number.isFinite(s2.x) && Number.isFinite(s2.y)) {
+                stk.nx = Math.min(s1.x, s2.x) / effW;
+                stk.ny = Math.min(s1.y, s2.y) / effH;
+                stk.nw = Math.abs(s2.x - s1.x) / effW;
+                stk.nh = Math.abs(s2.y - s1.y) / effH;
+              }
             }
-            if (cs.end && typeof cs.end.mx === 'number' && typeof cs.end.my === 'number') {
-              const s = this.mathToScreen(cs.end.mx, cs.end.my);
-              cs.end.nx = s.x / effW;
-              cs.end.ny = s.y / effH;
-            }
-            if (cs.center && typeof cs.center.mx === 'number' && typeof cs.center.my === 'number') {
-              const sc = this.mathToScreen(cs.center.mx, cs.center.my);
-              const sr = this.mathToScreen(cs.center.mx + (cs.mrx || 0.2), cs.center.my - (cs.mry || cs.mrx || 0.2));
-              cs.center.nx = sc.x / effW;
-              cs.center.ny = sc.y / effH;
-              cs.rx = Math.abs(sr.x - sc.x) / effW;
-              cs.ry = Math.abs(sr.y - sc.y) / effH;
-            }
-            if (cs.min && typeof cs.min.mx === 'number' && typeof cs.min.my === 'number' &&
-              cs.max && typeof cs.max.mx === 'number' && typeof cs.max.my === 'number') {
-              const sMin = this.mathToScreen(cs.min.mx, cs.min.my);
-              const sMax = this.mathToScreen(cs.max.mx, cs.max.my);
-              cs.min.nx = Math.min(sMin.x, sMax.x) / effW;
-              cs.min.ny = Math.min(sMin.y, sMax.y) / effH;
-              cs.max.nx = Math.max(sMin.x, sMax.x) / effW;
-              cs.max.ny = Math.max(sMin.y, sMax.y) / effH;
-            }
-            if (Array.isArray(cs.pts)) {
-              cs.pts.forEach(vp => {
-                if (vp && typeof vp.mx === 'number' && typeof vp.my === 'number') {
-                  const sv = this.mathToScreen(vp.mx, vp.my);
-                  vp.nx = sv.x / effW;
-                  vp.ny = sv.y / effH;
-                }
-              });
-            }
-            if (typeof cs.mx1 === 'number' && typeof cs.my1 === 'number') {
-              const s1 = this.mathToScreen(cs.mx1, cs.my1);
-              const s2 = this.mathToScreen(cs.mx2, cs.my2);
-              cs.x1 = s1.x / effW; cs.y1 = s1.y / effH;
-              cs.x2 = s2.x / effW; cs.y2 = s2.y / effH;
-            }
-            if (typeof cs.mcx === 'number' && typeof cs.mcy === 'number') {
-              const sc = this.mathToScreen(cs.mcx, cs.mcy);
-              const sr = this.mathToScreen(cs.mcx + (cs.mrx || 0), cs.mcy - (cs.mry || 0));
-              cs.cx = sc.x / effW; cs.cy = sc.y / effH;
-              cs.rx = Math.abs(sr.x - sc.x) / effW;
-              cs.ry = Math.abs(sr.y - sc.y) / effH;
-            }
-          }
-        });
+          });
+        }
       });
 
-      if (cardRef === 'primary') {
-        this.renderGraphCardCanvas();
-      } else if (cardRef && cardRef.el && typeof cardRef.el._renderCardInkCanvas === 'function') {
-        cardRef.el._renderCardInkCanvas();
-      } else if (cardRef && typeof cardRef._renderExtraCardInk === 'function') {
-        cardRef._renderExtraCardInk();
+      if (hasStrokes) {
+        if (cardRef === 'primary') {
+          this.renderGraphCardCanvas();
+        } else if (cardRef && cardRef.el && typeof cardRef.el._renderCardInkCanvas === 'function') {
+          cardRef.el._renderCardInkCanvas();
+        } else if (cardRef && typeof cardRef._renderExtraCardInk === 'function') {
+          cardRef._renderExtraCardInk();
+        }
+      }
+      if (hasStickers && widget && typeof widget._renderCardStickers === 'function') {
+        widget._renderCardStickers();
       }
     }
 
@@ -9043,6 +9230,62 @@
       if (syncedStrokes.length > 0) {
         this.inkStrokes.push(...syncedStrokes);
       }
+
+      const { widget, isPrimary } = this._getPipCardWidgetAndSnapRaw(cardRef);
+      const snap = this._getMutablePipCardSnapshot(cardRef);
+      if (!Array.isArray(this.boardStickers)) this.boardStickers = [];
+      this.boardStickers = this.boardStickers.filter(s => s && ((s.target || 'board') !== 'graph' || Boolean(s.onPdfBoard)));
+      const srcStickers = (widget && typeof this.getCardStickersArray === 'function')
+        ? this.getCardStickersArray(widget)
+        : null;
+      if (snap && !snap.isNAxisStudioCard && Array.isArray(srcStickers) && srcStickers.length > 0) {
+        const bodyEl = widget ? (isPrimary ? document.getElementById('graphCardBody') : widget.querySelector('.problem-card-body')) : null;
+        const aspect = isPrimary ? (this.graphCardAspect || 0.82) : ((cardRef && cardRef.aspect) || 0.82);
+        const cardW = Math.max(160, Math.round((widget && parseFloat(widget.style.width)) || (bodyEl && bodyEl.clientWidth) || 430));
+        const cardH = Math.max(60, Math.round((bodyEl && parseFloat(bodyEl.style.height)) || (cardW * aspect)));
+        const recStkT = this.isAudioRecording ? Math.max(0, Math.round(this.getAudioRecordElapsedMs())) : undefined;
+        const syncedStickers = [];
+        this._withPipCardGraphState(snap, cardW, cardH, () => {
+          srcStickers.forEach((cs, idx) => {
+            if (!cs || !(cs.nw > 0 && cs.nh > 0)) return;
+            let x1 = cs.mx1, y1 = cs.my1, x2 = cs.mx2, y2 = cs.my2;
+            if (
+              typeof x1 !== 'number' || !Number.isFinite(x1) ||
+              typeof y1 !== 'number' || !Number.isFinite(y1) ||
+              typeof x2 !== 'number' || !Number.isFinite(x2) ||
+              typeof y2 !== 'number' || !Number.isFinite(y2)
+            ) {
+              const nx1 = Number(cs.nx) || 0;
+              const ny1 = Number(cs.ny) || 0;
+              const m1 = this.screenToMath(nx1 * cardW, ny1 * cardH);
+              const m2 = this.screenToMath((nx1 + (Number(cs.nw) || 0)) * cardW, (ny1 + (Number(cs.nh) || 0)) * cardH);
+              x1 = m1.x; y1 = m1.y;
+              x2 = m2.x; y2 = m2.y;
+            }
+            if (!Number.isFinite(x1) || !Number.isFinite(y1) || !Number.isFinite(x2) || !Number.isFinite(y2)) return;
+            const fullStk = {
+              id: cs.id || (`stk_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`),
+              target: 'graph',
+              onPdfBoard: false,
+              x1,
+              y1,
+              x2,
+              y2,
+              color: cs.color || '#facc15',
+              revealed: Boolean(cs.revealed)
+            };
+            const effT = recStkT !== undefined ? recStkT : cs.tStart;
+            if (effT !== undefined) fullStk.tStart = effT;
+            syncedStickers.push(fullStk);
+          });
+        });
+        if (syncedStickers.length > 0) {
+          this.boardStickers.push(...syncedStickers);
+        }
+      }
+      if (typeof this.syncWorkspaceStickerOverlay === 'function') {
+        this.syncWorkspaceStickerOverlay();
+      }
       this._inkBakeDirty = true;
       if (typeof this.clearInkCache === 'function') this.clearInkCache();
     }
@@ -9099,13 +9342,7 @@
             points: pts
           };
 
-          if (gs.isShape && gs._savedCardShape) {
-            cStroke.isShape = true;
-            cStroke.cardShape = JSON.parse(JSON.stringify(gs._savedCardShape));
-            if (gsShapeP !== undefined && cStroke.cardShape.p === undefined) {
-              cStroke.cardShape.p = gsShapeP;
-            }
-          } else if (gs.isShape && gs.shape) {
+          if (gs.isShape && gs.shape) {
             const gsh = gs.shape;
             if (gsh.type === 'line' && gsh.start && gsh.end) {
               const s0 = this.mathToScreen(gsh.start.x, gsh.start.y);
@@ -9182,6 +9419,12 @@
                 });
               }
             }
+          } else if (gs.isShape && gs._savedCardShape) {
+            cStroke.isShape = true;
+            cStroke.cardShape = JSON.parse(JSON.stringify(gs._savedCardShape));
+            if (gsShapeP !== undefined && cStroke.cardShape.p === undefined) {
+              cStroke.cardShape.p = gsShapeP;
+            }
           } else if (gs.isShape && (gs.shapeType === 'line' || gs.shapeType === 'dashedLine' || gs.shapeType === 'arrow') && pts.length >= 2) {
             const p0 = pts[0];
             const p1 = pts[pts.length - 1];
@@ -9197,6 +9440,55 @@
           newCardStrokes.push(cStroke);
         });
       });
+
+      const graphBoardStickers = Array.isArray(this.boardStickers)
+        ? this.boardStickers.filter(s => s && (s.target || 'board') === 'graph' && !s.onPdfBoard)
+        : [];
+      const newCardStickers = [];
+      if (graphBoardStickers.length > 0) {
+        this._withPipCardGraphState(snap, effW, effH, () => {
+          graphBoardStickers.forEach((gsStk, idx) => {
+            if (!Number.isFinite(gsStk.x1) || !Number.isFinite(gsStk.y1) || !Number.isFinite(gsStk.x2) || !Number.isFinite(gsStk.y2)) return;
+            const s1 = this.mathToScreen(gsStk.x1, gsStk.y1);
+            const s2 = this.mathToScreen(gsStk.x2, gsStk.y2);
+            if (!s1 || !s2 || !Number.isFinite(s1.x) || !Number.isFinite(s1.y) || !Number.isFinite(s2.x) || !Number.isFinite(s2.y)) return;
+            const nx = Math.min(s1.x, s2.x) / effW;
+            const ny = Math.min(s1.y, s2.y) / effH;
+            const nw = Math.abs(s2.x - s1.x) / effW;
+            const nh = Math.abs(s2.y - s1.y) / effH;
+            if (!(nw > 0.002 && nh > 0.002)) return;
+            const cStk = {
+              id: gsStk.id || (`cstk_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`),
+              nx,
+              ny,
+              nw,
+              nh,
+              mx1: gsStk.x1,
+              my1: gsStk.y1,
+              mx2: gsStk.x2,
+              my2: gsStk.y2,
+              color: gsStk.color || '#facc15',
+              revealed: Boolean(gsStk.revealed)
+            };
+            if (gsStk.tStart !== undefined) cStk.tStart = gsStk.tStart;
+            newCardStickers.push(cStk);
+          });
+        });
+      }
+
+      const { widget: dstWidget } = this._getPipCardWidgetAndSnapRaw(cardRef);
+      if (dstWidget && typeof this.getCardStickersArray === 'function') {
+        const dstStickers = this.getCardStickersArray(dstWidget);
+        if (Array.isArray(dstStickers)) {
+          dstStickers.length = 0;
+          if (newCardStickers.length > 0) {
+            dstStickers.push(...newCardStickers);
+          }
+          if (typeof dstWidget._renderCardStickers === 'function') {
+            dstWidget._renderCardStickers();
+          }
+        }
+      }
 
       const prevCardStrokesSnap = (this.isAudioRecording && typeof this._snapshotInkListForReconcile === 'function')
         ? this._snapshotInkListForReconcile(this._getPipCardInkStrokesArray(cardRef))
@@ -9218,6 +9510,12 @@
           });
         }
         this.inkStrokes = this.inkStrokes.filter(s => s && (s.target !== 'graph' || s.onPdfBoard || s.isGraphStamp));
+      }
+      if (!keepFullGraphInk && Array.isArray(this.boardStickers) && this.boardStickers.length > 0) {
+        this.boardStickers = this.boardStickers.filter(s => s && ((s.target || 'board') !== 'graph' || Boolean(s.onPdfBoard)));
+        if (typeof this.syncWorkspaceStickerOverlay === 'function') {
+          this.syncWorkspaceStickerOverlay();
+        }
       }
       this._inkBakeDirty = true;
       if (typeof this.clearInkCache === 'function') this.clearInkCache();
@@ -10177,8 +10475,14 @@
         } else if (typeof widget._renderCardInkCanvas === 'function') {
           widget._renderCardInkCanvas();
         }
-      } else if (inkCanvas && !isPrimary) {
-        inkCanvas._needsSizeSync = true;
+      } else {
+        if (inkCanvas && !isPrimary) {
+          inkCanvas._needsSizeSync = true;
+        }
+        const cardStickers = (widget && typeof this.getCardStickersArray === 'function') ? this.getCardStickersArray(widget) : null;
+        if (cardStickers && cardStickers.length > 0 && snap && !snap.isNAxisStudioCard && Array.isArray(snap.graphs) && snap.graphs.length > 0) {
+          this._reprojectPipCardInkFromMathCoords(cardRef, newW, newH);
+        }
       }
 
       if (widget._cardLaserState && widget._cardLaserState.strokes && widget._cardLaserState.strokes.length > 0 && typeof widget._syncCardLaserSize === 'function') {
@@ -10245,7 +10549,9 @@
           } else if (revInkCvs && !isPrimary) {
             revInkCvs._needsSizeSync = true;
           }
-          if (hasRevInk && !snap.isNAxisStudioCard && Array.isArray(snap.graphs) && snap.graphs.length > 0) {
+          const revStickers = (widget && typeof this.getCardStickersArray === 'function') ? this.getCardStickersArray(widget) : null;
+          const hasRevStickers = Boolean(revStickers && revStickers.length > 0);
+          if ((hasRevInk || hasRevStickers) && !snap.isNAxisStudioCard && Array.isArray(snap.graphs) && snap.graphs.length > 0) {
             this._reprojectPipCardInkFromMathCoords(cardRef, revW, revH);
           }
         }
@@ -11697,10 +12003,19 @@
       for (let i = 0; i < srcStickers.length; i++) {
         const s = srcStickers[i];
         if (!s || !(s.nw > 0 && s.nh > 0)) continue;
-        const sx1 = bx + (Number(s.nx) || 0) * bw;
-        const sy1 = by + (Number(s.ny) || 0) * bh;
-        const sx2 = sx1 + (Number(s.nw) || 0) * bw;
-        const sy2 = sy1 + (Number(s.nh) || 0) * bh;
+        const rawNx1 = Number(s.nx) || 0;
+        const rawNy1 = Number(s.ny) || 0;
+        const rawNx2 = rawNx1 + (Number(s.nw) || 0);
+        const rawNy2 = rawNy1 + (Number(s.nh) || 0);
+        const cnx1 = Math.max(0, Math.min(1, rawNx1));
+        const cny1 = Math.max(0, Math.min(1, rawNy1));
+        const cnx2 = Math.max(0, Math.min(1, rawNx2));
+        const cny2 = Math.max(0, Math.min(1, rawNy2));
+        if ((cnx2 - cnx1) < 0.015 || (cny2 - cny1) < 0.015) continue;
+        const sx1 = bx + cnx1 * bw;
+        const sy1 = by + cny1 * bh;
+        const sx2 = bx + cnx2 * bw;
+        const sy2 = by + cny2 * bh;
         const p1 = isPdfBoard ? this.screenToMath(sx1, sy1) : this.screenToBoard(sx1, sy1);
         const p2 = isPdfBoard ? this.screenToMath(sx2, sy2) : this.screenToBoard(sx2, sy2);
         const newStk = {
@@ -13025,6 +13340,7 @@
     }
 
     addNewPipCardFromFullscreenGraph() {
+      this._commitActiveGraphInlineEditors();
       if (!Array.isArray(this.graphs) || this.graphs.length === 0) {
         this.showToast('⚠️ 먼저 추가할 그래프를 그려주세요!');
         return null;

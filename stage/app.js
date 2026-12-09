@@ -4086,6 +4086,22 @@
       }
       this._inkBakeDirty = true;
       this._hasSceneFreeze = false;
+      if (typeof this.renderPipGraphCard === 'function') {
+        if (this._hasPrimaryGraphCard && this.graphCardData) {
+          this.renderPipGraphCard('primary');
+          if (typeof this.bakePipGraphCardToImg === 'function') this.bakePipGraphCardToImg('primary');
+          if (typeof this.renderGraphCardCanvas === 'function') this.renderGraphCardCanvas();
+        }
+        if (Array.isArray(this.extraGraphCards)) {
+          this.extraGraphCards.forEach(c => {
+            if (c && c.el) {
+              this.renderPipGraphCard(c);
+              if (typeof this.bakePipGraphCardToImg === 'function') this.bakePipGraphCardToImg(c);
+              if (typeof c.el._renderCardInkCanvas === 'function') c.el._renderCardInkCanvas();
+            }
+          });
+        }
+      }
     }
 
     _captureAudioWorkspaceKeyframe() {

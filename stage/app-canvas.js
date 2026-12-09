@@ -7147,6 +7147,7 @@
             });
           }
           delete stroke._rawBounds;
+          delete stroke._savedCardShape;
 
           if (snap.shape && stroke.shape) {
             if (snap.shape.type === 'line') {
@@ -7217,6 +7218,7 @@
           const isBoard = (stroke.target || 'board') === 'board';
           const dx = isBoard ? deltaBoardX : deltaX;
           const dy = isBoard ? deltaBoardY : deltaY;
+          delete stroke._savedCardShape;
           if (stroke.shape) {
             const sh = stroke.shape;
             if (sh.type === 'line') {
@@ -13340,9 +13342,18 @@
               : (Array.isArray(this.extraGraphCards) ? this.extraGraphCards.find(c => c && c.el === el) : null))
             : null;
           let cleanPipCanvas = null;
-          if (isGraphCard && exportCardRef && typeof this._getMutablePipCardSnapshot === 'function' && typeof this._withPipCardGraphState === 'function') {
-            const pipSnap = this._getMutablePipCardSnapshot(exportCardRef);
-            if (pipSnap && !pipSnap.isNAxisStudioCard && Array.isArray(pipSnap.graphs) && pipSnap.graphs.length > 0) {
+          const exportPipSnap = (isGraphCard && exportCardRef && typeof this._getMutablePipCardSnapshot === 'function')
+            ? this._getMutablePipCardSnapshot(exportCardRef)
+            : null;
+          const adaptExportCardNeutralInk = Boolean(
+            exportPipSnap &&
+            !exportPipSnap.isNAxisStudioCard &&
+            Array.isArray(exportPipSnap.graphs) &&
+            exportPipSnap.graphs.length > 0
+          );
+          if (isGraphCard && exportCardRef && exportPipSnap && typeof this._withPipCardGraphState === 'function') {
+            const pipSnap = exportPipSnap;
+            if (!pipSnap.isNAxisStudioCard && Array.isArray(pipSnap.graphs) && pipSnap.graphs.length > 0) {
               let ctxExportScale = 2.5;
               if (typeof ctx.getTransform === 'function') {
                 const tr = ctx.getTransform();
@@ -13462,6 +13473,13 @@
                   col = this.resolveHighlighterStrokeColor(col, cardSurfaceLight);
                 } else if (isProbCard && (col.toLowerCase() === '#ffffff' || col.toLowerCase() === '#fff')) {
                   col = '#0f172a';
+                } else if (adaptExportCardNeutralInk) {
+                  const cLow = col.toLowerCase();
+                  if (cardSurfaceLight && (cLow === '#ffffff' || cLow === '#fff' || cLow === '#f8fafc')) {
+                    col = '#1e293b';
+                  } else if (!cardSurfaceLight && (cLow === '#1e293b' || cLow === '#0f172a' || cLow === '#000000' || cLow === '#222f3e' || cLow === '#2d3436')) {
+                    col = '#f8fafc';
+                  }
                 }
                 ctx.strokeStyle = col;
                 ctx.fillStyle = col;
@@ -15539,7 +15557,16 @@
                     `0 0 ${+unzoomedW.toFixed(2)} ${+unzoomedH.toFixed(2)} re W n`
                   ].join('\n');
                   const cRec = this._createPdfCanvas2DRecorder(cInit);
-                  const cardOpts = { isProbCard: !isGraphCard, applyStreamline: true, minPenWidth: isGraphCard ? 0.85 : 1.5, minHlWidth: 3, defaultHlMin: 8 };
+                  const pdfPipSnap1 = (isGraphCard && exportCardRef && typeof this._getMutablePipCardSnapshot === 'function')
+                    ? this._getMutablePipCardSnapshot(exportCardRef)
+                    : null;
+                  const adaptPdfCardNeutral1 = Boolean(
+                    pdfPipSnap1 &&
+                    !pdfPipSnap1.isNAxisStudioCard &&
+                    Array.isArray(pdfPipSnap1.graphs) &&
+                    pdfPipSnap1.graphs.length > 0
+                  );
+                  const cardOpts = { isProbCard: !isGraphCard, adaptNeutralInkToTheme: adaptPdfCardNeutral1, applyStreamline: true, minPenWidth: isGraphCard ? 0.85 : 1.5, minHlWidth: 3, defaultHlMin: 8 };
                   for (let pass = 0; pass < 2; pass++) {
                     const wantHl = (pass === 0);
                     for (let sIdx = 0; sIdx < cardStrokes.length; sIdx++) {
@@ -15764,7 +15791,16 @@
                   `0 0 ${+unzoomedW.toFixed(2)} ${+unzoomedH.toFixed(2)} re W n`
                 ].join('\n');
                 const cRec = this._createPdfCanvas2DRecorder(cInit);
-                const cardOpts = { isProbCard: !isGraphCard, applyStreamline: true, minPenWidth: isGraphCard ? 0.85 : 1.5, minHlWidth: 3, defaultHlMin: 8 };
+                const pdfPipSnap2 = (isGraphCard && exportCardRef && typeof this._getMutablePipCardSnapshot === 'function')
+                  ? this._getMutablePipCardSnapshot(exportCardRef)
+                  : null;
+                const adaptPdfCardNeutral2 = Boolean(
+                  pdfPipSnap2 &&
+                  !pdfPipSnap2.isNAxisStudioCard &&
+                  Array.isArray(pdfPipSnap2.graphs) &&
+                  pdfPipSnap2.graphs.length > 0
+                );
+                const cardOpts = { isProbCard: !isGraphCard, adaptNeutralInkToTheme: adaptPdfCardNeutral2, applyStreamline: true, minPenWidth: isGraphCard ? 0.85 : 1.5, minHlWidth: 3, defaultHlMin: 8 };
                 for (let pass = 0; pass < 2; pass++) {
                   const wantHl = (pass === 0);
                   for (let ci = 0; ci < cardStrokes.length; ci++) {

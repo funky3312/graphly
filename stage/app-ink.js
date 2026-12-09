@@ -8172,6 +8172,7 @@
         });
       }
       delete stroke._rawBounds;
+      delete stroke._savedCardShape;
 
       if (snap.shape && stroke.shape) {
         const sh = snap.shape;
@@ -9274,6 +9275,7 @@
           if (stroke._arcEndpoints) {
             delete stroke._arcEndpoints;
           }
+          delete stroke._savedCardShape;
           const pts = stroke.points;
           if (pts && pts.length > 0) {
             for (let pi = 0; pi < pts.length; pi++) {
@@ -9476,6 +9478,7 @@
           const isBoard = (clone.target || 'board') === 'board';
           const dx = isBoard ? dBoardX : dMathX;
           const dy = isBoard ? dBoardY : dMathY;
+          delete clone._savedCardShape;
 
           if (clone.points) {
             clone.points.forEach(pt => {
@@ -15199,6 +15202,19 @@
         if (rawPenLower === '#ffffff' || rawPenLower === '#fff') {
           strokeColor = '#0f172a';
         }
+      } else if (
+        !forceColor &&
+        !this.isMonochromeMode &&
+        (stroke.target || 'board') === 'graph' &&
+        !stroke.onPdfBoard &&
+        !this.isScreenAnnotateMode
+      ) {
+        const rawGraphPenLower = (strokeColor || '').toLowerCase();
+        if (isLight && (rawGraphPenLower === '#ffffff' || rawGraphPenLower === '#fff' || rawGraphPenLower === '#f8fafc')) {
+          strokeColor = '#1e293b';
+        } else if (!isLight && (rawGraphPenLower === '#1e293b' || rawGraphPenLower === '#0f172a' || rawGraphPenLower === '#000000' || rawGraphPenLower === '#222f3e' || rawGraphPenLower === '#2d3436')) {
+          strokeColor = '#f8fafc';
+        }
       }
 
       targetCtx.strokeStyle = strokeColor;
@@ -15814,7 +15830,7 @@
         const resolveExpOverride = (stroke) => {
           if (!darkTransparentContrast || !stroke || stroke.isHighlighter) return null;
           const c = (stroke.color || '').toLowerCase();
-          return (c === '#ffffff' || c === '#fff') ? '#1e293b' : null;
+          return (c === '#ffffff' || c === '#fff' || c === '#f8fafc') ? '#1e293b' : null;
         };
         const expFilter = this._activeExportFilter || { includeProblem: true, includeGraph: true, includeInk: true };
         const allowProbExp = expFilter.includeProblem !== false;
