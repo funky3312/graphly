@@ -35,9 +35,9 @@
   <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=20261114_94">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=STIX+Two+Text:ital,wght@0,400..700;1,400..700&display=swap"
+  <link href="https://fonts.googleapis.com/css2?family=STIX+Two+Text:ital,wght@0,400..700;1,400..700&family=Gaegu:wght@700&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261209_319">
+  <link rel="stylesheet" href="style.css?v=20261209_323_stage_intro5">
   <script>
     (function () {
       try {
@@ -4529,15 +4529,15 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js" defer></script>
-  <script src="engine.js?v=20261209_319"></script>
-  <script src="app-core.js?v=20261209_319"></script>
-  <script src="app-ink.js?v=20261209_319"></script>
-  <script src="app-pdf.js?v=20261209_319"></script>
-  <script src="app-cards.js?v=20261209_319"></script>
-  <script src="app-cloud.js?v=20261209_319"></script>
-  <script src="app-canvas.js?v=20261209_319"></script>
-  <script src="app-toolkit.js?v=20261209_319"></script>
-  <script src="app.js?v=20261209_319"></script>
+  <script src="engine.js?v=20261209_323_stage_intro5"></script>
+  <script src="app-core.js?v=20261209_323_stage_intro5"></script>
+  <script src="app-ink.js?v=20261209_323_stage_intro5"></script>
+  <script src="app-pdf.js?v=20261209_323_stage_intro5"></script>
+  <script src="app-cards.js?v=20261209_323_stage_intro5"></script>
+  <script src="app-cloud.js?v=20261209_323_stage_intro5"></script>
+  <script src="app-canvas.js?v=20261209_323_stage_intro5"></script>
+  <script src="app-toolkit.js?v=20261209_323_stage_intro5"></script>
+  <script src="app.js?v=20261209_323_stage_intro5"></script>
 
   <!-- [📐 수학 시각화 도구 선택 모달 (하위 호환 숨김 유지용 DOM — 좌측 서랍 #panelToolkit으로 일원화됨)] -->
   <div id="modalMathToolkitLauncher" class="n-axis-studio-backdrop math-toolkit-backdrop" style="display: none;">
@@ -4718,70 +4718,897 @@
     </div>
   </div>
 
-  <!-- [🎬 첫 접속자 전용 3탭 핵심 가이드 시연 애니메이션 모달 (코어 무간섭 독립 레이어)] -->
+  <!-- [🎬 첫 접속자 전용 5슬라이드 실물 구동 쇼케이스 대문 모달 (코어 무간섭 독립 레이어)] -->
   <div class="intro-modal-backdrop is-hidden" id="graphlyIntroModal" role="dialog" aria-modal="true"
     aria-labelledby="introTourModalTitle" style="display: none;">
     <div class="intro-modal-card">
-      <div class="intro-header">
-        <div class="intro-brand-group">
-          <span class="intro-badge">핵심 가이드</span>
-          <h2 class="intro-title" id="introTourModalTitle">수식 입력 없이 드래그로 완성하는 스마트 칠판, Graphly</h2>
+
+      <!-- [1단] 최상단 고정 헤더: 슬로건 배지 + 마스터 타이틀 + 건너뛰기 -->
+      <div class="intro-top-header">
+        <div class="brand-title-wrap">
+          <span class="brand-slogan-pill">수업을 통째로 링크 하나에 담다</span>
+          <h2 class="brand-master-title" id="introTourModalTitle">올인원 판서 프로그램, <span class="brand-en">Graphly</span></h2>
         </div>
-        <button type="button" class="intro-close-btn" id="btnIntroSkipClose" title="닫기 (Esc)">
+        <button type="button" class="btn-skip-close" id="btnIntroSkipClose" title="닫기 (Esc)">
           <span>건너뛰기</span>
           <span>✕</span>
         </button>
       </div>
 
-      <div class="intro-tabs" role="tablist">
-        <button type="button" class="intro-tab-btn active" data-intro-tab="0" role="tab" aria-selected="true">
-          <div class="intro-tab-top">
-            <span class="intro-tab-num">1</span>
-            <span class="intro-tab-name">개형 드래그 · 교점 관찰</span>
-          </div>
-          <div class="intro-tab-progress-track"><div class="intro-tab-progress-fill" id="introTabProg0"></div></div>
-        </button>
-
-        <button type="button" class="intro-tab-btn" data-intro-tab="1" role="tab" aria-selected="false">
-          <div class="intro-tab-top">
-            <span class="intro-tab-num">2</span>
-            <span class="intro-tab-name">스탬프로 그래프 고정 · 해설</span>
-          </div>
-          <div class="intro-tab-progress-track"><div class="intro-tab-progress-fill" id="introTabProg1"></div></div>
-        </button>
-
-        <button type="button" class="intro-tab-btn" data-intro-tab="2" role="tab" aria-selected="false">
-          <div class="intro-tab-top">
-            <span class="intro-tab-num">3</span>
-            <span class="intro-tab-name">단계별 선택 공유</span>
-          </div>
-          <div class="intro-tab-progress-track"><div class="intro-tab-progress-fill" id="introTabProg2"></div></div>
-        </button>
+      <!-- [2단] 페이지별 명사형 슬로건 헤드라인 -->
+      <div class="slide-headline-bar">
+        <div class="slide-headline-left" id="iv2HeadlineLeft">
+          <span class="slide-step-chip" id="iv2SlideStepChip">01 / 05</span>
+          <h3 class="slide-slogan-text" id="iv2SlideSloganText">수식 입력 없이 드래그만으로 완성하는 수학 그래프와 스탬프 기능</h3>
+        </div>
+        <span class="headline-pause-badge" id="iv2HeadlinePauseBadge">⏸ 일시정지됨 · 화면 클릭 시 재생</span>
       </div>
 
-      <div class="intro-stage-wrap">
-        <div class="intro-stage-frame">
-          <canvas id="introTourCanvas"></canvas>
-          <div class="intro-caption-pill">
-            <span class="intro-caption-dot"></span>
-            <span id="introTourCaptionText">좌측 [f+]에서 비대칭 4차함수를 불러옵니다</span>
+      <!-- [3단] 중앙 실제 프로그램 구동 스테이지 + 하단 캐러셀 컨트롤 바 -->
+      <div class="stage-outer-section">
+        <div class="stage-viewport-shell" id="iv2ViewportShell" title="클릭하여 일시정지 / 재생 (좌우 드래그로 페이지 이동)">
+          <div class="stage-tap-feedback" id="iv2TapFeedback" aria-hidden="true"></div>
+
+          <!-- 876 x 462 등비 스케일 실제 Graphly 구동 스테이지 -->
+          <div class="authentic-stage-root" id="iv2StageRoot">
+
+            <!-- 우상단 실제 슬라이드 바 -->
+            <div class="g-slide-nav">
+              <div class="g-slide-pill">
+                <span class="g-slide-arr l">‹</span>
+                <span class="g-slide-num" id="iv2TopSlideCounterText">1 <span>/ 5</span></span>
+                <span class="g-slide-arr r">›</span>
+              </div>
+              <div class="g-slide-plus">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              </div>
+            </div>
+
+            <!-- 좌측 실제 사이드 레일 (#railDock 본서버 SVG 100% 동일) -->
+            <div class="g-left-rail">
+              <div class="g-rail-btn">
+                <svg width="16.5" height="16.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><line x1="12" y1="11" x2="12" y2="17"/><polyline points="9 14 12 11 15 14"/>
+                </svg>
+              </div>
+              <div class="g-rail-btn">
+                <svg width="16.5" height="16.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/>
+                </svg>
+              </div>
+              <div class="g-rail-btn">
+                <svg width="15.5" height="15.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>
+                </svg>
+              </div>
+              <div class="g-rail-sep"></div>
+              <div class="g-rail-btn is-fplus">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M13.6 4.6C12 3.6 9.9 4.4 9.4 6.8L7.4 17.2C6.9 19.5 5.2 20.3 3.6 19.4" stroke-width="2"/>
+                  <line x1="5.4" y1="11.2" x2="12.2" y2="11.2" stroke-width="1.95"/>
+                  <line x1="18.2" y1="4.5" x2="18.2" y2="10.1" stroke-width="2.1"/>
+                  <line x1="15.4" y1="7.3" x2="21" y2="7.3" stroke-width="2.1"/>
+                </svg>
+              </div>
+              <div class="g-rail-btn">
+                <svg width="15.5" height="15.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/>
+                </svg>
+              </div>
+              <div class="g-rail-btn">
+                <svg width="15.5" height="15.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="3" y="3" width="7" height="7" rx="1.8"/><polygon points="17.5 3 21.2 10 13.8 10"/><circle cx="6.5" cy="17.5" r="3.5"/><path d="M13.5 19c1.6-4.5 3.2-4.5 4.3 0 1 3.2 2.3 1.2 3.4-2.8"/>
+                </svg>
+              </div>
+              <div class="g-rail-btn">
+                <svg width="15.5" height="15.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/>
+                  <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/>
+                </svg>
+              </div>
+            </div>
+
+            <!-- 우측 실제 액션 레일 (#rightActionToolbar 원형 FAB 고증) -->
+            <div class="g-right-rail">
+              <div class="g-fab-circle">
+                <svg width="15.5" height="15.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/>
+                </svg>
+              </div>
+              <div class="g-origin-solution-pill" id="iv2BtnOriginSolution">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M9 18h6"/><path d="M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7V17a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1v-2.3A7 7 0 0 0 12 2z"/>
+                </svg>
+                <span>해설</span>
+              </div>
+              <div class="g-fab-circle">
+                <svg width="15.5" height="15.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>
+                </svg>
+              </div>
+              <div class="g-fab-circle" id="iv2BtnRightExport">
+                <svg width="15.5" height="15.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>
+                </svg>
+              </div>
+              <div class="g-fab-circle is-rec-dot">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#334155" stroke-width="1.8">
+                  <circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4" fill="#dc2626" stroke="none"/>
+                </svg>
+              </div>
+              <div class="g-fab-circle" style="opacity:0.55;">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/>
+                </svg>
+              </div>
+            </div>
+
+            <!-- 하단 중앙 필기 플로팅 도크 (#inkFloatingToolbar 고증) -->
+            <div class="g-bottom-inkbar">
+              <span class="g-ink-grip">⋮⋮</span>
+              <div class="g-ink-icon">
+                <svg width="15.5" height="15.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M5.8 3.6c0-.8.9-1.1 1.5-.6l11.6 10.6c.6.6.3 1.6-.6 1.7l-6.7.5-4.3 4.2c-.6.6-1.5.2-1.5-.6V3.6z"/>
+                </svg>
+              </div>
+              <div class="g-ink-icon active">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/>
+                </svg>
+              </div>
+              <div class="g-ink-icon">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <polygon points="12 3 18.5 13.5 5.5 13.5"/><rect x="3.5" y="15" width="7.5" height="6.5" rx="1.2"/><circle cx="17" cy="18.2" r="3.4"/>
+                </svg>
+              </div>
+              <div class="g-ink-sep"></div>
+              <span class="g-color-swatch" id="iv2SwatchBlack" style="background:#0f172a;"></span>
+              <span class="g-color-swatch active" id="iv2SwatchBlue" style="background:#2563eb;"></span>
+              <span class="g-color-swatch" id="iv2SwatchRed" style="background:#dc2626;"></span>
+              <span class="g-color-swatch" style="background:#16a34a;"></span>
+            </div>
+
+            <!-- [Slide 1 전용 레이어 그룹: 개형 드래그 & 스탬프 2장 비교] -->
+            <div id="iv2Slide1Group">
+              <div class="g-problem-card">
+                <div class="g-prob-badge-row">
+                  <span class="g-prob-num">문제 14</span>
+                  <span class="g-prob-tag">미적분 · 함수의 그래프와 실근의 개수</span>
+                </div>
+                <div class="g-prob-text">
+                  함수 <span class="g-math">f<span class="g-math-roman">(</span>x<span class="g-math-roman">) = |</span>x<sup style="font-size:9.5px;">3</sup> <span class="g-math-roman">− 3</span>x<span class="g-math-roman">|</span></span> 의 그래프와 직선
+                  <span class="g-math">y <span class="g-math-roman">=</span> m<span class="g-math-roman">(</span>x <span class="g-math-roman">+ √3)</span></span> 이 만나는 점의 개수를 기울기 <span class="g-math">m</span> 의 값에 따라 비교하시오.
+                </div>
+              </div>
+
+              <svg class="g-handwriting-note" viewBox="0 0 298 84" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <path d="M8 28 C 88 26.5, 182 27.5, 266 26.8" stroke="rgba(250, 204, 21, 0.34)" stroke-width="9" stroke-linecap="round"/>
+                <path d="M8 64 C 95 63, 196 63.5, 276 62.8" stroke="rgba(147, 197, 253, 0.34)" stroke-width="9" stroke-linecap="round"/>
+                <g transform="rotate(-0.9 145 42)">
+                  <text x="8" y="25" fill="#1e3a8a" font-family="'Gaegu', cursive, sans-serif" font-size="18.5" font-weight="700">(i) 봉우리에 접할 때</text>
+                  <path d="M162 19.5 C 170 19.2, 177 19.0, 184 19.2 M179 15.5 L 185 19.2 L 179.2 22.8" stroke="#dc2626" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                  <text x="193" y="25" fill="#dc2626" font-family="'Gaegu', cursive, sans-serif" font-size="19" font-weight="700">교점 4개</text>
+                  <text x="8" y="61" fill="#0f172a" font-family="'Gaegu', cursive, sans-serif" font-size="18.5" font-weight="700">(ii) 아래로 내려갈 때</text>
+                  <path d="M168 55.5 C 176 55.2, 183 55.0, 190 55.2 M185 51.8 L 191 55.2 L 185.2 58.8" stroke="#2563eb" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                  <text x="199" y="61" fill="#1d4ed8" font-family="'Gaegu', cursive, sans-serif" font-size="19" font-weight="700">교점 5개</text>
+                </g>
+              </svg>
+
+              <canvas class="iv2-full-canvas" id="iv2BoardStampCanvas"></canvas>
+
+              <svg class="stamp-ink-badge" id="iv2StampBadge1" style="left: 74px; top: 146px;" width="150" height="30" viewBox="0 0 150 30" fill="none">
+                <text x="4" y="20" fill="#dc2626" font-family="'Gaegu', cursive, sans-serif" font-size="18.5" font-weight="700">(i) 접할 때 · 4개</text>
+                <path d="M4 25 C 45 23.6, 88 24.2, 124 23.4" stroke="#dc2626" stroke-width="1.8" stroke-linecap="round"/>
+              </svg>
+
+              <svg class="stamp-ink-badge" id="iv2StampBadge2" style="left: 468px; top: 146px;" width="160" height="30" viewBox="0 0 160 30" fill="none">
+                <text x="4" y="20" fill="#1d4ed8" font-family="'Gaegu', cursive, sans-serif" font-size="18.5" font-weight="700">(ii) 관통할 때 · 5개</text>
+                <path d="M4 25 C 50 23.6, 98 24.2, 138 23.4" stroke="#2563eb" stroke-width="1.8" stroke-linecap="round"/>
+              </svg>
+
+              <div class="g-pip-graph-widget" id="iv2PipGraphWidget">
+                <div class="g-dark-tooltip" id="iv2StampTooltip">캔버스에 고정 (S)</div>
+                <div class="g-pip-header" id="iv2PipHeaderBar">
+                  <span class="g-pip-title">#1</span>
+                  <div class="g-pip-actions">
+                    <div class="g-card-btn">
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/><circle cx="12" cy="16.5" r="1" fill="currentColor"/>
+                      </svg>
+                    </div>
+                    <div class="g-card-btn">
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M12 2a8 8 0 0 0-8 8c0 5.25 8 12 8 12s8-6.75 8-12a8 8 0 0 0-8-8z"/><circle cx="12" cy="10" r="2.8"/>
+                      </svg>
+                    </div>
+                    <div class="g-card-btn" id="iv2BtnPipStamp">
+                      <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M5 21h14"/>
+                        <path d="M19 16v-2a2 2 0 0 0-2-2h-2.5a1.5 1.5 0 0 1-1.5-1.5V6a2 2 0 1 0-4 0v4.5A1.5 1.5 0 0 1 9.5 12H7a2 2 0 0 0-2 2v2h14z"/>
+                      </svg>
+                    </div>
+                    <div class="g-card-btn">
+                      <svg width="12.5" height="12.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+                      </svg>
+                    </div>
+                    <div class="g-card-btn">
+                      <svg width="12.5" height="12.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                        <polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/>
+                      </svg>
+                    </div>
+                    <div class="g-card-btn" id="iv2BtnPipClose">
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+                      </svg>
+                    </div>
+                  </div>
+                </div>
+                <div class="g-pip-side-tools">
+                  <div class="g-side-mini-btn" title="대칭">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <line x1="12" y1="3.5" x2="12" y2="6.6" opacity="0.7"/><line x1="12" y1="10.4" x2="12" y2="13.6" opacity="0.7"/><line x1="12" y1="17.4" x2="12" y2="20.5" opacity="0.7"/>
+                      <path d="M3.8 5.2C9.2 8.2 9.2 15.8 3.8 18.8"/><path d="M20.2 5.2C14.8 8.2 14.8 15.8 20.2 18.8"/>
+                    </svg>
+                  </div>
+                  <div class="g-side-mini-btn active-abs" title="절댓값">|f|</div>
+                  <div class="g-side-mini-btn del" title="삭제">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
+                    </svg>
+                  </div>
+                </div>
+                <div class="g-pip-body" id="iv2PipCardBody">
+                  <canvas class="iv2-pip-canvas" id="iv2PipLiveCanvas"></canvas>
+                  <div class="g-pip-flash-overlay" id="iv2PipFlashOverlay"></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- [Slide 2 전용 레이어 그룹: 페이지별 자동 분할 녹화] -->
+            <div class="s2-layer-group" id="iv2Slide2Group">
+              <div class="s2-board-content">
+                <div class="g-problem-card" style="width: 442px;">
+                  <div class="g-prob-badge-row">
+                    <span class="g-prob-num">문제 08</span>
+                    <span class="g-prob-tag">수학 II · 정적분으로 정의된 함수의 극값</span>
+                  </div>
+                  <div class="g-prob-text">
+                    최고차항의 계수가 <span class="g-math-roman">1</span>인 이차함수 <span class="g-math">f<span class="g-math-roman">(</span>x<span class="g-math-roman">)</span></span> 에 대하여
+                    <span class="g-math">g<span class="g-math-roman">(</span>x<span class="g-math-roman">) = ∫<sub>0</sub><sup>x</sup> </span>f<span class="g-math-roman">(</span>t<span class="g-math-roman">)</span>dt</span> 가 <span class="g-math">x <span class="g-math-roman">= 1, 3</span></span> 에서 극값을 가질 때, <span class="g-math">g<span class="g-math-roman">(6)</span></span> 의 값을 구하시오.
+                  </div>
+                </div>
+
+                <svg style="position:absolute; left:64px; top:130px; width:620px; height:270px;" viewBox="0 0 620 270" fill="none">
+                  <path d="M10 42 C 95 40, 185 41, 255 40" stroke="rgba(250, 204, 21, 0.35)" stroke-width="10" stroke-linecap="round"/>
+                  <text x="10" y="38" fill="#1e3a8a" font-family="'Gaegu', cursive, sans-serif" font-size="21" font-weight="700">[풀이] g'(x) = f(x) = (x - 1)(x - 3) = x² - 4x + 3</text>
+                  <text x="14" y="84" fill="#0f172a" font-family="'Gaegu', cursive, sans-serif" font-size="20.5" font-weight="700">g(x) = (1/3)x³ - 2x² + 3x   (∵ g(0) = 0)</text>
+                  <text x="14" y="130" fill="#0f172a" font-family="'Gaegu', cursive, sans-serif" font-size="20.5" font-weight="700">g(6) = 72 - 72 + 18 = 18</text>
+                  <path d="M12 184 C 75 182, 138 183, 195 182" stroke="rgba(254, 202, 202, 0.65)" stroke-width="10" stroke-linecap="round"/>
+                  <text x="14" y="180" fill="#dc2626" font-family="'Gaegu', cursive, sans-serif" font-size="23" font-weight="700">∴ 정답: g(6) = 18  ✓</text>
+
+                  <g transform="translate(360, 25)">
+                    <line x1="15" y1="155" x2="235" y2="155" stroke="#94a3b8" stroke-width="1.4"/>
+                    <line x1="55" y1="200" x2="55" y2="20" stroke="#94a3b8" stroke-width="1.4"/>
+                    <path d="M 32 192 C 62 72, 92 68, 122 120 C 148 164, 174 160, 212 32" stroke="#0f172a" stroke-width="2.4" stroke-linecap="round" fill="none"/>
+                    <line x1="82" y1="90" x2="82" y2="155" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="3.5 3.5"/>
+                    <line x1="156" y1="145" x2="156" y2="155" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="3.5 3.5"/>
+                    <circle cx="82" cy="90" r="3.6" fill="#2563eb"/>
+                    <circle cx="156" cy="145" r="3.6" fill="#2563eb"/>
+                    <text x="77" y="172" fill="#475569" font-family="Georgia, serif" font-style="italic" font-size="12">1</text>
+                    <text x="152" y="172" fill="#475569" font-family="Georgia, serif" font-style="italic" font-size="12">3</text>
+                    <text x="175" y="42" fill="#1d4ed8" font-family="'Gaegu', cursive, sans-serif" font-size="17" font-weight="700">y = g(x)</text>
+                  </g>
+                </svg>
+              </div>
+
+              <div class="g-rec-side-hud" id="iv2S2RecHud">
+                <div class="g-rec-hud-header">
+                  <span class="g-rec-hud-state">
+                    <span class="g-rec-hud-dot" id="iv2S2RecDot"></span>
+                    <span class="g-rec-hud-label">REC</span>
+                  </span>
+                  <span class="g-rec-hud-timer" id="iv2S2RecTimerText">20:14</span>
+                </div>
+                <div class="g-rec-hud-btns">
+                  <div class="g-rec-btn">
+                    <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="4" width="4.5" height="16" rx="1.2"/><rect x="14.5" y="4" width="4.5" height="16" rx="1.2"/></svg>
+                    <span>일시정지</span>
+                  </div>
+                  <div class="g-rec-btn stop-btn" id="iv2S2BtnStopRec">
+                    <svg width="9.5" height="9.5" viewBox="0 0 24 24" fill="#dc2626"><rect x="3.5" y="3.5" width="17" height="17" rx="3"/></svg>
+                    <span>종료</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="g-overview-backdrop" id="iv2S2OverviewModal">
+                <div class="g-overview-card" id="iv2S2OverviewCard">
+                  <div class="g-ov-header">
+                    <div class="g-ov-title-left">
+                      <span class="g-ov-icon-box">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                          <rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/>
+                          <rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>
+                        </svg>
+                      </span>
+                      <span class="g-ov-title-text">캔버스 목록</span>
+                      <span class="g-ov-count-badge">8</span>
+                      <span class="g-ov-sub-hint">클릭하여 이동 · 드래그하여 순서 변경</span>
+                    </div>
+                    <div class="g-ov-header-right">
+                      <span class="g-ov-act-btn">선택</span>
+                      <span class="g-ov-act-btn danger">전체 삭제</span>
+                      <span class="g-ov-close-x">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                      </span>
+                    </div>
+                  </div>
+                  <div class="g-ov-grid" id="iv2S2OverviewGrid"></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- [Slide 3 전용 레이어 그룹: 개별 전송 가능한 마스터 파일] -->
+            <div class="s3-layer-group" id="iv2Slide3Group">
+              <div class="s3-master-board">
+                <div class="s3-mode-indicator mode-prob" id="iv2S3ModeIndicator">
+                  <span id="iv2S3ModeIndicatorText">수업 전 · 전체 15문항 [문제지] 선택</span>
+                </div>
+
+                <div class="s3-note-sheet">
+                  <div class="s3-prob-box">
+                    <div class="g-prob-badge-row" style="margin-bottom:5px;">
+                      <span class="g-prob-num">문제 05</span>
+                      <span class="g-prob-tag">마스터 노트 (총 15문항)</span>
+                      <span class="s3-audio-pill s3-layer-dimmable is-excluded" id="iv2S3PreviewAudio">
+                        <span style="color:#60a5fa;font-size:8.5px;">▶</span>
+                        <span>음성 03:24</span>
+                      </span>
+                    </div>
+                    <div class="g-prob-text" style="font-size:12.3px;">
+                      닫힌구간 <span class="g-math-roman">[0, 3]</span> 에서 함수 <span class="g-math">f<span class="g-math-roman">(</span>x<span class="g-math-roman">) = sin(π</span>x<span class="g-math-roman">)</span></span> 의 그래프와 직선 <span class="g-math">y <span class="g-math-roman">= 1/3</span></span> 의 모든 교점의 <span class="g-math">x</span> 좌표의 합을 구하시오.
+                    </div>
+                  </div>
+
+                  <svg style="width:100%; height:220px; margin-top:8px;" viewBox="0 0 350 220" fill="none">
+                    <g id="iv2S3PreviewGraph" class="s3-layer-dimmable is-excluded">
+                      <line x1="16" y1="88" x2="334" y2="88" stroke="#94a3b8" stroke-width="1.3"/>
+                      <line x1="36" y1="146" x2="36" y2="16" stroke="#94a3b8" stroke-width="1.3"/>
+                      <path d="M 36 88 C 60 14, 92 14, 128 88 C 164 162, 196 162, 232 88 C 268 14, 300 14, 324 88" stroke="#0f172a" stroke-width="2.3" stroke-linecap="round" fill="none"/>
+                      <line x1="22" y1="58" x2="332" y2="58" stroke="#2563eb" stroke-width="1.9"/>
+                      <line x1="82" y1="22" x2="82" y2="96" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="3.5 3.5"/>
+                      <line x1="278" y1="22" x2="278" y2="96" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="3.5 3.5"/>
+                      <circle cx="53" cy="58" r="3.5" fill="#ef4444" stroke="#fff" stroke-width="1.2"/>
+                      <circle cx="111" cy="58" r="3.5" fill="#ef4444" stroke="#fff" stroke-width="1.2"/>
+                      <circle cx="249" cy="58" r="3.5" fill="#ef4444" stroke="#fff" stroke-width="1.2"/>
+                      <circle cx="307" cy="58" r="3.5" fill="#ef4444" stroke="#fff" stroke-width="1.2"/>
+                      <text x="288" y="49" fill="#2563eb" font-family="Georgia, serif" font-style="italic" font-size="11.5" font-weight="700">y = 1/3</text>
+                    </g>
+
+                    <g id="iv2S3PreviewInk" class="s3-layer-dimmable is-excluded">
+                      <path d="M14 176 L218 175.5" stroke="rgba(250, 204, 21, 0.35)" stroke-width="8" stroke-linecap="round"/>
+                      <text x="12" y="173" fill="#1e3a8a" font-family="'Gaegu', cursive, sans-serif" font-size="16.8" font-weight="700">대칭축 x = 1/2,  x = 5/2 대칭 이용</text>
+                      <path d="M14 206 L278 205.5" stroke="rgba(254, 202, 202, 0.65)" stroke-width="8.5" stroke-linecap="round"/>
+                      <text x="12" y="203" fill="#dc2626" font-family="'Gaegu', cursive, sans-serif" font-size="17.2" font-weight="700">∴ (x₁+x₂) + (x₃+x₄) = 1 + 5 = 6  ✓</text>
+                    </g>
+                  </svg>
+                </div>
+              </div>
+
+              <div class="s3-share-modal-wrap" id="iv2S3ShareModal">
+                <div class="s3-sm-header">
+                  <div class="s3-sm-title">
+                    <span class="s3-sm-icon">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>
+                      </svg>
+                    </span>
+                    <span>내보내기</span>
+                  </div>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#64748b" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                </div>
+
+                <div class="s3-sm-body">
+                  <div class="s3-sm-sec">
+                    <div class="s3-sm-label">범위</div>
+                    <div class="s3-scope-grid">
+                      <div class="s3-chip">현재</div>
+                      <div class="s3-chip active-solid" id="iv2S3ScopeAllChip">전체 (15)</div>
+                      <div class="s3-range-box" id="iv2S3RangeBox">
+                        <span id="iv2S3RangeText">범위 (예: 5-9)</span>
+                        <span class="s3-range-count" id="iv2S3RangeBadge">4장</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="s3-sm-sec with-divider">
+                    <div class="s3-sm-label">포함 항목</div>
+                    <div class="s3-layer-grid">
+                      <div class="s3-layer-chip on" id="iv2S3ChipProb">
+                        <svg class="chk-ico" width="10.5" height="10.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                        <span>문제</span>
+                      </div>
+                      <div class="s3-layer-chip" id="iv2S3ChipGraph">
+                        <svg class="chk-ico" width="10.5" height="10.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                        <span>그래프</span>
+                      </div>
+                      <div class="s3-layer-chip" id="iv2S3ChipInk">
+                        <svg class="chk-ico" width="10.5" height="10.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                        <span>필기</span>
+                      </div>
+                      <div class="s3-layer-chip" id="iv2S3ChipAudio">
+                        <svg class="chk-ico" width="10.5" height="10.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                        <span>음성</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="s3-sm-sec with-divider">
+                    <div class="s3-sm-label">이미지 · 공유</div>
+                    <div class="s3-sub-2col">
+                      <div class="s3-slim-btn">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                        <span>이미지 복사</span>
+                      </div>
+                      <div class="s3-slim-btn">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                        <span id="iv2S3PdfBtnLabel">PDF 저장 (15장)</span>
+                      </div>
+                    </div>
+
+                    <div class="s3-hero-grid">
+                      <div class="s3-hero-copy" id="iv2S3BtnCopyLink">
+                        <span class="s3-hero-copy-main">
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
+                            <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
+                          </svg>
+                          <span id="iv2S3CopyBtnMainText">공유 링크 복사</span>
+                        </span>
+                        <span class="s3-hero-copy-sub" id="iv2S3CopyBtnSubText">문제만 · 전체 15문항 링크</span>
+                      </div>
+                      <div class="s3-hero-qr">
+                        <svg width="14.5" height="14.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                          <rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="3" height="3"/><path d="M21 14h-3v3"/><path d="M18 21h3v-3"/>
+                        </svg>
+                        <span>QR 저장</span>
+                      </div>
+                    </div>
+
+                    <div class="s3-promo-row">
+                      <span style="display:inline-flex;align-items:center;gap:5px;">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#2563eb" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/></svg>
+                        <span>뷰어 홍보배너</span>
+                      </span>
+                      <span style="font-size:10.5px;color:#475569;background:#fff;border:1px solid #cbd5e1;padding:2px 7px;border-radius:5px;">미리보기</span>
+                    </div>
+                  </div>
+
+                  <div class="s3-sm-sec with-divider">
+                    <div class="s3-sm-label">파일 · 클라우드 저장</div>
+                    <div class="s3-save-grid">
+                      <div class="s3-slim-btn">내 기기에 저장</div>
+                      <div class="s3-cloud-btn">클라우드에 저장</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- [Slide 4 전용 레이어 그룹: 골라서 학습하는 스마트 뷰어] -->
+            <div class="s4-layer-group" id="iv2Slide4Group">
+              <div class="s4-viewer-topbar" id="iv2S4ViewerTopbar">
+                <div class="s4-v-nav">
+                  <span class="s4-v-arr">‹</span>
+                  <span class="s4-v-counter" id="iv2S4ViewerCounter">1 / 4</span>
+                  <span class="s4-v-arr" id="iv2S4ViewerNextArr">›</span>
+                </div>
+                <span class="s4-v-div"></span>
+                <div class="s4-v-zoom">
+                  <span>−</span>
+                  <span>100%</span>
+                  <span>+</span>
+                </div>
+                <span class="s4-v-btn">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+                  <span>공유</span>
+                </span>
+                <span class="s4-v-btn edit-solid">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+                  <span>편집</span>
+                </span>
+                <span class="s4-v-btn icon-only">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+                </span>
+              </div>
+
+              <div class="s4-swipe-track" id="iv2S4SwipeTrack">
+                <!-- [뷰어 1 / 4 페이지] 문제 05 -->
+                <div class="s4-viewer-page">
+                  <div class="s4-paper-sheet">
+                    <div class="g-problem-card" style="position:static; width:460px; box-shadow:none; background:#f8fafc;">
+                      <div class="g-prob-badge-row">
+                        <span class="g-prob-num">문제 05</span>
+                        <span class="g-prob-tag">수학 I · 삼각함수의 대칭성과 실근의 합</span>
+                      </div>
+                      <div class="g-prob-text">
+                        닫힌구간 <span class="g-math-roman">[0, 3]</span> 에서 함수 <span class="g-math">f<span class="g-math-roman">(</span>x<span class="g-math-roman">) = sin(π</span>x<span class="g-math-roman">)</span></span> 의 그래프와 직선 <span class="g-math">y <span class="g-math-roman">= 1/3</span></span> 의 모든 교점의 <span class="g-math">x</span> 좌표의 합을 구하시오.
+                      </div>
+                    </div>
+
+                    <svg style="width:100%; height:260px; margin-top:14px;" viewBox="0 0 768 260" fill="none">
+                      <path d="M10 46 L235 45.5" stroke="rgba(250, 204, 21, 0.34)" stroke-width="9" stroke-linecap="round"/>
+                      <text x="10" y="42" fill="#1e3a8a" font-family="'Gaegu', cursive, sans-serif" font-size="19.5" font-weight="700">[풀이] 주기 T = 2  ⇒  대칭축 x = 1/2,  x = 5/2</text>
+                      <text x="12" y="88" fill="#0f172a" font-family="'Gaegu', cursive, sans-serif" font-size="18.8" font-weight="700">대칭성에 의해  x₁ + x₂ = 1,   x₃ + x₄ = 5</text>
+                      <path d="M12 146 L262 145.5" stroke="rgba(254, 202, 202, 0.7)" stroke-width="10" stroke-linecap="round"/>
+                      <text x="12" y="142" fill="#dc2626" font-family="'Gaegu', cursive, sans-serif" font-size="21.5" font-weight="700">∴ 모든 실근의 합 = 1 + 5 = 6  ✓</text>
+
+                      <g transform="translate(448, 6)">
+                        <line x1="12" y1="105" x2="314" y2="105" stroke="#94a3b8" stroke-width="1.4"/>
+                        <line x1="30" y1="190" x2="30" y2="20" stroke="#94a3b8" stroke-width="1.4"/>
+                        <line x1="75" y1="36" x2="75" y2="122" stroke="#cbd5e1" stroke-width="1.2" stroke-dasharray="3.5 3.5"/>
+                        <line x1="255" y1="36" x2="255" y2="122" stroke="#cbd5e1" stroke-width="1.2" stroke-dasharray="3.5 3.5"/>
+                        <path d="M 30 105 C 68.2 25, 81.8 25, 120 105 C 158.2 185, 171.8 185, 210 105 C 248.2 25, 261.8 25, 300 105" stroke="#0f172a" stroke-width="2.4" stroke-linecap="round" fill="none"/>
+                        <line x1="16" y1="85" x2="310" y2="85" stroke="#2563eb" stroke-width="2"/>
+                        <circle cx="40" cy="85" r="3.3" fill="#dc2626" stroke="#fff" stroke-width="1.1"/>
+                        <circle cx="110" cy="85" r="3.3" fill="#dc2626" stroke="#fff" stroke-width="1.1"/>
+                        <circle cx="220" cy="85" r="3.3" fill="#dc2626" stroke="#fff" stroke-width="1.1"/>
+                        <circle cx="290" cy="85" r="3.3" fill="#dc2626" stroke="#fff" stroke-width="1.1"/>
+                        <text x="17" y="120" fill="#64748b" font-family="Georgia, serif" font-style="italic" font-size="11.5">O</text>
+                        <text x="117" y="121" fill="#475569" font-family="Georgia, serif" font-style="italic" font-size="11.5">1</text>
+                        <text x="207" y="121" fill="#475569" font-family="Georgia, serif" font-style="italic" font-size="11.5">2</text>
+                        <text x="297" y="121" fill="#475569" font-family="Georgia, serif" font-style="italic" font-size="11.5">3</text>
+                      </g>
+                    </svg>
+                  </div>
+                </div>
+
+                <!-- [뷰어 2 / 4 페이지] 문제 06 · 노란 가림막 스티커 -->
+                <div class="s4-viewer-page">
+                  <div class="s4-paper-sheet">
+                    <div class="g-problem-card" style="position:static; width:460px; box-shadow:none; background:#f8fafc;">
+                      <div class="g-prob-badge-row">
+                        <span class="g-prob-num">문제 06</span>
+                        <span class="g-prob-tag">수학 II · 사차함수의 비율관계와 극솟값</span>
+                      </div>
+                      <div class="g-prob-text">
+                        최고차항의 계수가 <span class="g-math-roman">1</span>인 사차함수 <span class="g-math">f<span class="g-math-roman">(</span>x<span class="g-math-roman">)</span></span> 가 <span class="g-math">x <span class="g-math-roman">= 0</span></span> 에서 변곡접선 <span class="g-math">y <span class="g-math-roman">= 0</span></span> 을 갖고 점 <span class="g-math-roman">(4, 0)</span> 을 지날 때, 함수 <span class="g-math">f<span class="g-math-roman">(</span>x<span class="g-math-roman">)</span></span> 의 극솟값을 구하시오.
+                      </div>
+                    </div>
+
+                    <div class="s4-cover-sticker" id="iv2S4CoverSticker">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                      <span>터치하여 핵심 정답 확인</span>
+                    </div>
+
+                    <svg style="width:100%; height:262px; margin-top:12px;" viewBox="0 0 768 262" fill="none">
+                      <path d="M6 38 L242 37.5" stroke="rgba(250, 204, 21, 0.34)" stroke-width="9" stroke-linecap="round"/>
+                      <text x="6" y="34" fill="#1e3a8a" font-family="'Gaegu', cursive, sans-serif" font-size="19" font-weight="700">[풀이] 삼중근 0, 단일근 4 ⇒ f(x) = x³(x - 4)</text>
+                      <text x="8" y="80" fill="#0f172a" font-family="'Gaegu', cursive, sans-serif" font-size="18.8" font-weight="700">변곡접점 : 극소점 : 교점 = 3 : 1 비율 성립</text>
+                      <path d="M10 156 L320 155.5" stroke="rgba(254, 202, 202, 0.65)" stroke-width="10" stroke-linecap="round"/>
+                      <text x="10" y="152" fill="#dc2626" font-family="'Gaegu', cursive, sans-serif" font-size="21" font-weight="700">∴ 극소 x = 3 ⇒ 극솟값 f(3) = -27  ✓</text>
+
+                      <g transform="translate(454, -8)">
+                        <line x1="18" y1="86" x2="302" y2="86" stroke="#94a3b8" stroke-width="1.4"/>
+                        <line x1="74" y1="214" x2="74" y2="20" stroke="#94a3b8" stroke-width="1.4"/>
+                        <text x="61" y="101" fill="#64748b" font-family="Georgia, serif" font-style="italic" font-size="11.5">O</text>
+                        <text x="294" y="101" fill="#64748b" font-family="Georgia, serif" font-style="italic" font-size="11.5">x</text>
+                        <path d="M 42 24 C 54 86, 62 86, 74 86 C 96 86, 166 196, 218 196 C 244 196, 258 132, 276 24" stroke="#0f172a" stroke-width="2.5" stroke-linecap="round" fill="none"/>
+                        <line x1="218" y1="86" x2="218" y2="196" stroke="#94a3b8" stroke-width="1.3" stroke-dasharray="3.5 3.5"/>
+                        <path d="M 74 82 Q 146 44 218 82" stroke="#dc2626" stroke-width="2" stroke-linecap="round" fill="none"/>
+                        <path d="M 218 82 Q 242 58 266 82" stroke="#dc2626" stroke-width="2" stroke-linecap="round" fill="none"/>
+                        <text x="138" y="56" fill="#dc2626" font-family="'Gaegu', cursive, sans-serif" font-size="18" font-weight="700">3k</text>
+                        <text x="236" y="62" fill="#dc2626" font-family="'Gaegu', cursive, sans-serif" font-size="17" font-weight="700">1k</text>
+                        <circle cx="74" cy="86" r="3.6" fill="#2563eb" stroke="#fff" stroke-width="1.2"/>
+                        <circle cx="218" cy="196" r="3.8" fill="#2563eb" stroke="#fff" stroke-width="1.2"/>
+                        <circle cx="266" cy="86" r="3.6" fill="#2563eb" stroke="#fff" stroke-width="1.2"/>
+                        <text x="213" y="102" fill="#334155" font-family="Georgia, serif" font-style="italic" font-size="12" font-weight="700">3</text>
+                        <text x="264" y="102" fill="#334155" font-family="Georgia, serif" font-style="italic" font-size="12" font-weight="700">4</text>
+                      </g>
+                    </svg>
+                  </div>
+                </div>
+
+                <!-- [뷰어 3 / 4 페이지] 문제 07 -->
+                <div class="s4-viewer-page">
+                  <div class="s4-paper-sheet">
+                    <div class="g-problem-card" style="position:static; width:460px; box-shadow:none; background:#f8fafc;">
+                      <div class="g-prob-badge-row">
+                        <span class="g-prob-num">문제 07</span>
+                        <span class="g-prob-tag">수학 II · 정적분과 넓이 공식</span>
+                      </div>
+                      <div class="g-prob-text">
+                        곡선 <span class="g-math">y <span class="g-math-roman">= </span>x<span class="g-math-roman">² − 2</span>x</span> 와 직선 <span class="g-math">y <span class="g-math-roman">= </span>x</span> 로 둘러싸인 도형의 넓이 <span class="g-math">S</span> 를 구하시오.
+                      </div>
+                    </div>
+
+                    <svg style="width:100%; height:260px; margin-top:14px;" viewBox="0 0 768 260" fill="none">
+                      <path d="M8 44 L268 43.5" stroke="rgba(250, 204, 21, 0.34)" stroke-width="9" stroke-linecap="round"/>
+                      <text x="8" y="40" fill="#1e3a8a" font-family="'Gaegu', cursive, sans-serif" font-size="19.5" font-weight="700">[풀이] 교점: x² - 2x = x  ⇒  x(x - 3) = 0</text>
+                      <text x="10" y="86" fill="#0f172a" font-family="'Gaegu', cursive, sans-serif" font-size="19" font-weight="700">두 교점 α = 0,  β = 3  ⇒  넓이 공식 |a|(β - α)³ / 6</text>
+                      <path d="M10 146 L332 145.5" stroke="rgba(254, 202, 202, 0.68)" stroke-width="10" stroke-linecap="round"/>
+                      <text x="10" y="142" fill="#dc2626" font-family="'Gaegu', cursive, sans-serif" font-size="21" font-weight="700">∴ 둘러싸인 넓이 S = 1·(3 - 0)³ / 6 = 9/2  ✓</text>
+
+                      <g transform="translate(454, -6)">
+                        <path d="M 82 152 Q 151 236 220 68 L 82 152 Z" fill="rgba(37, 99, 235, 0.14)"/>
+                        <line x1="22" y1="152" x2="292" y2="152" stroke="#94a3b8" stroke-width="1.4"/>
+                        <line x1="82" y1="208" x2="82" y2="18" stroke="#94a3b8" stroke-width="1.4"/>
+                        <line x1="220" y1="68" x2="220" y2="152" stroke="#94a3b8" stroke-width="1.3" stroke-dasharray="3.5 3.5"/>
+                        <path d="M 45.2 89.3 Q 139.5 295.9 233.8 31.9" stroke="#0f172a" stroke-width="2.4" stroke-linecap="round" fill="none"/>
+                        <line x1="49.8" y1="171.6" x2="240.7" y2="55.4" stroke="#2563eb" stroke-width="2.1" stroke-linecap="round"/>
+                        <circle cx="82" cy="152" r="3.6" fill="#dc2626" stroke="#fff" stroke-width="1.2"/>
+                        <circle cx="220" cy="68" r="3.6" fill="#dc2626" stroke="#fff" stroke-width="1.2"/>
+                        <text x="68" y="167" fill="#64748b" font-family="Georgia, serif" font-style="italic" font-size="11.5">O</text>
+                        <text x="171" y="167" fill="#475569" font-family="Georgia, serif" font-style="italic" font-size="11.5">2</text>
+                        <text x="217" y="167" fill="#334155" font-family="Georgia, serif" font-style="italic" font-size="12" font-weight="700">3</text>
+                        <text x="145" y="140" fill="#1d4ed8" font-family="Georgia, serif" font-style="italic" font-size="15" font-weight="700">S</text>
+                      </g>
+                    </svg>
+                  </div>
+                </div>
+
+                <!-- [뷰어 4 / 4 페이지] 문제 12 -->
+                <div class="s4-viewer-page">
+                  <div class="s4-paper-sheet">
+                    <div class="g-problem-card" style="position:static; width:460px; box-shadow:none; background:#f8fafc;">
+                      <div class="g-prob-badge-row">
+                        <span class="g-prob-num">문제 12</span>
+                        <span class="g-prob-tag">수학 II · 삼차함수의 극값과 비율관계 (4점)</span>
+                      </div>
+                      <div class="g-prob-text">
+                        최고차항의 계수가 <span class="g-math-roman">1</span>인 삼차함수 <span class="g-math">f<span class="g-math-roman">(</span>x<span class="g-math-roman">)</span></span> 가 <span class="g-math">f<span class="g-math-roman">(−1) = </span>f'<span class="g-math-roman">(−1) = 0</span></span> 이고 극솟값이 <span class="g-math-roman">−4</span> 일 때, <span class="g-math">f<span class="g-math-roman">(3)</span></span> 의 값을 구하시오.
+                      </div>
+                    </div>
+
+                    <svg style="width:100%; height:260px; margin-top:12px;" viewBox="0 0 768 260" fill="none">
+                      <path d="M8 40 L254 39.5" stroke="rgba(250, 204, 21, 0.34)" stroke-width="9" stroke-linecap="round"/>
+                      <text x="8" y="36" fill="#1e3a8a" font-family="'Gaegu', cursive, sans-serif" font-size="18.8" font-weight="700">[풀이] x = -1 극대(접점),  높이차 Δy = 4p³ = 4  ⇒  p = 1</text>
+                      <text x="10" y="80" fill="#0f172a" font-family="'Gaegu', cursive, sans-serif" font-size="18.5" font-weight="700">2 : 1 비율(극소 1, 교점 2)  ⇒  f(x) = (x + 1)²(x - 2)</text>
+                      <path d="M10 142 L316 141.5" stroke="rgba(254, 202, 202, 0.68)" stroke-width="10" stroke-linecap="round"/>
+                      <text x="10" y="138" fill="#dc2626" font-family="'Gaegu', cursive, sans-serif" font-size="21.5" font-weight="700">∴ f(3) = (3 + 1)² × (3 - 2) = 16  ✓</text>
+
+                      <g transform="translate(460, -4)">
+                        <line x1="42" y1="80" x2="284" y2="80" stroke="#94a3b8" stroke-width="1.4"/>
+                        <line x1="148" y1="194" x2="148" y2="16" stroke="#94a3b8" stroke-width="1.4"/>
+                        <line x1="194" y1="80" x2="194" y2="164" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="3.5 3.5"/>
+                        <line x1="148" y1="164" x2="194" y2="164" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="3.5 3.5"/>
+                        <path d="M 53.7 173.8 C 120.0 -116.8, 186.2 396.1, 252.4 19.4" stroke="#0f172a" stroke-width="2.5" stroke-linecap="round" fill="none"/>
+                        <path d="M 102 76 Q 148 44 194 76" stroke="#dc2626" stroke-width="2" stroke-linecap="round" fill="none"/>
+                        <path d="M 194 76 Q 217 56 240 76" stroke="#dc2626" stroke-width="2" stroke-linecap="round" fill="none"/>
+                        <text x="142" y="54" fill="#dc2626" font-family="'Gaegu', cursive, sans-serif" font-size="17.5" font-weight="700">2k</text>
+                        <text x="212" y="59" fill="#dc2626" font-family="'Gaegu', cursive, sans-serif" font-size="16.5" font-weight="700">1k</text>
+                        <circle cx="102" cy="80" r="3.6" fill="#2563eb" stroke="#fff" stroke-width="1.2"/>
+                        <circle cx="194" cy="164" r="3.8" fill="#dc2626" stroke="#fff" stroke-width="1.2"/>
+                        <circle cx="240" cy="80" r="3.6" fill="#2563eb" stroke="#fff" stroke-width="1.2"/>
+                        <text x="90" y="96" fill="#334155" font-family="Georgia, serif" font-style="italic" font-size="11.5" font-weight="700">-1</text>
+                        <text x="136" y="95" fill="#64748b" font-family="Georgia, serif" font-style="italic" font-size="11.5">O</text>
+                        <text x="198" y="96" fill="#334155" font-family="Georgia, serif" font-style="italic" font-size="11.5" font-weight="700">1</text>
+                        <text x="238" y="96" fill="#334155" font-family="Georgia, serif" font-style="italic" font-size="11.5" font-weight="700">2</text>
+                        <text x="128" y="168" fill="#475569" font-family="Georgia, serif" font-style="italic" font-size="11.5">-4</text>
+                      </g>
+                    </svg>
+                  </div>
+                </div>
+              </div>
+
+              <div class="s4-watch-video-fab" id="iv2S4BtnWatchVideo">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+                <span>영상보기</span>
+              </div>
+            </div>
+
+            <!-- [Slide 5 전용 레이어 그룹: 링크로 주고받는 양방향 첨삭] -->
+            <div class="s5-layer-group" id="iv2Slide5Group">
+              <div class="s5-graphly-pane">
+                <div class="g-left-rail" style="left: 11px; top: 12px; transform: scale(0.94); transform-origin: top left;">
+                  <div class="g-rail-btn"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><line x1="12" y1="11" x2="12" y2="17"/><polyline points="9 14 12 11 15 14"/></svg></div>
+                  <div class="g-rail-btn"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg></div>
+                  <div class="g-rail-btn"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg></div>
+                  <div class="g-rail-sep"></div>
+                  <div class="g-rail-btn is-fplus"><svg width="16.5" height="16.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M13.6 4.6C12 3.6 9.9 4.4 9.4 6.8L7.4 17.2C6.9 19.5 5.2 20.3 3.6 19.4" stroke-width="2"/><line x1="5.4" y1="11.2" x2="12.2" y2="11.2" stroke-width="1.95"/><line x1="18.2" y1="4.5" x2="18.2" y2="10.1" stroke-width="2.1"/><line x1="15.4" y1="7.3" x2="21" y2="7.3" stroke-width="2.1"/></svg></div>
+                  <div class="g-rail-btn"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/></svg></div>
+                  <div class="g-rail-btn"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.8"/><polygon points="17.5 3 21.2 10 13.8 10"/><circle cx="6.5" cy="17.5" r="3.5"/><path d="M13.5 19c1.6-4.5 3.2-4.5 4.3 0 1 3.2 2.3 1.2 3.4-2.8"/></svg></div>
+                </div>
+
+                <div class="g-slide-nav" style="top: 12px; right: 48px; transform: scale(0.92); transform-origin: top right;">
+                  <div class="g-slide-pill">
+                    <span class="g-slide-arr l">‹</span>
+                    <span class="g-slide-num">1 <span>/ 1</span></span>
+                    <span class="g-slide-arr r">›</span>
+                  </div>
+                </div>
+                <div class="g-right-rail" style="right: 11px; top: 12px; transform: scale(0.94); transform-origin: top right;">
+                  <div class="g-fab-circle"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg></div>
+                  <div class="g-fab-circle"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg></div>
+                  <div class="g-fab-circle"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></div>
+                  <div class="g-fab-circle is-rec-dot"><svg width="14.5" height="14.5" viewBox="0 0 24 24" fill="none" stroke="#334155" stroke-width="1.8"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4" fill="#dc2626" stroke="none"/></svg></div>
+                </div>
+
+                <div class="g-bottom-inkbar" style="bottom: 10px;">
+                  <span class="g-ink-grip">⋮⋮</span>
+                  <div class="g-ink-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85"><path d="M5.8 3.6c0-.8.9-1.1 1.5-.6l11.6 10.6c.6.6.3 1.6-.6 1.7l-6.7.5-4.3 4.2c-.6.6-1.5.2-1.5-.6V3.6z"/></svg></div>
+                  <div class="g-ink-icon active"><svg width="14.5" height="14.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg></div>
+                  <div class="g-ink-icon"><svg width="14.5" height="14.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polygon points="12 3 18.5 13.5 5.5 13.5"/><rect x="3.5" y="15" width="7.5" height="6.5" rx="1.2"/><circle cx="17" cy="18.2" r="3.4"/></svg></div>
+                  <div class="g-ink-sep"></div>
+                  <span class="g-color-swatch" style="background:#0f172a;"></span>
+                  <span class="g-color-swatch" style="background:#2563eb;"></span>
+                  <span class="g-color-swatch active-red" style="background:#dc2626;"></span>
+                  <span class="g-color-swatch" style="background:#16a34a;"></span>
+                </div>
+
+                <div class="s5-loaded-note" id="iv2S5LoadedStudentNote">
+                  <div class="g-problem-card" style="top: 46px; left: 54px; width: 454px;">
+                    <div class="g-prob-badge-row">
+                      <span class="g-prob-num">문제 09</span>
+                      <span class="g-prob-tag">수학 II · 삼차함수가 극값을 가질 조건</span>
+                    </div>
+                    <div class="g-prob-text">
+                      함수 <span class="g-math">f<span class="g-math-roman">(</span>x<span class="g-math-roman">) = </span>x<span class="g-math-roman">³ + </span>ax<span class="g-math-roman">² + 3</span>x <span class="g-math-roman">+ 1</span></span> 이 극값을 갖도록 하는 자연수 <span class="g-math">a</span> 의 최솟값을 구하시오.
+                    </div>
+                  </div>
+
+                  <svg style="position:absolute; left:54px; top:148px; width:494px; height:248px;" viewBox="0 0 494 248" fill="none">
+                    <defs>
+                      <clipPath id="iv2S5ClipNote1">
+                        <rect id="iv2S5ClipRect1" x="314" y="54" width="0" height="50"/>
+                      </clipPath>
+                      <clipPath id="iv2S5ClipNote2">
+                        <rect id="iv2S5ClipRect2" x="4" y="172" width="0" height="58"/>
+                      </clipPath>
+                    </defs>
+
+                    <text x="8" y="38" fill="#1e293b" font-family="'Gaegu', cursive, sans-serif" font-size="21" font-weight="700">f'(x) = 3x² + 2ax + 3</text>
+                    <text x="8" y="92" fill="#1e293b" font-family="'Gaegu', cursive, sans-serif" font-size="21" font-weight="700">극값 존재  ⇒  D/4 = a² - 9</text>
+                    <text x="266" y="92" fill="#1e293b" font-family="'Gaegu', cursive, sans-serif" font-size="22" font-weight="700">≥ 0</text>
+                    <text x="8" y="146" fill="#1e293b" font-family="'Gaegu', cursive, sans-serif" font-size="21" font-weight="700">∴ a ≥ 3 이므로 최솟값</text>
+                    <text x="232" y="146" fill="#1e293b" font-family="'Gaegu', cursive, sans-serif" font-size="22" font-weight="700">a = 3  ?</text>
+
+                    <path id="iv2S5RedOval" d="M 258 84 C 258 67, 310 66, 310 85 C 310 102, 256 103, 259 82" stroke="#dc2626" stroke-width="2.5" stroke-linecap="round" fill="#fee2e2" fill-opacity="0" opacity="0" stroke-dasharray="160" stroke-dashoffset="160"/>
+
+                    <g clip-path="url(#iv2S5ClipNote1)">
+                      <path d="M 317 84 C 327 81, 336 81, 346 84 M 340 79 L 347 84 L 340 89" stroke="#dc2626" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+                      <text x="354" y="91" fill="#dc2626" font-family="'Gaegu', cursive, sans-serif" font-size="20.5" font-weight="700">&gt; 0 (등호 제외!)</text>
+                    </g>
+
+                    <path id="iv2S5RedStrike" d="M 226 144 L 304 135" stroke="#dc2626" stroke-width="2.6" stroke-linecap="round" opacity="0" stroke-dasharray="90" stroke-dashoffset="90"/>
+
+                    <g clip-path="url(#iv2S5ClipNote2)">
+                      <path d="M 10 207 L 418 206.5" stroke="rgba(254, 202, 202, 0.72)" stroke-width="10" stroke-linecap="round"/>
+                      <text x="10" y="203" fill="#dc2626" font-family="'Gaegu', cursive, sans-serif" font-size="21.5" font-weight="700">∴ a &gt; 3 이므로 자연수 최솟값  a = 4  ✓</text>
+                    </g>
+                  </svg>
+                </div>
+              </div>
+
+              <div class="s5-kakao-pane">
+                <div class="s5-kk-header">
+                  <div class="s5-kk-profile">
+                    <span class="s5-kk-avatar">민준</span>
+                    <span class="s5-kk-room-title">김민준 학생</span>
+                  </div>
+                  <div class="s5-kk-header-icons">
+                    <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg>
+                  </div>
+                </div>
+
+                <div class="s5-kk-stream">
+                  <div class="s5-kk-msg-group" id="iv2S5KkStudentMsg">
+                    <span class="s5-kk-avatar" style="width:26px;height:26px;font-size:10px;">민준</span>
+                    <div>
+                      <div class="s5-kk-sender-name">김민준 학생</div>
+                      <div class="s5-kk-white-bubble">선생님 9번 어디가 틀렸나요?</div>
+                    </div>
+                  </div>
+
+                  <div class="s5-kk-link-wrap" id="iv2S5KkStudentLinkWrap">
+                    <div class="s5-kk-link-card" id="iv2S5KkStudentLinkCard">
+                      <div class="s5-kk-link-thumb">
+                        <svg width="176" height="36" viewBox="0 0 176 36" fill="none">
+                          <rect x="0" y="3" width="38" height="12" rx="3" fill="#dbeafe"/>
+                          <text x="5" y="12" fill="#1d4ed8" font-size="8" font-weight="800">문제 09</text>
+                          <text x="2" y="28" fill="#1e293b" font-family="'Gaegu', cursive, sans-serif" font-size="12.5" font-weight="700">D/4 = a² - 9 ≥ 0  ⇒  a = 3 ?</text>
+                        </svg>
+                      </div>
+                      <div class="s5-kk-link-meta">
+                        <div class="s5-kk-link-title">민준 · 9번 풀이 노트</div>
+                        <div class="s5-kk-link-url">graphly.net/s/9a3f</div>
+                      </div>
+                      <div class="s5-kk-link-btn">Graphly에서 열기</div>
+                    </div>
+                  </div>
+
+                  <div class="s5-kk-teacher-reply" id="iv2S5KkTeacherReply">
+                    <div class="s5-kk-yellow-bubble">등호 빠져야 해! 첨삭 확인해봐 👍</div>
+                    <div class="s5-kk-link-card">
+                      <div class="s5-kk-link-thumb" style="background:#fffafa;">
+                        <svg width="176" height="36" viewBox="0 0 176 36" fill="none">
+                          <text x="2" y="15" fill="#334155" font-family="'Gaegu', cursive, sans-serif" font-size="11.5" font-weight="700">D/4 = a² - 9</text>
+                          <text x="76" y="15" fill="#334155" font-family="'Gaegu', cursive, sans-serif" font-size="11.5" font-weight="700">≥ 0</text>
+                          <ellipse cx="85" cy="11.5" rx="12" ry="7" stroke="#dc2626" stroke-width="1.5" fill="rgba(254,226,226,0.35)"/>
+                          <text x="103" y="15" fill="#dc2626" font-family="'Gaegu', cursive, sans-serif" font-size="11.5" font-weight="700">→ &gt; 0 !</text>
+                          <text x="2" y="31" fill="#dc2626" font-family="'Gaegu', cursive, sans-serif" font-size="12" font-weight="700">∴ 최솟값 a = 4  ✓</text>
+                        </svg>
+                      </div>
+                      <div class="s5-kk-link-meta">
+                        <div class="s5-kk-link-title" style="color:#dc2626;">[첨삭 완료] 문제 09 피드백</div>
+                        <div class="s5-kk-link-url">graphly.net/s/fb92</div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="s5-kk-input-bar">
+                  <div class="s5-kk-input-box" id="iv2S5KkInputBox">메시지 입력</div>
+                  <div class="s5-kk-send-btn" id="iv2S5KkSendBtn">전송</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- 마우스 포인터 & 클릭 리플 최상단 캔버스 -->
+            <canvas class="iv2-full-canvas iv2-cursor-canvas" id="iv2CursorCanvas"></canvas>
+
+            <!-- 슬라이드 진입 시 중앙에 1.7초간 크게 뜨는 28px 초압축 타이틀 오버레이 -->
+            <div class="stage-intro-title-veil" id="iv2TitleVeil">
+              <div class="stage-intro-title-banner" id="iv2TitleBanner">
+                <span class="sit-step-pill" id="iv2SitStepPill">01 / 05</span>
+                <span class="sit-headline-text" id="iv2SitHeadlineText">드래그로 완성하는 그래프</span>
+              </div>
+            </div>
+
           </div>
+        </div>
+
+        <!-- 캐러셀 컨트롤 바: ‹ ▬ ○ ○ ○ ○ › | ⏸ 일시정지 -->
+        <div class="carousel-controls-bar">
+          <button type="button" class="carousel-nav-arrow prev" id="iv2BtnPrevSlide" aria-label="이전 슬라이드">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="15 18 9 12 15 6"></polyline>
+            </svg>
+          </button>
+          <div class="carousel-dots-row" role="tablist" aria-label="슬라이드 선택">
+            <button type="button" class="carousel-dot active" data-slide="0" role="tab" aria-selected="true" aria-label="1번 슬라이드"><span class="carousel-dot-fill" id="iv2DotFill0"></span></button>
+            <button type="button" class="carousel-dot" data-slide="1" role="tab" aria-selected="false" aria-label="2번 슬라이드"><span class="carousel-dot-fill" id="iv2DotFill1"></span></button>
+            <button type="button" class="carousel-dot" data-slide="2" role="tab" aria-selected="false" aria-label="3번 슬라이드"><span class="carousel-dot-fill" id="iv2DotFill2"></span></button>
+            <button type="button" class="carousel-dot" data-slide="3" role="tab" aria-selected="false" aria-label="4번 슬라이드"><span class="carousel-dot-fill" id="iv2DotFill3"></span></button>
+            <button type="button" class="carousel-dot" data-slide="4" role="tab" aria-selected="false" aria-label="5번 슬라이드"><span class="carousel-dot-fill" id="iv2DotFill4"></span></button>
+          </div>
+          <button type="button" class="carousel-nav-arrow next" id="iv2BtnNextSlide" aria-label="다음 슬라이드">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="9 18 15 12 9 6"></polyline>
+            </svg>
+          </button>
+          <span class="carousel-ctrl-divider" aria-hidden="true"></span>
+          <button type="button" class="carousel-pause-btn" id="btnIntroTogglePlay" aria-label="일시정지 또는 재생">
+            <span id="iv2PauseBtnIcon" style="display:inline-flex;align-items:center;">
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="4" width="4.5" height="16" rx="1.2"/><rect x="14.5" y="4" width="4.5" height="16" rx="1.2"/></svg>
+            </span>
+            <span id="iv2PauseBtnLabel">일시정지</span>
+          </button>
         </div>
       </div>
 
-      <div class="intro-footer">
-        <div class="intro-playback-controls">
-          <button type="button" class="intro-ctrl-btn" id="btnIntroTogglePlay"><svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" style="vertical-align:-1px;margin-right:4px;" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg><span>일시정지</span></button>
-          <button type="button" class="intro-ctrl-btn" id="btnIntroReplayTab">↺ 현재 탭 처음부터</button>
+      <!-- [4단] 최하단 고정 푸터 바: PC버전 추가기능 상시 노출 + 바로 시작하기 -->
+      <div class="intro-bottom-footer">
+        <div class="desktop-feature-banner">
+          <span class="pc-extra-chip">PC버전 추가기능</span>
+          <span>화면 위 스크린 판서 및 빠른 영역 캡처</span>
         </div>
-        <div class="intro-cta-group">
-          <button type="button" class="intro-next-btn" id="btnIntroNextTab">다음 기능 보기 →</button>
-          <button type="button" class="intro-start-btn" id="btnIntroStartNow">바로 시작하기</button>
+
+        <div class="footer-cta-wrap">
+          <button type="button" class="btn-start-graphly" id="btnIntroStartNow">
+            <span>바로 시작하기</span>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/>
+            </svg>
+          </button>
         </div>
       </div>
+
     </div>
   </div>
-  <script src="app-intro.js?v=20261209_319"></script>
+  <script src="app-intro.js?v=20261209_323_stage_intro5"></script>
 
   <script>
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
