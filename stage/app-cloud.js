@@ -647,18 +647,21 @@
         if (!/^G-[A-Z0-9]+$/i.test(measurementId)) return;
 
         this._webAnalyticsBooted = true;
+        this._webAnalyticsEligible = true;
+        this._webAnalyticsDebugMode = Boolean(isGaTest);
         window.__graphlyGa4Booted = true;
 
         const isSharedEntry = Boolean(
           typeof this._isSharedUrlViewActive === 'function' && this._isSharedUrlViewActive()
         );
+        this._isSharedEntryAnalyticsSession = isSharedEntry;
         const originSnap = String(loc.origin || 'https://graphly.net');
         let safeQuery = '';
         if (rawSearch) {
           try {
             const srcParams = new URLSearchParams(rawSearch);
             const keptParams = new URLSearchParams();
-            ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'ref'].forEach((k) => {
+            ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'ref', 'gclid'].forEach((k) => {
               if (!srcParams.has(k)) return;
               const val = String(srcParams.get(k) || '').trim();
               if (val) keptParams.set(k, val.slice(0, 120));
@@ -674,6 +677,22 @@
         const normTitle = isSharedEntry
           ? (isStagePath ? '[STAGE] Graphly - 공유 노트 뷰어' : 'Graphly - 공유 노트 뷰어')
           : baseDocTitle;
+
+        if (!this._webAnalyticsDesktopDlBound) {
+          this._webAnalyticsDesktopDlBound = true;
+          document.addEventListener('click', (ev) => {
+            try {
+              const t = ev && ev.target;
+              const anchor = (t && typeof t.closest === 'function')
+                ? t.closest('a[href*="Setup_Windows_x64.exe"]')
+                : null;
+              if (!anchor) return;
+              this._trackWebAnalyticsEvent('download_desktop', {
+                link_id: String(anchor.id || anchor.className || 'desktop_setup').slice(0, 80)
+              });
+            } catch (_) { }
+          }, { passive: true });
+        }
 
         const bootGtag = () => {
           try {
@@ -694,6 +713,16 @@
               cfg.debug_mode = true;
             }
             window.gtag('config', measurementId, cfg);
+            this._webAnalyticsConfigSent = true;
+            if (Array.isArray(this._webAnalyticsPendingEvents) && this._webAnalyticsPendingEvents.length > 0) {
+              const queued = this._webAnalyticsPendingEvents.splice(0);
+              for (let qi = 0; qi < queued.length; qi++) {
+                const qItem = queued[qi];
+                if (qItem && qItem.name) {
+                  window.gtag('event', qItem.name, qItem.params || {});
+                }
+              }
+            }
 
             const scriptEl = document.createElement('script');
             scriptEl.async = true;
@@ -710,6 +739,95 @@
             setTimeout(bootGtag, 1200);
           }, { once: true });
         }
+      } catch (_) { }
+    }
+
+    _trackWebAnalyticsEvent(eventName, params = null) {
+      try {
+        if (!this._webAnalyticsEligible || typeof window === 'undefined') return;
+        const cleanName = String(eventName || '').trim();
+        if (!cleanName) return;
+        const payload = (params && typeof params === 'object') ? { ...params } : {};
+        if (this._webAnalyticsDebugMode && payload.debug_mode === undefined) {
+          payload.debug_mode = true;
+        }
+        if (this._webAnalyticsConfigSent && typeof window.gtag === 'function') {
+          if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+          window.gtag('event', cleanName, payload);
+        } else {
+          if (!Array.isArray(this._webAnalyticsPendingEvents)) {
+            this._webAnalyticsPendingEvents = [];
+          }
+          if (this._webAnalyticsPendingEvents.length < 30) {
+            this._webAnalyticsPendingEvents.push({ name: cleanName, params: payload });
+          }
+        }
+      } catch (_) { }
+    }
+
+    _maybeTrackNewUserSignUp(user, method = 'google', additionalUserInfo = null) {
+      try {
+        if (!this._webAnalyticsEligible || !user) return;
+        const cleanMethod = (method === 'google') ? 'google' : 'email';
+        let isNew = false;
+        if (additionalUserInfo && typeof additionalUserInfo.isNewUser === 'boolean') {
+          isNew = additionalUserInfo.isNewUser;
+        } else if (user.metadata && user.metadata.creationTime) {
+          const creationMs = Date.parse(user.metadata.creationTime);
+          const lastSignInMs = user.metadata.lastSignInTime ? Date.parse(user.metadata.lastSignInTime) : creationMs;
+          if (Number.isFinite(creationMs) && creationMs > 0) {
+            const ageMs = Date.now() - creationMs;
+            if (cleanMethod === 'google') {
+              if (Number.isFinite(lastSignInMs) && Math.abs(lastSignInMs - creationMs) <= 15000 && ageMs >= -60000 && ageMs <= 5 * 60 * 1000) {
+                isNew = true;
+              }
+            } else if (ageMs >= -60000 && ageMs <= 24 * 60 * 60 * 1000) {
+              isNew = true;
+            }
+          }
+        }
+        if (!isNew) return;
+        const normEmail = String(user.email || '').trim().toLowerCase();
+        const canonicalUid = (typeof this._getCanonicalUidForEmail === 'function')
+          ? this._getCanonicalUidForEmail(normEmail, user.uid || '', cleanMethod)
+          : String(user.uid || normEmail || '').trim();
+        if (!canonicalUid) return;
+        if (!this._trackedSignUpUids) this._trackedSignUpUids = new Set();
+        if (this._trackedSignUpUids.has(canonicalUid)) return;
+        const storageKey = `graphly_ga_signup_v1_${canonicalUid}`;
+        try {
+          if (typeof localStorage !== 'undefined' && localStorage.getItem(storageKey)) {
+            this._trackedSignUpUids.add(canonicalUid);
+            return;
+          }
+          if (typeof localStorage !== 'undefined') {
+            localStorage.setItem(storageKey, '1');
+          }
+        } catch (_) { }
+        this._trackedSignUpUids.add(canonicalUid);
+        this._trackWebAnalyticsEvent('sign_up', { method: cleanMethod });
+      } catch (_) { }
+    }
+
+    _maybeTrackFirstBoardCreated(source = 'workspace_edit') {
+      try {
+        if (this._gaBoardCreatedInSession || !this._webAnalyticsEligible) return;
+        if (
+          this._isLoadingSavedWorkspacePackage ||
+          this._isSharedEntryAnalyticsSession ||
+          this._isSharedEditDerivedSession ||
+          this._isPureSharedViewerSession ||
+          (typeof this._isSharedUrlViewActive === 'function' && this._isSharedUrlViewActive()) ||
+          (typeof this._isSmartNoteViewerOverlayOpen === 'function' && this._isSmartNoteViewerOverlayOpen()) ||
+          this.isStudentAudioVideoOnlyMode ||
+          (typeof this._isAutoBackupBypassedContext === 'function' && this._isAutoBackupBypassedContext())
+        ) {
+          return;
+        }
+        this._gaBoardCreatedInSession = true;
+        this._trackWebAnalyticsEvent('create_board', {
+          source: String(source || 'workspace_edit').slice(0, 40)
+        });
       } catch (_) { }
     }
 
@@ -839,6 +957,7 @@
               if (typeof this._fbAuth.getRedirectResult === 'function') {
                 this._fbAuth.getRedirectResult().then((redirectRes) => {
                   if (redirectRes && redirectRes.user) {
+                    this._maybeTrackNewUserSignUp(redirectRes.user, 'google', redirectRes.additionalUserInfo);
                     const recentlyLocked = Boolean(this._lastSessionLockRegisteredAt && (Date.now() - this._lastSessionLockRegisteredAt < 5000));
                     this._applyFirebaseAuthUser(redirectRes.user, 'google', !recentlyLocked);
                   }
@@ -888,6 +1007,9 @@
                     };
                     this._persistActiveCloudUserSession();
                     const hadRedirectReturn = Boolean(this._pendingAuthRedirectReturn);
+                    if (hadRedirectReturn && isGoogleProvider) {
+                      this._maybeTrackNewUserSignUp(user, 'google');
+                    }
                     if (this._pendingAuthRedirectReturn) {
                       this._pendingAuthRedirectReturn = false;
                       if (!this._lastSessionLockRegisteredAt || (Date.now() - this._lastSessionLockRegisteredAt >= 5000)) {
@@ -3742,13 +3864,18 @@
               return;
             }
             await this._abortActiveRecordingBeforeWorkspaceReplace();
-            this._prepareDirectWorkspaceOpenBeforeLoad();
-            this._activeLoadedCloudLibraryMeta = null;
-            this.startLessonPlaylist(combinedSlides, 0);
-            const modalCloud = document.getElementById('modalCloudHub');
-            if (modalCloud) modalCloud.classList.remove('show');
-            this._finalizeDirectWorkspaceOpenAfterLoad();
-            this._markWorkspaceCleanBaseline();
+            this._isLoadingSavedWorkspacePackage = true;
+            try {
+              this._prepareDirectWorkspaceOpenBeforeLoad();
+              this._activeLoadedCloudLibraryMeta = null;
+              this.startLessonPlaylist(combinedSlides, 0);
+              const modalCloud = document.getElementById('modalCloudHub');
+              if (modalCloud) modalCloud.classList.remove('show');
+              this._finalizeDirectWorkspaceOpenAfterLoad();
+              this._markWorkspaceCleanBaseline();
+            } finally {
+              this._isLoadingSavedWorkspacePackage = false;
+            }
           });
         }
       } finally {
@@ -7424,6 +7551,26 @@
             this.renderFuncList();
             if (typeof this.renderInkClipsPopover === 'function') this.renderInkClipsPopover();
             if (typeof this.syncAudioRecordUI === 'function') this.syncAudioRecordUI();
+            if (!data.idempotent && orderId) {
+              try {
+                const purchaseKey = `graphly_ga_purchase_v1_${String(orderId)}`;
+                let alreadyTrackedPurchase = false;
+                try {
+                  alreadyTrackedPurchase = Boolean(typeof localStorage !== 'undefined' && localStorage.getItem(purchaseKey));
+                  if (!alreadyTrackedPurchase && typeof localStorage !== 'undefined') {
+                    localStorage.setItem(purchaseKey, '1');
+                  }
+                } catch (_) { }
+                if (!alreadyTrackedPurchase) {
+                  this._trackWebAnalyticsEvent('purchase', {
+                    transaction_id: String(orderId),
+                    value: Number((data && data.amount) || numAmount) || 0,
+                    currency: 'KRW',
+                    plan_tier: activatedTier
+                  });
+                }
+              } catch (_) { }
+            }
             this.showTossPaymentResultModal({
               status: 'success',
               tier: activatedTier,
@@ -9478,6 +9625,7 @@
           try {
             const cred = await this._fbAuth.createUserWithEmailAndPassword(normEmail, pw);
             if (cred && cred.user) {
+              this._maybeTrackNewUserSignUp(cred.user, 'email', { isNewUser: true });
               if (rawDisplayName && typeof cred.user.updateProfile === 'function') {
                 await cred.user.updateProfile({ displayName }).catch(() => { });
               }
@@ -9770,6 +9918,9 @@
       if (inpPwConfirm) inpPwConfirm.value = '';
 
       try { localStorage.setItem('graphly_last_auth_provider', 'email'); } catch (e) { }
+      if (this._fbAuth && this._fbAuth.currentUser) {
+        this._maybeTrackNewUserSignUp(this._fbAuth.currentUser, 'email');
+      }
       this._applyLoggedInCloudUser({
         uid: canonicalUid,
         rawUid: verifiedRawUid,
@@ -10758,6 +10909,7 @@
         if (this._explicitAuthSeq !== authSeq) return;
         const authUser = (result && result.user) ? result.user : (this._fbAuth && this._fbAuth.currentUser ? this._fbAuth.currentUser : null);
         if (authUser) {
+          this._maybeTrackNewUserSignUp(authUser, 'google', result && result.additionalUserInfo);
           if (lblSettingsAcct) {
             lblSettingsAcct.style.color = '';
             lblSettingsAcct.style.fontSize = '';
@@ -10784,6 +10936,7 @@
         const fallbackUser = (this._fbAuth && this._fbAuth.currentUser) ? this._fbAuth.currentUser : null;
         const fallbackHasGoogle = Boolean(fallbackUser && Array.isArray(fallbackUser.providerData) && fallbackUser.providerData.some(p => p && p.providerId === 'google.com'));
         if (fallbackUser && fallbackHasGoogle) {
+          this._maybeTrackNewUserSignUp(fallbackUser, 'google');
           if (lblSettingsAcct) {
             lblSettingsAcct.style.color = '';
             lblSettingsAcct.style.fontSize = '';
@@ -15845,6 +15998,7 @@
 
         didCompleteCloudSave = true;
         completedWasOverwrite = Boolean(overwriteTargetItem);
+        this._maybeTrackFirstBoardCreated('cloud_save');
         this._flashSavedLibraryItemRow(savedManifestItem.id, 1600);
         this.syncExportCloudFolderSelect();
         if (!isPartialFilteredCloudSave && !customSlidesArray) {
@@ -16510,57 +16664,62 @@
         return null;
       }
 
-      if (!openInViewer) {
-        await this._abortActiveRecordingBeforeWorkspaceReplace();
-        this._prepareDirectWorkspaceOpenBeforeLoad();
-      }
+      this._isLoadingSavedWorkspacePackage = true;
+      try {
+        if (!openInViewer) {
+          await this._abortActiveRecordingBeforeWorkspaceReplace();
+          this._prepareDirectWorkspaceOpenBeforeLoad();
+        }
 
-      this._activeLoadedCloudLibraryMeta = {
-        id: String(resolved.id || item.id || ''),
-        title: String(resolved.title || item.title || '').trim(),
-        folder: String(resolved.folder !== undefined ? resolved.folder : (item.folder || '')).trim(),
-        tags: String(resolved.tags || item.tags || '').trim()
-      };
-      if (!openInViewer) {
-        this._syncWorkspaceTitleInputs(this._activeLoadedCloudLibraryMeta.title);
-      }
-
-      const hasPageSlides = slides.some(s => Boolean(s && s.pdfPageBoardData));
-      this.setLessonTeachingMode(hasPageSlides ? 'page' : 'crop');
-      if (slides.length > 1 || resolved.isPlaylist) {
-        this.startLessonPlaylist(slides, 0);
-        this.showToast(`🎯 [${resolved.title}] (${slides.length}문항 통째 수업) 시작! 1번부터 넘기며 그래프를 조작해 보세요.`);
-      } else {
-        this.lessonPlaylistSlides = this._fastCloneSlideValue(slides);
-        this.lessonPlaylistIndex = 0;
-        this.isLessonPlaylistActive = true;
-        this.deserializeFullSlideState(slides[0]);
-        this.syncLessonPlaylistNavBarUI();
-        this.showToast(`⚡ [${resolved.title}] 세팅을 내 캔버스로 가져왔습니다.`);
-      }
-
-      if (closeModal) {
-        const modalCloud = document.getElementById('modalCloudHub');
-        if (modalCloud) modalCloud.classList.remove('show');
-      }
-
-      if (openInViewer) {
-        const previewSlides = this._fastCloneSlideValue(slides);
-        const normalizedPkg = {
-          ...resolved,
-          playlistSlides: previewSlides,
-          isPlaylist: previewSlides.length > 1 || Boolean(resolved.isPlaylist),
-          currentIndex: 0
+        this._activeLoadedCloudLibraryMeta = {
+          id: String(resolved.id || item.id || ''),
+          title: String(resolved.title || item.title || '').trim(),
+          folder: String(resolved.folder !== undefined ? resolved.folder : (item.folder || '')).trim(),
+          tags: String(resolved.tags || item.tags || '').trim()
         };
-        this._initialSharedCloudPkg = this._fastCloneSlideValue(normalizedPkg);
-        this._isPureSharedViewerSession = true;
-        this._sharedEnteredEditCleanState = null;
-        await this.openSmartNoteViewer(normalizedPkg, true);
-      } else {
-        this._finalizeDirectWorkspaceOpenAfterLoad();
-        this._markWorkspaceCleanBaseline();
+        if (!openInViewer) {
+          this._syncWorkspaceTitleInputs(this._activeLoadedCloudLibraryMeta.title);
+        }
+
+        const hasPageSlides = slides.some(s => Boolean(s && s.pdfPageBoardData));
+        this.setLessonTeachingMode(hasPageSlides ? 'page' : 'crop');
+        if (slides.length > 1 || resolved.isPlaylist) {
+          this.startLessonPlaylist(slides, 0);
+          this.showToast(`🎯 [${resolved.title}] (${slides.length}문항 통째 수업) 시작! 1번부터 넘기며 그래프를 조작해 보세요.`);
+        } else {
+          this.lessonPlaylistSlides = this._fastCloneSlideValue(slides);
+          this.lessonPlaylistIndex = 0;
+          this.isLessonPlaylistActive = true;
+          this.deserializeFullSlideState(slides[0]);
+          this.syncLessonPlaylistNavBarUI();
+          this.showToast(`⚡ [${resolved.title}] 세팅을 내 캔버스로 가져왔습니다.`);
+        }
+
+        if (closeModal) {
+          const modalCloud = document.getElementById('modalCloudHub');
+          if (modalCloud) modalCloud.classList.remove('show');
+        }
+
+        if (openInViewer) {
+          const previewSlides = this._fastCloneSlideValue(slides);
+          const normalizedPkg = {
+            ...resolved,
+            playlistSlides: previewSlides,
+            isPlaylist: previewSlides.length > 1 || Boolean(resolved.isPlaylist),
+            currentIndex: 0
+          };
+          this._initialSharedCloudPkg = this._fastCloneSlideValue(normalizedPkg);
+          this._isPureSharedViewerSession = true;
+          this._sharedEnteredEditCleanState = null;
+          await this.openSmartNoteViewer(normalizedPkg, true);
+        } else {
+          this._finalizeDirectWorkspaceOpenAfterLoad();
+          this._markWorkspaceCleanBaseline();
+        }
+        return resolved;
+      } finally {
+        this._isLoadingSavedWorkspacePackage = false;
       }
-      return resolved;
     }
 
     // ============================================================================
@@ -16680,39 +16839,44 @@
         this.showToast('⚠️ 올바른 Graphly 수업 파일이 아닙니다.');
         return null;
       }
-      this._prepareDirectWorkspaceOpenBeforeLoad();
-      this._activeLoadedCloudLibraryMeta = null;
-      const resolvedPackTitle = (typeof fallbackTitle === 'string' && fallbackTitle.trim() && fallbackTitle.trim() !== '불러온 수업 세트')
-        ? fallbackTitle.trim()
-        : ((pack && typeof pack.title === 'string' && pack.title.trim()) ? pack.title.trim() : '');
-      this._syncWorkspaceTitleInputs(resolvedPackTitle);
-      const maxSlides = typeof this.getMaxLessonSlidesLimit === 'function' ? this.getMaxLessonSlidesLimit() : 100;
-      if (slides.length > maxSlides) {
-        this.showToast(`⚠️ 한 수업 노트는 최대 ${maxSlides}문항까지 지원되어 앞 ${maxSlides}문항만 불러왔습니다. (원본 ${slides.length}문항)`);
-        slides = slides.slice(0, maxSlides);
-      }
-      const hasPageSlides = slides.some(s => Boolean(s && s.pdfPageBoardData));
-      const prevTeachingMode = this.lessonTeachingMode;
+      this._isLoadingSavedWorkspacePackage = true;
       try {
-        this.setLessonTeachingMode(hasPageSlides ? 'page' : 'crop');
-        if (slides.length > 1 || pack.isPlaylist) {
-          this.startLessonPlaylist(slides, 0);
-        } else {
-          this.lessonPlaylistSlides = this._fastCloneSlideValue(slides);
-          this.lessonPlaylistIndex = 0;
-          this.isLessonPlaylistActive = true;
-          this.deserializeFullSlideState(slides[0]);
-          this.syncLessonPlaylistNavBarUI();
+        this._prepareDirectWorkspaceOpenBeforeLoad();
+        this._activeLoadedCloudLibraryMeta = null;
+        const resolvedPackTitle = (typeof fallbackTitle === 'string' && fallbackTitle.trim() && fallbackTitle.trim() !== '불러온 수업 세트')
+          ? fallbackTitle.trim()
+          : ((pack && typeof pack.title === 'string' && pack.title.trim()) ? pack.title.trim() : '');
+        this._syncWorkspaceTitleInputs(resolvedPackTitle);
+        const maxSlides = typeof this.getMaxLessonSlidesLimit === 'function' ? this.getMaxLessonSlidesLimit() : 100;
+        if (slides.length > maxSlides) {
+          this.showToast(`⚠️ 한 수업 노트는 최대 ${maxSlides}문항까지 지원되어 앞 ${maxSlides}문항만 불러왔습니다. (원본 ${slides.length}문항)`);
+          slides = slides.slice(0, maxSlides);
         }
-      } catch (loadErr) {
-        this.setLessonTeachingMode(prevTeachingMode || null);
-        throw loadErr;
+        const hasPageSlides = slides.some(s => Boolean(s && s.pdfPageBoardData));
+        const prevTeachingMode = this.lessonTeachingMode;
+        try {
+          this.setLessonTeachingMode(hasPageSlides ? 'page' : 'crop');
+          if (slides.length > 1 || pack.isPlaylist) {
+            this.startLessonPlaylist(slides, 0);
+          } else {
+            this.lessonPlaylistSlides = this._fastCloneSlideValue(slides);
+            this.lessonPlaylistIndex = 0;
+            this.isLessonPlaylistActive = true;
+            this.deserializeFullSlideState(slides[0]);
+            this.syncLessonPlaylistNavBarUI();
+          }
+        } catch (loadErr) {
+          this.setLessonTeachingMode(prevTeachingMode || null);
+          throw loadErr;
+        }
+        const modalCloud = document.getElementById('modalCloudHub');
+        if (modalCloud) modalCloud.classList.remove('show');
+        this._finalizeDirectWorkspaceOpenAfterLoad();
+        this._markWorkspaceCleanBaseline();
+        return pack;
+      } finally {
+        this._isLoadingSavedWorkspacePackage = false;
       }
-      const modalCloud = document.getElementById('modalCloudHub');
-      if (modalCloud) modalCloud.classList.remove('show');
-      this._finalizeDirectWorkspaceOpenAfterLoad();
-      this._markWorkspaceCleanBaseline();
-      return pack;
     }
 
     async exportGraphlyDeckFile(title = '', tags = '#통째수업', slidesArray = null, filterOverride = null) {
@@ -18114,6 +18278,13 @@
           this.showToast(isPermExisting
             ? `${stageToastPrefix}영구 QR 코드 이미지가 저장되었습니다!`
             : `${stageToastPrefix}QR 코드 이미지가 저장되었습니다!`);
+          if (!wantCopy) {
+            this._trackWebAnalyticsEvent('share_link', {
+              method: 'qr',
+              source: 'cloud_library',
+              is_permanent: Boolean(isPermExisting)
+            });
+          }
         }
         if (wantCopy) {
           const copied = await this._copyCloudTextToClipboard(shareUrl, {
@@ -18125,6 +18296,11 @@
             this.showToast(isPermExisting
               ? `${stageToastPrefix}영구 공유 링크가 클립보드에 복사되었습니다!`
               : `${stageToastPrefix}공유 링크가 클립보드에 복사되었습니다!`);
+            this._trackWebAnalyticsEvent('share_link', {
+              method: 'link',
+              source: 'cloud_library',
+              is_permanent: Boolean(isPermExisting)
+            });
           } else {
             if (triggerBtnEl) triggerBtnEl._needsSyncRetryCopy = true;
             this.showToast('⚠️ 브라우저 보안 설정으로 자동 복사가 제한되었습니다. 링크 버튼을 한 번 더 눌러 복사해 주세요.');
@@ -18192,12 +18368,22 @@
             this.showToast(isPermSynced
               ? `${stageToastPrefix}영구 QR 코드 이미지가 저장되었습니다!`
               : `${stageToastPrefix}QR 코드 이미지가 저장되었습니다!`);
+            this._trackWebAnalyticsEvent('share_link', {
+              method: 'qr',
+              source: 'cloud_library',
+              is_permanent: Boolean(isPermSynced)
+            });
           } else if (syncedCopied) {
             if (triggerBtnEl) triggerBtnEl._needsSyncRetryCopy = false;
             this._flashCloudShareBtnSuccess(item.id, '링크 복사됨');
             this.showToast(isPermSynced
               ? `${stageToastPrefix}영구 공유 링크가 클립보드에 복사되었습니다!`
               : `${stageToastPrefix}공유 링크가 클립보드에 복사되었습니다!`);
+            this._trackWebAnalyticsEvent('share_link', {
+              method: 'link',
+              source: 'cloud_library',
+              is_permanent: Boolean(isPermSynced)
+            });
           } else {
             if (triggerBtnEl) triggerBtnEl._needsSyncRetryCopy = true;
             this.showToast('⚠️ 브라우저 보안 설정으로 자동 복사가 제한되었습니다. 링크 버튼을 한 번 더 눌러 복사해 주세요.');
@@ -18580,8 +18766,18 @@
           this.showToast(isPerm
             ? `${stageToastPrefix}영구 QR 코드 이미지가 생성·저장되었습니다!`
             : `${stageToastPrefix}QR 코드 이미지(${expDays}일 유효)가 생성·저장되었습니다!`);
+          this._trackWebAnalyticsEvent('share_link', {
+            method: 'qr',
+            source: 'cloud_library',
+            is_permanent: Boolean(isPerm)
+          });
         } else if (copied) {
           this.showToast(`${stageToastPrefix}${validLabel}가 생성되어 클립보드에 복사되었습니다!`);
+          this._trackWebAnalyticsEvent('share_link', {
+            method: 'link',
+            source: 'cloud_library',
+            is_permanent: Boolean(isPerm)
+          });
         } else {
           this.showToast('⚠️ 공유 링크가 생성되었습니다. 링크 버튼을 한 번 더 눌러 복사해 주세요.');
         }
@@ -19644,14 +19840,19 @@
           if (!canProceed) return;
         }
         await this._abortActiveRecordingBeforeWorkspaceReplace();
-        this._prepareDirectWorkspaceOpenBeforeLoad();
-        this._activeLoadedCloudLibraryMeta = null;
-        this.startLessonPlaylist(selectedSlides, 0);
+        this._isLoadingSavedWorkspacePackage = true;
+        try {
+          this._prepareDirectWorkspaceOpenBeforeLoad();
+          this._activeLoadedCloudLibraryMeta = null;
+          this.startLessonPlaylist(selectedSlides, 0);
 
-        const modalCloud = document.getElementById('modalCloudHub');
-        if (modalCloud) modalCloud.classList.remove('show');
-        this._finalizeDirectWorkspaceOpenAfterLoad();
-        this._markWorkspaceCleanBaseline();
+          const modalCloud = document.getElementById('modalCloudHub');
+          if (modalCloud) modalCloud.classList.remove('show');
+          this._finalizeDirectWorkspaceOpenAfterLoad();
+          this._markWorkspaceCleanBaseline();
+        } finally {
+          this._isLoadingSavedWorkspacePackage = false;
+        }
       });
     }
 
@@ -20302,6 +20503,7 @@
       if (this._isAutoBackupBypassedContext()) return;
       if (this._isPureSharedViewerSession || this._isSmartNoteViewerOverlayOpen() || this.isStudentAudioVideoOnlyMode) return;
       if (this._localPreviewOriginalBackup || this._localEditBackupBeforeOriginSolution) return;
+      this._maybeTrackFirstBoardCreated('workspace_edit');
       if (this._autoBackupIdleTimer) {
         clearTimeout(this._autoBackupIdleTimer);
         this._autoBackupIdleTimer = null;
@@ -20670,6 +20872,9 @@
       if (this.isAudioRecording && reason !== 'record_stop') return false;
       if (typeof this.hasUnsavedEditsBeforeFileOpen === 'function' && !this.hasUnsavedEditsBeforeFileOpen()) {
         return false;
+      }
+      if (reason === 'record_stop') {
+        this._maybeTrackFirstBoardCreated('audio_record');
       }
       if (this._autoBackupFlushPromise) {
         return this._autoBackupFlushPromise;
