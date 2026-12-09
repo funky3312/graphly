@@ -4033,6 +4033,9 @@ class GraphApp {
         document.body.classList.remove('theme-light');
       }
     }
+    if (typeof this._syncIosTopGuardColor === 'function') {
+      this._syncIosTopGuardColor();
+    }
 
     this._inkBakeDirty = true;
     if (typeof this._applyCurrentToolColorUI === 'function' && this.currentInkColor) {
@@ -9016,6 +9019,9 @@ class GraphApp {
               this._clearWorkspaceAutoBackup().catch(() => { });
             }
             triggerExportBtnSuccess(btnCopyShare, lblBtnCopyShare, '링크 복사 완료', '공유 링크 복사');
+            if (typeof this._trackWebAnalyticsEvent === 'function') {
+              this._trackWebAnalyticsEvent('share_link', { method: 'link', source: 'share_modal' });
+            }
           } else {
             btnCopyShare._needsSyncRetryCopy = true;
             if (lblBtnCopyShare) lblBtnCopyShare.textContent = '한 번 더 눌러 복사';
@@ -9045,6 +9051,9 @@ class GraphApp {
               this._clearWorkspaceAutoBackup().catch(() => { });
             }
             triggerExportBtnSuccess(btnCopyShare, lblBtnCopyShare, '링크 복사 완료', '공유 링크 복사');
+            if (typeof this._trackWebAnalyticsEvent === 'function') {
+              this._trackWebAnalyticsEvent('share_link', { method: 'link', source: 'share_modal' });
+            }
           } else {
             btnCopyShare._needsSyncRetryCopy = true;
             if (btnCopyShare._fxResetTimer) {
@@ -9068,8 +9077,13 @@ class GraphApp {
         const curSig = getShareFilterSig();
         if (cachedCloudShareUrl && cachedCloudShareSig === curSig) {
           const copiedCached = await copyTextToClipboard(cachedCloudShareUrl);
-          if (copiedCached && typeof this._clearWorkspaceAutoBackup === 'function') {
-            this._clearWorkspaceAutoBackup().catch(() => { });
+          if (copiedCached) {
+            if (typeof this._clearWorkspaceAutoBackup === 'function') {
+              this._clearWorkspaceAutoBackup().catch(() => { });
+            }
+            if (typeof this._trackWebAnalyticsEvent === 'function') {
+              this._trackWebAnalyticsEvent('share_link', { method: 'link', source: 'share_modal' });
+            }
           }
           return;
         }
@@ -9082,8 +9096,13 @@ class GraphApp {
           const copied = deferredClip
             ? await deferredClip.complete(finalUrl)
             : await copyTextToClipboard(finalUrl);
-          if (copied && typeof this._clearWorkspaceAutoBackup === 'function') {
-            this._clearWorkspaceAutoBackup().catch(() => { });
+          if (copied) {
+            if (typeof this._clearWorkspaceAutoBackup === 'function') {
+              this._clearWorkspaceAutoBackup().catch(() => { });
+            }
+            if (typeof this._trackWebAnalyticsEvent === 'function') {
+              this._trackWebAnalyticsEvent('share_link', { method: 'link', source: 'share_modal' });
+            }
           }
         } finally {
           if (deferredClip) {
@@ -9112,6 +9131,9 @@ class GraphApp {
         link.click();
         if (typeof this.refreshShareTierNoticeUI === 'function') this.refreshShareTierNoticeUI();
         triggerExportBtnSuccess(btnDownloadQr, lblBtnDownloadQr, 'QR 저장 완료', 'QR 저장');
+        if (typeof this._trackWebAnalyticsEvent === 'function') {
+          this._trackWebAnalyticsEvent('share_link', { method: 'qr', source: 'share_modal' });
+        }
       };
     }
 
