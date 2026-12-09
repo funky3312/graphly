@@ -5618,6 +5618,12 @@ body.theme-light .graph-card-widget.pip-stealth-locked .problem-card-body {
   background: transparent !important;
 }
 
+.problem-card-widget:not(.graph-card-widget) .problem-card-body,
+.problem-card-widget:not(.graph-card-widget).pip-stealth-locked .problem-card-body,
+body.theme-light .problem-card-widget:not(.graph-card-widget).pip-stealth-locked .problem-card-body {
+  background: #ffffff !important;
+}
+
 .problem-card-widget.pip-stealth-locked .problem-card-resize-handle,
 .problem-card-widget.pip-stealth-locked .problem-card-body:hover~.problem-card-resize-handle,
 body.theme-light .problem-card-widget.pip-stealth-locked .problem-card-resize-handle,
@@ -7665,7 +7671,7 @@ body.theme-light .export-item-text kbd {
 
 .extra-problem-card-widget .problem-card-img {
   height: auto !important;
-  max-height: 80vh;
+  max-height: none !important;
 }
 
 /* 🔁 구간 분할 주기 반복 컨트롤 라이트/다크 시인성 보강 */

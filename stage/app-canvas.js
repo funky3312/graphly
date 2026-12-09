@@ -1581,6 +1581,27 @@
 
       // ✋ [아이패드/태블릿 손가락 1개/손날 터치 원천 차단 (두 손가락 핀치/이동만 작동)]
       if ((isWritingTool || isPrecisionTool) && isFingerOrPalmTouch) {
+        if (
+          !isMouseNonPrimary &&
+          this.activeInkTool !== 'eraser' &&
+          !isStylusEraser &&
+          !this._pinchState &&
+          !this._pinchWasActiveInGesture &&
+          (!this.activePointers || this.activePointers.size <= 1) &&
+          !(this._lastPenActiveTime && (Date.now() - this._lastPenActiveTime < 450))
+        ) {
+          const hitTouchSticker = this.findBoardStickerAtScreenPos(pos);
+          if (hitTouchSticker && hitTouchSticker.sticker) {
+            this._tappingBoardSticker = {
+              sticker: hitTouchSticker.sticker,
+              startX: pos.x,
+              startY: pos.y,
+              moved: false,
+              pointerId: (e && e.pointerId !== undefined) ? e.pointerId : null,
+              pinchSeq: this._pinchGestureSeq || 0
+            };
+          }
+        }
         return;
       }
 
@@ -1821,10 +1842,16 @@
       }
 
       // 🟨 [칠판 위 가림막 '스티커' 원터치 열림/닫힘 토글 & 연속 드래그 생성]
-      if (!isFingerOrPalmTouch && !isMouseNonPrimary && this.activeInkTool !== 'eraser' && !this.isStylusEraserEvent(e)) {
-        const hitSticker = this.findBoardStickerAtScreenPos(pos);
+      if (!isMouseNonPrimary && this.activeInkTool !== 'eraser' && !this.isStylusEraserEvent(e)) {
+        const canTouchTapSticker = !isFingerOrPalmTouch || Boolean(
+          !this._pinchState &&
+          !this._pinchWasActiveInGesture &&
+          (!this.activePointers || this.activePointers.size <= 1) &&
+          !(this._lastPenActiveTime && (Date.now() - this._lastPenActiveTime < 450))
+        );
+        const hitSticker = canTouchTapSticker ? this.findBoardStickerAtScreenPos(pos) : null;
         if (hitSticker && hitSticker.sticker) {
-          if (this.isInkMode && this.activeInkTool === 'sticker') {
+          if (!isFingerOrPalmTouch && this.isInkMode && this.activeInkTool === 'sticker') {
             this._pendingStickerTap = hitSticker.sticker;
             this.isDrawingSticker = true;
             this.stickerDraftStart = { x: pos.x, y: pos.y };
@@ -1836,12 +1863,14 @@
               sticker: hitSticker.sticker,
               startX: pos.x,
               startY: pos.y,
-              moved: false
+              moved: false,
+              pointerId: (e && e.pointerId !== undefined) ? e.pointerId : null,
+              pinchSeq: this._pinchGestureSeq || 0
             };
             return;
           }
         }
-        if (this.isInkMode && this.activeInkTool === 'sticker') {
+        if (!isFingerOrPalmTouch && this.isInkMode && this.activeInkTool === 'sticker') {
           this._pendingStickerTap = null;
           this.isDrawingSticker = true;
           this.stickerDraftStart = { x: pos.x, y: pos.y };
@@ -4306,7 +4335,17 @@
       if (this._tappingBoardSticker) {
         const tapInfo = this._tappingBoardSticker;
         this._tappingBoardSticker = null;
-        if (!tapInfo.moved && tapInfo.sticker) {
+        const isCancelledTouchTap = Boolean(
+          (e && e.type === 'pointercancel') ||
+          (e && e.pointerType === 'touch' && (
+            (tapInfo.pinchSeq !== undefined && (this._pinchGestureSeq || 0) !== tapInfo.pinchSeq) ||
+            this._pinchState ||
+            this._pinchWasActiveInGesture ||
+            (this.activePointers && this.activePointers.size >= 2) ||
+            (this._lastPenActiveTime && (Date.now() - this._lastPenActiveTime < 450))
+          ))
+        );
+        if (!isCancelledTouchTap && !tapInfo.moved && tapInfo.sticker) {
           tapInfo.sticker.revealed = !tapInfo.sticker.revealed;
           if (this.isAudioRecording) this._recordAudioWorkspaceStateIfNeeded(true);
           this.render();
@@ -5449,7 +5488,20 @@
           if (isCardOrStickerBodyTouch) {
             if (e.cancelable !== false) e.preventDefault();
             const ignoredOnCard = this._shouldIgnoreCanvasTouchPointer(e);
-            if (ignoredOnCard || this._pinchState || (this.activePointers && this.activePointers.size >= 2)) {
+            const allowSingleTouchStickerItem = Boolean(
+              !this.isStudentAudioVideoOnlyMode &&
+              !this._isAudioReplayActive &&
+              this.activeInkTool !== 'eraser' &&
+              !(this.isDrawingInk || this.isStylusDrawing || this.isLassoSelecting || this.isDrawingSticker) &&
+              !(this._lastPenActiveTime && (nowT - this._lastPenActiveTime < 450)) &&
+              !this._pinchState &&
+              !this._pinchWasActiveInGesture &&
+              (!this.activePointers || this.activePointers.size <= 1) &&
+              e.target &&
+              e.target.closest &&
+              e.target.closest('.card-sticker-item')
+            );
+            if ((ignoredOnCard && !allowSingleTouchStickerItem) || this._pinchState || (this.activePointers && this.activePointers.size >= 2)) {
               e.stopPropagation();
               if (this._uiPointerIds && e.pointerId !== undefined) this._uiPointerIds.delete(e.pointerId);
               return;
@@ -5464,6 +5516,7 @@
         if (e.pointerType === 'pen') {
           this._markStylusPenDetected();
           this._lastPenActiveTime = nowT;
+          this._tappingBoardSticker = null;
           const hadActivePinchOnPenDown = Boolean(this._pinchState || this._pinchWasActiveInGesture);
           if (this.activePointers) this.activePointers.clear();
           this._pinchState = null;
@@ -5536,7 +5589,33 @@
           e.preventDefault();
         }
         if (e.pointerType === 'touch') {
-          if (this._shouldIgnoreCanvasTouchPointer(e)) return;
+          if (this._shouldIgnoreCanvasTouchPointer(e)) {
+            if (
+              !this.isStudentAudioVideoOnlyMode &&
+              !this._isAudioReplayActive &&
+              this.activeInkTool !== 'eraser' &&
+              !isClickableUI(e.target) &&
+              !isAnyModalOrOverlayBlockingCanvas() &&
+              !this._pinchState &&
+              !this._pinchWasActiveInGesture &&
+              (!this.activePointers || this.activePointers.size <= 1) &&
+              !(this._lastPenActiveTime && (Date.now() - this._lastPenActiveTime < 450))
+            ) {
+              const tPos = getPos(e);
+              const hitStk = this.findBoardStickerAtScreenPos(tPos);
+              if (hitStk && hitStk.sticker) {
+                this._tappingBoardSticker = {
+                  sticker: hitStk.sticker,
+                  startX: tPos.x,
+                  startY: tPos.y,
+                  moved: false,
+                  pointerId: (e.pointerId !== undefined) ? e.pointerId : null,
+                  pinchSeq: this._pinchGestureSeq || 0
+                };
+              }
+            }
+            return;
+          }
         }
         if (isClickableUI(e.target) || isAnyModalOrOverlayBlockingCanvas()) {
           return;
@@ -5620,6 +5699,14 @@
           const isUiTouchMove = Boolean(this._uiPointerIds && e.pointerId !== undefined && this._uiPointerIds.has(e.pointerId));
           const isCanvasOrPinchTouchMove = !isUiTouchMove || Boolean(this._pinchState) || Boolean(this.activePointers && this.activePointers.size >= 2);
           if (isCanvasOrPinchTouchMove && this._shouldIgnoreCanvasTouchPointer(e)) {
+            if (this._tappingBoardSticker && (this._pinchState || this._pinchWasActiveInGesture || (this.activePointers && this.activePointers.size >= 2))) {
+              this._tappingBoardSticker = null;
+            } else if (this._tappingBoardSticker && (this._tappingBoardSticker.pointerId === null || this._tappingBoardSticker.pointerId === e.pointerId)) {
+              const mvPos = getPos(e);
+              if (Math.hypot(mvPos.x - this._tappingBoardSticker.startX, mvPos.y - this._tappingBoardSticker.startY) > 10) {
+                this._tappingBoardSticker.moved = true;
+              }
+            }
             if (e.cancelable !== false) e.preventDefault();
             if (this._pinchState || (this.activePointers && this.activePointers.size >= 2)) {
               e.stopPropagation();
@@ -5789,10 +5876,28 @@
           (e.pointerType === 'touch' && this.activePointers && e.pointerId !== undefined && this.activePointers.has(e.pointerId))
         );
         if (e.pointerType === 'touch') {
-          if (wasUiPointer && !hasTrackedTouchOrPinch) {
+          if (wasUiPointer && !hasTrackedTouchOrPinch && !this._tappingBoardSticker) {
             return;
           }
           if (this._shouldIgnoreCanvasTouchPointer(e)) {
+            if (this._tappingBoardSticker && (this._tappingBoardSticker.pointerId === null || this._tappingBoardSticker.pointerId === e.pointerId)) {
+              const tapInfo = this._tappingBoardSticker;
+              this._tappingBoardSticker = null;
+              const isValidSingleStickerTap = Boolean(
+                e.type !== 'pointercancel' &&
+                !tapInfo.moved &&
+                tapInfo.sticker &&
+                (tapInfo.pinchSeq === undefined || (this._pinchGestureSeq || 0) === tapInfo.pinchSeq) &&
+                !this._pinchState &&
+                !this._pinchWasActiveInGesture &&
+                !(this._lastPenActiveTime && (Date.now() - this._lastPenActiveTime < 450))
+              );
+              if (isValidSingleStickerTap) {
+                tapInfo.sticker.revealed = !tapInfo.sticker.revealed;
+                if (this.isAudioRecording) this._recordAudioWorkspaceStateIfNeeded(true);
+                this.render();
+              }
+            }
             this.isPointerDownOnCanvas = false;
             if (this._activeDrawingPointerId === e.pointerId) {
               this._activeDrawingPointerId = null;

@@ -1881,19 +1881,56 @@
 
       // 기본 위치: 이전 문제 카드에서 살짝 겹쳐 계단식(offset)으로 소환 (단, 다중 불러오기 시 지정된 줄 세우기 좌표 사용)
       const count = this.extraProblemCards.length + 1;
-      let baseX = (options && typeof options.customX === 'number')
+      const hasCustomX = Boolean(options && typeof options.customX === 'number');
+      const hasCustomY = Boolean(options && typeof options.customY === 'number');
+      const viewW = this.screenWidth || window.innerWidth || 1280;
+      const workspaceH = this.screenHeight || window.innerHeight || 900;
+      let baseX = hasCustomX
         ? options.customX
         : ((typeof this.problemCardBaseX === 'number' ? this.problemCardBaseX : 72) + 32 * count);
-      let baseY = (options && typeof options.customY === 'number')
+      let baseY = hasCustomY
         ? options.customY
         : ((typeof this.problemCardBaseY === 'number' ? this.problemCardBaseY : 18) + 32 * count);
 
-      if (!(options && typeof options.customX === 'number') && baseX + cardW > window.innerWidth - 30) {
-        baseX = Math.max(40, window.innerWidth - cardW - 50);
-      }
-      const workspaceH = this.screenHeight || window.innerHeight || 900;
-      if (!(options && typeof options.customY === 'number') && baseY > workspaceH - 200) {
-        baseY = Math.max(18, 18 + (this.extraProblemCards.length % 5) * 32);
+      if (!hasCustomX && !hasCustomY && this.isGraphCovered && !this.pdfPageBoardData && typeof this.boardToScreen === 'function' && typeof this.screenToBoard === 'function') {
+        const bz = Math.max(0.2, Math.min(4.0, this.boardZoom || 1.0));
+        const effCardScrW = Math.min(cardW * bz, Math.max(180, viewW - 80));
+        const anchorBx = (typeof this.problemCardBaseX === 'number') ? this.problemCardBaseX : 72;
+        const anchorBy = (typeof this.problemCardBaseY === 'number') ? this.problemCardBaseY : 18;
+        const anchorScr = this.boardToScreen(anchorBx, anchorBy);
+        const anchorInView = Boolean(
+          anchorScr &&
+          anchorScr.x >= -120 &&
+          anchorScr.x <= viewW - 120 &&
+          anchorScr.y >= -80 &&
+          anchorScr.y <= workspaceH - 120
+        );
+        let sx;
+        let sy;
+        if (anchorInView) {
+          sx = anchorScr.x + 32 * count;
+          sy = anchorScr.y + 32 * count;
+        } else {
+          const slot = this.extraProblemCards.length % 5;
+          sx = 72 + 28 * slot;
+          sy = 18 + 28 * slot;
+        }
+        if (sx + effCardScrW > viewW - 30) {
+          sx = Math.max(40, viewW - effCardScrW - 50);
+        }
+        if (sy > workspaceH - 200) {
+          sy = Math.max(18, 18 + (this.extraProblemCards.length % 5) * 32);
+        }
+        const bPos = this.screenToBoard(sx, sy);
+        baseX = bPos.x;
+        baseY = bPos.y;
+      } else {
+        if (!hasCustomX && baseX + cardW > viewW - 30) {
+          baseX = Math.max(40, viewW - cardW - 50);
+        }
+        if (!hasCustomY && baseY > workspaceH - 200) {
+          baseY = Math.max(18, 18 + (this.extraProblemCards.length % 5) * 32);
+        }
       }
 
       const isPdfPageCard = Boolean(options && options.isPdfPageCard);
@@ -2486,6 +2523,7 @@
         if (!sourceCanvas) {
           this.problemCardImage = imgObj;
         }
+        this._whiteCardRectsCacheSig = null;
         this.syncProblemCardRectFromWidget();
         this.render();
       };
@@ -2515,13 +2553,18 @@
         if (widget._cardLaserState) widget._cardLaserState.active = false;
         widget.style.display = 'flex';
         this.setProblemCardLockedByWidget(widget, true, false);
-        this.problemCardBaseX = 72;
-        this.problemCardBaseY = 18;
-        widget.style.left = '72px';
-        widget.style.top = '18px';
+        if (this.isGraphCovered && !this.pdfPageBoardData && !keepGraphMode && !this._isBuildingBatchCropSlide && !this._isDeserializingSlide && typeof this.screenToBoard === 'function') {
+          const bPos = this.screenToBoard(72, 18);
+          this.problemCardBaseX = Math.round(bPos.x);
+          this.problemCardBaseY = Math.round(bPos.y);
+        } else {
+          this.problemCardBaseX = 72;
+          this.problemCardBaseY = 18;
+        }
+        widget.style.left = `${this.problemCardBaseX}px`;
+        widget.style.top = `${this.problemCardBaseY}px`;
         widget.style.width = `${cardW}px`;
-        this.boardPanX = 0;
-        this.boardPanY = 0;
+        this._whiteCardRectsCacheSig = null;
         this.updateProblemCardPosition();
       }
 
@@ -3478,10 +3521,7 @@
         this.savedProblemCardViewState = null;
         this.problemCardBaseX = 72;
         this.problemCardBaseY = 18;
-        if (!preserveBoardPan && (!this.extraProblemCards || this.extraProblemCards.length === 0)) {
-          this.boardPanX = 0;
-          this.boardPanY = 0;
-        }
+        this._whiteCardRectsCacheSig = null;
       }
       if (this.isAudioRecording && !this._isDeserializingSlide && !this._isApplyingAudioTimelineState && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
         this._recordAudioWorkspaceStateIfNeeded(true);
@@ -4515,13 +4555,18 @@
 
           let downPt = null;
           itemEl.addEventListener('pointerdown', (ev) => {
+            if (this.isStudentAudioVideoOnlyMode || this._isAudioReplayActive) return;
             if (ev.pointerType !== 'pen' && ev.pointerType !== 'touch' && typeof ev.button === 'number' && ev.button !== 0) {
               ev.preventDefault();
               ev.stopPropagation();
               return;
             }
-            if (this.isInkMode && this.activeInkTool === 'sticker') {
+            if (this.isInkMode && this.activeInkTool === 'sticker' && !(ev.pointerType === 'touch' && this.isStylusPalmRejectionActive())) {
               // 스티커 도구 활성 상태에서는 살짝 드래그하면 새 스티커 생성, 제자리 탭이면 토글하도록 부모(bodyEl)에 위임
+              return;
+            }
+            if (ev.pointerType === 'touch' && (this._pinchState || this._pinchWasActiveInGesture || (this.activePointers && this.activePointers.size >= 2) || (this._lastPenActiveTime && (Date.now() - this._lastPenActiveTime < 450)))) {
+              downPt = null;
               return;
             }
             ev.preventDefault();
@@ -4530,7 +4575,7 @@
               removeThisCardSticker();
               return;
             }
-            downPt = { x: ev.clientX, y: ev.clientY };
+            downPt = { x: ev.clientX, y: ev.clientY, pinchSeq: this._pinchGestureSeq || 0 };
           });
 
           itemEl.addEventListener('pointerenter', (ev) => {
@@ -4543,11 +4588,19 @@
             }
           });
 
-          itemEl.addEventListener('pointerup', (ev) => {
-            if (this.isInkMode && this.activeInkTool === 'sticker') return;
-            if (!downPt) return;
-            const dist = Math.hypot(ev.clientX - downPt.x, ev.clientY - downPt.y);
+          itemEl.addEventListener('pointercancel', () => {
             downPt = null;
+          });
+
+          itemEl.addEventListener('pointerup', (ev) => {
+            if (!downPt) return;
+            const savedPt = downPt;
+            downPt = null;
+            if (this.isStudentAudioVideoOnlyMode || this._isAudioReplayActive) return;
+            if (ev.pointerType === 'touch' && ((this._pinchGestureSeq || 0) !== savedPt.pinchSeq || this._pinchState || this._pinchWasActiveInGesture || (this.activePointers && this.activePointers.size >= 2) || (this._lastPenActiveTime && (Date.now() - this._lastPenActiveTime < 450)))) {
+              return;
+            }
+            const dist = Math.hypot(ev.clientX - savedPt.x, ev.clientY - savedPt.y);
             if (dist <= 12) {
               ev.preventDefault();
               ev.stopPropagation();
