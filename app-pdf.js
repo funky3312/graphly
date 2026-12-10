@@ -1078,6 +1078,41 @@
           if (Array.isArray(s._runtimeRedoStack)) scanStack(s._runtimeRedoStack);
         }
       };
+      const scanWorkspaceSnap = (ws) => {
+        if (!ws || typeof ws !== 'object') return;
+        if (ws.primaryProblemCard) {
+          addIfBlob(ws.primaryProblemCard.imgSrc);
+          if (ws.primaryProblemCard.problemCardData) addIfBlob(ws.primaryProblemCard.problemCardData.imgUrl);
+        }
+        if (ws.problemCardData) addIfBlob(ws.problemCardData.imgUrl);
+        if (Array.isArray(ws.extraProblemCards)) {
+          for (let j = 0; j < ws.extraProblemCards.length; j++) {
+            const ep = ws.extraProblemCards[j];
+            if (!ep) continue;
+            addIfBlob(ep.dataUrl || ep.imgSrc);
+            const epImgEl = (ep.el && typeof ep.el.querySelector === 'function')
+              ? ep.el.querySelector('.problem-card-img')
+              : null;
+            if (epImgEl) addIfBlob(epImgEl.getAttribute('src') || epImgEl.src);
+          }
+        }
+        if (typeof ws.historyJson === 'string') addFromJsonStr(ws.historyJson);
+        else if (ws.historyJson && typeof ws.historyJson === 'object') scanStrokes(ws.historyJson.inkStrokes);
+        if (Array.isArray(ws.stampCaches)) {
+          for (let j = 0; j < ws.stampCaches.length; j++) {
+            const sc = ws.stampCaches[j];
+            if (!sc) continue;
+            addIfBlob(sc.dataUrl);
+            if (sc.cache && sc.cache.imgUrl) addIfBlob(sc.cache.imgUrl);
+          }
+        }
+        scanStrokes(ws.inkStrokes);
+        scanAudioObj(ws.savedAudioSyncData);
+        if (Array.isArray(ws.lessonPlaylistSlides)) scanSlides(ws.lessonPlaylistSlides);
+        if (ws.sharedDerivedState && ws.sharedDerivedState.originViewerPkg && Array.isArray(ws.sharedDerivedState.originViewerPkg.playlistSlides)) {
+          scanSlides(ws.sharedDerivedState.originViewerPkg.playlistSlides);
+        }
+      };
       const scanStack = (stack) => {
         if (!Array.isArray(stack) || visitedStacks.has(stack)) return;
         visitedStacks.add(stack);
@@ -1089,20 +1124,17 @@
             continue;
           }
           if (typeof entry !== 'object') continue;
+          if (entry.stroke) scanStrokes([entry.stroke]);
+          if (Array.isArray(entry.batches)) {
+            for (let b = 0; b < entry.batches.length; b++) {
+              if (Array.isArray(entry.batches[b])) scanStrokes(entry.batches[b]);
+            }
+          }
           if (Array.isArray(entry.items)) scanStrokes(entry.items);
           if (Array.isArray(entry.removed)) scanStrokes(entry.removed);
           if (entry.stampedStroke) scanStrokes([entry.stampedStroke]);
           if (entry.type === 'workspace_snapshot' && entry.snapshot && typeof entry.snapshot === 'object') {
-            const ws = entry.snapshot;
-            if (ws.problemCardData) addIfBlob(ws.problemCardData.imgUrl);
-            if (Array.isArray(ws.extraProblemCards)) {
-              for (let j = 0; j < ws.extraProblemCards.length; j++) {
-                if (ws.extraProblemCards[j]) addIfBlob(ws.extraProblemCards[j].dataUrl || ws.extraProblemCards[j].imgSrc);
-              }
-            }
-            scanStrokes(ws.inkStrokes);
-            scanAudioObj(ws.savedAudioSyncData);
-            if (Array.isArray(ws.lessonPlaylistSlides)) scanSlides(ws.lessonPlaylistSlides);
+            scanWorkspaceSnap(entry.snapshot);
           }
         }
       };
@@ -1141,6 +1173,21 @@
         }
       }
       scanSlides(this.lessonPlaylistSlides);
+      if (this._viewerPkg && Array.isArray(this._viewerPkg.playlistSlides)) {
+        scanSlides(this._viewerPkg.playlistSlides);
+      }
+      if (this._originSharedViewerPkg && Array.isArray(this._originSharedViewerPkg.playlistSlides)) {
+        scanSlides(this._originSharedViewerPkg.playlistSlides);
+      }
+      if (this._initialSharedCloudPkg && Array.isArray(this._initialSharedCloudPkg.playlistSlides)) {
+        scanSlides(this._initialSharedCloudPkg.playlistSlides);
+      }
+      if (this._pdfBatchPreSessionState && typeof this._pdfBatchPreSessionState === 'object') {
+        const pre = this._pdfBatchPreSessionState;
+        if (Array.isArray(pre.prevSlides)) scanSlides(pre.prevSlides);
+        if (pre.initialWorkspaceSlide) scanSlides([pre.initialWorkspaceSlide]);
+        if (pre.batchPreFullSnap) scanWorkspaceSnap(pre.batchPreFullSnap);
+      }
       scanStack(this.undoStack);
       scanStack(this.redoStack);
       return keep;
@@ -1873,6 +1920,45 @@
         }
       };
 
+      const addDocUidsFromJsonStr = (str) => {
+        if (typeof str !== 'string' || str.indexOf('pdfDocUid') === -1) return;
+        const re = /"pdfDocUid"\s*:\s*"([^"]+)"/g;
+        let m;
+        while ((m = re.exec(str)) !== null) {
+          if (m[1]) keep.add(m[1]);
+        }
+      };
+
+      const scanWorkspaceSnap = (ws) => {
+        if (!ws || typeof ws !== 'object') return;
+        if (ws.pdfPageBoardData && ws.pdfPageBoardData.pdfDocUid) keep.add(ws.pdfPageBoardData.pdfDocUid);
+        if (ws.suspendedPdfBoardState && ws.suspendedPdfBoardState.pdfPageBoardData && ws.suspendedPdfBoardState.pdfPageBoardData.pdfDocUid) {
+          keep.add(ws.suspendedPdfBoardState.pdfPageBoardData.pdfDocUid);
+        }
+        if (ws.primaryProblemCard) {
+          const pRef = ws.primaryProblemCard.pdfCropRef || (ws.primaryProblemCard.problemCardData && ws.primaryProblemCard.problemCardData.pdfCropRef);
+          if (pRef && pRef.pdfDocUid) keep.add(pRef.pdfDocUid);
+        }
+        if (ws.problemCardData && ws.problemCardData.pdfCropRef && ws.problemCardData.pdfCropRef.pdfDocUid) {
+          keep.add(ws.problemCardData.pdfCropRef.pdfDocUid);
+        }
+        if (Array.isArray(ws.extraProblemCards)) {
+          for (let j = 0; j < ws.extraProblemCards.length; j++) {
+            const ep = ws.extraProblemCards[j];
+            const epRef = ep && (ep.pdfCropRef || (ep.el && ep.el._pdfCropRef));
+            if (epRef && epRef.pdfDocUid) keep.add(epRef.pdfDocUid);
+          }
+        }
+        if (typeof ws.historyJson === 'string') addDocUidsFromJsonStr(ws.historyJson);
+        else if (ws.historyJson && typeof ws.historyJson === 'object') scanStrokeList(ws.historyJson.inkStrokes);
+        scanStrokeList(ws.inkStrokes);
+        scanAudioSyncObj(ws.savedAudioSyncData);
+        if (Array.isArray(ws.lessonPlaylistSlides)) scanSlides(ws.lessonPlaylistSlides);
+        if (ws.sharedDerivedState && ws.sharedDerivedState.originViewerPkg && Array.isArray(ws.sharedDerivedState.originViewerPkg.playlistSlides)) {
+          scanSlides(ws.sharedDerivedState.originViewerPkg.playlistSlides);
+        }
+      };
+
       const scanHistoryStack = (stack) => {
         if (!Array.isArray(stack) || visitedUndoStacks.has(stack)) return;
         visitedUndoStacks.add(stack);
@@ -1880,40 +1966,21 @@
           const entry = stack[i];
           if (!entry) continue;
           if (typeof entry === 'string') {
-            if (entry.indexOf('pdfDocUid') !== -1) {
-              const re = /"pdfDocUid"\s*:\s*"([^"]+)"/g;
-              let m;
-              while ((m = re.exec(entry)) !== null) {
-                if (m[1]) keep.add(m[1]);
-              }
-            }
+            addDocUidsFromJsonStr(entry);
             continue;
           }
           if (typeof entry !== 'object') continue;
+          if (entry.stroke) scanStrokeList([entry.stroke]);
+          if (Array.isArray(entry.batches)) {
+            for (let b = 0; b < entry.batches.length; b++) {
+              if (Array.isArray(entry.batches[b])) scanStrokeList(entry.batches[b]);
+            }
+          }
           if (Array.isArray(entry.items)) scanStrokeList(entry.items);
           if (Array.isArray(entry.removed)) scanStrokeList(entry.removed);
           if (entry.stampedStroke) scanStrokeList([entry.stampedStroke]);
           if (entry.type === 'workspace_snapshot' && entry.snapshot && typeof entry.snapshot === 'object') {
-            const ws = entry.snapshot;
-            if (ws.pdfPageBoardData && ws.pdfPageBoardData.pdfDocUid) keep.add(ws.pdfPageBoardData.pdfDocUid);
-            if (ws.suspendedPdfBoardState && ws.suspendedPdfBoardState.pdfPageBoardData && ws.suspendedPdfBoardState.pdfPageBoardData.pdfDocUid) {
-              keep.add(ws.suspendedPdfBoardState.pdfPageBoardData.pdfDocUid);
-            }
-            if (ws.problemCardData && ws.problemCardData.pdfCropRef && ws.problemCardData.pdfCropRef.pdfDocUid) {
-              keep.add(ws.problemCardData.pdfCropRef.pdfDocUid);
-            }
-            if (Array.isArray(ws.extraProblemCards)) {
-              for (let j = 0; j < ws.extraProblemCards.length; j++) {
-                const ep = ws.extraProblemCards[j];
-                if (ep && ep.pdfCropRef && ep.pdfCropRef.pdfDocUid) keep.add(ep.pdfCropRef.pdfDocUid);
-              }
-            }
-            scanStrokeList(ws.inkStrokes);
-            scanAudioSyncObj(ws.savedAudioSyncData);
-            if (Array.isArray(ws.lessonPlaylistSlides)) scanSlides(ws.lessonPlaylistSlides);
-            if (ws.sharedDerivedState && ws.sharedDerivedState.originViewerPkg && Array.isArray(ws.sharedDerivedState.originViewerPkg.playlistSlides)) {
-              scanSlides(ws.sharedDerivedState.originViewerPkg.playlistSlides);
-            }
+            scanWorkspaceSnap(entry.snapshot);
           }
         }
       };
@@ -1949,6 +2016,12 @@
       }
       if (this._initialSharedCloudPkg && Array.isArray(this._initialSharedCloudPkg.playlistSlides)) {
         scanSlides(this._initialSharedCloudPkg.playlistSlides);
+      }
+      if (this._pdfBatchPreSessionState && typeof this._pdfBatchPreSessionState === 'object') {
+        const pre = this._pdfBatchPreSessionState;
+        if (Array.isArray(pre.prevSlides)) scanSlides(pre.prevSlides);
+        if (pre.initialWorkspaceSlide) scanSlides([pre.initialWorkspaceSlide]);
+        if (pre.batchPreFullSnap) scanWorkspaceSnap(pre.batchPreFullSnap);
       }
       scanHistoryStack(this.undoStack);
       scanHistoryStack(this.redoStack);

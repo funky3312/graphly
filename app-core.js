@@ -1273,6 +1273,11 @@ class GraphApp {
       suspendedPdfBoardState: this._suspendedPdfBoardState ? { ...this._suspendedPdfBoardState } : null,
       isTempPdfProblemCard: Boolean(this._isTempPdfProblemCard),
       graphSessionArchived: Boolean(this._graphSessionArchived),
+      editingGraphCardTargetKey: (!this.isGraphCovered && this._editingGraphCardTarget)
+        ? (this._editingGraphCardTarget === 'primary'
+          ? 'primary'
+          : ((this._editingGraphCardTarget.cardUid || (this._editingGraphCardTarget.el && this._editingGraphCardTarget.el._cardUid)) || null))
+        : null,
       themeKey: this.currentThemeKey || 'white_paper',
       boardPaperType: this.boardPaperType || 'blank',
       isMonochromeMode: Boolean(this.isMonochromeMode),
@@ -1629,6 +1634,17 @@ class GraphApp {
     this._suspendedPdfBoardState = wsSnap.suspendedPdfBoardState ? { ...wsSnap.suspendedPdfBoardState } : null;
     this._isTempPdfProblemCard = Boolean(wsSnap.isTempPdfProblemCard);
     this._graphSessionArchived = Boolean(wsSnap.graphSessionArchived);
+    if (!this.isGraphCovered && wsSnap.editingGraphCardTargetKey) {
+      if (wsSnap.editingGraphCardTargetKey === 'primary') {
+        this._editingGraphCardTarget = this._hasPrimaryGraphCard ? 'primary' : null;
+      } else if (Array.isArray(this.extraGraphCards)) {
+        this._editingGraphCardTarget = this.extraGraphCards.find(
+          c => Boolean(c && (c.cardUid === wsSnap.editingGraphCardTargetKey || (c.el && c.el._cardUid === wsSnap.editingGraphCardTargetKey)))
+        ) || null;
+      }
+    } else {
+      this._editingGraphCardTarget = null;
+    }
 
     this.updateProblemCardPosition();
     this.syncPdfBoardNavBarUI();
@@ -7162,8 +7178,7 @@ class GraphApp {
       if (this._hasPrimaryGraphCard && this.graphCardData) {
         this.renderPipGraphCard('primary');
         this.bakePipGraphCardToImg('primary');
-        const gCardEl = document.getElementById('graphCardWidget');
-        if (gCardEl && typeof gCardEl._renderCardInkCanvas === 'function') gCardEl._renderCardInkCanvas();
+        if (typeof this.renderGraphCardCanvas === 'function') this.renderGraphCardCanvas();
       }
       if (Array.isArray(this.extraGraphCards)) {
         this.extraGraphCards.forEach(c => {

@@ -1418,6 +1418,7 @@
 
     _cancelAllActiveCardDrags() {
       this._isDraggingOrResizingAnyCard = false;
+      this._tappingBoardSticker = null;
       const pWidget = document.getElementById('problemCardWidget');
       if (pWidget && typeof pWidget._cancelCardDrag === 'function') pWidget._cancelCardDrag();
       if (pWidget && typeof pWidget._cancelCardResize === 'function') pWidget._cancelCardResize('pen_or_pinch');
@@ -1555,6 +1556,8 @@
             }
           }
           if (this.activePointers.size >= 3) {
+            this._pinchGestureSeq = (this._pinchGestureSeq || 0) + 1;
+            this._tappingBoardSticker = null;
             this._pinchState = null;
             this._pinchWasActiveInGesture = true;
             this.isPanning = false;
@@ -1563,6 +1566,7 @@
             return true;
           }
           if (this.activePointers.size === 2) {
+            this._pinchGestureSeq = (this._pinchGestureSeq || 0) + 1;
             this.isPanning = false;
             this.isBoardPanning = false;
             this._cancelAllActiveCardDrags();
@@ -3880,12 +3884,13 @@
 
             let downPt = null;
             itemEl.addEventListener('pointerdown', (ev) => {
+              if (this.isStudentAudioVideoOnlyMode || this._isAudioReplayActive) return;
               if (ev.pointerType !== 'pen' && ev.pointerType !== 'touch' && typeof ev.button === 'number' && ev.button !== 0) {
                 ev.preventDefault();
                 ev.stopPropagation();
                 return;
               }
-              if (this.isInkMode && this.activeInkTool === 'sticker') return;
+              if (this.isInkMode && this.activeInkTool === 'sticker' && !(ev.pointerType === 'touch' && this.isStylusPalmRejectionActive())) return;
               const isEraserNow = Boolean((this.isInkMode && this.activeInkTool === 'eraser') || (typeof this.isStylusEraserEvent === 'function' && this.isStylusEraserEvent(ev)));
               if (isEraserNow) {
                 if (stk.isStampedCardSticker) return;
@@ -3894,9 +3899,13 @@
                 this.removeBoardStickerById(stk.id);
                 return;
               }
+              if (ev.pointerType === 'touch' && (this._pinchState || this._pinchWasActiveInGesture || (this.activePointers && this.activePointers.size >= 2) || (this._lastPenActiveTime && (Date.now() - this._lastPenActiveTime < 450)))) {
+                downPt = null;
+                return;
+              }
               ev.preventDefault();
               ev.stopPropagation();
-              downPt = { x: ev.clientX, y: ev.clientY };
+              downPt = { x: ev.clientX, y: ev.clientY, pinchSeq: this._pinchGestureSeq || 0 };
             });
             itemEl.addEventListener('pointerenter', (ev) => {
               if (stk.isStampedCardSticker) return;
@@ -3908,11 +3917,18 @@
                 this.removeBoardStickerById(stk.id);
               }
             });
-            itemEl.addEventListener('pointerup', (ev) => {
-              if (this.isInkMode && this.activeInkTool === 'sticker') return;
-              if (!downPt) return;
-              const dist = Math.hypot(ev.clientX - downPt.x, ev.clientY - downPt.y);
+            itemEl.addEventListener('pointercancel', () => {
               downPt = null;
+            });
+            itemEl.addEventListener('pointerup', (ev) => {
+              if (!downPt) return;
+              const savedPt = downPt;
+              downPt = null;
+              if (this.isStudentAudioVideoOnlyMode || this._isAudioReplayActive) return;
+              if (ev.pointerType === 'touch' && ((this._pinchGestureSeq || 0) !== savedPt.pinchSeq || this._pinchState || this._pinchWasActiveInGesture || (this.activePointers && this.activePointers.size >= 2) || (this._lastPenActiveTime && (Date.now() - this._lastPenActiveTime < 450)))) {
+                return;
+              }
+              const dist = Math.hypot(ev.clientX - savedPt.x, ev.clientY - savedPt.y);
               if (dist <= 14) {
                 ev.preventDefault();
                 ev.stopPropagation();
@@ -8156,6 +8172,7 @@
         });
       }
       delete stroke._rawBounds;
+      delete stroke._savedCardShape;
 
       if (snap.shape && stroke.shape) {
         const sh = snap.shape;
@@ -9258,6 +9275,7 @@
           if (stroke._arcEndpoints) {
             delete stroke._arcEndpoints;
           }
+          delete stroke._savedCardShape;
           const pts = stroke.points;
           if (pts && pts.length > 0) {
             for (let pi = 0; pi < pts.length; pi++) {
@@ -9460,6 +9478,7 @@
           const isBoard = (clone.target || 'board') === 'board';
           const dx = isBoard ? dBoardX : dMathX;
           const dy = isBoard ? dBoardY : dMathY;
+          delete clone._savedCardShape;
 
           if (clone.points) {
             clone.points.forEach(pt => {
@@ -13465,6 +13484,8 @@
           el._cachedRawBodyH = rawBodyH;
         } else if (el._sourceAspect > 0) {
           rawBodyH = Math.max(8, Math.round(Math.max(1, cssW - 2) * el._sourceAspect) + 2);
+        } else if (el._pdfCropRef && el._pdfCropRef.aspect > 0) {
+          rawBodyH = Math.max(8, Math.round(Math.max(1, cssW - 2) * el._pdfCropRef.aspect) + 2);
         } else if (el._pdfCropRef && el._pdfCropRef.nw > 0 && el._pdfCropRef.nh > 0 && el._pdfCropRef.pageW > 0 && el._pdfCropRef.pageH > 0) {
           const refAspect = (el._pdfCropRef.nh * el._pdfCropRef.pageH) / (el._pdfCropRef.nw * el._pdfCropRef.pageW);
           rawBodyH = Math.max(8, Math.round(Math.max(1, cssW - 2) * refAspect) + 2);
@@ -14982,6 +15003,10 @@
             const drawSrc = decodedImgReady ? cache.img : (liveFallbackReady ? cache.liveDrawable : null);
             if (hasTempStampOverride) {
               sCtx.save();
+              if (gs.isProblemCard) {
+                sCtx.fillStyle = '#ffffff';
+                sCtx.fillRect(0, 0, logicalW, logicalH);
+              }
               if (this.isMonochromeMode) {
                 sCtx.filter = 'grayscale(100%) contrast(108%)';
               }
@@ -15000,6 +15025,10 @@
               sCtx.restore();
             } else if (drawSrc) {
               sCtx.save();
+              if (gs.isProblemCard) {
+                sCtx.fillStyle = '#ffffff';
+                sCtx.fillRect(0, 0, logicalW, logicalH);
+              }
               if (this.isMonochromeMode) {
                 sCtx.filter = 'grayscale(100%) contrast(108%)';
               }
@@ -15019,10 +15048,11 @@
 
           if (!omitStampCardInk && Array.isArray(gs.cardStrokes) && gs.cardStrokes.length > 0 && typeof this._renderSingleCardInkStroke === 'function') {
             const isProbCardStamp = Boolean(gs.isProblemCard);
+            const isVectorGraphStamp = Boolean(!isProbCardStamp && gs.kind === 'vector');
             const sizeScale = isProbCardStamp
               ? Math.max(0.6, logicalW / (Number(gs.refCardW) || 520))
               : ((typeof this.getPipCardFinePenScale === 'function')
-                ? this.getPipCardFinePenScale('primary', logicalW, logicalH)
+                ? this.getPipCardFinePenScale((isVectorGraphStamp && gs.snap) ? gs.snap : null, logicalW, logicalH)
                 : 1.0);
             const resolveCardStrokeForSurface = (cs) => {
               if (!cs || cs.isHighlighter || this.isMonochromeMode) return cs;
@@ -15031,6 +15061,9 @@
                 if (cLow === '#ffffff' || cLow === '#fff') {
                   return { ...cs, color: '#1e293b' };
                 }
+                return cs;
+              }
+              if (!isVectorGraphStamp) {
                 return cs;
               }
               if (effIsLight && (cLow === '#ffffff' || cLow === '#fff' || cLow === '#f8fafc')) {
@@ -15050,7 +15083,8 @@
                 defaultHlMin: 10
               }
               : {
-                isProbCard: effIsLight,
+                isProbCard: isVectorGraphStamp ? effIsLight : false,
+                surfaceIsLight: (!isVectorGraphStamp && typeof gs.surfaceIsLight === 'boolean') ? gs.surfaceIsLight : undefined,
                 applyStreamline: true,
                 minPenWidth: 0.85,
                 minHlWidth: 3,
@@ -15167,6 +15201,19 @@
         const rawPenLower = (strokeColor || '').toLowerCase();
         if (rawPenLower === '#ffffff' || rawPenLower === '#fff') {
           strokeColor = '#0f172a';
+        }
+      } else if (
+        !forceColor &&
+        !this.isMonochromeMode &&
+        (stroke.target || 'board') === 'graph' &&
+        !stroke.onPdfBoard &&
+        !this.isScreenAnnotateMode
+      ) {
+        const rawGraphPenLower = (strokeColor || '').toLowerCase();
+        if (isLight && (rawGraphPenLower === '#ffffff' || rawGraphPenLower === '#fff' || rawGraphPenLower === '#f8fafc')) {
+          strokeColor = '#1e293b';
+        } else if (!isLight && (rawGraphPenLower === '#1e293b' || rawGraphPenLower === '#0f172a' || rawGraphPenLower === '#000000' || rawGraphPenLower === '#222f3e' || rawGraphPenLower === '#2d3436')) {
+          strokeColor = '#f8fafc';
         }
       }
 
@@ -15783,7 +15830,7 @@
         const resolveExpOverride = (stroke) => {
           if (!darkTransparentContrast || !stroke || stroke.isHighlighter) return null;
           const c = (stroke.color || '').toLowerCase();
-          return (c === '#ffffff' || c === '#fff') ? '#1e293b' : null;
+          return (c === '#ffffff' || c === '#fff' || c === '#f8fafc') ? '#1e293b' : null;
         };
         const expFilter = this._activeExportFilter || { includeProblem: true, includeGraph: true, includeInk: true };
         const allowProbExp = expFilter.includeProblem !== false;
