@@ -1435,7 +1435,7 @@
       if (isPro) {
         return (cfg && cfg.proMaxRecordMs) ? cfg.proMaxRecordMs : (60 * 60 * 1000);
       }
-      return (cfg && cfg.freeMaxRecordMs) ? cfg.freeMaxRecordMs : (5 * 60 * 1000);
+      return (cfg && cfg.freeMaxRecordMs) ? cfg.freeMaxRecordMs : (60 * 60 * 1000);
     }
 
     _computeOtherSlidesRecordedDurationMs() {
@@ -1452,7 +1452,7 @@
       return Math.max(0, Math.round(sumMs));
     }
 
-    // 현재 1회 연속 녹화 세션의 경과 시간 반환 (요금제 기준: 1회 연속 녹화 무료 5분 / Pro·Premium 60분)
+    // 현재 1회 연속 녹화 세션의 경과 시간 반환 (프로그램 및 녹화 안정성 보호 기준: 전 등급 공통 1회 연속 최대 60분)
     getTotalLessonRecordedDurationMs() {
       return this.getAudioSessionElapsedMs();
     }
@@ -1544,17 +1544,12 @@
       const maxMinutes = Math.max(1, Math.round(maxDurationMs / 60000));
       const totalElapsed = this.getAudioSessionElapsedMs();
 
-      // 제한 시간(비로그인·무료 5분 / Pro·Premium 60분) 도달 시 데이터 보호를 위해 안전하게 자동 마감
+      // 프로그램 및 녹화 데이터 보호를 위해 1회 연속 제한 시간(전 등급 60분) 도달 시 안전하게 자동 마감
       if (totalElapsed >= maxDurationMs && !this._isAutoStoppingByLimit) {
         this._isAutoStoppingByLimit = true;
-        const isPaid = (typeof this.isProSubscriber === 'function') ? this.isProSubscriber() : Boolean(this.isProUser);
         this.stopAudioRecording({ silentToast: true }).then(() => {
           this._isAutoStoppingByLimit = false;
-          this.showToast(
-            isPaid
-              ? `⏹ ${maxMinutes}분 녹화가 안전하게 자동 완료되었습니다.`
-              : `⏹ 무료 플랜 ${maxMinutes}분 녹화가 자동 완료되었습니다. (Pro·Premium 구독 시 60분 녹화)`
-          );
+          this.showToast(`⏹ ${maxMinutes}분 녹화가 안전하게 자동 완료되었습니다.`);
         }).catch(() => {
           this._isAutoStoppingByLimit = false;
         });
@@ -1562,8 +1557,7 @@
       }
 
       const remainMs = Math.max(0, maxDurationMs - totalElapsed);
-      const isPaidNow = (typeof this.isProSubscriber === 'function') ? this.isProSubscriber() : Boolean(this.isProUser);
-      const warnThresholdMs = isPaidNow ? 180000 : 30000;
+      const warnThresholdMs = 180000;
       if (!this._warnedEndingSoonInSession && totalElapsed >= 5000 && remainMs > 0 && remainMs <= warnThresholdMs) {
         this._warnedEndingSoonInSession = true;
         const remainSec = Math.max(1, Math.ceil(remainMs / 1000));

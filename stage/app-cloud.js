@@ -6623,7 +6623,7 @@
           freeMaxCloudBytes: 100 * MB,         // 클라우드 보관함 용량 100 MB (로그인 시)
           freeMaxCustomGraphs: 3,              // ⭐ 내 그래프 프리셋 최대 3개 (로그인 시)
           freeMaxCustomClips: 3,               // 📎 내 클립 최대 3개 (로그인 시)
-          freeMaxRecordMs: 5 * 60 * 1000,      // 1회 수업 녹화 최대 5분 (300,000ms)
+          freeMaxRecordMs: 60 * 60 * 1000,     // 1회 수업 녹화 최대 60분 (3,600,000ms · 전 등급 통일)
           freeShareDailyLimit: 5,              // 공유 링크 1일 5개 제한
           freeShareExpiryDays: 3,              // 공유 링크 3일 후 만료
           freeShareDailyViewLimit: 30,         // 공유 링크당 일일 최대 열람 인원(기기) 30명
@@ -6831,7 +6831,7 @@
         maxCloudBytes: maxBytes,
         maxCloudLabel: this.formatBytesHuman(maxBytes),
         maxCustomGraphs: isLoggedIn ? (Number(cfg.freeMaxCustomGraphs) || 3) : 0,
-        maxRecordMs: Number(cfg.freeMaxRecordMs) || (5 * 60 * 1000),
+        maxRecordMs: Number(cfg.freeMaxRecordMs) || (60 * 60 * 1000),
         sharePermanent: false,
         isPermanentShare: false,
         shareDailyLimit: Number(cfg.freeShareDailyLimit) || 5,
@@ -7131,8 +7131,8 @@
         '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
       }[ch]));
       const benefitHighlightText = isPremium
-        ? '클라우드 20GB · 내 그래프·클립 각 100개 · 60분 녹화 · 영구 링크 · 홍보배너 활성화'
-        : '클라우드 5GB · 내 그래프·클립 각 30개 · 60분 녹화 · 무제한 공유(7일) 활성화';
+        ? '클라우드 20GB · 내 그래프·클립 각 100개 · 영구 링크 · 홍보배너 활성화'
+        : '클라우드 5GB · 내 그래프·클립 각 30개 · 무제한 공유(7일) 활성화';
       const resolvedButtonLabel = buttonText || '확인';
 
       backdrop.innerHTML = `
@@ -10593,7 +10593,7 @@
       };
       setTxt('lblPlanFreeCloud', this.formatBytesHuman(cfg.freeMaxCloudBytes));
       setTxt('lblPlanFreeGraphs', `각 ${cfg.freeMaxCustomGraphs}개`);
-      setTxt('lblPlanFreeRec', `${Math.round((cfg.freeMaxRecordMs || 300000) / 60000)}분`);
+      setTxt('lblPlanFreeRec', `${Math.round((cfg.freeMaxRecordMs || 3600000) / 60000)}분`);
       setTxt('lblPlanFreeShare', `1일 ${cfg.freeShareDailyLimit || 5}개 · ${cfg.freeShareExpiryDays || 3}일 만료`);
 
       setTxt('lblPlanProPrice', `${proPrice.toLocaleString('ko-KR')}원`);
