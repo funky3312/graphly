@@ -2449,6 +2449,7 @@
           if (liveDoc) {
             const cv = await this._renderPdfDocPageToCanvas(liveDoc, pbd.pdfSourcePageNum || pbd.pageNum || 1, 2800, { forExport: true });
             if (cv) {
+              this._syncPdfBoardResolvedAspectIfNeeded(pbd, cv);
               pbd.dataUrl = this.encodeCanvasSmartWebP(cv, 0.88, true);
               try { cv.width = 1; cv.height = 1; } catch (_) { }
             }
@@ -3690,7 +3691,8 @@
     }
 
     _syncPdfBoardResolvedAspectIfNeeded(pbd, resolvedCv) {
-      if (!pbd || !pbd._pendingAspectSync || !this._isValidPdfBoardCanvas(resolvedCv)) return false;
+      if (!pbd || !(pbd.pendingAspectSync || pbd._pendingAspectSync) || !this._isValidPdfBoardCanvas(resolvedCv)) return false;
+      delete pbd.pendingAspectSync;
       delete pbd._pendingAspectSync;
       const realAspect = resolvedCv.height / Math.max(1, resolvedCv.width);
       let changed = false;
@@ -3704,6 +3706,19 @@
       }
       pbd.pixelW = resolvedCv.width;
       pbd.pixelH = resolvedCv.height;
+      if (pbd === this.pdfPageBoardData) {
+        if (changed) {
+          this._invalidatePdfBoardHiResTile(true);
+          this._inkBakeDirty = true;
+        }
+        const loadedPbd = this._loadedSlideRef && this._loadedSlideRef.pdfPageBoardData;
+        if (loadedPbd && loadedPbd !== pbd && (loadedPbd.pendingAspectSync || loadedPbd._pendingAspectSync)) {
+          this._syncPdfBoardResolvedAspectIfNeeded(loadedPbd, resolvedCv);
+        }
+        if (changed && !this._slideDirty && typeof this._computeLiveWorkspaceFastSignature === 'function') {
+          this._loadedSlideFastSig = this._computeLiveWorkspaceFastSignature();
+        }
+      }
       return changed;
     }
 
@@ -3717,89 +3732,159 @@
       const srcPageNum = pbd.pdfSourcePageNum || pbd.pageNum || 1;
       const cached = this._getPdfPageCanvasFromCache(pbd.pageNum, pbd.dataUrl, pbd.pdfDocUid || '', srcPageNum);
       if (cached) {
-        pbd.canvas = cached;
         this._syncPdfBoardResolvedAspectIfNeeded(pbd, cached);
+        pbd.canvas = cached;
+        pbd.pixelW = cached.width;
+        pbd.pixelH = cached.height;
         return Promise.resolve(cached);
       }
       if (pbd._loadingPromise) return pbd._loadingPromise;
 
-      if (pbd.pdfDocUid && this._hasLivePdfSourceForBoard(pbd)) {
-        const inflightKey = `uid_${pbd.pdfDocUid}_${srcPageNum}`;
-        if (!this._pdfPageInflightRenderMap) this._pdfPageInflightRenderMap = new Map();
-        pbd._loadingPromise = (async () => {
-          try {
-            let sharedPromise = this._pdfPageInflightRenderMap.get(inflightKey);
-            if (!sharedPromise) {
-              sharedPromise = (async () => {
-                const liveDoc = await this._getOrWaitLivePdfDocForUid(pbd.pdfDocUid);
-                if (!liveDoc) return null;
-                const existingCv = this._getPdfPageCanvasFromCache(pbd.pageNum, pbd.dataUrl, pbd.pdfDocUid || '', srcPageNum);
-                if (existingCv) return existingCv;
-                const isIOSBoard = (typeof this.isIOSOrIPad === 'function') && this.isIOSOrIPad();
-                const offC = await this._renderPdfDocPageToCanvas(liveDoc, srcPageNum, isIOSBoard ? 2400 : 2800);
-                if (offC) {
-                  offC._cachedDataUrl = pbd.dataUrl || '';
-                  this._putPdfPageCanvasInCache(pbd.pageNum, offC, pbd.dataUrl || '', pbd.pdfDocUid || '', srcPageNum);
-                }
-                return offC || null;
-              })().finally(() => {
-                if (this._pdfPageInflightRenderMap) this._pdfPageInflightRenderMap.delete(inflightKey);
-              });
-              this._pdfPageInflightRenderMap.set(inflightKey, sharedPromise);
-            }
-            const resolvedCv = await sharedPromise;
-            if (resolvedCv && !this._isValidPdfBoardCanvas(pbd.canvas)) {
-              pbd.canvas = resolvedCv;
-              pbd.pixelW = resolvedCv.width;
-              pbd.pixelH = resolvedCv.height;
-              this._syncPdfBoardResolvedAspectIfNeeded(pbd, resolvedCv);
-            }
-            this.requestRender();
-            return pbd.canvas || null;
-          } finally {
-            pbd._loadingPromise = null;
-          }
-        })();
-        return pbd._loadingPromise;
-      }
+      const setHiddenRuntimeProp = (obj, k, v) => {
+        try {
+          Object.defineProperty(obj, k, {
+            value: v,
+            writable: true,
+            configurable: true,
+            enumerable: false
+          });
+        } catch (_) {
+          obj[k] = v;
+        }
+      };
 
-      if (!pbd.dataUrl || typeof Image === 'undefined') {
+      const nowMs = Date.now();
+      const hasLiveSource = Boolean(pbd.pdfDocUid && this._hasLivePdfSourceForBoard(pbd));
+      const canTryLiveVec = Boolean(hasLiveSource && !((pbd._pdfLoadRetryBlockedUntil || 0) > nowMs));
+      const hasUsableDataUrl = () => Boolean(
+        typeof pbd.dataUrl === 'string' &&
+        pbd.dataUrl.length > 32 &&
+        typeof Image !== 'undefined' &&
+        pbd._imgLoadFailedUrl !== pbd.dataUrl
+      );
+
+      if (!canTryLiveVec && !hasUsableDataUrl()) {
         return Promise.resolve(null);
       }
-      pbd._loadingPromise = new Promise((resolve) => {
-        const imgObj = new Image();
-        imgObj.onload = () => {
-          try {
-            if (!this._isValidPdfBoardCanvas(pbd.canvas)) {
-              const offC = document.createElement('canvas');
-              offC.width = imgObj.naturalWidth || pbd.pixelW || 1200;
-              offC.height = imgObj.naturalHeight || pbd.pixelH || 1680;
-              const offCtx = offC.getContext('2d');
-              if (offCtx) {
-                offCtx.drawImage(imgObj, 0, 0);
+
+      pbd._loadingPromise = (async () => {
+        try {
+          if (canTryLiveVec) {
+            const inflightKey = `uid_${pbd.pdfDocUid}_${srcPageNum}`;
+            if (!this._pdfPageInflightRenderMap) this._pdfPageInflightRenderMap = new Map();
+            let resolvedCv = null;
+            try {
+              let sharedPromise = this._pdfPageInflightRenderMap.get(inflightKey);
+              if (!sharedPromise) {
+                sharedPromise = (async () => {
+                  const liveDoc = await this._getOrWaitLivePdfDocForUid(pbd.pdfDocUid);
+                  if (!liveDoc) return null;
+                  const existingCv = this._getPdfPageCanvasFromCache(pbd.pageNum, pbd.dataUrl, pbd.pdfDocUid || '', srcPageNum);
+                  if (existingCv) return existingCv;
+                  const isIOSBoard = (typeof this.isIOSOrIPad === 'function') && this.isIOSOrIPad();
+                  const offC = await this._renderPdfDocPageToCanvas(liveDoc, srcPageNum, isIOSBoard ? 2400 : 2800);
+                  if (this._isValidPdfBoardCanvas(offC)) {
+                    offC._cachedDataUrl = pbd.dataUrl || '';
+                    this._putPdfPageCanvasInCache(pbd.pageNum, offC, pbd.dataUrl || '', pbd.pdfDocUid || '', srcPageNum);
+                    return offC;
+                  }
+                  return null;
+                })().finally(() => {
+                  if (this._pdfPageInflightRenderMap) this._pdfPageInflightRenderMap.delete(inflightKey);
+                });
+                this._pdfPageInflightRenderMap.set(inflightKey, sharedPromise);
               }
-              offC._cachedDataUrl = pbd.dataUrl;
-              pbd.canvas = offC;
-              pbd.pixelW = offC.width;
-              pbd.pixelH = offC.height;
-              this._syncPdfBoardResolvedAspectIfNeeded(pbd, offC);
-              this._putPdfPageCanvasInCache(pbd.pageNum, offC, pbd.dataUrl, pbd.pdfDocUid || '', srcPageNum);
+              resolvedCv = await sharedPromise;
+              if (!this._isValidPdfBoardCanvas(resolvedCv)) {
+                const liveDocRetry = await this._getOrWaitLivePdfDocForUid(pbd.pdfDocUid);
+                if (liveDocRetry) {
+                  const isIOSRetry = (typeof this.isIOSOrIPad === 'function') && this.isIOSOrIPad();
+                  const retryCv = await this._renderPdfDocPageToCanvas(liveDocRetry, srcPageNum, isIOSRetry ? 2400 : 2800);
+                  if (this._isValidPdfBoardCanvas(retryCv)) {
+                    retryCv._cachedDataUrl = pbd.dataUrl || '';
+                    this._putPdfPageCanvasInCache(pbd.pageNum, retryCv, pbd.dataUrl || '', pbd.pdfDocUid || '', srcPageNum);
+                    resolvedCv = retryCv;
+                  }
+                }
+              }
+            } catch (_) {
+              resolvedCv = null;
             }
-            this.requestRender();
-          } catch (err) {
-            console.error('[PDFBoard] image rasterize error:', err);
-          } finally {
-            pbd._loadingPromise = null;
-            resolve(pbd.canvas || null);
+
+            if (this._isValidPdfBoardCanvas(resolvedCv)) {
+              setHiddenRuntimeProp(pbd, '_pdfLoadFailCount', 0);
+              setHiddenRuntimeProp(pbd, '_pdfLoadRetryBlockedUntil', 0);
+              if (!this._isValidPdfBoardCanvas(pbd.canvas)) {
+                this._syncPdfBoardResolvedAspectIfNeeded(pbd, resolvedCv);
+                pbd.canvas = resolvedCv;
+                pbd.pixelW = resolvedCv.width;
+                pbd.pixelH = resolvedCv.height;
+              }
+              this.requestRender();
+              return pbd.canvas || null;
+            }
           }
-        };
-        imgObj.onerror = () => {
+
+          if (hasUsableDataUrl()) {
+            const fallbackCv = await new Promise((resolve) => {
+              const imgObj = new Image();
+              imgObj.onload = () => {
+                try {
+                  setHiddenRuntimeProp(pbd, '_imgLoadFailedUrl', '');
+                  if (!this._isValidPdfBoardCanvas(pbd.canvas)) {
+                    const offC = document.createElement('canvas');
+                    offC.width = imgObj.naturalWidth || pbd.pixelW || 1200;
+                    offC.height = imgObj.naturalHeight || pbd.pixelH || 1680;
+                    const offCtx = offC.getContext('2d');
+                    if (offCtx) {
+                      offCtx.drawImage(imgObj, 0, 0);
+                    }
+                    offC._cachedDataUrl = pbd.dataUrl;
+                    this._syncPdfBoardResolvedAspectIfNeeded(pbd, offC);
+                    pbd.canvas = offC;
+                    pbd.pixelW = offC.width;
+                    pbd.pixelH = offC.height;
+                    this._putPdfPageCanvasInCache(pbd.pageNum, offC, pbd.dataUrl, pbd.pdfDocUid || '', srcPageNum);
+                  }
+                  this.requestRender();
+                  resolve(pbd.canvas || null);
+                } catch (err) {
+                  console.error('[PDFBoard] image rasterize error:', err);
+                  setHiddenRuntimeProp(pbd, '_imgLoadFailedUrl', pbd.dataUrl);
+                  resolve(null);
+                }
+              };
+              imgObj.onerror = () => {
+                setHiddenRuntimeProp(pbd, '_imgLoadFailedUrl', pbd.dataUrl);
+                resolve(null);
+              };
+              imgObj.src = pbd.dataUrl;
+              pbd.img = imgObj;
+            });
+            if (this._isValidPdfBoardCanvas(fallbackCv)) {
+              return fallbackCv;
+            }
+          }
+
+          if (hasLiveSource) {
+            const nextFail = (pbd._pdfLoadFailCount || 0) + 1;
+            setHiddenRuntimeProp(pbd, '_pdfLoadFailCount', nextFail);
+            if (nextFail <= 2) {
+              setHiddenRuntimeProp(pbd, '_pdfLoadRetryBlockedUntil', Date.now() + 180 * nextFail);
+              setTimeout(() => {
+                if (this.pdfPageBoardData === pbd && !this._isValidPdfBoardCanvas(pbd.canvas)) {
+                  this.requestRender();
+                }
+              }, 185 * nextFail);
+            } else {
+              setHiddenRuntimeProp(pbd, '_pdfLoadRetryBlockedUntil', Date.now() + 5000);
+            }
+          }
+          return null;
+        } finally {
           pbd._loadingPromise = null;
-          resolve(null);
-        };
-        imgObj.src = pbd.dataUrl;
-        pbd.img = imgObj;
-      });
+        }
+      })();
       return pbd._loadingPromise;
     }
 
@@ -3942,6 +4027,25 @@
             readyTile.canvas.width > 2 &&
             readyTile.canvas.height > 2
           );
+          if (hasMatchingDocTile) {
+            const tileFullEquivPxW = (readyTile.uW > 0.001)
+              ? (readyTile.canvas.width / readyTile.uW)
+              : readyTile.canvas.width;
+            const isUpscaledDownsampleTile = Boolean(
+              readyTile.renderedDrawW > 0 &&
+              drawW > readyTile.renderedDrawW * 1.04 &&
+              tileFullEquivPxW < Math.min(baseTexW, targetMainTexW) * 0.97
+            );
+            const isHeavilyZoomedOutSubTile = Boolean(
+              readyTile.renderedDrawW > 0 &&
+              (readyTile.uW < 0.98 || readyTile.uH < 0.98) &&
+              drawW < readyTile.renderedDrawW * 0.72
+            );
+            if (isUpscaledDownsampleTile || isHeavilyZoomedOutSubTile) {
+              hasMatchingDocTile = false;
+              readyTile = null;
+            }
+          }
           if (hasMatchingDocTile) {
             const tileL = drawX + readyTile.uL * drawW;
             const tileT = drawY + readyTile.uT * drawH;
@@ -4664,18 +4768,9 @@
             mathH: mathH_i,
             centerX: 0,
             centerY: centerY_i,
-            baseYSpan
+            baseYSpan,
+            pendingAspectSync: true
           };
-          try {
-            Object.defineProperty(nextPbd, '_pendingAspectSync', {
-              value: true,
-              writable: true,
-              configurable: true,
-              enumerable: false
-            });
-          } catch (_) {
-            nextPbd._pendingAspectSync = true;
-          }
           cloned.pdfPageBoardData = nextPbd;
           this._setPdfBoardFittedStageMeta(cloned.pdfPageBoardData, sw, sh);
           return cloned;
@@ -5052,6 +5147,7 @@
       }
       this._pdfBoardHiResTileRenderTask = null;
       this._pdfBoardHiResTileInFlightKey = null;
+      this._pdfBoardHiResTileToken = (this._pdfBoardHiResTileToken || 0) + 1;
     }
 
     _invalidatePdfBoardHiResTile(releaseBuffers = false) {
@@ -5096,20 +5192,30 @@
           return;
         }
         (async () => {
+          const isMatchingActivePdfBoard = () => {
+            const curPbd = this.pdfPageBoardData;
+            if (!curPbd) return false;
+            const curDocUid = curPbd.pdfDocUid || '';
+            const curPageNum = curPbd.pageNum || 1;
+            const curSrcPageNum = curPbd.pdfSourcePageNum || curPageNum;
+            return (
+              curDocUid === (req.docUid || '') &&
+              curPageNum === (req.pageNum || 1) &&
+              curSrcPageNum === (req.srcPageNum || req.pageNum || 1)
+            );
+          };
           const liveVecDoc = req.docUid ? this._getLivePdfDocForUid(req.docUid) : null;
           if (
             this._pdfBoardHiResTileToken !== token ||
             this.isPdfModalOpen ||
-            !this.pdfPageBoardData ||
+            !isMatchingActivePdfBoard() ||
             this.isPanning ||
             this.isBoardPanning ||
             this._pinchState ||
             this._isZoomAnimating ||
             this._isWheelZooming ||
             this.isDrawingInk ||
-            !liveVecDoc ||
-            this.pdfPageBoardData.pdfDocUid !== req.docUid ||
-            (this.pdfPageBoardData.pageNum || 1) !== req.pageNum
+            !liveVecDoc
           ) {
             if (this._pdfBoardHiResTileInFlightKey === req.key) {
               this._pdfBoardHiResTileInFlightKey = null;
@@ -5120,7 +5226,7 @@
           let stagingCv = null;
           try {
             const page = await liveVecDoc.getPage(req.srcPageNum || req.pageNum || 1);
-            if (this._pdfBoardHiResTileToken !== token || !this.pdfPageBoardData || this.isDrawingInk) {
+            if (this._pdfBoardHiResTileToken !== token || !isMatchingActivePdfBoard() || this.isDrawingInk) {
               if (this._pdfBoardHiResTileInFlightKey === req.key) {
                 this._pdfBoardHiResTileInFlightKey = null;
               }
@@ -5128,20 +5234,32 @@
             }
 
             const baseVp = page.getViewport({ scale: 1.0 });
+            const safeDrawW = Math.max(1, req.drawW);
+            const safeDrawH = Math.max(1, req.drawH);
+            const uL = req.localL / safeDrawW;
+            const uT = req.localT / safeDrawH;
+            const uW = req.localW / safeDrawW;
+            const rawUH = req.localH / safeDrawH;
+            const vecAspect = baseVp.height / Math.max(1, baseVp.width);
+            const drawAspect = safeDrawH / safeDrawW;
+            const estLocalVecH = Math.max(1, req.localH * (vecAspect / Math.max(0.05, drawAspect)));
+
             const isIOS = (typeof this.isIOSOrIPad === 'function') && this.isIOSOrIPad();
             let tileDpr = Math.min(isIOS ? 2.1 : 2.5, Math.max(1.5, req.effDpr || 2.0));
-            const maxSideScale = (isIOS ? 2880 : 3584) / Math.max(1, req.localW, req.localH);
-            const maxAreaScale = Math.sqrt((isIOS ? 6800000 : 10500000) / Math.max(1, req.localW * req.localH));
+            const maxSideScale = (isIOS ? 2880 : 3584) / Math.max(1, req.localW, estLocalVecH);
+            const maxAreaScale = Math.sqrt((isIOS ? 6800000 : 10500000) / Math.max(1, req.localW * estLocalVecH));
             tileDpr = Math.max(1.0, Math.min(tileDpr, maxSideScale, maxAreaScale));
 
             const tilePxW = Math.max(2, Math.round(req.localW * tileDpr));
-            const tilePxH = Math.max(2, Math.round(req.localH * tileDpr));
             const effTileDpr = tilePxW / Math.max(1, req.localW);
-            const vecScale = (req.drawW / Math.max(1, baseVp.width)) * effTileDpr;
+            const vecScale = (safeDrawW / Math.max(1, baseVp.width)) * effTileDpr;
+            const vecFullPxW = Math.max(2, baseVp.width * vecScale);
+            const vecFullPxH = Math.max(2, baseVp.height * vecScale);
+            const tilePxH = Math.max(2, Math.round(rawUH * vecFullPxH));
             const tileVp = page.getViewport({
               scale: vecScale,
-              offsetX: -req.localL * effTileDpr,
-              offsetY: -req.localT * effTileDpr
+              offsetX: -uL * vecFullPxW,
+              offsetY: -uT * vecFullPxH
             });
 
             stagingCv = document.createElement('canvas');
@@ -5161,7 +5279,7 @@
             this._pdfBoardHiResTileRenderTask = renderTask;
             await renderTask.promise;
 
-            if (this._pdfBoardHiResTileToken !== token || !this.pdfPageBoardData) {
+            if (this._pdfBoardHiResTileToken !== token || !isMatchingActivePdfBoard()) {
               try { stagingCv.width = 0; stagingCv.height = 0; } catch (_) { }
               stagingCv = null;
               return;
@@ -5177,10 +5295,10 @@
               docUid: req.docUid,
               srcPageNum: req.srcPageNum,
               renderedDrawW: req.drawW,
-              uL: req.localL / Math.max(1, req.drawW),
-              uT: req.localT / Math.max(1, req.drawH),
-              uW: req.localW / Math.max(1, req.drawW),
-              uH: req.localH / Math.max(1, req.drawH),
+              uL,
+              uT,
+              uW,
+              uH: tilePxH / vecFullPxH,
               canvas: promotedCv
             };
             if (oldTile && oldTile.canvas && oldTile.canvas !== promotedCv) {

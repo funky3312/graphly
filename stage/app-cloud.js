@@ -12126,7 +12126,8 @@
           centerX: activePdfBoard.centerX,
           centerY: activePdfBoard.centerY,
           baseYSpan: activePdfBoard.baseYSpan,
-          pdfDocUid: activePdfBoard.pdfDocUid || ''
+          pdfDocUid: activePdfBoard.pdfDocUid || '',
+          pendingAspectSync: (activePdfBoard.pendingAspectSync || activePdfBoard._pendingAspectSync) ? true : undefined
         } : null,
         audioSyncData: null
       };
@@ -12592,17 +12593,8 @@
       if (slideData.pdfPageBoardData) {
         const srcPbdRef = slideData.pdfPageBoardData;
         const pbd = { ...srcPbdRef };
-        if (srcPbdRef._pendingAspectSync) {
-          try {
-            Object.defineProperty(pbd, '_pendingAspectSync', {
-              value: true,
-              writable: true,
-              configurable: true,
-              enumerable: false
-            });
-          } catch (_) {
-            pbd._pendingAspectSync = true;
-          }
+        if (srcPbdRef.pendingAspectSync || srcPbdRef._pendingAspectSync) {
+          pbd.pendingAspectSync = true;
         }
         if (pbd.dataUrl && typeof this._sanitizeCardImageUrl === 'function') {
           pbd.dataUrl = this._sanitizeCardImageUrl(pbd.dataUrl);
@@ -12624,7 +12616,7 @@
         if (!pbd.canvas && (pbd.dataUrl || pbd.pdfDocUid)) {
           if (typeof this._ensurePdfBoardCanvasFromDataUrl === 'function') {
             this._ensurePdfBoardCanvasFromDataUrl(pbd).then((resolvedCv) => {
-              if (resolvedCv && srcPbdRef && srcPbdRef._pendingAspectSync && typeof this._syncPdfBoardResolvedAspectIfNeeded === 'function') {
+              if (resolvedCv && srcPbdRef && (srcPbdRef.pendingAspectSync || srcPbdRef._pendingAspectSync) && typeof this._syncPdfBoardResolvedAspectIfNeeded === 'function') {
                 this._syncPdfBoardResolvedAspectIfNeeded(srcPbdRef, resolvedCv);
               }
             }).catch(() => { });
@@ -29992,6 +29984,9 @@
       if (!isTouchPad && typeof this._getPdfPageCanvasFromCache === 'function') {
         const cachedCv = this._getPdfPageCanvasFromCache(pbd.pageNum, '', pbd.pdfDocUid, srcPageNum);
         if (cachedCv && !cachedCv._evicted && cachedCv.width > 4 && Math.abs(cachedCv.width - desiredPxW) <= 12) {
+          if (typeof this._syncPdfBoardResolvedAspectIfNeeded === 'function') {
+            this._syncPdfBoardResolvedAspectIfNeeded(pbd, cachedCv);
+          }
           const copyCv = document.createElement('canvas');
           copyCv.width = cachedCv.width;
           copyCv.height = cachedCv.height;
@@ -30017,7 +30012,26 @@
       try {
         page = await liveDoc.getPage(safePage);
         const baseVp = page.getViewport({ scale: 1.0 });
-        const rawScale = Math.max(1.0, Math.min(5.2, desiredPxW / Math.max(1, baseVp.width)));
+        let effDesiredPxW = desiredPxW;
+        if ((pbd.pendingAspectSync || pbd._pendingAspectSync) && baseVp.width > 0 && baseVp.height > 0) {
+          delete pbd.pendingAspectSync;
+          delete pbd._pendingAspectSync;
+          const realAspect = baseVp.height / baseVp.width;
+          if (realAspect > 0 && Math.abs(realAspect - (pbd.aspect || realAspect)) > 0.008 && pbd.mathW > 0) {
+            const prevTop = (pbd.centerY || 0) + (pbd.mathH || 0) / 2;
+            const nextMathH = pbd.mathW * realAspect;
+            pbd.aspect = realAspect;
+            pbd.mathH = nextMathH;
+            pbd.centerY = prevTop - nextMathH / 2;
+          } else if (realAspect > 0) {
+            pbd.aspect = realAspect;
+          }
+          const resolvedEstW = Math.max(200, pbd.pixelW || 2400);
+          const resolvedEstH = Math.max(200, Math.round(resolvedEstW * realAspect));
+          const resolvedFit = this._calcSmartViewerFitSize(resolvedEstW, resolvedEstH, null, slide || { pdfPageBoardData: pbd });
+          effDesiredPxW = Math.max(640, Math.round(resolvedFit.displayW * bakeDpr));
+        }
+        const rawScale = Math.max(1.0, Math.min(5.2, effDesiredPxW / Math.max(1, baseVp.width)));
         const maxSideScale = maxSidePx / Math.max(1, baseVp.width, baseVp.height);
         const maxAreaScale = Math.sqrt(maxAreaPx / Math.max(1, baseVp.width * baseVp.height));
         const capScale = Math.min(maxSideScale, maxAreaScale);
@@ -30037,7 +30051,7 @@
         }
         offC._bgFill = '#ffffff';
         offC._hitMaxCap = Boolean(hitCap);
-        offC._hitMinFloor = Boolean(desiredPxW < offC.width - 2);
+        offC._hitMinFloor = Boolean(effDesiredPxW < offC.width - 2);
         pbd.pixelW = offC.width;
         pbd.pixelH = offC.height;
         return offC;
@@ -32970,6 +32984,7 @@
         isHorizTurn &&
         !this._getSlideViewerImageSrc(slide) &&
         slide.pdfPageBoardData &&
+        !(slide.pdfPageBoardData.pendingAspectSync || slide.pdfPageBoardData._pendingAspectSync) &&
         !slide.pdfPageBoardData.dataUrl &&
         typeof this._hasLivePdfSourceForBoard === 'function' &&
         this._hasLivePdfSourceForBoard(slide.pdfPageBoardData) &&

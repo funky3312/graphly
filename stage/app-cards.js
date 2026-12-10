@@ -1498,6 +1498,9 @@
       this._coveredGraphStateBackup = null;
       this._suspendedPdfBoardState = null;
       this._retainedPdfAudioProbCard = false;
+      if (typeof this._invalidatePdfBoardHiResTile === 'function') {
+        this._invalidatePdfBoardHiResTile(true);
+      }
       this.pdfPageBoardData = null;
       this._lastPdfPageScreenRect = null;
       this.ySpan = 6.0;
@@ -5680,6 +5683,9 @@
 
       // 1. PDF 전체화면 판서 중이었다면 PDF 보드 상태와 카메라를 일시 정지(백업)하고 광활한 그래프 모드로 전환!
       if (this.pdfPageBoardData) {
+        if (typeof this._invalidatePdfBoardHiResTile === 'function') {
+          this._invalidatePdfBoardHiResTile(true);
+        }
         this._suspendedPdfBoardState = {
           pdfPageBoardData: this.pdfPageBoardData,
           panX: this.panX,
@@ -7182,6 +7188,9 @@
       this._editingGraphCardTarget = activeTarget;
 
       if (this.pdfPageBoardData) {
+        if (typeof this._invalidatePdfBoardHiResTile === 'function') {
+          this._invalidatePdfBoardHiResTile(true);
+        }
         this._suspendedPdfBoardState = {
           pdfPageBoardData: this.pdfPageBoardData,
           panX: this.panX,

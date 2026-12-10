@@ -8564,11 +8564,20 @@
       this.render();
       return;
     }
-    const currZ = this.zoomLevel || 1.0;
+    const currZ = Math.max(0.05, Number(this.zoomLevel) || 1.0);
     let nextZ = Math.round((currZ + delta) * 100) / 100;
     if (delta > 0 && currZ < 0.99 && nextZ >= 0.96) nextZ = 1.0;
     else if (delta < 0 && currZ > 1.01 && nextZ <= 1.04) nextZ = 1.0;
     this.setZoomLevel(nextZ);
+    if (this.isGraphCovered && this.pdfPageBoardData) {
+      const actualNextZ = Math.max(0.05, Number(this.zoomLevel) || 1.0);
+      if (Math.abs(actualNextZ - currZ) > 1e-6) {
+        const ratio = actualNextZ / currZ;
+        this.panX = (this.panX || 0) * ratio;
+        this.panY = (this.panY || 0) * ratio;
+        this.panOffset = { x: this.panX, y: this.panY };
+      }
+    }
     this.render();
   }
 
