@@ -3296,7 +3296,7 @@
       if (
         !forceNow &&
         this.isPdfModalOpen &&
-        (this._pdfPinchState || this._isPdfModalFastScrolling || this._isPdfViewportPanning || this._pdfViewportInertiaRaf)
+        (this._pdfPinchState || this._isPdfModalFastScrolling || this._isPdfViewportPanning || this._pdfViewportInertiaRaf || this._cropEdgeScrollRaf)
       ) {
         if (this._deferredIdbSaveTimer) clearTimeout(this._deferredIdbSaveTimer);
         this._deferredIdbSaveTimer = setTimeout(() => {
@@ -5392,7 +5392,7 @@
       this._pdfModalHiResTileTimer = setTimeout(() => {
         this._pdfModalHiResTileTimer = null;
         if (this._pdfModalHiResToken !== token || !this.isPdfModalOpen || !this.pdfDoc) return;
-        if (this._pdfPinchState || this._isPdfModalFastScrolling || this._isPdfViewportPanning || this._pdfViewportInertiaRaf || this._activePdfModalRenderJob) {
+        if (this._pdfPinchState || this._isPdfModalFastScrolling || this._isPdfViewportPanning || this._pdfViewportInertiaRaf || this._activePdfModalRenderJob || this._cropEdgeScrollRaf) {
           this._schedulePdfModalHiResTile(95);
           return;
         }
@@ -6493,6 +6493,10 @@
         cancelAnimationFrame(this._cropEdgeScrollRaf);
         this._cropEdgeScrollRaf = null;
       }
+      this._cropEdgeScrollCarryY = 0;
+      this._cropEdgeScrollLastDir = 0;
+      this._cropDownClientY = null;
+      this._cropDownScrollTop = null;
       if (this._cropBoxRaf) {
         cancelAnimationFrame(this._cropBoxRaf);
         this._cropBoxRaf = null;
@@ -6510,7 +6514,10 @@
       this.pdfCropStartNorm = null;
       this.cropTargetRect = null;
       const cropBox = (typeof document !== 'undefined') ? document.getElementById('pdfCropBox') : null;
-      if (cropBox) cropBox.style.display = 'none';
+      if (cropBox) {
+        cropBox.style.display = 'none';
+        cropBox.style.clipPath = 'none';
+      }
     }
 
     initPdfCropInteractions() {
@@ -7205,6 +7212,10 @@
           : null;
         this._cropLastClientX = e.clientX;
         this._cropLastClientY = e.clientY;
+        this._cropDownClientY = e.clientY;
+        this._cropDownScrollTop = viewport.scrollTop;
+        this._cropEdgeScrollCarryY = 0;
+        this._cropEdgeScrollLastDir = 0;
 
         // 🌟 [독립 투명 오버레이 레이어 분리]:
         // 크롭 박스를 무거운 PDF 페이지(pageWrapper) 내부에 넣지 않고 모달 최상단 독립 고정 레이어(position: fixed)로 분리하여
@@ -7215,6 +7226,7 @@
         }
         cropBox.style.position = 'fixed';
         cropBox.style.display = 'none';
+        cropBox.style.clipPath = 'none';
         cropBox.style.left = '0px';
         cropBox.style.top = '0px';
         cropBox.style.transform = `translate3d(${Math.round(rect.left + startX)}px, ${Math.round(rect.top + startY)}px, 0)`;
@@ -7249,10 +7261,29 @@
         if (!geo) return;
         const { rect, x, y, w, h } = geo;
         if (w > 3 || h > 3) {
+          const boxLeft = Math.round(rect.left + x);
+          const boxTop = Math.round(rect.top + y);
+          const boxW = Math.round(w);
+          const boxH = Math.round(h);
+          const boxRight = boxLeft + boxW;
+          const boxBottom = boxTop + boxH;
+          const vRect = viewport.getBoundingClientRect();
           cropBox.style.display = 'block';
-          cropBox.style.transform = `translate3d(${Math.round(rect.left + x)}px, ${Math.round(rect.top + y)}px, 0)`;
-          cropBox.style.width = `${Math.round(w)}px`;
-          cropBox.style.height = `${Math.round(h)}px`;
+          cropBox.style.transform = `translate3d(${boxLeft}px, ${boxTop}px, 0)`;
+          cropBox.style.width = `${boxW}px`;
+          cropBox.style.height = `${boxH}px`;
+          if (
+            vRect.height > 0 &&
+            (boxTop - 6 < vRect.top || boxBottom + 6 > vRect.bottom || boxLeft - 6 < vRect.left || boxRight + 6 > vRect.right)
+          ) {
+            const clipT = (boxTop - 8 < vRect.top) ? (vRect.top - boxTop) : -8;
+            const clipR = (boxRight + 8 > vRect.right) ? (boxRight - vRect.right) : -8;
+            const clipB = (boxBottom + 8 > vRect.bottom) ? (boxBottom - vRect.bottom) : -8;
+            const clipL = (boxLeft - 8 < vRect.left) ? (vRect.left - boxLeft) : -8;
+            cropBox.style.clipPath = `inset(${Math.round(clipT)}px ${Math.round(clipR)}px ${Math.round(clipB)}px ${Math.round(clipL)}px)`;
+          } else {
+            cropBox.style.clipPath = 'none';
+          }
         }
       };
 
@@ -7268,12 +7299,128 @@
         }
       };
 
-      // 🌟 [대표님 피드백 반영: 영역 캡처 드래그 중 자동 스크롤 전면 비활성화 (한 화면에 맞춘 안정적 캡처 보장)] 🌟
+      // 🌟 [펜·마우스 긴 지문 캡처용 저속 0ms 즉시 반응 & 현재 페이지 경계 단방향 하드스톱 자동 스크롤] 🌟
       const stopCropEdgeAutoScroll = () => {
         if (this._cropEdgeScrollRaf) {
           cancelAnimationFrame(this._cropEdgeScrollRaf);
           this._cropEdgeScrollRaf = null;
         }
+        this._cropEdgeScrollCarryY = 0;
+        this._cropEdgeScrollLastDir = 0;
+      };
+
+      const computeCropEdgeAutoScrollSpec = () => {
+        if (!this.isPdfModalOpen || !this.isPdfCropping || !this.cropTargetWrapper || !this.pdfCropStart) return null;
+        if (typeof this._cropLastClientY !== 'number') return null;
+        const vRect = viewport.getBoundingClientRect();
+        if (!(vRect.height > 120)) return null;
+        const pRect = this.cropTargetWrapper.getBoundingClientRect();
+        if (!(pRect.height > 0)) return null;
+
+        const zonePx = Math.round(Math.max(68, Math.min(96, vRect.height * 0.125)));
+        const clientY = this._cropLastClientY;
+        const anchorLocalY = this.pdfCropStartNorm
+          ? Math.max(0, Math.min(pRect.height, this.pdfCropStartNorm.ny * pRect.height))
+          : Math.max(0, Math.min(pRect.height, this.pdfCropStart.y));
+        const anchorClientY = pRect.top + anchorLocalY;
+        const downY = (typeof this._cropDownClientY === 'number') ? this._cropDownClientY : anchorClientY;
+        const downScrollTop = (typeof this._cropDownScrollTop === 'number') ? this._cropDownScrollTop : viewport.scrollTop;
+
+        const curScrollTop = viewport.scrollTop;
+        const maxViewportScrollTop = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
+        const wTop = this.cropTargetWrapper.offsetTop;
+        const wHeight = this.cropTargetWrapper.offsetHeight || pRect.height || 0;
+        const maxPageScrollTop = Math.max(0, Math.min(maxViewportScrollTop, (wTop + wHeight) - viewport.clientHeight + 28));
+        const minPageScrollTop = Math.max(0, wTop - 24);
+
+        let dir = 0;
+        let t = 0;
+        let limitScrollTop = 0;
+        if (
+          clientY > (vRect.bottom - zonePx) &&
+          clientY > (anchorClientY + 12) &&
+          (clientY >= downY + 8 || curScrollTop > downScrollTop + 4)
+        ) {
+          if (curScrollTop >= maxPageScrollTop - 0.5) return null;
+          dir = 1;
+          t = Math.max(0, Math.min(1, (clientY - (vRect.bottom - zonePx)) / zonePx));
+          limitScrollTop = maxPageScrollTop;
+        } else if (clientY < (vRect.top + zonePx)) {
+          const isUpwardCrop = (clientY < anchorClientY - 12) && (clientY <= downY - 8 || curScrollTop < downScrollTop - 4);
+          const isOvershootRewind = (anchorClientY < vRect.top) && (curScrollTop > downScrollTop + 16);
+          if (!isUpwardCrop && !isOvershootRewind) return null;
+          const effMinTop = (isOvershootRewind && !isUpwardCrop)
+            ? Math.max(minPageScrollTop, downScrollTop)
+            : minPageScrollTop;
+          if (curScrollTop <= effMinTop + 0.5) return null;
+          dir = -1;
+          t = Math.max(0, Math.min(1, ((vRect.top + zonePx) - clientY) / zonePx));
+          limitScrollTop = effMinTop;
+        } else {
+          return null;
+        }
+
+        // 0~72% 구간: 50~130px/s 차분한 저속 / 72~100% 끝까지 밀었을 때만: 130~300px/s 완만한 중속
+        const speedPxPerSec = (t <= 0.72)
+          ? (50 + (t / 0.72) * 80)
+          : (130 + Math.pow((t - 0.72) / 0.28, 1.8) * 170);
+        return { dir, speedPxPerSec, limitScrollTop };
+      };
+
+      const syncCropEdgeAutoScroll = () => {
+        const spec = computeCropEdgeAutoScrollSpec();
+        if (!spec) {
+          stopCropEdgeAutoScroll();
+          return;
+        }
+        if (this._cropEdgeScrollRaf) return;
+        let prevT = performance.now();
+        this._cropEdgeScrollCarryY = 0;
+        this._cropEdgeScrollLastDir = spec.dir;
+
+        const stepAutoScroll = (now) => {
+          this._cropEdgeScrollRaf = null;
+          const liveSpec = computeCropEdgeAutoScrollSpec();
+          if (!liveSpec) {
+            this._cropEdgeScrollCarryY = 0;
+            this._cropEdgeScrollLastDir = 0;
+            return;
+          }
+          if (this._cropEdgeScrollLastDir !== liveSpec.dir) {
+            this._cropEdgeScrollCarryY = 0;
+            this._cropEdgeScrollLastDir = liveSpec.dir;
+          }
+          const dt = Math.min(40, Math.max(4, now - prevT));
+          prevT = now;
+          const rawDelta = liveSpec.dir * liveSpec.speedPxPerSec * (dt / 1000) + (this._cropEdgeScrollCarryY || 0);
+          const stepPx = Math.trunc(rawDelta);
+          this._cropEdgeScrollCarryY = rawDelta - stepPx;
+
+          if (stepPx !== 0) {
+            const curTop = viewport.scrollTop;
+            const nextTop = (liveSpec.dir > 0)
+              ? Math.min(liveSpec.limitScrollTop, curTop + stepPx)
+              : Math.max(liveSpec.limitScrollTop, curTop + stepPx);
+            if (Math.abs(nextTop - curTop) >= 0.5) {
+              viewport.scrollTop = nextTop;
+              this.savedPdfScrollTop = viewport.scrollTop;
+              if (typeof this._cropLastClientX === 'number' && typeof this._cropLastClientY === 'number') {
+                updateCropBoxFromPointer(this._cropLastClientX, this._cropLastClientY);
+              }
+            }
+            if (
+              (liveSpec.dir > 0 && viewport.scrollTop >= liveSpec.limitScrollTop - 0.5) ||
+              (liveSpec.dir < 0 && viewport.scrollTop <= liveSpec.limitScrollTop + 0.5)
+            ) {
+              this._cropEdgeScrollCarryY = 0;
+              this._cropEdgeScrollLastDir = 0;
+              return;
+            }
+          }
+          this._cropEdgeScrollRaf = requestAnimationFrame(stepAutoScroll);
+        };
+
+        this._cropEdgeScrollRaf = requestAnimationFrame(stepAutoScroll);
       };
 
       const handleCropMove = (e) => {
@@ -7336,6 +7483,7 @@
 
         this._cropLastClientX = e.clientX;
         this._cropLastClientY = e.clientY;
+        syncCropEdgeAutoScroll();
         if (!this._cropBoxRaf) {
           this._cropBoxRaf = requestAnimationFrame(() => {
             this._cropBoxRaf = null;
@@ -7403,7 +7551,10 @@
           this.pdfCropStart = null;
           this.pdfCropStartNorm = null;
           this.cropTargetRect = null;
+          this._cropDownClientY = null;
+          this._cropDownScrollTop = null;
           cropBox.style.display = 'none';
+          cropBox.style.clipPath = 'none';
           return;
         }
 
@@ -7413,7 +7564,10 @@
         this.pdfCropStart = null;
         this.pdfCropStartNorm = null;
         this.cropTargetRect = null;
+        this._cropDownClientY = null;
+        this._cropDownScrollTop = null;
         cropBox.style.display = 'none';
+        cropBox.style.clipPath = 'none';
         if (!geo) return;
         const { rect, x, y, w, h } = geo;
 
