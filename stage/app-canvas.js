@@ -7509,27 +7509,24 @@
       // 다크 칠판 위 흰색 문제 카드 및 고정 문제 스탬프 영역 스마트 오토 컨트라스트
       const isLight = curTheme.isLight || this.isMonochromeMode;
       if (
-        (liveFreezeStroke.target || 'board') === 'board' &&
-        !liveFreezeStroke.isHighlighter &&
         !isLight &&
-        !this.isMonochromeMode
+        !this.isMonochromeMode &&
+        typeof this._isWhiteBoardContrastStroke === 'function' &&
+        this._isWhiteBoardContrastStroke(liveFreezeStroke)
       ) {
-        const c = (liveFreezeStroke.color || '').toLowerCase();
-        if (c === '#ffffff' || c === '#fff') {
-          const cardRects = (typeof this._getVisibleWhiteProblemCardScreenRects === 'function')
-            ? this._getVisibleWhiteProblemCardScreenRects(false)
-            : [];
-          if (cardRects.length > 0) {
-            ctx.save();
-            ctx.beginPath();
-            for (let rIdx = 0; rIdx < cardRects.length; rIdx++) {
-              const r = cardRects[rIdx];
-              ctx.rect(r.x, r.y, r.w, r.h);
-            }
-            ctx.clip();
-            this.renderSingleStroke(ctx, liveFreezeStroke, '#0f172a', true);
-            ctx.restore();
+        const cardRects = (typeof this._getVisibleWhiteProblemCardScreenRects === 'function')
+          ? this._getVisibleWhiteProblemCardScreenRects(false)
+          : [];
+        if (cardRects.length > 0) {
+          ctx.save();
+          ctx.beginPath();
+          for (let rIdx = 0; rIdx < cardRects.length; rIdx++) {
+            const r = cardRects[rIdx];
+            ctx.rect(r.x, r.y, r.w, r.h);
           }
+          ctx.clip();
+          this.renderSingleStroke(ctx, liveFreezeStroke, '#0f172a', true);
+          ctx.restore();
         }
       }
       if (typeof this.renderQuickShapeOverlay === 'function') {
@@ -11446,6 +11443,8 @@
       const resolvedLow = String(resolvedColor || '').toLowerCase();
       if (!this.isMonochromeMode && isLight && (resolvedLow === '#ffffff' || resolvedLow === '#fff' || resolvedLow === '#f8fafc' || resolvedLow === '#f1f5f9')) {
         resolvedColor = '#0f172a';
+      } else if (!this.isMonochromeMode && !isLight && !this.isScreenAnnotateMode && (resolvedLow === '#1e293b' || resolvedLow === '#0f172a' || resolvedLow === '#000000' || resolvedLow === '#222f3e' || resolvedLow === '#2d3436')) {
+        resolvedColor = '#f8fafc';
       }
 
       ctx.save();

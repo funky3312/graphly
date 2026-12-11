@@ -2660,7 +2660,19 @@
       };
 
       if (overrideTool === 'pen') {
-        const rawPen = overrideColor || this.currentInkColor || (isLight ? '#1e293b' : '#ffffff');
+        let rawPen = overrideColor || this.currentInkColor || (isLight ? '#1e293b' : '#ffffff');
+        if (!this.isMonochromeMode && !this.isScreenAnnotateMode) {
+          const rawPenLower = String(rawPen).trim().toLowerCase();
+          if (this.pdfPageBoardData) {
+            if (rawPenLower === '#ffffff' || rawPenLower === '#fff' || rawPenLower === '#f8fafc') {
+              rawPen = '#0f172a';
+            }
+          } else if (curTheme.isLight && (rawPenLower === '#ffffff' || rawPenLower === '#fff' || rawPenLower === '#f8fafc')) {
+            rawPen = '#1e293b';
+          } else if (!curTheme.isLight && (rawPenLower === '#1e293b' || rawPenLower === '#0f172a' || rawPenLower === '#000000' || rawPenLower === '#222f3e' || rawPenLower === '#2d3436')) {
+            rawPen = '#f8fafc';
+          }
+        }
         const penFill = this.isMonochromeMode ? '#000000' : rawPen;
         if (this._appliedPenStylusFill !== penFill) {
           this._appliedPenStylusFill = penFill;
@@ -12889,11 +12901,7 @@
 
       const curTheme = this.canvasThemes[this.currentThemeKey] || this.canvasThemes.dark_charcoal;
       const isLight = Boolean(curTheme.isLight || this.isMonochromeMode);
-      const rawStrokeColor = stroke.color || '#1e293b';
-      const rawStrokeLower = rawStrokeColor.toLowerCase();
-      const strokeColor = this.isMonochromeMode
-        ? '#000000'
-        : ((stroke.onPdfBoard && !isLight && (rawStrokeLower === '#ffffff' || rawStrokeLower === '#fff')) ? '#0f172a' : rawStrokeColor);
+      const strokeColor = this._resolveAdaptivePenStrokeColor(stroke.color || '#1e293b', stroke);
       const isFlatNib = (penStyle === 'flat');
       const nibX = isFlatNib ? 1.38 : 1.0;
       const nibY = isFlatNib ? 0.68 : 1.0;
@@ -13105,8 +13113,8 @@
 
       drawPathOnCtx(strokeColor);
 
-      // 다크 테마에서 흰색 문제 카드 및 고정 문제 스탬프 영역 위 흰색 펜 자동 반전 처리
-      if (isBoardInk && !isLight && !this.isMonochromeMode && (rawStrokeLower === '#ffffff' || rawStrokeLower === '#fff')) {
+      // 다크 테마에서 흰색 문제 카드 및 고정 문제 스탬프 영역 위 무채색 기본 펜 자동 반전 처리
+      if (isBoardInk && !isLight && !this.isMonochromeMode && this._isWhiteBoardContrastStroke(stroke)) {
         const cardRects = this._getVisibleWhiteProblemCardScreenRects(false);
         if (cardRects.length > 0) {
           const i0 = Math.max(0, L - 3);
@@ -13252,11 +13260,7 @@
 
       const curTheme = this.canvasThemes[this.currentThemeKey] || this.canvasThemes.dark_charcoal;
       const isLight = Boolean(curTheme.isLight || this.isMonochromeMode);
-      const rawStrokeColor = stroke.color || '#1e293b';
-      const rawStrokeLower = rawStrokeColor.toLowerCase();
-      const strokeColor = this.isMonochromeMode
-        ? '#000000'
-        : ((stroke.onPdfBoard && !isLight && (rawStrokeLower === '#ffffff' || rawStrokeLower === '#fff')) ? '#0f172a' : rawStrokeColor);
+      const strokeColor = this._resolveAdaptivePenStrokeColor(stroke.color || '#1e293b', stroke);
       const isFlatNib = (penStyle === 'flat');
       const nibX = isFlatNib ? 1.38 : 1.0;
       const nibY = isFlatNib ? 0.68 : 1.0;
@@ -13364,7 +13368,7 @@
 
       renderTipCurve(strokeColor);
 
-      if (isBoardInk && !isLight && !this.isMonochromeMode && (rawStrokeLower === '#ffffff' || rawStrokeLower === '#fff')) {
+      if (isBoardInk && !isLight && !this.isMonochromeMode && this._isWhiteBoardContrastStroke(stroke)) {
         const cardRects = this._getVisibleWhiteProblemCardScreenRects(false);
         if (cardRects.length > 0) {
           let clipped = false;
@@ -13418,13 +13422,9 @@
 
       const curTheme = this.canvasThemes[this.currentThemeKey] || this.canvasThemes.dark_charcoal;
       const isLight = Boolean(curTheme.isLight || this.isMonochromeMode);
-      const rawStrokeColor = stroke.color || '#1e293b';
-      const rawStrokeLower = rawStrokeColor.toLowerCase();
-      let strokeColor = this.isMonochromeMode
-        ? '#000000'
-        : ((stroke.onPdfBoard && !isLight && (rawStrokeLower === '#ffffff' || rawStrokeLower === '#fff')) ? '#0f172a' : rawStrokeColor);
+      let strokeColor = this._resolveAdaptivePenStrokeColor(stroke.color || '#1e293b', stroke);
 
-      if (isBoardInk && !isLight && !this.isMonochromeMode && (rawStrokeLower === '#ffffff' || rawStrokeLower === '#fff')) {
+      if (isBoardInk && !isLight && !this.isMonochromeMode && this._isWhiteBoardContrastStroke(stroke)) {
         const cardRects = this._getVisibleWhiteProblemCardScreenRects(false);
         for (let i = 0; i < cardRects.length; i++) {
           const r = cardRects[i];
@@ -15150,6 +15150,37 @@
       }
     }
 
+    _resolveAdaptivePenStrokeColor(rawColor, stroke = null, forceColor = null) {
+      if (this.isMonochromeMode) {
+        return (stroke && stroke.isHighlighter) ? '#cbd5e1' : '#000000';
+      }
+      const curTheme = (this.canvasThemes && this.canvasThemes[this.currentThemeKey]) || (this.canvasThemes && this.canvasThemes.dark_charcoal) || { isLight: false };
+      const isPdfWhiteSurface = Boolean(
+        stroke &&
+        stroke.onPdfBoard &&
+        !(this._activeExportFilter && this._activeExportFilter.includeProblem === false && !this.exportTransparent)
+      );
+      const isLight = Boolean(curTheme.isLight || isPdfWhiteSurface);
+      const col = forceColor || rawColor || (isLight ? '#1e293b' : '#ffffff');
+      if (stroke && stroke.isHighlighter) {
+        return this.resolveHighlighterStrokeColor(col, isLight);
+      }
+      if (forceColor) return col;
+      const lower = String(col).trim().toLowerCase();
+      if (isPdfWhiteSurface) {
+        return (lower === '#ffffff' || lower === '#fff' || lower === '#f8fafc') ? '#0f172a' : col;
+      }
+      if (!this.isScreenAnnotateMode) {
+        if (isLight && (lower === '#ffffff' || lower === '#fff' || lower === '#f8fafc')) {
+          return '#1e293b';
+        }
+        if (!isLight && (lower === '#1e293b' || lower === '#0f172a' || lower === '#000000' || lower === '#222f3e' || lower === '#2d3436')) {
+          return '#f8fafc';
+        }
+      }
+      return col;
+    }
+
     renderSingleStroke(targetCtx, stroke, forceColor = null, isLiveDrawing = false) {
       if (!stroke || !stroke.points || stroke.points.length === 0) return;
       if (stroke.isGraphStamp && stroke.graphStamp) {
@@ -15205,32 +15236,7 @@
       );
       const isLight = Boolean(curTheme.isLight || this.isMonochromeMode || isPdfWhiteSurface);
 
-      let strokeColor = forceColor || stroke.color;
-      if (this.isMonochromeMode) {
-        strokeColor = stroke.isHighlighter ? '#cbd5e1' : '#000000';
-      } else if (stroke.isHighlighter) {
-        // 🌟 [스마트 형광펜 컬러 매핑]: 라이트/다크 테마별 5색 형광 팔레트로 일원화 발색!
-        strokeColor = this.resolveHighlighterStrokeColor(strokeColor, isLight);
-      } else if (!forceColor && isPdfWhiteSurface && !curTheme.isLight) {
-        const rawPenLower = (strokeColor || '').toLowerCase();
-        if (rawPenLower === '#ffffff' || rawPenLower === '#fff') {
-          strokeColor = '#0f172a';
-        }
-      } else if (
-        !forceColor &&
-        !this.isMonochromeMode &&
-        (stroke.target || 'board') === 'graph' &&
-        !stroke.onPdfBoard &&
-        !this.isScreenAnnotateMode
-      ) {
-        const rawGraphPenLower = (strokeColor || '').toLowerCase();
-        if (isLight && (rawGraphPenLower === '#ffffff' || rawGraphPenLower === '#fff' || rawGraphPenLower === '#f8fafc')) {
-          strokeColor = '#1e293b';
-        } else if (!isLight && (rawGraphPenLower === '#1e293b' || rawGraphPenLower === '#0f172a' || rawGraphPenLower === '#000000' || rawGraphPenLower === '#222f3e' || rawGraphPenLower === '#2d3436')) {
-          strokeColor = '#f8fafc';
-        }
-      }
-
+      const strokeColor = this._resolveAdaptivePenStrokeColor(stroke.color, stroke, forceColor);
       targetCtx.strokeStyle = strokeColor;
 
       const ghostMul = (typeof stroke._ghostAlpha === 'number') ? stroke._ghostAlpha : 1.0;
@@ -15556,12 +15562,9 @@
     }
 
     _isWhiteBoardContrastStroke(s) {
-      if (!s || s.isGraphStamp || (s.target || 'board') !== 'board' || s.isHighlighter) return false;
-      const c = s.color;
-      if (!c) return false;
-      if (c === '#ffffff' || c === '#fff' || c === '#FFFFFF' || c === '#FFF') return Boolean(s.points && s.points.length > 0);
-      const col = c.toLowerCase();
-      return (col === '#ffffff' || col === '#fff') && Boolean(s.points && s.points.length > 0);
+      if (!s || s.isGraphStamp || (s.target || 'board') !== 'board' || s.isHighlighter || this.isScreenAnnotateMode) return false;
+      if (!s.color || !s.points || s.points.length === 0) return false;
+      return this._isNeutralDefaultInkHex(s.color);
     }
 
     _drawWhiteBoardInkContrastOverProblemCards(ctx, strokesList, isExport = false, extraLiveStroke = null) {
@@ -15843,8 +15846,7 @@
         const darkTransparentContrast = Boolean(this.exportTransparent && !isLightExp && !this.isMonochromeMode);
         const resolveExpOverride = (stroke) => {
           if (!darkTransparentContrast || !stroke || stroke.isHighlighter) return null;
-          const c = (stroke.color || '').toLowerCase();
-          return (c === '#ffffff' || c === '#fff' || c === '#f8fafc') ? '#1e293b' : null;
+          return this._isNeutralDefaultInkHex(stroke.color) ? '#1e293b' : null;
         };
         const expFilter = this._activeExportFilter || { includeProblem: true, includeGraph: true, includeInk: true };
         const allowProbExp = expFilter.includeProblem !== false;

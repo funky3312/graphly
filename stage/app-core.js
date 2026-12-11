@@ -7272,8 +7272,8 @@ class GraphApp {
         delete sl._viewerPaperBlobUrl;
         delete sl._viewerPaperCanvas;
       }
-      if (typeof this._clearAllSlideInkBakeLru === 'function') {
-        this._clearAllSlideInkBakeLru();
+      if (typeof this._clearAllSlideInkBakeLruCache === 'function') {
+        this._clearAllSlideInkBakeLruCache();
       }
       if (typeof this._invalidateShareModalLinkCache === 'function') {
         this._invalidateShareModalLinkCache();
