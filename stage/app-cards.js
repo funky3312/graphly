@@ -12617,16 +12617,30 @@
       }
       this.graphs.forEach(g => {
         if (!g || !Array.isArray(g.handles)) return;
+        const getWorld = (h) => (this.engine && typeof this.engine.getHandleWorldPos === 'function')
+          ? this.engine.getHandleWorldPos(g, h)
+          : { x: h.x || 0, y: h.y || 0 };
         g.handles.forEach(h => {
           if (!h) return;
-          const wPos = (this.engine && typeof this.engine.getHandleWorldPos === 'function')
-            ? this.engine.getHandleWorldPos(g, h)
-            : { x: h.x || 0, y: h.y || 0 };
+          const wPos = getWorld(h);
           if (wPos && Number.isFinite(wPos.x) && Number.isFinite(wPos.y)) {
             const s = this.mathToScreen(wPos.x, wPos.y);
             expand(s.x, s.y, 160);
           }
         });
+        if (g.type === 'geom_circle' && g.handles.length >= 2 && g.handles[0] && g.handles[1]) {
+          const w0 = getWorld(g.handles[0]);
+          const w1 = getWorld(g.handles[1]);
+          if (w0 && w1 && Number.isFinite(w0.x) && Number.isFinite(w0.y) && Number.isFinite(w1.x) && Number.isFinite(w1.y)) {
+            const s0 = this.mathToScreen(w0.x, w0.y);
+            const s1 = this.mathToScreen(w1.x, w1.y);
+            const rPx = Math.hypot(s1.x - s0.x, s1.y - s0.y);
+            if (Number.isFinite(rPx) && rPx > 0) {
+              expand(s0.x - rPx, s0.y - rPx, 60);
+              expand(s0.x + rPx, s0.y + rPx, 60);
+            }
+          }
+        }
       });
       if (this.usePiecewise && Array.isArray(this.piecewiseBoundaries)) {
         this.piecewiseBoundaries.forEach(bx => {
@@ -12949,6 +12963,9 @@
       const { blocked, target, reason } = this._resolveActiveGraphCopyTarget();
       if (blocked) return false;
       if (e && e.repeat) return true;
+      if (typeof this._commitActiveGraphInlineEditors === 'function') {
+        this._commitActiveGraphInlineEditors();
+      }
 
       if (!target) {
         if (reason === 'minimized') {

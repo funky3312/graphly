@@ -7534,79 +7534,81 @@
       ? this._snapshotCropBounds
       : null;
 
-    if (squareBounds) {
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(squareBounds.minX, squareBounds.minY, squareBounds.w, squareBounds.h);
-      ctx.clip();
-    }
-
-    // 1. 점선 그리드 가이드 (정사각형 내부에만 단정하게 표시)
-    if (this.showGuides && !this.isCleanView) {
-      this.drawGuides(ctx, squareBounds, isExport);
-    }
-
-    // 1.5. y = x 항등직선 대칭 기준선 (역함수 모드)
-    if (this.showInverseGuide && !this.isCleanView) {
-      this.drawInverseGuide(ctx);
-    }
-
-    const hasGraphs = Boolean(this.graphs && this.graphs.length > 0);
-
-    // 2. 점근선 렌더링 (모든 관련 그래프 점근선 표시)
-    if (hasGraphs && this.showAsymptotes) {
-      this.drawAllAsymptotes(ctx, isExport);
-    }
-
-    // 3. 좌표축 & 화살표 (정사각형 끝단에 화살촉 및 x·y 이름표 칼같이 배치!)
-    if (this.showAxes) {
-      this.drawAxes(ctx, squareBounds, isExport);
-    }
-
-    // 3.5. 그리드 눈금 숫자 표시 (확대·축소에 비례하여 크기가 함께 조절되는 단정한 좌표 숫자)
-    if (this.showGridNumbers && !this.isCleanView) {
-      this.drawGridNumbers(ctx, squareBounds, isExport);
-    }
-
-    // 4. 대칭의 중심 (활성 그래프 변곡점/점근선교점 등 은은한 십자선 마커)
-    if (hasGraphs && !this.isCleanView) {
-      this.drawSymmetryCenters(ctx, isExport);
-    }
-
-    // 5. 다중 곡선 렌더링 (정사각형 범위 내에서만 깔끔하게 렌더링되어 우측 판서 공간 침범 제로!)
-    if (hasGraphs) {
-      this.drawAllCurves(ctx, isExport);
-    }
-
-    // 5.2. [대표님 킬러 기획: ✂️ 구간별 합성 함수 (Piecewise) 경계선 가이드 & 끝점 동그라미(●/○)]
-    if (this.usePiecewise) {
-      this.drawPiecewiseBoundaries(ctx, isExport);
-    }
-
-    // 5.8. [📍 교재 보조 수선 & 축 좌표 라벨 시스템 - 1클릭 x·y 수선 & 가위 삭둑 & 수식 라벨]
-    if ((this.dropLines && this.dropLines.length > 0) || this.isDropLineMode) {
-      this.drawDropLines(ctx, isExport);
-    }
-
-    if (squareBounds) {
-      ctx.restore(); // 정사각형 그래프 클리핑 해제 -> 이후 요소(교점, 수식 라벨, 필기, 핸들러)는 전체화면 무제한 렌더링!
-    }
-
-    // 5.5. [⚡ 실시간 교점판독기 - 교점/접점 반짝임 & 화면 밖 추적]
-    if (hasGraphs && this.useIntersectionDetector) {
-      if (!this.isDrawingInk) {
-        this.updateIntersections();
+    if (!isExport || expFilter.includeGraph !== false) {
+      if (squareBounds) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(squareBounds.minX, squareBounds.minY, squareBounds.w, squareBounds.h);
+        ctx.clip();
       }
-      this.drawIntersections(ctx, isExport);
-    }
 
-    // 5.9. [🔤 캔버스 자유 수식 텍스트 라벨 (함수 이름표 y=f(x) & 축 이름표)]
-    if (this.textLabels && this.textLabels.length > 0) {
-      this.drawTextLabels(ctx, isExport);
+      // 1. 점선 그리드 가이드 (정사각형 내부에만 단정하게 표시)
+      if (this.showGuides && !this.isCleanView) {
+        this.drawGuides(ctx, squareBounds, isExport);
+      }
+
+      // 1.5. y = x 항등직선 대칭 기준선 (역함수 모드)
+      if (this.showInverseGuide && !this.isCleanView) {
+        this.drawInverseGuide(ctx);
+      }
+
+      const hasGraphs = Boolean(this.graphs && this.graphs.length > 0);
+
+      // 2. 점근선 렌더링 (모든 관련 그래프 점근선 표시)
+      if (hasGraphs && this.showAsymptotes) {
+        this.drawAllAsymptotes(ctx, isExport);
+      }
+
+      // 3. 좌표축 & 화살표 (정사각형 끝단에 화살촉 및 x·y 이름표 칼같이 배치!)
+      if (this.showAxes) {
+        this.drawAxes(ctx, squareBounds, isExport);
+      }
+
+      // 3.5. 그리드 눈금 숫자 표시 (확대·축소에 비례하여 크기가 함께 조절되는 단정한 좌표 숫자)
+      if (this.showGridNumbers && !this.isCleanView) {
+        this.drawGridNumbers(ctx, squareBounds, isExport);
+      }
+
+      // 4. 대칭의 중심 (활성 그래프 변곡점/점근선교점 등 은은한 십자선 마커)
+      if (hasGraphs && !this.isCleanView) {
+        this.drawSymmetryCenters(ctx, isExport);
+      }
+
+      // 5. 다중 곡선 렌더링 (정사각형 범위 내에서만 깔끔하게 렌더링되어 우측 판서 공간 침범 제로!)
+      if (hasGraphs) {
+        this.drawAllCurves(ctx, isExport);
+      }
+
+      // 5.2. [대표님 킬러 기획: ✂️ 구간별 합성 함수 (Piecewise) 경계선 가이드 & 끝점 동그라미(●/○)]
+      if (this.usePiecewise) {
+        this.drawPiecewiseBoundaries(ctx, isExport);
+      }
+
+      // 5.8. [📍 교재 보조 수선 & 축 좌표 라벨 시스템 - 1클릭 x·y 수선 & 가위 삭둑 & 수식 라벨]
+      if ((this.dropLines && this.dropLines.length > 0) || this.isDropLineMode) {
+        this.drawDropLines(ctx, isExport);
+      }
+
+      if (squareBounds) {
+        ctx.restore(); // 정사각형 그래프 클리핑 해제 -> 이후 요소(교점, 수식 라벨, 필기, 핸들러)는 전체화면 무제한 렌더링!
+      }
+
+      // 5.5. [⚡ 실시간 교점판독기 - 교점/접점 반짝임 & 화면 밖 추적]
+      if (hasGraphs && this.useIntersectionDetector) {
+        if (!this.isDrawingInk) {
+          this.updateIntersections();
+        }
+        this.drawIntersections(ctx, isExport);
+      }
+
+      // 5.9. [🔤 캔버스 자유 수식 텍스트 라벨 (함수 이름표 y=f(x) & 축 이름표)]
+      if (this.textLabels && this.textLabels.length > 0) {
+        this.drawTextLabels(ctx, isExport);
+      }
     }
 
     // 🌟 [실시간 그래프 작업실 및 뷰어 그래프 확대 조작 모드 전용 필기 렌더링 (PDF 페이지 위에서 그래프 스샷 캡처 순간에는 배경 필기 생략)] 🌟
-    if (!(this._isRenderingGraphSnapshot && this.pdfPageBoardData) && (!isExport || expFilter.includeInk !== false)) {
+    if (!(this._isRenderingGraphSnapshot && this.pdfPageBoardData) && (!isExport || expFilter.includeInk !== false || expFilter.includeGraph !== false || expFilter.includeProblem !== false)) {
       this.drawInkStrokes(ctx, isExport, 'graph');
       if (!isViewerGraphTouch) {
         this.drawBoardStickers(ctx, isExport);
@@ -11128,7 +11130,8 @@
       if (!isExport && item.id === this.activeEditingTextId) return;
 
       let resolvedColor = this.isMonochromeMode ? '#000000' : (item.color || defaultTextColor);
-      if (!this.isMonochromeMode && isLight && (resolvedColor.toLowerCase() === '#ffffff' || resolvedColor.toLowerCase() === '#fff')) {
+      const resolvedLow = String(resolvedColor || '').toLowerCase();
+      if (!this.isMonochromeMode && isLight && (resolvedLow === '#ffffff' || resolvedLow === '#fff' || resolvedLow === '#f8fafc' || resolvedLow === '#f1f5f9')) {
         resolvedColor = '#0f172a';
       }
 
@@ -13303,26 +13306,68 @@
         el.classList.contains('extra-graph-card-widget') ||
         el.classList.contains('graph-card-widget')
       );
+      const exportCardRef = isGraphCard
+        ? ((el.id === 'graphCardWidget')
+          ? 'primary'
+          : (Array.isArray(this.extraGraphCards) ? this.extraGraphCards.find(c => c && c.el === el) : null))
+        : null;
+      const exportPipSnap = (isGraphCard && exportCardRef && typeof this._getMutablePipCardSnapshot === 'function')
+        ? this._getMutablePipCardSnapshot(exportCardRef)
+        : null;
+      const adaptExportCardNeutralInk = Boolean(
+        exportPipSnap &&
+        !exportPipSnap.isNAxisStudioCard &&
+        Array.isArray(exportPipSnap.graphs) &&
+        exportPipSnap.graphs.length > 0
+      );
       const liveGraphCvs = (isGraphCard && bodyEl)
         ? bodyEl.querySelector('.graph-card-live-canvas, .pip-graph-live-canvas')
         : null;
-      const hasValidLiveGraphCvs = Boolean(liveGraphCvs && liveGraphCvs.width > 0 && liveGraphCvs.height > 0);
+      const hasValidLiveGraphCvs = Boolean(
+        adaptExportCardNeutralInk &&
+        liveGraphCvs &&
+        liveGraphCvs.style.display !== 'none' &&
+        liveGraphCvs.width > 4 &&
+        liveGraphCvs.height > 4
+      );
+      const primaryStudioSource = (isGraphCard && !adaptExportCardNeutralInk && el.id === 'graphCardWidget' && this.graphCardImage)
+        ? ((
+          typeof HTMLCanvasElement !== 'undefined' &&
+          this.graphCardImage instanceof HTMLCanvasElement &&
+          !this.graphCardImage._evicted &&
+          this.graphCardImage.width > 4 &&
+          this.graphCardImage.height > 4
+        ) ? this.graphCardImage : ((
+          this.graphCardImage.complete &&
+          this.graphCardImage.naturalWidth > 4 &&
+          this.graphCardImage.naturalHeight > 4
+        ) ? this.graphCardImage : null))
+        : null;
+      const extraStudioSource = (isGraphCard && !adaptExportCardNeutralInk && el.id !== 'graphCardWidget' && exportCardRef && typeof exportCardRef === 'object' && exportCardRef.sourceCanvas && !exportCardRef.sourceCanvas._evicted && exportCardRef.sourceCanvas.width > 4 && exportCardRef.sourceCanvas.height > 4)
+        ? exportCardRef.sourceCanvas
+        : null;
+      const studioSource = primaryStudioSource || extraStudioSource;
+      const hasValidStudioSource = Boolean(studioSource);
       const hasValidExportCropCvs = Boolean(el._exportHiResCropCanvas && el._exportHiResCropCanvas.width > 4 && el._exportHiResCropCanvas.height > 4);
       const hasValidImg = Boolean(imgEl && imgEl.complete && imgEl.naturalWidth > 0);
 
-      if (!isMin && bodyEl && (hasValidLiveGraphCvs || hasValidExportCropCvs || hasValidImg)) {
+      if (!isMin && bodyEl && (hasValidLiveGraphCvs || hasValidStudioSource || hasValidExportCropCvs || hasValidImg)) {
         const bRect = bodyEl.getBoundingClientRect();
         if (bRect.width > 0 && bRect.height > 0) {
           const bx = bRect.left - canvasRect.left - offX;
           const by = bRect.top - canvasRect.top - offY;
           const bw = bRect.width;
+          const studioW = studioSource ? (studioSource.naturalWidth || studioSource.width || 0) : 0;
+          const studioH = studioSource ? (studioSource.naturalHeight || studioSource.height || 0) : 0;
           const natAspect = hasValidExportCropCvs
             ? (el._exportHiResCropCanvas._fullCropAspect || (bRect.height / bRect.width))
             : (hasValidLiveGraphCvs
               ? (bRect.height / bRect.width)
-              : ((imgEl && imgEl.naturalHeight > 4 && imgEl.naturalWidth > 4)
-                ? (imgEl.naturalHeight / imgEl.naturalWidth)
-                : (bRect.height / bRect.width)));
+              : ((studioW > 4 && studioH > 4)
+                ? (studioH / studioW)
+                : ((imgEl && imgEl.naturalHeight > 4 && imgEl.naturalWidth > 4)
+                  ? (imgEl.naturalHeight / imgEl.naturalWidth)
+                  : (bRect.height / bRect.width))));
           const bh = Math.max(1, Math.round(bw * natAspect));
 
           ctx.save();
@@ -13332,7 +13377,7 @@
           ctx.beginPath();
           if (ctx.roundRect) ctx.roundRect(bx, by, bw, bh, isGraphCard ? 0 : 8);
           else ctx.rect(bx, by, bw, bh);
-          if (!isGraphCard) {
+          if (!adaptExportCardNeutralInk) {
             ctx.fill();
           }
 
@@ -13345,21 +13390,7 @@
             : Math.max(0.25, this.boardZoom || 1.0);
           const unzoomedW = Math.max(1, bw / bzCard);
           const unzoomedH = Math.max(1, bh / bzCard);
-          const exportCardRef = isGraphCard
-            ? ((el.id === 'graphCardWidget')
-              ? 'primary'
-              : (Array.isArray(this.extraGraphCards) ? this.extraGraphCards.find(c => c && c.el === el) : null))
-            : null;
           let cleanPipCanvas = null;
-          const exportPipSnap = (isGraphCard && exportCardRef && typeof this._getMutablePipCardSnapshot === 'function')
-            ? this._getMutablePipCardSnapshot(exportCardRef)
-            : null;
-          const adaptExportCardNeutralInk = Boolean(
-            exportPipSnap &&
-            !exportPipSnap.isNAxisStudioCard &&
-            Array.isArray(exportPipSnap.graphs) &&
-            exportPipSnap.graphs.length > 0
-          );
           if (isGraphCard && exportCardRef && exportPipSnap && typeof this._withPipCardGraphState === 'function') {
             const pipSnap = exportPipSnap;
             if (!pipSnap.isNAxisStudioCard && Array.isArray(pipSnap.graphs) && pipSnap.graphs.length > 0) {
@@ -13405,7 +13436,7 @@
           }
           const hiResSource = (el._exportHiResCropCanvas && el._exportHiResCropCanvas.width > 4 ? el._exportHiResCropCanvas : null) || cleanPipCanvas || (hasValidLiveGraphCvs
             ? liveGraphCvs
-            : ((
+            : (studioSource || ((
               el.id === 'problemCardWidget' &&
               this.problemCardImage &&
               typeof HTMLCanvasElement !== 'undefined' &&
@@ -13429,7 +13460,7 @@
                   return (found && found.sourceCanvas) ? found.sourceCanvas : imgEl;
                 })()
                 : imgEl
-            )));
+            ))));
           ctx.save();
           if (this.isMonochromeMode && !cleanPipCanvas) {
             ctx.filter = 'grayscale(100%) contrast(108%)';
@@ -13472,62 +13503,69 @@
                   ? this.getPipCardFinePenScale(exportCardRef, unzoomedW, unzoomedH)
                   : 0.54) * bzCard;
               }
-              cardStrokes.forEach(st => {
-                if (!st || !st.points || st.points.length === 0) return;
-                ctx.save();
-                let col = st.color || '#1e293b';
-                if (this.isMonochromeMode) {
-                  col = st.isHighlighter ? '#cbd5e1' : '#000000';
-                } else if (st.isHighlighter) {
-                  col = this.resolveHighlighterStrokeColor(col, cardSurfaceLight);
-                } else if (isProbCard && (col.toLowerCase() === '#ffffff' || col.toLowerCase() === '#fff')) {
-                  col = '#0f172a';
-                } else if (adaptExportCardNeutralInk) {
-                  const cLow = col.toLowerCase();
-                  if (cardSurfaceLight && (cLow === '#ffffff' || cLow === '#fff' || cLow === '#f8fafc')) {
-                    col = '#1e293b';
-                  } else if (!cardSurfaceLight && (cLow === '#1e293b' || cLow === '#0f172a' || cLow === '#000000' || cLow === '#222f3e' || cLow === '#2d3436')) {
-                    col = '#f8fafc';
+              for (let pass = 0; pass < 2; pass++) {
+                const wantHl = (pass === 0);
+                cardStrokes.forEach(st => {
+                  if (!st || !st.points || st.points.length === 0) return;
+                  if (Boolean(st.isHighlighter) !== wantHl) return;
+                  ctx.save();
+                  if (wantHl && cardSurfaceLight && !this.isMonochromeMode) {
+                    ctx.globalCompositeOperation = 'multiply';
                   }
-                }
-                ctx.strokeStyle = col;
-                ctx.fillStyle = col;
-                ctx.lineCap = 'round';
-                ctx.lineJoin = 'round';
-                const baseSize = (st.size || 3.5) * sizeScale;
-                const ghostMul = (typeof st._ghostAlpha === 'number') ? st._ghostAlpha : 1.0;
-                const hlAlphaExp = (st.isHighlighter && typeof this.resolveHighlighterAlpha === 'function')
-                  ? this.resolveHighlighterAlpha(col, cardSurfaceLight)
-                  : 0.36;
-                ctx.globalAlpha = (st.isHighlighter ? hlAlphaExp : 1.0) * ghostMul;
-                const hlW = st.highlighterSize ? (st.highlighterSize * sizeScale) : Math.max(8, baseSize * 2.8);
-                ctx.lineWidth = st.isHighlighter ? Math.max(3, hlW) : Math.max(isProbCard ? 1.5 : 0.85, baseSize);
-                if (st.isShape && st.cardShape && this.drawCardRecognizedShape(ctx, st, bx, by, bw, bh, baseSize)) {
+                  let col = st.color || '#1e293b';
+                  if (this.isMonochromeMode) {
+                    col = st.isHighlighter ? '#cbd5e1' : '#000000';
+                  } else if (st.isHighlighter) {
+                    col = this.resolveHighlighterStrokeColor(col, cardSurfaceLight);
+                  } else if (isProbCard && (col.toLowerCase() === '#ffffff' || col.toLowerCase() === '#fff')) {
+                    col = '#0f172a';
+                  } else if (adaptExportCardNeutralInk) {
+                    const cLow = col.toLowerCase();
+                    if (cardSurfaceLight && (cLow === '#ffffff' || cLow === '#fff' || cLow === '#f8fafc')) {
+                      col = '#1e293b';
+                    } else if (!cardSurfaceLight && (cLow === '#1e293b' || cLow === '#0f172a' || cLow === '#000000' || cLow === '#222f3e' || cLow === '#2d3436')) {
+                      col = '#f8fafc';
+                    }
+                  }
+                  ctx.strokeStyle = col;
+                  ctx.fillStyle = col;
+                  ctx.lineCap = 'round';
+                  ctx.lineJoin = 'round';
+                  const baseSize = (st.size || 3.5) * sizeScale;
+                  const ghostMul = (typeof st._ghostAlpha === 'number') ? st._ghostAlpha : 1.0;
+                  const hlAlphaExp = (st.isHighlighter && typeof this.resolveHighlighterAlpha === 'function')
+                    ? this.resolveHighlighterAlpha(col, cardSurfaceLight)
+                    : 0.36;
+                  ctx.globalAlpha = (st.isHighlighter ? hlAlphaExp : 1.0) * ghostMul;
+                  const hlW = st.highlighterSize ? (st.highlighterSize * sizeScale) : Math.max(8, baseSize * 2.8);
+                  ctx.lineWidth = st.isHighlighter ? Math.max(3, hlW) : Math.max(isProbCard ? 1.5 : 0.85, baseSize);
+                  if (st.isShape && st.cardShape && this.drawCardRecognizedShape(ctx, st, bx, by, bw, bh, baseSize)) {
+                    ctx.restore();
+                    return;
+                  }
+                  const rawPts = st.points.map(pt => ({
+                    x: bx + pt.nx * bw,
+                    y: by + pt.ny * bh,
+                    p: pt.p !== undefined ? pt.p : 0.5
+                  }));
+                  const pts = (st.isShape || st._inPlaceStreamlined || rawPts.length <= 1) ? rawPts : [rawPts[0]];
+                  if (!st.isShape && !st._inPlaceStreamlined && rawPts.length > 1) {
+                    for (let i = 1; i < rawPts.length - 1; i++) {
+                      const prev = pts[pts.length - 1];
+                      const curr = rawPts[i];
+                      pts.push({
+                        x: prev.x * 0.22 + curr.x * 0.78,
+                        y: prev.y * 0.22 + curr.y * 0.78,
+                        p: prev.p * 0.22 + curr.p * 0.78
+                      });
+                    }
+                    pts.push(rawPts[rawPts.length - 1]);
+                  }
+                  const penStyle = st.isHighlighter ? 'ballpen' : (st.penStyle || 'ballpen');
+                  this.drawPenStyledPointArray(ctx, pts, st.isHighlighter ? ctx.lineWidth : baseSize, penStyle, 0, Boolean(st.isHighlighter), Boolean(st.isDashed));
                   ctx.restore();
-                  return;
-                }
-                const rawPts = st.points.map(pt => ({
-                  x: bx + pt.nx * bw,
-                  y: by + pt.ny * bh,
-                  p: pt.p !== undefined ? pt.p : 0.5
-                }));
-                const pts = st.isShape ? rawPts : [rawPts[0]];
-                if (!st.isShape && rawPts.length > 1) {
-                  for (let i = 1; i < rawPts.length - 1; i++) {
-                    const prev = pts[pts.length - 1];
-                    const curr = rawPts[i];
-                    pts.push({
-                      x: prev.x * 0.28 + curr.x * 0.72,
-                      y: prev.y * 0.28 + curr.y * 0.72,
-                      p: prev.p * 0.28 + curr.p * 0.72
-                    });
-                  }
-                  pts.push(rawPts[rawPts.length - 1]);
-                }
-                const penStyle = st.isHighlighter ? 'ballpen' : (st.penStyle || 'ballpen');
-                this.drawPenStyledPointArray(ctx, pts, st.isHighlighter ? ctx.lineWidth : baseSize, penStyle, 0, Boolean(st.isHighlighter), Boolean(st.isDashed));
-                ctx.restore();
-              });
+                });
+              }
             }
           }
           if (!this._omitStickersForViewerSnapshot && !effFilter.omitCardStickers) {
@@ -14076,13 +14114,34 @@
           expand(orig.x, orig.y, 110);
         }
         this.graphs.forEach(g => {
+          if (!g) return;
           const ox = (g.freezeOffset && typeof g.freezeOffset.x === 'number') ? g.freezeOffset.x : 0;
           const oy = (g.freezeOffset && typeof g.freezeOffset.y === 'number') ? g.freezeOffset.y : 0;
+          const getWorld = (h) => (this.engine && typeof this.engine.getHandleWorldPos === 'function')
+            ? this.engine.getHandleWorldPos(g, h)
+            : { x: (h.x || 0) + ox, y: (h.y || 0) + oy };
           if (g.handles && g.handles.length > 0) {
             g.handles.forEach(h => {
-              const s = this.mathToScreen(h.x + ox, h.y + oy);
-              expand(s.x, s.y, 150);
+              if (!h) return;
+              const wPos = getWorld(h);
+              if (wPos && Number.isFinite(wPos.x) && Number.isFinite(wPos.y)) {
+                const s = this.mathToScreen(wPos.x, wPos.y);
+                expand(s.x, s.y, 150);
+              }
             });
+            if (g.type === 'geom_circle' && g.handles.length >= 2 && g.handles[0] && g.handles[1]) {
+              const w0 = getWorld(g.handles[0]);
+              const w1 = getWorld(g.handles[1]);
+              if (w0 && w1 && Number.isFinite(w0.x) && Number.isFinite(w0.y) && Number.isFinite(w1.x) && Number.isFinite(w1.y)) {
+                const s0 = this.mathToScreen(w0.x, w0.y);
+                const s1 = this.mathToScreen(w1.x, w1.y);
+                const rPx = Math.hypot(s1.x - s0.x, s1.y - s0.y);
+                if (Number.isFinite(rPx) && rPx > 0) {
+                  expand(s0.x - rPx, s0.y - rPx, 60);
+                  expand(s0.x + rPx, s0.y + rPx, 60);
+                }
+              }
+            }
           }
         });
       }
@@ -14225,6 +14284,9 @@
 
   // --- [선택된 요소 직사각형 자동 스캔 오프스크린 렌더링 엔진] ---
   getExportCanvas(filterOpts = null, precomputedBounds = undefined, customScale = null) {
+    if (typeof this._commitActiveGraphInlineEditors === 'function') {
+      this._commitActiveGraphInlineEditors();
+    }
     const dpi = this.exportDPI || 300;
     const exportCanvas = document.createElement('canvas');
     const prevFilter = this._activeExportFilter;
@@ -14333,60 +14395,136 @@
   }
 
   async _getExportCanvasWithVectorCrops(filterOpts = null, precomputedBounds = undefined, customScale = null) {
+    if (typeof this._commitActiveGraphInlineEditors === 'function') {
+      this._commitActiveGraphInlineEditors();
+    }
     const activeFilter = filterOpts || this.exportFilter || { includeProblem: true, includeGraph: true, includeInk: true };
-    const useVfCrop = Boolean(precomputedBounds === undefined && this.useViewfinder && !this.isGraphCovered);
-    let smartBounds;
-    if (precomputedBounds !== undefined) {
-      smartBounds = precomputedBounds;
-    } else if (useVfCrop) {
-      const vf = this.getVfScreenRect();
-      smartBounds = { x: vf.x, y: vf.y, width: vf.w, height: vf.h, w: vf.w, h: vf.h };
-    } else {
-      smartBounds = this.getSmartExportBounds(activeFilter);
+    const canTempMountFilteredSlide = Boolean(
+      !this._isCapturingExportSnapshots &&
+      !this.isAudioRecording &&
+      !this._isAudioReplayActive &&
+      typeof this.serializeFullSlideState === 'function' &&
+      typeof this.deserializeFullSlideState === 'function' &&
+      typeof this._applyExportFilterToSlideData === 'function'
+    );
+    const needRestoreProblemFromGraph = Boolean(
+      canTempMountFilteredSlide &&
+      !this.isGraphCovered &&
+      activeFilter.includeGraph === false &&
+      activeFilter.includeProblem !== false &&
+      (
+        this.problemCardData ||
+        (Array.isArray(this.extraProblemCards) && this.extraProblemCards.length > 0) ||
+        this.pdfPageBoardData ||
+        (this._suspendedPdfBoardState && this._suspendedPdfBoardState.pdfPageBoardData) ||
+        (Array.isArray(this.inkStrokes) && this.inkStrokes.some(s => s && s.isProblemStamp))
+      )
+    );
+    const needRestoreGraphFromBoard = Boolean(
+      canTempMountFilteredSlide &&
+      this.isGraphCovered &&
+      activeFilter.includeProblem === false &&
+      activeFilter.includeInk === false &&
+      activeFilter.includeGraph !== false &&
+      !this._hasPrimaryGraphCard &&
+      (!Array.isArray(this.extraGraphCards) || this.extraGraphCards.length === 0) &&
+      !(Array.isArray(this.inkStrokes) && this.inkStrokes.some(s => s && s.isGraphStamp && !s.isProblemStamp)) &&
+      this._coveredGraphStateBackup &&
+      Array.isArray(this._coveredGraphStateBackup.graphs) &&
+      this._coveredGraphStateBackup.graphs.length > 0
+    );
+
+    let tmpBackupSlide = null;
+    let tmpInkPrefs = null;
+    let tmpSlideMeta = null;
+    const prevTempCapFlag = this._isCapturingExportSnapshots;
+    if (needRestoreProblemFromGraph || needRestoreGraphFromBoard) {
+      tmpInkPrefs = (typeof this._captureInkColorPrefsBackup === 'function') ? this._captureInkColorPrefsBackup() : null;
+      tmpSlideMeta = { loadedRef: this._loadedSlideRef, fastSig: this._loadedSlideFastSig, dirty: this._slideDirty };
+      tmpBackupSlide = this.serializeFullSlideState('export_filter_tmp_backup');
+      if (typeof this._saveLiveUndoStackToSlide === 'function') {
+        this._saveLiveUndoStackToSlide(tmpBackupSlide);
+      }
+      this._isCapturingExportSnapshots = true;
     }
 
     let cleanupCropOv = null;
-    if (activeFilter.includeProblem !== false && typeof this._prepareViewerPdfCropVectorOverrides === 'function') {
-      const dpi = this.exportDPI || 300;
-      const isBoardExport = Boolean(this.isGraphCovered && !this.pdfPageBoardData && !useVfCrop);
-      const boardZoomNorm = isBoardExport ? Math.max(0.2, Math.min(4.0, this.boardZoom || 1.0)) : 1.0;
-      const defaultScale = useVfCrop
-        ? (((this.vfTargetWIn || 2.5) * dpi) / Math.max(1, smartBounds ? smartBounds.width : 1))
-        : (((dpi >= 600) ? 3.5 : 2.8) / boardZoomNorm);
-      const scaleFactor = customScale || defaultScale;
-      const sw = smartBounds ? smartBounds.width : this.screenWidth;
-      const sh = smartBounds ? smartBounds.height : this.screenHeight;
-      const isIOSCanvas = (typeof this.isIOSOrIPad === 'function') && this.isIOSOrIPad();
-      const maxPx = isIOSCanvas ? 4032 : 8192;
-      const maxArea = isIOSCanvas ? 15500000 : 33554432;
-      const areaCap = Math.sqrt(maxArea / Math.max(1, sw * sh));
-      const effScale = Math.min(scaleFactor, maxPx / Math.max(1, sw), maxPx / Math.max(1, sh), areaCap);
-      const vecScale = Math.min(isIOSCanvas ? 3.2 : 4.2, Math.max(2.4, effScale * 1.35));
-      try {
-        cleanupCropOv = await this._prepareViewerPdfCropVectorOverrides({
-          activeFilter,
-          cropX: smartBounds ? (smartBounds.x || 0) : 0,
-          cropY: smartBounds ? (smartBounds.y || 0) : 0,
-          vecScaleX: vecScale,
-          vecScaleY: vecScale,
-          maxSideCap: isIOSCanvas ? 3072 : 4096,
-          maxAreaCap: isIOSCanvas ? 6800000 : 11000000
-        });
-      } catch (_) {
-        cleanupCropOv = null;
-      }
-    }
-
     try {
+      if (tmpBackupSlide) {
+        const filteredSlide = this._applyExportFilterToSlideData(tmpBackupSlide, activeFilter);
+        this.deserializeFullSlideState(filteredSlide);
+        await this._waitForSlideImagesReady();
+      }
+
+      const useVfCrop = Boolean(precomputedBounds === undefined && this.useViewfinder && !this.isGraphCovered);
+      let smartBounds;
+      if (precomputedBounds !== undefined) {
+        smartBounds = precomputedBounds;
+      } else if (useVfCrop) {
+        const vf = this.getVfScreenRect();
+        smartBounds = { x: vf.x, y: vf.y, width: vf.w, height: vf.h, w: vf.w, h: vf.h };
+      } else {
+        smartBounds = this.getSmartExportBounds(activeFilter);
+      }
+
+      if (activeFilter.includeProblem !== false && typeof this._prepareViewerPdfCropVectorOverrides === 'function') {
+        const dpi = this.exportDPI || 300;
+        const isBoardExport = Boolean(this.isGraphCovered && !this.pdfPageBoardData && !useVfCrop);
+        const boardZoomNorm = isBoardExport ? Math.max(0.2, Math.min(4.0, this.boardZoom || 1.0)) : 1.0;
+        const defaultScale = useVfCrop
+          ? (((this.vfTargetWIn || 2.5) * dpi) / Math.max(1, smartBounds ? smartBounds.width : 1))
+          : (((dpi >= 600) ? 3.5 : 2.8) / boardZoomNorm);
+        const scaleFactor = customScale || defaultScale;
+        const sw = smartBounds ? smartBounds.width : this.screenWidth;
+        const sh = smartBounds ? smartBounds.height : this.screenHeight;
+        const isIOSCanvas = (typeof this.isIOSOrIPad === 'function') && this.isIOSOrIPad();
+        const maxPx = isIOSCanvas ? 4032 : 8192;
+        const maxArea = isIOSCanvas ? 15500000 : 33554432;
+        const areaCap = Math.sqrt(maxArea / Math.max(1, sw * sh));
+        const effScale = Math.min(scaleFactor, maxPx / Math.max(1, sw), maxPx / Math.max(1, sh), areaCap);
+        const vecScale = Math.min(isIOSCanvas ? 3.2 : 4.2, Math.max(2.4, effScale * 1.35));
+        try {
+          cleanupCropOv = await this._prepareViewerPdfCropVectorOverrides({
+            activeFilter,
+            cropX: smartBounds ? (smartBounds.x || 0) : 0,
+            cropY: smartBounds ? (smartBounds.y || 0) : 0,
+            vecScaleX: vecScale,
+            vecScaleY: vecScale,
+            maxSideCap: isIOSCanvas ? 3072 : 4096,
+            maxAreaCap: isIOSCanvas ? 6800000 : 11000000
+          });
+        } catch (_) {
+          cleanupCropOv = null;
+        }
+      }
+
       return this.getExportCanvas(filterOpts, smartBounds, customScale);
     } finally {
       if (typeof cleanupCropOv === 'function') {
         try { cleanupCropOv(); } catch (_) { }
       }
+      if (tmpBackupSlide) {
+        this._isCapturingExportSnapshots = prevTempCapFlag;
+        try { this.deserializeFullSlideState(tmpBackupSlide); } catch (_) { }
+        if (typeof this._applyReplayVisualThemeAndPaper === 'function' && (tmpBackupSlide.themeKey !== undefined || tmpBackupSlide.boardPaperType !== undefined || tmpBackupSlide.isMonochromeMode !== undefined)) {
+          try { this._applyReplayVisualThemeAndPaper(tmpBackupSlide.themeKey, tmpBackupSlide.boardPaperType, tmpBackupSlide.isMonochromeMode); } catch (_) { }
+        }
+        if (tmpInkPrefs && typeof this._restoreInkColorPrefsBackup === 'function') {
+          this._restoreInkColorPrefsBackup(tmpInkPrefs);
+        }
+        if (tmpSlideMeta) {
+          this._loadedSlideRef = tmpSlideMeta.loadedRef;
+          this._loadedSlideFastSig = tmpSlideMeta.fastSig;
+          this._slideDirty = tmpSlideMeta.dirty;
+        }
+      }
     }
   }
 
   async copyToClipboard(filterOpts = null) {
+    if (typeof this._commitActiveGraphInlineEditors === 'function') {
+      this._commitActiveGraphInlineEditors();
+    }
     try {
       const buildHighDpiPngBlob = async () => {
         await this._waitForSlideImagesReady();
@@ -14428,6 +14566,9 @@
   }
 
   async downloadPNG(filterOpts = null, customFileName = null) {
+    if (typeof this._commitActiveGraphInlineEditors === 'function') {
+      this._commitActiveGraphInlineEditors();
+    }
     try {
       await this._waitForSlideImagesReady();
     } catch (e) { }
@@ -15262,12 +15403,19 @@
 
     let backupWorkspace = null;
     let backupInkPrefs = null;
+    let backupSlideMeta = null;
     const ensureWorkspaceBackedUp = () => {
       if (!backupInkPrefs && typeof this._captureInkColorPrefsBackup === 'function') {
         backupInkPrefs = this._captureInkColorPrefsBackup();
       }
+      if (!backupSlideMeta) {
+        backupSlideMeta = { loadedRef: this._loadedSlideRef, fastSig: this._loadedSlideFastSig, dirty: this._slideDirty };
+      }
       if (!backupWorkspace && typeof this.serializeFullSlideState === 'function') {
         backupWorkspace = this.serializeFullSlideState('pdf_vec_export_backup');
+        if (typeof this._saveLiveUndoStackToSlide === 'function') {
+          this._saveLiveUndoStackToSlide(backupWorkspace);
+        }
       }
     };
 
@@ -15301,6 +15449,8 @@
       }
     };
 
+    const prevHybridLoopCapFlag = this._isCapturingExportSnapshots;
+    this._isCapturingExportSnapshots = true;
     try {
       for (let i = 0; i < slides.length; i++) {
         const sl = slides[i];
@@ -15876,11 +16026,20 @@
       const pdfBytes = await outDoc.save();
       return new Blob([pdfBytes], { type: 'application/pdf' });
     } finally {
+      this._isCapturingExportSnapshots = prevHybridLoopCapFlag;
       if (backupWorkspace && typeof this.deserializeFullSlideState === 'function') {
         try { this.deserializeFullSlideState(backupWorkspace); } catch (_) { }
+        if (typeof this._applyReplayVisualThemeAndPaper === 'function' && (backupWorkspace.themeKey !== undefined || backupWorkspace.boardPaperType !== undefined || backupWorkspace.isMonochromeMode !== undefined)) {
+          try { this._applyReplayVisualThemeAndPaper(backupWorkspace.themeKey, backupWorkspace.boardPaperType, backupWorkspace.isMonochromeMode); } catch (_) { }
+        }
       }
       if (backupInkPrefs && typeof this._restoreInkColorPrefsBackup === 'function') {
         this._restoreInkColorPrefsBackup(backupInkPrefs);
+      }
+      if (backupSlideMeta) {
+        this._loadedSlideRef = backupSlideMeta.loadedRef;
+        this._loadedSlideFastSig = backupSlideMeta.fastSig;
+        this._slideDirty = backupSlideMeta.dirty;
       }
     }
   }
@@ -15941,6 +16100,9 @@
             }
             if (!backupCurrent && typeof this.serializeFullSlideState === 'function') {
               backupCurrent = this.serializeFullSlideState('viewer_pdf_backup');
+              if (typeof this._saveLiveUndoStackToSlide === 'function') {
+                this._saveLiveUndoStackToSlide(backupCurrent);
+              }
             }
             const prevViewerCapFlag = this._isCapturingExportSnapshots;
             this._isCapturingExportSnapshots = true;
@@ -16052,6 +16214,9 @@
   }
 
   async downloadExportImages(scope = 'current', filterOpts = null) {
+    if (typeof this._commitActiveGraphInlineEditors === 'function') {
+      this._commitActiveGraphInlineEditors();
+    }
     if ((this.isAudioRecording || this._stoppingAudioRecordingPromise) && typeof this.stopAudioRecording === 'function') {
       await (this._stoppingAudioRecordingPromise || this.stopAudioRecording({ silentToast: true })).catch(() => { });
     }
@@ -16093,7 +16258,11 @@
       const backupInkPrefs = typeof this._captureInkColorPrefsBackup === 'function'
         ? this._captureInkColorPrefsBackup()
         : null;
+      const backupSlideMeta = { loadedRef: this._loadedSlideRef, fastSig: this._loadedSlideFastSig, dirty: this._slideDirty };
       const backupCurrent = this.serializeFullSlideState('backup');
+      if (typeof this._saveLiveUndoStackToSlide === 'function') {
+        this._saveLiveUndoStackToSlide(backupCurrent);
+      }
       const pageItems = [];
       try {
         const prevExportLoopFlag = this._isCapturingExportSnapshots;
@@ -16139,9 +16308,15 @@
         }
       } finally {
         try { this.deserializeFullSlideState(backupCurrent); } catch (e) { }
+        if (typeof this._applyReplayVisualThemeAndPaper === 'function' && backupCurrent && (backupCurrent.themeKey !== undefined || backupCurrent.boardPaperType !== undefined || backupCurrent.isMonochromeMode !== undefined)) {
+          try { this._applyReplayVisualThemeAndPaper(backupCurrent.themeKey, backupCurrent.boardPaperType, backupCurrent.isMonochromeMode); } catch (e) { }
+        }
         if (backupInkPrefs && typeof this._restoreInkColorPrefsBackup === 'function') {
           this._restoreInkColorPrefsBackup(backupInkPrefs);
         }
+        this._loadedSlideRef = backupSlideMeta.loadedRef;
+        this._loadedSlideFastSig = backupSlideMeta.fastSig;
+        this._slideDirty = backupSlideMeta.dirty;
       }
     }
     await this._waitForSlideImagesReady();
