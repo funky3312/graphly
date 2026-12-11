@@ -1615,6 +1615,9 @@
 
       // 🌟 [액정 타블렛 펜 지우개 버튼 / 펜 꼬리 팁 즉각 발동] 🌟
       if (isStylusEraser) {
+        if (this._pendingArcEditStroke && typeof this.commitPendingArcEditStroke === 'function') {
+          this.commitPendingArcEditStroke(true);
+        }
         this._restoreLiveTipPatch();
         this._isTemporaryStylusEraser = true;
         if (typeof this._cancelPdfBoardHiResTilePending === 'function') {
@@ -5096,6 +5099,7 @@
         this._lastEraserScreenPos = null;
         this._inkHoldDetected = false;
         this._prevRawInkScreenPos = null;
+        const lastRawInkScr = this._lastRawInkScreenPos;
         this._lastRawInkScreenPos = null;
         this._lastMoveEventScreenPos = null;
         this._lastInkSampleTs = null;
@@ -5176,10 +5180,10 @@
             const s1 = shiftStartScr;
             const s2 = quickLastScr || shiftStartScr;
             const dragDistPx = (s1 && s2) ? Math.hypot(s2.x - s1.x, s2.y - s1.y) : 0;
-            const rawDistPx = (rawDownScr && this._lastRawInkScreenPos)
-              ? Math.hypot(this._lastRawInkScreenPos.x - rawDownScr.x, this._lastRawInkScreenPos.y - rawDownScr.y)
+            const rawDistPx = (rawDownScr && lastRawInkScr)
+              ? Math.hypot(lastRawInkScr.x - rawDownScr.x, lastRawInkScr.y - rawDownScr.y)
               : dragDistPx;
-            const isQuickDotFallback = Boolean(isCancelOrZero || dragDistPx < 3.0 || rawDistPx < 3.0 || !finishedStroke.shape);
+            const isQuickDotFallback = Boolean(dragDistPx < 3.0 || rawDistPx < 3.0 || !finishedStroke.shape);
             this._finalizeShiftLinePressure(
               finishedStroke,
               isCancelOrZero ? null : e,

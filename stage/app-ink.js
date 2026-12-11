@@ -4230,6 +4230,7 @@
         let hit = false;
 
         // 🌟 기하 도형(Shape) 최단거리 검사
+        let handledShape = false;
         if (stroke.shape) {
           let s1 = null, s2 = null;
           if (stroke.shape.start && stroke.shape.end) {
@@ -4242,9 +4243,11 @@
             }
           }
 
-          if (stroke.shape.type === 'line') {
+          if (stroke.shape.type === 'line' && s1 && s2) {
+            handledShape = true;
             if (segHit(s1, s2)) hit = true;
-          } else if (stroke.shape.type === 'circle') {
+          } else if (stroke.shape.type === 'circle' && stroke.shape.center) {
+            handledShape = true;
             const sc = isBoard ? this.boardToScreen(stroke.shape.center.x, stroke.shape.center.y) : this.mathToScreen(stroke.shape.center.x, stroke.shape.center.y);
             const sr = isBoard ? (stroke.shape.radius * bz) : Math.abs(this.mathToScreen(stroke.shape.center.x + stroke.shape.radius, stroke.shape.center.y).x - sc.x);
             const dToCenter = Math.hypot(screenX - sc.x, screenY - sc.y);
@@ -4257,14 +4260,31 @@
               const maxC = Math.max(dPrevCenter, dToCenter);
               if (minC <= sr + eraseRadius && maxC >= Math.max(0, sr - eraseRadius)) hit = true;
             }
-          } else if (stroke.shape.type === 'ellipse') {
+          } else if (stroke.shape.type === 'ellipse' && stroke.shape.center) {
+            handledShape = true;
             const sc = isBoard ? this.boardToScreen(stroke.shape.center.x, stroke.shape.center.y) : this.mathToScreen(stroke.shape.center.x, stroke.shape.center.y);
             const srx = isBoard ? (stroke.shape.rx * bz) : Math.abs(this.mathToScreen(stroke.shape.center.x + stroke.shape.rx, stroke.shape.center.y).x - sc.x);
             const sry = isBoard ? (stroke.shape.ry * bz) : Math.abs(this.mathToScreen(stroke.shape.center.x, stroke.shape.center.y + stroke.shape.ry).y - sc.y);
-            const normD = Math.hypot((screenX - sc.x) / Math.max(1, srx), (screenY - sc.y) / Math.max(1, sry));
-            const avgR = (srx + sry) / 2;
-            if (Math.abs(normD - 1) * avgR <= eraseRadius) hit = true;
-          } else if (stroke.shape.type === 'rect') {
+            if (!(
+              sweepMaxX < sc.x - srx - eraseRadius ||
+              sweepMinX > sc.x + srx + eraseRadius ||
+              sweepMaxY < sc.y - sry - eraseRadius ||
+              sweepMinY > sc.y + sry + eraseRadius
+            )) {
+              const segs = 32;
+              let prevPt = { x: sc.x + srx, y: sc.y };
+              for (let i = 1; i <= segs; i++) {
+                const th = (i / segs) * Math.PI * 2;
+                const curPt = { x: sc.x + Math.cos(th) * srx, y: sc.y + Math.sin(th) * sry };
+                if (segHit(prevPt, curPt)) {
+                  hit = true;
+                  break;
+                }
+                prevPt = curPt;
+              }
+            }
+          } else if (stroke.shape.type === 'rect' && stroke.shape.min && stroke.shape.max) {
+            handledShape = true;
             const rs1 = isBoard ? this.boardToScreen(stroke.shape.min.x, stroke.shape.min.y) : this.mathToScreen(stroke.shape.min.x, stroke.shape.min.y);
             const rs2 = isBoard ? this.boardToScreen(stroke.shape.max.x, stroke.shape.max.y) : this.mathToScreen(stroke.shape.max.x, stroke.shape.max.y);
             const rx = Math.min(rs1.x, rs2.x), ry = Math.min(rs1.y, rs2.y);
@@ -4275,6 +4295,7 @@
               hit = true;
             }
           } else if (stroke.shape.pts && stroke.shape.pts.length >= 2) {
+            handledShape = true;
             const sPts = stroke.shape.pts.map(pt => isBoard ? this.boardToScreen(pt.x, pt.y) : this.mathToScreen(pt.x, pt.y));
             for (let i = 0; i < sPts.length - 1; i++) {
               if (segHit(sPts[i], sPts[i + 1])) {
@@ -4293,6 +4314,10 @@
         if (hit) {
           modified = true;
           removedBatch.push({ stroke, index: sIdx });
+          continue;
+        }
+        if (handledShape) {
+          remaining.push(stroke);
           continue;
         }
 
@@ -6484,9 +6509,19 @@
       if (!st) return null;
       const isBoardNow = Boolean(this.isGraphCovered && !this.pdfPageBoardData);
       const stIsBoard = (st.target || 'board') === 'board';
+      const topUndo = (Array.isArray(this.undoStack) && this.undoStack.length > 0)
+        ? this.undoStack[this.undoStack.length - 1]
+        : null;
+      const isStillLatestEdit = (st === this.currentInkStroke) || !topUndo || (topUndo.type === 'stroke_add' && topUndo.stroke === st);
       const valid = Boolean(
         this.isInkMode &&
         (this.activeInkTool === 'pen' || this.activeInkTool === 'highlighter') &&
+        !this.isDropLineMode &&
+        !this.isTextToolMode &&
+        !this.isGraphSnapMode &&
+        !this.isPdfToGraphCropMode &&
+        !this._isDrawingCardInk &&
+        isStillLatestEdit &&
         !this._isPenInteractionBlockedByReplay() &&
         Array.isArray(this.inkStrokes) &&
         this.inkStrokes.includes(st) &&
@@ -6502,7 +6537,8 @@
     }
 
     commitPendingArcEditStroke(silent = false) {
-      const hadPending = Boolean(this._pendingArcEditStroke || this._isDraggingArcEditHandle || this._hoverArcEditHandle);
+      const pendingSt = this._pendingArcEditStroke;
+      const hadPending = Boolean(pendingSt || this._isDraggingArcEditHandle || this._hoverArcEditHandle);
       this._pendingArcEditStroke = null;
       this._isDraggingArcEditHandle = false;
       this._hoverArcEditHandle = false;
@@ -6513,6 +6549,9 @@
         this.canvas.classList.remove('is-arc-handle-hover', 'is-arc-handle-dragging');
       }
       if (hadPending) {
+        if (pendingSt && Array.isArray(this.inkStrokes) && this.inkStrokes.includes(pendingSt)) {
+          this._hasUnbakedCommittedArc = true;
+        }
         this._invalidateInkOverview();
         this._inkBakeDirty = true;
         this.renderQuickShapeOverlay();
@@ -11135,6 +11174,7 @@
     clearInkCache(needBoard = true, needGraph = true, opts = null) {
       this._hasSceneFreeze = false;
       this._hasLiveTipPatch = false;
+      this._hasUnbakedCommittedArc = false;
       this._hasBakedStrokes = false;
       this._hasBakedBoardStrokes = false;
       this._hasBakedGraphStrokes = false;
@@ -13876,6 +13916,7 @@
       if (wantBoard) this._hasBakedBoardStrokes = true;
       if (wantGraph) this._hasBakedGraphStrokes = true;
       this._hasBakedStrokes = true;
+      this._hasUnbakedCommittedArc = false;
       this._inkBakeDirty = false;
       this._inkBakeCamera = {
         panX: this.panX || 0,
@@ -14647,6 +14688,10 @@
         return true;
       }
 
+      const activePendingArc = (typeof this._getActivePendingArcEditStroke === 'function')
+        ? this._getActivePendingArcEditStroke()
+        : null;
+
       if (this._inkBakeDirty || !this._hasBakedStrokes || !this._inkBakeCamera) {
         return false;
       }
@@ -14703,23 +14748,33 @@
       const maxLimY = sh + padY + 2;
 
       if (hasBoardRemoved && this.inkBakeCtx) {
-        const cx0 = Math.max(minLimX, Math.floor(bMinX));
-        const cy0 = Math.max(minLimY, Math.floor(bMinY));
-        const cx1 = Math.min(maxLimX, Math.ceil(bMaxX));
-        const cy1 = Math.min(maxLimY, Math.ceil(bMaxY));
-        if (cx1 > cx0 && cy1 > cy0) {
+        const rawBx0 = Math.max(minLimX, Math.floor(bMinX));
+        const rawBy0 = Math.max(minLimY, Math.floor(bMinY));
+        const rawBx1 = Math.min(maxLimX, Math.ceil(bMaxX));
+        const rawBy1 = Math.min(maxLimY, Math.ceil(bMaxY));
+        const devX0 = Math.max(0, Math.floor((padX + rawBx0) * dpr));
+        const devY0 = Math.max(0, Math.floor((padY + rawBy0) * dpr));
+        const devX1 = Math.min(bakeW, Math.ceil((padX + rawBx1) * dpr));
+        const devY1 = Math.min(bakeH, Math.ceil((padY + rawBy1) * dpr));
+        if (devX1 > devX0 && devY1 > devY0) {
+          const cx0 = (devX0 / dpr) - padX;
+          const cy0 = (devY0 / dpr) - padY;
+          const cx1 = (devX1 / dpr) - padX;
+          const cy1 = (devY1 / dpr) - padY;
           const bCtx = this.inkBakeCtx;
           bCtx.save();
-          bCtx.setTransform(dpr, 0, 0, dpr, padX * dpr, padY * dpr);
+          bCtx.setTransform(1, 0, 0, 1, 0, 0);
           bCtx.beginPath();
-          bCtx.rect(cx0, cy0, cx1 - cx0, cy1 - cy0);
+          bCtx.rect(devX0, devY0, devX1 - devX0, devY1 - devY0);
           bCtx.clip();
-          bCtx.clearRect(cx0 - 1, cy0 - 1, (cx1 - cx0) + 2, (cy1 - cy0) + 2);
+          bCtx.clearRect(devX0, devY0, devX1 - devX0, devY1 - devY0);
+          bCtx.setTransform(dpr, 0, 0, dpr, padX * dpr, padY * dpr);
           const patchWhiteList = [];
           for (let pass = 0; pass < 4; pass++) {
             for (let i = 0; i < this.inkStrokes.length; i++) {
               const st = this.inkStrokes[i];
               if (!st || st === this.currentInkStroke) continue;
+              if (activePendingArc && st === activePendingArc) continue;
               if (this._lassoExcludedBakeSet && this._lassoExcludedBakeSet.has(st)) continue;
               if (this._getStrokeRenderPass(st) !== pass) continue;
               if ((st.target || 'board') !== 'board') continue;
@@ -14742,22 +14797,32 @@
       }
 
       if (hasGraphRemoved && this.inkGraphBakeCtx) {
-        const cx0 = Math.max(minLimX, Math.floor(gMinX));
-        const cy0 = Math.max(minLimY, Math.floor(gMinY));
-        const cx1 = Math.min(maxLimX, Math.ceil(gMaxX));
-        const cy1 = Math.min(maxLimY, Math.ceil(gMaxY));
-        if (cx1 > cx0 && cy1 > cy0) {
+        const rawGx0 = Math.max(minLimX, Math.floor(gMinX));
+        const rawGy0 = Math.max(minLimY, Math.floor(gMinY));
+        const rawGx1 = Math.min(maxLimX, Math.ceil(gMaxX));
+        const rawGy1 = Math.min(maxLimY, Math.ceil(gMaxY));
+        const devX0 = Math.max(0, Math.floor((padX + rawGx0) * dpr));
+        const devY0 = Math.max(0, Math.floor((padY + rawGy0) * dpr));
+        const devX1 = Math.min(bakeW, Math.ceil((padX + rawGx1) * dpr));
+        const devY1 = Math.min(bakeH, Math.ceil((padY + rawGy1) * dpr));
+        if (devX1 > devX0 && devY1 > devY0) {
+          const cx0 = (devX0 / dpr) - padX;
+          const cy0 = (devY0 / dpr) - padY;
+          const cx1 = (devX1 / dpr) - padX;
+          const cy1 = (devY1 / dpr) - padY;
           const gCtx = this.inkGraphBakeCtx;
           gCtx.save();
-          gCtx.setTransform(dpr, 0, 0, dpr, padX * dpr, padY * dpr);
+          gCtx.setTransform(1, 0, 0, 1, 0, 0);
           gCtx.beginPath();
-          gCtx.rect(cx0, cy0, cx1 - cx0, cy1 - cy0);
+          gCtx.rect(devX0, devY0, devX1 - devX0, devY1 - devY0);
           gCtx.clip();
-          gCtx.clearRect(cx0 - 1, cy0 - 1, (cx1 - cx0) + 2, (cy1 - cy0) + 2);
+          gCtx.clearRect(devX0, devY0, devX1 - devX0, devY1 - devY0);
+          gCtx.setTransform(dpr, 0, 0, dpr, padX * dpr, padY * dpr);
           for (let pass = 0; pass < 4; pass++) {
             for (let i = 0; i < this.inkStrokes.length; i++) {
               const st = this.inkStrokes[i];
               if (!st || st === this.currentInkStroke) continue;
+              if (activePendingArc && st === activePendingArc) continue;
               if (this._lassoExcludedBakeSet && this._lassoExcludedBakeSet.has(st)) continue;
               if (this._getStrokeRenderPass(st) !== pass) continue;
               if ((st.target || 'board') !== 'graph') continue;
@@ -16031,9 +16096,12 @@
         }
         canDeferPostPinchSettle = Boolean(boardCovered && graphCovered);
       }
+      const activePendingArc = (!this._hidePendingArcInRender && typeof this._getActivePendingArcEditStroke === 'function')
+        ? this._getActivePendingArcEditStroke()
+        : null;
       const needRebakeNow = Boolean(
         this._inkBakeDirty &&
-        ((!isActivelyMovingCamera && !canDeferPanSettleWithinOverscan && !canDeferPostPinchSettle) || !this._hasBakedStrokes || !this._inkBakeCamera || layerModeMismatch || (this._isDraggingOrResizingAnyCard && this._inkBakeHasDarkContrast))
+        ((!isActivelyMovingCamera && !canDeferPanSettleWithinOverscan && !canDeferPostPinchSettle) || this._hasUnbakedCommittedArc || !this._hasBakedStrokes || !this._inkBakeCamera || layerModeMismatch || (this._isDraggingOrResizingAnyCard && this._inkBakeHasDarkContrast))
       );
       if (needRebakeNow) {
         this.rebuildInkCache();
@@ -16050,9 +16118,6 @@
         Array.isArray(this.selectedInkStrokes) &&
         this.selectedInkStrokes.length > 0
       );
-      const activePendingArc = (!this._hidePendingArcInRender && typeof this._getActivePendingArcEditStroke === 'function')
-        ? this._getActivePendingArcEditStroke()
-        : null;
 
       // 🌟 [144Hz 초고속 가시 서브렉트 GPU Blit]: 칠판 바깥창 판서 ('board')
       if (!filterTarget || filterTarget === 'board') {
@@ -17494,7 +17559,7 @@
 
         const scrPts = orig.points.map(pt => {
           const sp = toScr(pt);
-          markScr(sp.x, sp.y);
+          if (!orig.shape) markScr(sp.x, sp.y);
           return (typeof pt.p === 'number')
             ? { x: sp.x, y: sp.y, p: Math.round(pt.p * 100) / 100 }
             : { x: sp.x, y: sp.y };

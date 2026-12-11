@@ -1266,17 +1266,26 @@
           }
 
           const padPx = Math.max(8, Math.ceil((pendingEraseDirty.padPx || 10) * Math.max(1, sizeScale)));
-          const cx0 = Math.max(0, Math.floor(pendingEraseDirty.minNx * w) - padPx);
-          const cy0 = Math.max(0, Math.floor(pendingEraseDirty.minNy * h) - padPx);
-          const cx1 = Math.min(w, Math.ceil(pendingEraseDirty.maxNx * w) + padPx);
-          const cy1 = Math.min(h, Math.ceil(pendingEraseDirty.maxNy * h) + padPx);
-          if (cx1 > cx0 && cy1 > cy0) {
+          const rawCx0 = Math.max(0, Math.floor(pendingEraseDirty.minNx * w) - padPx);
+          const rawCy0 = Math.max(0, Math.floor(pendingEraseDirty.minNy * h) - padPx);
+          const rawCx1 = Math.min(w, Math.ceil(pendingEraseDirty.maxNx * w) + padPx);
+          const rawCy1 = Math.min(h, Math.ceil(pendingEraseDirty.maxNy * h) + padPx);
+          const devX0 = Math.max(0, Math.floor(rawCx0 * dpr));
+          const devY0 = Math.max(0, Math.floor(rawCy0 * dpr));
+          const devX1 = Math.min(bCanvas.width, Math.ceil(rawCx1 * dpr));
+          const devY1 = Math.min(bCanvas.height, Math.ceil(rawCy1 * dpr));
+          if (devX1 > devX0 && devY1 > devY0) {
+            const cx0 = devX0 / dpr;
+            const cy0 = devY0 / dpr;
+            const cx1 = devX1 / dpr;
+            const cy1 = devY1 / dpr;
             bCtx.save();
-            bCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            bCtx.setTransform(1, 0, 0, 1, 0, 0);
             bCtx.beginPath();
-            bCtx.rect(cx0, cy0, cx1 - cx0, cy1 - cy0);
+            bCtx.rect(devX0, devY0, devX1 - devX0, devY1 - devY0);
             bCtx.clip();
-            bCtx.clearRect(cx0 - 1, cy0 - 1, (cx1 - cx0) + 2, (cy1 - cy0) + 2);
+            bCtx.clearRect(devX0, devY0, devX1 - devX0, devY1 - devY0);
+            bCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
             for (let i = 0; i < strokeList.length; i++) {
               const st = strokeList[i];
               if (!st) continue;
