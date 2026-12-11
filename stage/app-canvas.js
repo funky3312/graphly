@@ -5144,6 +5144,7 @@
         const shiftStartScr = this._shiftLineStartScreen;
         const quickLastScr = this._quickShapeLastScreen;
         const rawDownScr = this._rawQuickShapeDownScreen;
+        const quickRawEndScr = quickUpScreenPos || this._quickShapeRawMoveScreen || lastRawInkScr;
         const hadEndSnapUp = Boolean(
           this._activeShapeEndSnap ||
           (finishedStroke && finishedStroke.shape && finishedStroke.shape.snapped === 'endpoint')
@@ -5180,8 +5181,8 @@
             const s1 = shiftStartScr;
             const s2 = quickLastScr || shiftStartScr;
             const dragDistPx = (s1 && s2) ? Math.hypot(s2.x - s1.x, s2.y - s1.y) : 0;
-            const rawDistPx = (rawDownScr && lastRawInkScr)
-              ? Math.hypot(lastRawInkScr.x - rawDownScr.x, lastRawInkScr.y - rawDownScr.y)
+            const rawDistPx = (rawDownScr && quickRawEndScr)
+              ? Math.hypot(quickRawEndScr.x - rawDownScr.x, quickRawEndScr.y - rawDownScr.y)
               : dragDistPx;
             const isQuickDotFallback = Boolean(dragDistPx < 3.0 || rawDistPx < 3.0 || !finishedStroke.shape);
             this._finalizeShiftLinePressure(
