@@ -939,6 +939,8 @@ class GraphApp {
       boardZoom: this.boardZoom || 1.0,
       boardZoomOffsetX: this.boardZoomOffsetX || 0,
       boardZoomOffsetY: this.boardZoomOffsetY || 0,
+      authorStageW: Math.max(360, Math.round(this.screenWidth || (typeof window !== 'undefined' && window.innerWidth) || 1280)),
+      authorStageH: Math.max(360, Math.round(this.screenHeight || (typeof window !== 'undefined' && window.innerHeight) || 720)),
       xSpan: this.xSpan,
       ySpan: this.ySpan,
       showAxes: Boolean(this.showAxes),
@@ -1258,6 +1260,12 @@ class GraphApp {
       coveredGraphStateBackup: this._coveredGraphStateBackup ? JSON.parse(JSON.stringify(this._coveredGraphStateBackup)) : null,
       savedLayer2BoardPan: this._savedLayer2BoardPan ? { ...this._savedLayer2BoardPan } : null,
       pdfPageBoardData: this.pdfPageBoardData ? { ...this.pdfPageBoardData } : null,
+      pdfFittedStageW: this.pdfPageBoardData
+        ? Math.max(360, Math.round(Number(this.pdfPageBoardData._fittedStageW) || this.screenWidth || 1280))
+        : 0,
+      pdfFittedStageH: this.pdfPageBoardData
+        ? Math.max(360, Math.round(Number(this.pdfPageBoardData._fittedStageH) || this.screenHeight || 720))
+        : 0,
       pdfSavedPageStates: this.pdfSavedPageStates ? { ...this.pdfSavedPageStates } : {},
       pdfWorkedPages: Array.isArray(this.pdfWorkedPages) ? [...this.pdfWorkedPages] : [],
       restorePlaylist: includePlaylist,
@@ -1296,7 +1304,12 @@ class GraphApp {
 
   _restoreFullWorkspaceSnapshot(wsSnap) {
     if (!wsSnap) return;
-    this.restoreHistorySnapshot(wsSnap.historyJson);
+    if (typeof this._invalidatePdfBoardHiResTile === 'function') {
+      this._invalidatePdfBoardHiResTile(true);
+    }
+    this._isRestoringWorkspaceSnapshot = true;
+    try {
+    this.restoreHistorySnapshot(wsSnap.historyJson, true);
     if (Array.isArray(wsSnap.stampCaches) && wsSnap.stampCaches.length > 0 && Array.isArray(this.inkStrokes)) {
       for (let i = 0; i < this.inkStrokes.length; i++) {
         const st = this.inkStrokes[i];
@@ -1590,11 +1603,31 @@ class GraphApp {
     this._coveredGraphStateBackup = wsSnap.coveredGraphStateBackup ? JSON.parse(JSON.stringify(wsSnap.coveredGraphStateBackup)) : null;
     this._savedLayer2BoardPan = wsSnap.savedLayer2BoardPan ? { ...wsSnap.savedLayer2BoardPan } : null;
     this.pdfPageBoardData = wsSnap.pdfPageBoardData ? { ...wsSnap.pdfPageBoardData } : null;
-    if (this.pdfPageBoardData && typeof this._isValidPdfBoardCanvas === 'function' && !this._isValidPdfBoardCanvas(this.pdfPageBoardData.canvas)) {
-      this.pdfPageBoardData.canvas = null;
-      if (typeof this._ensurePdfBoardCanvasFromDataUrl === 'function') {
-        this._ensurePdfBoardCanvasFromDataUrl(this.pdfPageBoardData);
+    if (this.pdfPageBoardData) {
+      if (typeof this._isValidPdfBoardCanvas === 'function' && !this._isValidPdfBoardCanvas(this.pdfPageBoardData.canvas)) {
+        this.pdfPageBoardData.canvas = null;
+        if (typeof this._ensurePdfBoardCanvasFromDataUrl === 'function') {
+          this._ensurePdfBoardCanvasFromDataUrl(this.pdfPageBoardData);
+        }
       }
+      const origPdfStageW = wsSnap.pdfFittedStageW || this._restoredAuthorStageW || this.screenWidth || 1280;
+      const origPdfStageH = wsSnap.pdfFittedStageH || this._restoredAuthorStageH || this.screenHeight || 900;
+      const origPdfYSpan = this.ySpan || this.pdfPageBoardData.baseYSpan || 8.4;
+      if (typeof this._setPdfBoardFittedStageMeta === 'function') {
+        this._setPdfBoardFittedStageMeta(this.pdfPageBoardData, origPdfStageW, origPdfStageH);
+      }
+      if (typeof this._stampPdfBoardStrokeUnitScales === 'function') {
+        this._stampPdfBoardStrokeUnitScales(this.inkStrokes, origPdfStageH, origPdfYSpan);
+      }
+      if (!this._isApplyingAudioTimelineState && this.isGraphCovered && typeof this._fitPdfBoardToCurrentViewport === 'function') {
+        this._fitPdfBoardToCurrentViewport({
+          mode: 'history',
+          prevW: origPdfStageW,
+          prevH: origPdfStageH
+        });
+      }
+    } else {
+      this._lastPdfPageScreenRect = null;
     }
     this.pdfSavedPageStates = wsSnap.pdfSavedPageStates ? { ...wsSnap.pdfSavedPageStates } : {};
     this.pdfWorkedPages = Array.isArray(wsSnap.pdfWorkedPages) ? [...wsSnap.pdfWorkedPages] : [];
@@ -1680,6 +1713,9 @@ class GraphApp {
       if (typeof this._scheduleSettledCardHiDpiRefresh === 'function') {
         this._scheduleSettledCardHiDpiRefresh();
       }
+    }
+    } finally {
+      this._isRestoringWorkspaceSnapshot = false;
     }
     this.render();
   }
@@ -2367,8 +2403,8 @@ class GraphApp {
       this.boardZoom = (typeof data.boardZoom === 'number') ? data.boardZoom : 1.0;
       this.boardZoomOffsetX = (typeof data.boardZoomOffsetX === 'number') ? data.boardZoomOffsetX : 0;
       this.boardZoomOffsetY = (typeof data.boardZoomOffsetY === 'number') ? data.boardZoomOffsetY : 0;
-      this._restoredAuthorStageW = (typeof data.authorStageW === 'number' && data.authorStageW >= 800) ? data.authorStageW : 0;
-      this._restoredAuthorStageH = (typeof data.authorStageH === 'number' && data.authorStageH >= 500) ? data.authorStageH : 0;
+      this._restoredAuthorStageW = (typeof data.authorStageW === 'number' && data.authorStageW >= 360) ? data.authorStageW : 0;
+      this._restoredAuthorStageH = (typeof data.authorStageH === 'number' && data.authorStageH >= 360) ? data.authorStageH : 0;
       if (data.xSpan !== undefined) this.xSpan = data.xSpan;
       if (data.ySpan !== undefined) this.ySpan = data.ySpan;
       if (data.showAxes !== undefined) {
@@ -2483,6 +2519,7 @@ class GraphApp {
       if (
         !this._isApplyingAudioTimelineState &&
         !this._isDeserializingSlide &&
+        !this._isRestoringWorkspaceSnapshot &&
         this.isGraphCovered &&
         this.pdfPageBoardData &&
         typeof this._fitPdfBoardToCurrentViewport === 'function'
@@ -3204,6 +3241,9 @@ class GraphApp {
     }
 
     // 5. 초기 시작 뷰 및 좌표축(축/그리드/줌/팬) 및 PDF 개념 보드 & 슬라이드 묶음 초기화
+    if (typeof this._invalidatePdfBoardHiResTile === 'function') {
+      this._invalidatePdfBoardHiResTile(true);
+    }
     this.pdfPageBoardData = null;
     this.pdfSavedPageStates = {};
     this.pdfWorkedPages = [];
@@ -4655,10 +4695,20 @@ class GraphApp {
     if (sliderZoom) {
       sliderZoom.onpointerdown = () => { sliderZoom._preSnap = this.getHistorySnapshot(); };
       sliderZoom.oninput = (e) => {
+        const prevZ = Math.max(0.05, Number(this.zoomLevel) || 1.0);
         const minZ = (this.isGraphCovered && this.pdfPageBoardData) ? 1.0 : 0.5;
-        this.zoomLevel = Math.max(minZ, Math.min(3.5, parseFloat(e.target.value) || 1.0));
+        const targetZ = Math.max(minZ, Math.min(3.5, parseFloat(e.target.value) || 1.0));
+        this.setZoomLevel(targetZ);
         if (parseFloat(sliderZoom.value) !== this.zoomLevel) sliderZoom.value = this.zoomLevel;
-        document.getElementById('lblZoom').textContent = `${Math.round(this.zoomLevel * 100)}%`;
+        if (this.isGraphCovered && this.pdfPageBoardData) {
+          const actualNextZ = Math.max(0.05, Number(this.zoomLevel) || 1.0);
+          if (Math.abs(actualNextZ - prevZ) > 1e-6) {
+            const ratio = actualNextZ / prevZ;
+            this.panX = (this.panX || 0) * ratio;
+            this.panY = (this.panY || 0) * ratio;
+            this.panOffset = { x: this.panX, y: this.panY };
+          }
+        }
         this._inkBakeDirty = true;
         this.render();
       };

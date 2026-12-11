@@ -2255,10 +2255,10 @@
       const docUid = pdfDocProxy._graphlyDocUid || '';
       const inflightKey = docUid ? `uid_${docUid}_${safePage}` : '';
       if (inflightKey) {
-        if (!(this._pdfPageInflightRenderMap instanceof Map)) {
-          this._pdfPageInflightRenderMap = new Map();
+        if (!(this._pdfPageActiveRenderCountMap instanceof Map)) {
+          this._pdfPageActiveRenderCountMap = new Map();
         }
-        this._pdfPageInflightRenderMap.set(inflightKey, (this._pdfPageInflightRenderMap.get(inflightKey) || 0) + 1);
+        this._pdfPageActiveRenderCountMap.set(inflightKey, (this._pdfPageActiveRenderCountMap.get(inflightKey) || 0) + 1);
       }
       let page = null;
       try {
@@ -2292,10 +2292,10 @@
         }
         return offC;
       } finally {
-        if (inflightKey && this._pdfPageInflightRenderMap instanceof Map) {
-          const nextCnt = (this._pdfPageInflightRenderMap.get(inflightKey) || 1) - 1;
-          if (nextCnt <= 0) this._pdfPageInflightRenderMap.delete(inflightKey);
-          else this._pdfPageInflightRenderMap.set(inflightKey, nextCnt);
+        if (inflightKey && this._pdfPageActiveRenderCountMap instanceof Map) {
+          const nextCnt = (this._pdfPageActiveRenderCountMap.get(inflightKey) || 1) - 1;
+          if (nextCnt <= 0) this._pdfPageActiveRenderCountMap.delete(inflightKey);
+          else this._pdfPageActiveRenderCountMap.set(inflightKey, nextCnt);
         }
         if (
           page &&
@@ -2449,6 +2449,7 @@
           if (liveDoc) {
             const cv = await this._renderPdfDocPageToCanvas(liveDoc, pbd.pdfSourcePageNum || pbd.pageNum || 1, 2800, { forExport: true });
             if (cv) {
+              this._syncPdfBoardResolvedAspectIfNeeded(pbd, cv);
               pbd.dataUrl = this.encodeCanvasSmartWebP(cv, 0.88, true);
               try { cv.width = 1; cv.height = 1; } catch (_) { }
             }
@@ -2967,9 +2968,7 @@
       if (e.key === 'Escape') {
         e.preventDefault();
         if (this.isPdfCropping) {
-          this.isPdfCropping = false;
-          const cropBox = document.getElementById('pdfCropBox');
-          if (cropBox) cropBox.style.display = 'none';
+          this._abortActivePdfCropDrag();
           return true;
         }
         if (this.isPdfCropModeActive) {
@@ -3298,7 +3297,7 @@
       if (
         !forceNow &&
         this.isPdfModalOpen &&
-        (this._pdfPinchState || this._isPdfModalFastScrolling || this._isPdfViewportPanning || this._pdfViewportInertiaRaf)
+        (this._pdfPinchState || this._isPdfModalFastScrolling || this._isPdfViewportPanning || this._pdfViewportInertiaRaf || this._cropEdgeScrollRaf)
       ) {
         if (this._deferredIdbSaveTimer) clearTimeout(this._deferredIdbSaveTimer);
         this._deferredIdbSaveTimer = setTimeout(() => {
@@ -3336,6 +3335,31 @@
       if (vp) vp.classList.remove('pinching-gpu');
     }
 
+    _isPdfModalPageProtectedInView(pageNum, viewportEl = null) {
+      const pNum = Number(pageNum) || 0;
+      if (!(pNum >= 1)) return false;
+      if (this.isPdfCropping && Number(this.cropTargetPageNum) === pNum) return true;
+      const center = this.pdfCurrentPage || 1;
+      const keepRadius = (this.pdfZoom || 1.75) < 1.15 ? 2 : 1;
+      const dist = Math.abs(pNum - center);
+      if (dist <= keepRadius) return true;
+      const isIOS = (typeof this.isIOSOrIPad === 'function') && this.isIOSOrIPad();
+      const maxVisibleCap = isIOS ? 3 : 4;
+      if (dist > maxVisibleCap) return false;
+      if (!this.isPdfModalOpen || typeof document === 'undefined') return false;
+      const vp = viewportEl || document.getElementById('pdfViewport');
+      const w = document.getElementById(`pdfPageWrapper_${pNum}`);
+      if (!vp || !w) return false;
+      const vpH = vp.clientHeight || 0;
+      if (vpH <= 0) return false;
+      const wTop = w.offsetTop;
+      const wH = w.offsetHeight || parseFloat(w.style.height) || 0;
+      const wBottom = wTop + wH;
+      const viewTop = vp.scrollTop - 64;
+      const viewBottom = vp.scrollTop + vpH + 64;
+      return (wBottom > viewTop && wTop < viewBottom);
+    }
+
     _canSafelyCleanupPdfPage(docUid, pageNum) {
       const safePage = Number(pageNum) || 0;
       if (!(safePage >= 1)) return false;
@@ -3354,14 +3378,31 @@
         return false;
       }
       if (this.isPdfModalOpen && this.pdfDoc && (!docUid || this.pdfDoc._graphlyDocUid === docUid)) {
-        const keepModalRadius = (this.pdfZoom || 1.75) < 1.15 ? 2 : 1;
-        if (Math.abs(safePage - (this.pdfCurrentPage || 1)) <= keepModalRadius) return false;
+        if (this._isPdfModalPageProtectedInView(safePage)) return false;
         if (this._activePdfModalRenderJob && this._activePdfModalRenderJob.pageNum === safePage) return false;
         if (this._pdfModalHiResTileRenderTask) return false;
       }
       if (this._pdfBoardHiResTileRenderTask) return false;
-      if (docUid && this._pdfPageInflightRenderMap instanceof Map && this._pdfPageInflightRenderMap.has(`uid_${docUid}_${safePage}`)) {
-        return false;
+      if (this._slideOvActiveRenderTask) return false;
+      if (this._pdfPageActiveRenderCountMap instanceof Map && this._pdfPageActiveRenderCountMap.size > 0) {
+        if (docUid) {
+          if ((this._pdfPageActiveRenderCountMap.get(`uid_${docUid}_${safePage}`) || 0) > 0) return false;
+        } else {
+          const suffix = `_${safePage}`;
+          for (const [k, cnt] of this._pdfPageActiveRenderCountMap.entries()) {
+            if (cnt > 0 && typeof k === 'string' && k.endsWith(suffix)) return false;
+          }
+        }
+      }
+      if (this._viewerPdfPageInflightCountMap instanceof Map && this._viewerPdfPageInflightCountMap.size > 0) {
+        if (docUid) {
+          if ((this._viewerPdfPageInflightCountMap.get(`${docUid}|${safePage}`) || 0) > 0) return false;
+        } else {
+          const suffix = `|${safePage}`;
+          for (const [k, cnt] of this._viewerPdfPageInflightCountMap.entries()) {
+            if (cnt > 0 && typeof k === 'string' && k.endsWith(suffix)) return false;
+          }
+        }
       }
       if (this._cropBlobInFlightMap instanceof Map && this._cropBlobInFlightMap.size > 0) {
         const prefix = docUid ? `${docUid}|${safePage}|` : `|${safePage}|`;
@@ -3406,6 +3447,9 @@
         cv._renderingZoom = null;
 
         const pNum = parseInt((cv.id || '').replace('pdfPageCanvas_', ''), 10);
+        if (releaseAllHidden && cv.parentElement) {
+          cv.parentElement._isIntersectingPdfViewport = false;
+        }
         const shouldTrim = releaseAllHidden ? Boolean(pNum) : Boolean(pNum && Math.abs(pNum - keepCenter) > 0);
         if (shouldTrim && (cv.width > 4 || (this.pdfPageRenderStates && this.pdfPageRenderStates[pNum]) || cv._pdfPageRef)) {
           try {
@@ -3647,7 +3691,8 @@
     }
 
     _syncPdfBoardResolvedAspectIfNeeded(pbd, resolvedCv) {
-      if (!pbd || !pbd._pendingAspectSync || !this._isValidPdfBoardCanvas(resolvedCv)) return false;
+      if (!pbd || !(pbd.pendingAspectSync || pbd._pendingAspectSync) || !this._isValidPdfBoardCanvas(resolvedCv)) return false;
+      delete pbd.pendingAspectSync;
       delete pbd._pendingAspectSync;
       const realAspect = resolvedCv.height / Math.max(1, resolvedCv.width);
       let changed = false;
@@ -3661,6 +3706,19 @@
       }
       pbd.pixelW = resolvedCv.width;
       pbd.pixelH = resolvedCv.height;
+      if (pbd === this.pdfPageBoardData) {
+        if (changed) {
+          this._invalidatePdfBoardHiResTile(true);
+          this._inkBakeDirty = true;
+        }
+        const loadedPbd = this._loadedSlideRef && this._loadedSlideRef.pdfPageBoardData;
+        if (loadedPbd && loadedPbd !== pbd && (loadedPbd.pendingAspectSync || loadedPbd._pendingAspectSync)) {
+          this._syncPdfBoardResolvedAspectIfNeeded(loadedPbd, resolvedCv);
+        }
+        if (changed && !this._slideDirty && typeof this._computeLiveWorkspaceFastSignature === 'function') {
+          this._loadedSlideFastSig = this._computeLiveWorkspaceFastSignature();
+        }
+      }
       return changed;
     }
 
@@ -3674,89 +3732,159 @@
       const srcPageNum = pbd.pdfSourcePageNum || pbd.pageNum || 1;
       const cached = this._getPdfPageCanvasFromCache(pbd.pageNum, pbd.dataUrl, pbd.pdfDocUid || '', srcPageNum);
       if (cached) {
-        pbd.canvas = cached;
         this._syncPdfBoardResolvedAspectIfNeeded(pbd, cached);
+        pbd.canvas = cached;
+        pbd.pixelW = cached.width;
+        pbd.pixelH = cached.height;
         return Promise.resolve(cached);
       }
       if (pbd._loadingPromise) return pbd._loadingPromise;
 
-      if (pbd.pdfDocUid && this._hasLivePdfSourceForBoard(pbd)) {
-        const inflightKey = `uid_${pbd.pdfDocUid}_${srcPageNum}`;
-        if (!this._pdfPageInflightRenderMap) this._pdfPageInflightRenderMap = new Map();
-        pbd._loadingPromise = (async () => {
-          try {
-            let sharedPromise = this._pdfPageInflightRenderMap.get(inflightKey);
-            if (!sharedPromise) {
-              sharedPromise = (async () => {
-                const liveDoc = await this._getOrWaitLivePdfDocForUid(pbd.pdfDocUid);
-                if (!liveDoc) return null;
-                const existingCv = this._getPdfPageCanvasFromCache(pbd.pageNum, pbd.dataUrl, pbd.pdfDocUid || '', srcPageNum);
-                if (existingCv) return existingCv;
-                const isIOSBoard = (typeof this.isIOSOrIPad === 'function') && this.isIOSOrIPad();
-                const offC = await this._renderPdfDocPageToCanvas(liveDoc, srcPageNum, isIOSBoard ? 2400 : 2800);
-                if (offC) {
-                  offC._cachedDataUrl = pbd.dataUrl || '';
-                  this._putPdfPageCanvasInCache(pbd.pageNum, offC, pbd.dataUrl || '', pbd.pdfDocUid || '', srcPageNum);
-                }
-                return offC || null;
-              })().finally(() => {
-                if (this._pdfPageInflightRenderMap) this._pdfPageInflightRenderMap.delete(inflightKey);
-              });
-              this._pdfPageInflightRenderMap.set(inflightKey, sharedPromise);
-            }
-            const resolvedCv = await sharedPromise;
-            if (resolvedCv && !this._isValidPdfBoardCanvas(pbd.canvas)) {
-              pbd.canvas = resolvedCv;
-              pbd.pixelW = resolvedCv.width;
-              pbd.pixelH = resolvedCv.height;
-              this._syncPdfBoardResolvedAspectIfNeeded(pbd, resolvedCv);
-            }
-            this.requestRender();
-            return pbd.canvas || null;
-          } finally {
-            pbd._loadingPromise = null;
-          }
-        })();
-        return pbd._loadingPromise;
-      }
+      const setHiddenRuntimeProp = (obj, k, v) => {
+        try {
+          Object.defineProperty(obj, k, {
+            value: v,
+            writable: true,
+            configurable: true,
+            enumerable: false
+          });
+        } catch (_) {
+          obj[k] = v;
+        }
+      };
 
-      if (!pbd.dataUrl || typeof Image === 'undefined') {
+      const nowMs = Date.now();
+      const hasLiveSource = Boolean(pbd.pdfDocUid && this._hasLivePdfSourceForBoard(pbd));
+      const canTryLiveVec = Boolean(hasLiveSource && !((pbd._pdfLoadRetryBlockedUntil || 0) > nowMs));
+      const hasUsableDataUrl = () => Boolean(
+        typeof pbd.dataUrl === 'string' &&
+        pbd.dataUrl.length > 32 &&
+        typeof Image !== 'undefined' &&
+        pbd._imgLoadFailedUrl !== pbd.dataUrl
+      );
+
+      if (!canTryLiveVec && !hasUsableDataUrl()) {
         return Promise.resolve(null);
       }
-      pbd._loadingPromise = new Promise((resolve) => {
-        const imgObj = new Image();
-        imgObj.onload = () => {
-          try {
-            if (!this._isValidPdfBoardCanvas(pbd.canvas)) {
-              const offC = document.createElement('canvas');
-              offC.width = imgObj.naturalWidth || pbd.pixelW || 1200;
-              offC.height = imgObj.naturalHeight || pbd.pixelH || 1680;
-              const offCtx = offC.getContext('2d');
-              if (offCtx) {
-                offCtx.drawImage(imgObj, 0, 0);
+
+      pbd._loadingPromise = (async () => {
+        try {
+          if (canTryLiveVec) {
+            const inflightKey = `uid_${pbd.pdfDocUid}_${srcPageNum}`;
+            if (!this._pdfPageInflightRenderMap) this._pdfPageInflightRenderMap = new Map();
+            let resolvedCv = null;
+            try {
+              let sharedPromise = this._pdfPageInflightRenderMap.get(inflightKey);
+              if (!sharedPromise) {
+                sharedPromise = (async () => {
+                  const liveDoc = await this._getOrWaitLivePdfDocForUid(pbd.pdfDocUid);
+                  if (!liveDoc) return null;
+                  const existingCv = this._getPdfPageCanvasFromCache(pbd.pageNum, pbd.dataUrl, pbd.pdfDocUid || '', srcPageNum);
+                  if (existingCv) return existingCv;
+                  const isIOSBoard = (typeof this.isIOSOrIPad === 'function') && this.isIOSOrIPad();
+                  const offC = await this._renderPdfDocPageToCanvas(liveDoc, srcPageNum, isIOSBoard ? 2400 : 2800);
+                  if (this._isValidPdfBoardCanvas(offC)) {
+                    offC._cachedDataUrl = pbd.dataUrl || '';
+                    this._putPdfPageCanvasInCache(pbd.pageNum, offC, pbd.dataUrl || '', pbd.pdfDocUid || '', srcPageNum);
+                    return offC;
+                  }
+                  return null;
+                })().finally(() => {
+                  if (this._pdfPageInflightRenderMap) this._pdfPageInflightRenderMap.delete(inflightKey);
+                });
+                this._pdfPageInflightRenderMap.set(inflightKey, sharedPromise);
               }
-              offC._cachedDataUrl = pbd.dataUrl;
-              pbd.canvas = offC;
-              pbd.pixelW = offC.width;
-              pbd.pixelH = offC.height;
-              this._syncPdfBoardResolvedAspectIfNeeded(pbd, offC);
-              this._putPdfPageCanvasInCache(pbd.pageNum, offC, pbd.dataUrl, pbd.pdfDocUid || '', srcPageNum);
+              resolvedCv = await sharedPromise;
+              if (!this._isValidPdfBoardCanvas(resolvedCv)) {
+                const liveDocRetry = await this._getOrWaitLivePdfDocForUid(pbd.pdfDocUid);
+                if (liveDocRetry) {
+                  const isIOSRetry = (typeof this.isIOSOrIPad === 'function') && this.isIOSOrIPad();
+                  const retryCv = await this._renderPdfDocPageToCanvas(liveDocRetry, srcPageNum, isIOSRetry ? 2400 : 2800);
+                  if (this._isValidPdfBoardCanvas(retryCv)) {
+                    retryCv._cachedDataUrl = pbd.dataUrl || '';
+                    this._putPdfPageCanvasInCache(pbd.pageNum, retryCv, pbd.dataUrl || '', pbd.pdfDocUid || '', srcPageNum);
+                    resolvedCv = retryCv;
+                  }
+                }
+              }
+            } catch (_) {
+              resolvedCv = null;
             }
-            this.requestRender();
-          } catch (err) {
-            console.error('[PDFBoard] image rasterize error:', err);
-          } finally {
-            pbd._loadingPromise = null;
-            resolve(pbd.canvas || null);
+
+            if (this._isValidPdfBoardCanvas(resolvedCv)) {
+              setHiddenRuntimeProp(pbd, '_pdfLoadFailCount', 0);
+              setHiddenRuntimeProp(pbd, '_pdfLoadRetryBlockedUntil', 0);
+              if (!this._isValidPdfBoardCanvas(pbd.canvas)) {
+                this._syncPdfBoardResolvedAspectIfNeeded(pbd, resolvedCv);
+                pbd.canvas = resolvedCv;
+                pbd.pixelW = resolvedCv.width;
+                pbd.pixelH = resolvedCv.height;
+              }
+              this.requestRender();
+              return pbd.canvas || null;
+            }
           }
-        };
-        imgObj.onerror = () => {
+
+          if (hasUsableDataUrl()) {
+            const fallbackCv = await new Promise((resolve) => {
+              const imgObj = new Image();
+              imgObj.onload = () => {
+                try {
+                  setHiddenRuntimeProp(pbd, '_imgLoadFailedUrl', '');
+                  if (!this._isValidPdfBoardCanvas(pbd.canvas)) {
+                    const offC = document.createElement('canvas');
+                    offC.width = imgObj.naturalWidth || pbd.pixelW || 1200;
+                    offC.height = imgObj.naturalHeight || pbd.pixelH || 1680;
+                    const offCtx = offC.getContext('2d');
+                    if (offCtx) {
+                      offCtx.drawImage(imgObj, 0, 0);
+                    }
+                    offC._cachedDataUrl = pbd.dataUrl;
+                    this._syncPdfBoardResolvedAspectIfNeeded(pbd, offC);
+                    pbd.canvas = offC;
+                    pbd.pixelW = offC.width;
+                    pbd.pixelH = offC.height;
+                    this._putPdfPageCanvasInCache(pbd.pageNum, offC, pbd.dataUrl, pbd.pdfDocUid || '', srcPageNum);
+                  }
+                  this.requestRender();
+                  resolve(pbd.canvas || null);
+                } catch (err) {
+                  console.error('[PDFBoard] image rasterize error:', err);
+                  setHiddenRuntimeProp(pbd, '_imgLoadFailedUrl', pbd.dataUrl);
+                  resolve(null);
+                }
+              };
+              imgObj.onerror = () => {
+                setHiddenRuntimeProp(pbd, '_imgLoadFailedUrl', pbd.dataUrl);
+                resolve(null);
+              };
+              imgObj.src = pbd.dataUrl;
+              pbd.img = imgObj;
+            });
+            if (this._isValidPdfBoardCanvas(fallbackCv)) {
+              return fallbackCv;
+            }
+          }
+
+          if (hasLiveSource) {
+            const nextFail = (pbd._pdfLoadFailCount || 0) + 1;
+            setHiddenRuntimeProp(pbd, '_pdfLoadFailCount', nextFail);
+            if (nextFail <= 2) {
+              setHiddenRuntimeProp(pbd, '_pdfLoadRetryBlockedUntil', Date.now() + 180 * nextFail);
+              setTimeout(() => {
+                if (this.pdfPageBoardData === pbd && !this._isValidPdfBoardCanvas(pbd.canvas)) {
+                  this.requestRender();
+                }
+              }, 185 * nextFail);
+            } else {
+              setHiddenRuntimeProp(pbd, '_pdfLoadRetryBlockedUntil', Date.now() + 5000);
+            }
+          }
+          return null;
+        } finally {
           pbd._loadingPromise = null;
-          resolve(null);
-        };
-        imgObj.src = pbd.dataUrl;
-        pbd.img = imgObj;
-      });
+        }
+      })();
       return pbd._loadingPromise;
     }
 
@@ -3899,6 +4027,25 @@
             readyTile.canvas.width > 2 &&
             readyTile.canvas.height > 2
           );
+          if (hasMatchingDocTile) {
+            const tileFullEquivPxW = (readyTile.uW > 0.001)
+              ? (readyTile.canvas.width / readyTile.uW)
+              : readyTile.canvas.width;
+            const isUpscaledDownsampleTile = Boolean(
+              readyTile.renderedDrawW > 0 &&
+              drawW > readyTile.renderedDrawW * 1.04 &&
+              tileFullEquivPxW < Math.min(baseTexW, targetMainTexW) * 0.97
+            );
+            const isHeavilyZoomedOutSubTile = Boolean(
+              readyTile.renderedDrawW > 0 &&
+              (readyTile.uW < 0.98 || readyTile.uH < 0.98) &&
+              drawW < readyTile.renderedDrawW * 0.72
+            );
+            if (isUpscaledDownsampleTile || isHeavilyZoomedOutSubTile) {
+              hasMatchingDocTile = false;
+              readyTile = null;
+            }
+          }
           if (hasMatchingDocTile) {
             const tileL = drawX + readyTile.uL * drawW;
             const tileT = drawY + readyTile.uT * drawH;
@@ -4621,18 +4768,9 @@
             mathH: mathH_i,
             centerX: 0,
             centerY: centerY_i,
-            baseYSpan
+            baseYSpan,
+            pendingAspectSync: true
           };
-          try {
-            Object.defineProperty(nextPbd, '_pendingAspectSync', {
-              value: true,
-              writable: true,
-              configurable: true,
-              enumerable: false
-            });
-          } catch (_) {
-            nextPbd._pendingAspectSync = true;
-          }
           cloned.pdfPageBoardData = nextPbd;
           this._setPdfBoardFittedStageMeta(cloned.pdfPageBoardData, sw, sh);
           return cloned;
@@ -5009,6 +5147,7 @@
       }
       this._pdfBoardHiResTileRenderTask = null;
       this._pdfBoardHiResTileInFlightKey = null;
+      this._pdfBoardHiResTileToken = (this._pdfBoardHiResTileToken || 0) + 1;
     }
 
     _invalidatePdfBoardHiResTile(releaseBuffers = false) {
@@ -5053,20 +5192,30 @@
           return;
         }
         (async () => {
+          const isMatchingActivePdfBoard = () => {
+            const curPbd = this.pdfPageBoardData;
+            if (!curPbd) return false;
+            const curDocUid = curPbd.pdfDocUid || '';
+            const curPageNum = curPbd.pageNum || 1;
+            const curSrcPageNum = curPbd.pdfSourcePageNum || curPageNum;
+            return (
+              curDocUid === (req.docUid || '') &&
+              curPageNum === (req.pageNum || 1) &&
+              curSrcPageNum === (req.srcPageNum || req.pageNum || 1)
+            );
+          };
           const liveVecDoc = req.docUid ? this._getLivePdfDocForUid(req.docUid) : null;
           if (
             this._pdfBoardHiResTileToken !== token ||
             this.isPdfModalOpen ||
-            !this.pdfPageBoardData ||
+            !isMatchingActivePdfBoard() ||
             this.isPanning ||
             this.isBoardPanning ||
             this._pinchState ||
             this._isZoomAnimating ||
             this._isWheelZooming ||
             this.isDrawingInk ||
-            !liveVecDoc ||
-            this.pdfPageBoardData.pdfDocUid !== req.docUid ||
-            (this.pdfPageBoardData.pageNum || 1) !== req.pageNum
+            !liveVecDoc
           ) {
             if (this._pdfBoardHiResTileInFlightKey === req.key) {
               this._pdfBoardHiResTileInFlightKey = null;
@@ -5077,7 +5226,7 @@
           let stagingCv = null;
           try {
             const page = await liveVecDoc.getPage(req.srcPageNum || req.pageNum || 1);
-            if (this._pdfBoardHiResTileToken !== token || !this.pdfPageBoardData || this.isDrawingInk) {
+            if (this._pdfBoardHiResTileToken !== token || !isMatchingActivePdfBoard() || this.isDrawingInk) {
               if (this._pdfBoardHiResTileInFlightKey === req.key) {
                 this._pdfBoardHiResTileInFlightKey = null;
               }
@@ -5085,20 +5234,32 @@
             }
 
             const baseVp = page.getViewport({ scale: 1.0 });
+            const safeDrawW = Math.max(1, req.drawW);
+            const safeDrawH = Math.max(1, req.drawH);
+            const uL = req.localL / safeDrawW;
+            const uT = req.localT / safeDrawH;
+            const uW = req.localW / safeDrawW;
+            const rawUH = req.localH / safeDrawH;
+            const vecAspect = baseVp.height / Math.max(1, baseVp.width);
+            const drawAspect = safeDrawH / safeDrawW;
+            const estLocalVecH = Math.max(1, req.localH * (vecAspect / Math.max(0.05, drawAspect)));
+
             const isIOS = (typeof this.isIOSOrIPad === 'function') && this.isIOSOrIPad();
             let tileDpr = Math.min(isIOS ? 2.1 : 2.5, Math.max(1.5, req.effDpr || 2.0));
-            const maxSideScale = (isIOS ? 2880 : 3584) / Math.max(1, req.localW, req.localH);
-            const maxAreaScale = Math.sqrt((isIOS ? 6800000 : 10500000) / Math.max(1, req.localW * req.localH));
+            const maxSideScale = (isIOS ? 2880 : 3584) / Math.max(1, req.localW, estLocalVecH);
+            const maxAreaScale = Math.sqrt((isIOS ? 6800000 : 10500000) / Math.max(1, req.localW * estLocalVecH));
             tileDpr = Math.max(1.0, Math.min(tileDpr, maxSideScale, maxAreaScale));
 
             const tilePxW = Math.max(2, Math.round(req.localW * tileDpr));
-            const tilePxH = Math.max(2, Math.round(req.localH * tileDpr));
             const effTileDpr = tilePxW / Math.max(1, req.localW);
-            const vecScale = (req.drawW / Math.max(1, baseVp.width)) * effTileDpr;
+            const vecScale = (safeDrawW / Math.max(1, baseVp.width)) * effTileDpr;
+            const vecFullPxW = Math.max(2, baseVp.width * vecScale);
+            const vecFullPxH = Math.max(2, baseVp.height * vecScale);
+            const tilePxH = Math.max(2, Math.round(rawUH * vecFullPxH));
             const tileVp = page.getViewport({
               scale: vecScale,
-              offsetX: -req.localL * effTileDpr,
-              offsetY: -req.localT * effTileDpr
+              offsetX: -uL * vecFullPxW,
+              offsetY: -uT * vecFullPxH
             });
 
             stagingCv = document.createElement('canvas');
@@ -5118,7 +5279,7 @@
             this._pdfBoardHiResTileRenderTask = renderTask;
             await renderTask.promise;
 
-            if (this._pdfBoardHiResTileToken !== token || !this.pdfPageBoardData) {
+            if (this._pdfBoardHiResTileToken !== token || !isMatchingActivePdfBoard()) {
               try { stagingCv.width = 0; stagingCv.height = 0; } catch (_) { }
               stagingCv = null;
               return;
@@ -5134,10 +5295,10 @@
               docUid: req.docUid,
               srcPageNum: req.srcPageNum,
               renderedDrawW: req.drawW,
-              uL: req.localL / Math.max(1, req.drawW),
-              uT: req.localT / Math.max(1, req.drawH),
-              uW: req.localW / Math.max(1, req.drawW),
-              uH: req.localH / Math.max(1, req.drawH),
+              uL,
+              uT,
+              uW,
+              uH: tilePxH / vecFullPxH,
               canvas: promotedCv
             };
             if (oldTile && oldTile.canvas && oldTile.canvas !== promotedCv) {
@@ -5241,14 +5402,12 @@
 
     _trimFarPdfModalCanvases() {
       if (!this.pdfPageRenderStates) return;
-      const center = this.pdfCurrentPage || 1;
       const activeModalDocUid = (this.pdfDoc && this.pdfDoc._graphlyDocUid) || '';
-      // 일반 뷰는 ±1장(최대 3장), 축소 뷰(<1.15)는 ±2장(최대 5장)만 유지하고 멀어진 캔버스·워커 페이지 리소스를 즉시 회수
-      const keepRadius = (this.pdfZoom || 1.75) < 1.15 ? 2 : 1;
+      const vp = (typeof document !== 'undefined') ? document.getElementById('pdfViewport') : null;
       const renderedKeys = Object.keys(this.pdfPageRenderStates);
       for (let i = 0; i < renderedKeys.length; i++) {
         const pNum = parseInt(renderedKeys[i], 10);
-        if (!pNum || Math.abs(pNum - center) <= keepRadius) continue;
+        if (!pNum || this._isPdfModalPageProtectedInView(pNum, vp)) continue;
         const w = document.getElementById(`pdfPageWrapper_${pNum}`);
         if (w && w._hiResTileInfo && w._hiResTileInfo.canvas) {
           const oldT = w._hiResTileInfo.canvas;
@@ -5351,7 +5510,7 @@
       this._pdfModalHiResTileTimer = setTimeout(() => {
         this._pdfModalHiResTileTimer = null;
         if (this._pdfModalHiResToken !== token || !this.isPdfModalOpen || !this.pdfDoc) return;
-        if (this._pdfPinchState || this._isPdfModalFastScrolling || this._isPdfViewportPanning || this._pdfViewportInertiaRaf || this._activePdfModalRenderJob) {
+        if (this._pdfPinchState || this._isPdfModalFastScrolling || this._isPdfViewportPanning || this._pdfViewportInertiaRaf || this._activePdfModalRenderJob || this._cropEdgeScrollRaf) {
           this._schedulePdfModalHiResTile(95);
           return;
         }
@@ -5364,8 +5523,8 @@
         const dpr = Math.min(2.0, Math.max(1.5, window.devicePixelRatio || 1.5));
         const center = this.pdfCurrentPage || 1;
         const total = this.pdfTotalPages || 1;
-        const loP = Math.max(1, center - 1);
-        const hiP = Math.min(total, center + 1);
+        const loP = Math.max(1, center - 3);
+        const hiP = Math.min(total, center + 3);
 
         const neededSpecs = [];
         const keepPages = new Set();
@@ -5529,10 +5688,14 @@
       const isIOS = (typeof this.isIOSOrIPad === 'function') && this.isIOSOrIPad();
 
       this._pdfPageObserver = new IntersectionObserver((entries) => {
+        for (const entry of entries) {
+          if (entry && entry.target) {
+            entry.target._isIntersectingPdfViewport = Boolean(entry.isIntersecting);
+          }
+        }
         if (!this.pdfDoc || !this.isPdfModalOpen) return;
         for (const entry of entries) {
           const wrapper = entry.target;
-          wrapper._isIntersectingPdfViewport = Boolean(entry.isIntersecting);
           const pageNum = parseInt(wrapper.dataset.page, 10);
           if (!pageNum) continue;
           const canvas = wrapper._canvasEl || document.getElementById(`pdfPageCanvas_${pageNum}`);
@@ -5661,9 +5824,24 @@
       const total = this.pdfTotalPages || 1;
       centerPage = Math.max(1, Math.min(total, centerPage || 1));
 
-      const candidates = (this.pdfZoom || 1.75) < 1.15
+      const baseCandidates = (this.pdfZoom || 1.75) < 1.15
         ? [centerPage, centerPage + 1, centerPage - 1, centerPage + 2, centerPage - 2]
         : [centerPage, centerPage + 1, centerPage - 1];
+      const candidates = baseCandidates.slice();
+      if (this.isPdfModalOpen && typeof document !== 'undefined') {
+        const vp = document.getElementById('pdfViewport');
+        if (vp && vp.clientHeight > 0) {
+          const isIOS = (typeof this.isIOSOrIPad === 'function') && this.isIOSOrIPad();
+          const maxCap = isIOS ? 3 : 4;
+          const loVis = Math.max(1, centerPage - maxCap);
+          const hiVis = Math.min(total, centerPage + maxCap);
+          for (let p = loVis; p <= hiVis; p++) {
+            if (candidates.indexOf(p) === -1 && this._isPdfModalPageProtectedInView(p, vp)) {
+              candidates.push(p);
+            }
+          }
+        }
+      }
       for (const p of candidates) {
         if (p < 1 || p > total) continue;
         const wrapper = document.getElementById(`pdfPageWrapper_${p}`);
@@ -5765,7 +5943,7 @@
           }
           continue;
         }
-        if (!hasExplicitCb && Math.abs(candidate - center) > maxDist && !w._isIntersectingPdfViewport) {
+        if (!hasExplicitCb && !this._isPdfModalPageProtectedInView(candidate) && !w._isIntersectingPdfViewport) {
           continue;
         }
         if (this.pdfPageRenderStates && this.pdfPageRenderStates[candidate] && c.width > 10) {
@@ -6111,6 +6289,59 @@
       this.updatePdfPageNavUI(pageNum, false);
     }
 
+    _resolveVisiblePdfModalPage(viewport) {
+      const total = this.pdfTotalPages || 1;
+      if (!viewport || total <= 1) return 1;
+      const curTop = viewport.scrollTop;
+      const probeY = curTop + (viewport.clientHeight || 0) * 0.35;
+      const pageH = this._cachedPdfPageCssH || Math.round(((this.pdfDefaultPageSize && this.pdfDefaultPageSize.height) || 842) * (this.pdfZoom || 1.75));
+      const stride = Math.max(100, pageH + 28);
+      const container = (typeof document !== 'undefined') ? document.getElementById('pdfPagesContainer') : null;
+      const children = container && container.children;
+      if (!children || children.length === 0) {
+        return Math.max(1, Math.min(total, Math.floor((probeY - 24) / stride) + 1));
+      }
+      const n = children.length;
+      const idx = Math.max(0, Math.min(n - 1, (this.pdfCurrentPage || (Math.floor((probeY - 24) / stride) + 1)) - 1));
+      const elAt = children[idx];
+      if (elAt) {
+        const top0 = elAt.offsetTop;
+        const bot0 = top0 + (elAt.offsetHeight || 0) + 14;
+        if (probeY >= top0 - 14 && probeY <= bot0) {
+          return parseInt(elAt.dataset.page, 10) || (idx + 1);
+        }
+        if (probeY > bot0 && idx + 1 < n) {
+          for (let step = 1; step <= 2 && (idx + step) < n; step++) {
+            const nxt = children[idx + step];
+            const nTop = nxt.offsetTop;
+            const nBot = nTop + (nxt.offsetHeight || 0) + 14;
+            if (probeY <= nBot) return parseInt(nxt.dataset.page, 10) || (idx + step + 1);
+          }
+        } else if (probeY < top0 - 14 && idx - 1 >= 0) {
+          for (let step = 1; step <= 2 && (idx - step) >= 0; step++) {
+            const prv = children[idx - step];
+            if (probeY >= prv.offsetTop - 14) return parseInt(prv.dataset.page, 10) || (idx - step + 1);
+          }
+        }
+      }
+      let lo = 0;
+      let hi = n - 1;
+      let best = 0;
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        const midEl = children[mid];
+        if (!midEl) break;
+        if (midEl.offsetTop - 14 <= probeY) {
+          best = mid;
+          lo = mid + 1;
+        } else {
+          hi = mid - 1;
+        }
+      }
+      const bestEl = children[best];
+      return (bestEl && parseInt(bestEl.dataset.page, 10)) || (best + 1);
+    }
+
     onPdfViewportScroll() {
       const viewport = document.getElementById('pdfViewport');
       if (!viewport || !this.pdfDoc) return;
@@ -6120,6 +6351,9 @@
       if (this.isPdfModalOpen) {
         this.savedPdfScrollTop = curTop;
         this.savedPdfScrollLeft = curLeft;
+      }
+      if (this.isPdfCropping && typeof this._syncActivePdfCropBoxOverlay === 'function') {
+        this._syncActivePdfCropBoxOverlay();
       }
 
       const nowS = performance.now();
@@ -6131,12 +6365,9 @@
       this._lastPdfScrollSampleTop = curTop;
       this._lastPdfScrollSampleLeft = curLeft;
 
-      const pageH = this._cachedPdfPageCssH || Math.round(((this.pdfDefaultPageSize && this.pdfDefaultPageSize.height) || 842) * (this.pdfZoom || 1.75));
-      const stride = Math.max(100, pageH + 28);
-      const approxPage = Math.floor((curTop + viewport.clientHeight * 0.35 - 24) / stride) + 1;
-      const currentVisiblePage = Math.max(1, Math.min(this.pdfTotalPages || 1, approxPage));
-
-      if (currentVisiblePage !== this.pdfCurrentPage) {
+      const currentVisiblePage = this._resolveVisiblePdfModalPage(viewport);
+      const pageChanged = (currentVisiblePage !== this.pdfCurrentPage);
+      if (pageChanged) {
         this.updatePdfPageNavUI(currentVisiblePage, true);
       }
 
@@ -6146,7 +6377,7 @@
         if (speed > 1.8) {
           this._isPdfModalFastScrolling = true;
           this._cancelPdfModalHiResTilePending();
-          if (this._activePdfModalRenderJob && Math.abs(this._activePdfModalRenderJob.pageNum - currentVisiblePage) > 1) {
+          if (this._activePdfModalRenderJob && !this._isPdfModalPageProtectedInView(this._activePdfModalRenderJob.pageNum, viewport)) {
             this._cancelActivePdfModalRenderJob(false);
           }
           if (this._pdfFastScrollSettleTimer) {
@@ -6163,6 +6394,9 @@
           }, 85);
           return;
         }
+      }
+      if (pageChanged && !this._pdfPinchState && !this._isPdfModalFastScrolling) {
+        this.renderVisiblePdfWindow(currentVisiblePage, false);
       }
       if (!this._pdfPinchState && !this._isPdfModalFastScrolling && (this.pdfZoom || 1.75) > 1.35) {
         this._schedulePdfModalHiResTile(95);
@@ -6285,6 +6519,9 @@
           this._pdfFastScrollSettleTimer = null;
         }
       }
+      if (this.isPdfCropping && typeof this._syncActivePdfCropBoxOverlay === 'function') {
+        this._syncActivePdfCropBoxOverlay();
+      }
 
       this._cachedPdfPageCssH = Math.round(((this.pdfDefaultPageSize && this.pdfDefaultPageSize.height) || 842) * nextZoom);
       if (nextZoom <= 1.4) {
@@ -6366,9 +6603,39 @@
         }
       }
 
-      const cropBox = document.getElementById('pdfCropBox');
-      if (cropBox) cropBox.style.display = 'none';
+      this._abortActivePdfCropDrag();
+    }
+
+    _abortActivePdfCropDrag() {
+      if (this._cropEdgeScrollRaf) {
+        cancelAnimationFrame(this._cropEdgeScrollRaf);
+        this._cropEdgeScrollRaf = null;
+      }
+      this._cropEdgeScrollCarryY = 0;
+      this._cropEdgeScrollLastDir = 0;
+      this._cropDownClientY = null;
+      this._cropDownScrollTop = null;
+      if (this._cropBoxRaf) {
+        cancelAnimationFrame(this._cropBoxRaf);
+        this._cropBoxRaf = null;
+      }
       this.isPdfCropping = false;
+      const vp = (typeof document !== 'undefined') ? document.getElementById('pdfViewport') : null;
+      if (this.activeCropPointerId !== null && this.activeCropPointerId !== undefined) {
+        if (vp) {
+          try { vp.releasePointerCapture(this.activeCropPointerId); } catch (_) { }
+        }
+        this.activeCropPointerId = null;
+      }
+      this.activeCropPointerType = null;
+      this.pdfCropStart = null;
+      this.pdfCropStartNorm = null;
+      this.cropTargetRect = null;
+      const cropBox = (typeof document !== 'undefined') ? document.getElementById('pdfCropBox') : null;
+      if (cropBox) {
+        cropBox.style.display = 'none';
+        cropBox.style.clipPath = 'none';
+      }
     }
 
     initPdfCropInteractions() {
@@ -6576,18 +6843,13 @@
         this._stopPdfViewportInertia();
         this._cancelActivePdfModalRenderJob(false);
         this._cancelPdfModalHiResTilePending();
-        this.isPdfCropping = false;
+        this._abortActivePdfCropDrag();
         if (this._pdfViewportPanStart && this._pdfViewportPanStart.pointerId !== undefined) {
           try { viewport.releasePointerCapture(this._pdfViewportPanStart.pointerId); } catch (_) { }
         }
         this._isPdfViewportPanning = false;
         this._pdfViewportPanStart = null;
         viewport.classList.remove('panning-active');
-        if (cropBox) cropBox.style.display = 'none';
-        if (this.activeCropPointerId !== null && this.activeCropPointerId !== undefined) {
-          try { viewport.releasePointerCapture(this.activeCropPointerId); } catch (err) { }
-          this.activeCropPointerId = null;
-        }
 
         // UIScrollView 잔여 관성을 레이아웃 변경 없이 즉시 브레이크
         const initScrollTop = viewport.scrollTop;
@@ -6741,6 +7003,10 @@
       };
 
       const hasNativeTouchEvents = ('ontouchstart' in window);
+      const isPenActivelyControllingPdfModal = () => Boolean(
+        (this.isPdfCropping && this.activeCropPointerType === 'pen') ||
+        (this._isPdfViewportPanning && this._pdfViewportPanStart && this._pdfViewportPanStart.pointerType === 'pen')
+      );
 
       // iOS / iPadOS Safari & Android TouchEvents 직결 지원:
       // #graphCanvas · #smartNoteViewerOverlay와 동일하게 첫 손가락 touchstart부터 즉시 preventDefault()를 수행하여
@@ -6748,8 +7014,9 @@
       // 1손가락 이동은 120Hz 직결 패닝 + 관성 플링(_startPdfViewportInertia) + 0ms Touch-to-Stop으로 구동!
       viewport.addEventListener('touchstart', (e) => {
         this._lastPdfNativeTouchTs = performance.now();
-        this._stopPdfViewportInertia();
         if (e.cancelable !== false) e.preventDefault();
+        if (isPenActivelyControllingPdfModal()) return;
+        this._stopPdfViewportInertia();
         const ae = document.activeElement;
         if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA') && typeof ae.blur === 'function') {
           ae.blur();
@@ -6799,6 +7066,7 @@
         this._lastPdfNativeTouchTs = performance.now();
         if (!e.touches || e.touches.length === 0) return;
         if (e.cancelable !== false) e.preventDefault();
+        if (isPenActivelyControllingPdfModal()) return;
         if (e.touches.length >= 2) {
           if (this._isPdfViewportPanning) {
             this._isPdfViewportPanning = false;
@@ -6860,10 +7128,13 @@
       const onPdfTouchEnd = (e) => {
         if (!this.isPdfModalOpen) return;
         this._lastPdfNativeTouchTs = performance.now();
+        if (isPenActivelyControllingPdfModal() && !this._pdfPinchState) return;
         if (this._pdfPinchState) {
-          this._isPdfViewportPanning = false;
-          this._pdfViewportPanStart = null;
-          viewport.classList.remove('panning-active');
+          if (!this._pdfViewportPanStart || this._pdfViewportPanStart.pointerType !== 'pen') {
+            this._isPdfViewportPanning = false;
+            this._pdfViewportPanStart = null;
+            viewport.classList.remove('panning-active');
+          }
           if (!e.touches || e.touches.length < 2) {
             if (!e.touches || e.touches.length === 0) {
               this._pdfTouchPointers.clear();
@@ -6918,7 +7189,30 @@
       window.addEventListener('pointercancel', clearPdfTouchPointerCapture, { capture: true, passive: true });
 
       viewport.addEventListener('pointerdown', (e) => {
+        if (e.pointerType === 'touch' && isPenActivelyControllingPdfModal()) {
+          if (e.cancelable !== false) e.preventDefault();
+          return;
+        }
         this._stopPdfViewportInertia();
+        if (e.pointerType === 'pen') {
+          if (this._pdfPinchState) {
+            endPdfViewerPinch();
+          }
+          if (this._pdfTouchPointers) {
+            this._pdfTouchPointers.clear();
+          }
+          if (this._isPdfViewportPanning && this._pdfViewportPanStart && this._pdfViewportPanStart.pointerType !== 'pen') {
+            if (this._pdfViewportPanStart.pointerId !== undefined) {
+              try { viewport.releasePointerCapture(this._pdfViewportPanStart.pointerId); } catch (_) { }
+            }
+            this._isPdfViewportPanning = false;
+            this._pdfViewportPanStart = null;
+            viewport.classList.remove('panning-active');
+          }
+          if (this.isPdfCropping && this.activeCropPointerType !== 'pen') {
+            this._abortActivePdfCropDrag();
+          }
+        }
         if (e.pointerType === 'touch') {
           const nowP = performance.now();
           // W3C PointerEvent 불변식: touch의 isPrimary === true는 화면에 닿는 첫 번째 손가락일 때만 참이므로 이전 잔류 유령 포인터를 0ms 즉시 소거!
@@ -6954,8 +7248,7 @@
               const pts = Array.from(this._pdfTouchPointers.values());
               startPdfViewerPinch(pts[0], pts[1]);
             } else {
-              this.isPdfCropping = false;
-              if (cropBox) cropBox.style.display = 'none';
+              this._abortActivePdfCropDrag();
             }
             return;
           }
@@ -6965,6 +7258,10 @@
         if (!this.isPdfCropModeActive) {
           if (hasNativeTouchEvents && e.pointerType === 'touch') return;
           if (e.button !== 0 && e.pointerType === 'mouse') return;
+          if (this._isPdfViewportPanning && this._pdfViewportPanStart && this._pdfViewportPanStart.pointerId !== undefined && this._pdfViewportPanStart.pointerId !== e.pointerId) {
+            if (this._pdfViewportPanStart.pointerType === 'pen' && e.pointerType !== 'pen') return;
+            try { viewport.releasePointerCapture(this._pdfViewportPanStart.pointerId); } catch (_) { }
+          }
           if (e.pointerType === 'mouse' || e.pointerType === 'pen' || e.pointerType === 'touch') {
             e.preventDefault();
           }
@@ -6979,12 +7276,16 @@
             scrollLeft: viewport.scrollLeft,
             scrollTop: viewport.scrollTop,
             pointerId: e.pointerId,
+            pointerType: e.pointerType || 'mouse',
             samples: [{ x: e.clientX, y: e.clientY, t: nowP }]
           };
           viewport.classList.add('panning-active');
           return;
         }
         if (e.button !== 0) return;
+        if (this.isPdfCropping && this.activeCropPointerId !== null && this.activeCropPointerId !== undefined && e.pointerId !== this.activeCropPointerId) {
+          return;
+        }
 
         // 네이티브 드래그 / 텍스트 선택 / 브라우저 제스처 원천 차단
         e.preventDefault();
@@ -6995,6 +7296,7 @@
           viewport.setPointerCapture(e.pointerId);
         } catch (err) { }
         this.activeCropPointerId = e.pointerId;
+        this.activeCropPointerType = e.pointerType || 'mouse';
 
         // 클릭 위치 기준 페이지 탐색 (여백이나 그림자 클릭 시에도 현재 페이지로 자동 연결)
         let pageWrapper = e.target.closest('.pdf-page-wrapper');
@@ -7020,11 +7322,18 @@
 
         this.isPdfCropping = true;
         this.cropTargetWrapper = pageWrapper;
-        this.cropTargetRect = rect;
+        this.cropTargetRect = null;
         this.cropTargetPageNum = parseInt(pageWrapper.dataset.page, 10);
         this.pdfCropStart = { x: startX, y: startY };
+        this.pdfCropStartNorm = (rect.width > 0 && rect.height > 0)
+          ? { nx: startX / rect.width, ny: startY / rect.height }
+          : null;
         this._cropLastClientX = e.clientX;
         this._cropLastClientY = e.clientY;
+        this._cropDownClientY = e.clientY;
+        this._cropDownScrollTop = viewport.scrollTop;
+        this._cropEdgeScrollCarryY = 0;
+        this._cropEdgeScrollLastDir = 0;
 
         // 🌟 [독립 투명 오버레이 레이어 분리]:
         // 크롭 박스를 무거운 PDF 페이지(pageWrapper) 내부에 넣지 않고 모달 최상단 독립 고정 레이어(position: fixed)로 분리하여
@@ -7035,6 +7344,7 @@
         }
         cropBox.style.position = 'fixed';
         cropBox.style.display = 'none';
+        cropBox.style.clipPath = 'none';
         cropBox.style.left = '0px';
         cropBox.style.top = '0px';
         cropBox.style.transform = `translate3d(${Math.round(rect.left + startX)}px, ${Math.round(rect.top + startY)}px, 0)`;
@@ -7042,35 +7352,198 @@
         cropBox.style.height = '0px';
       }, { passive: false });
 
-      const updateCropBoxFromPointer = (clientX, clientY) => {
-        if (!this.isPdfCropping || !this.cropTargetWrapper || !this.pdfCropStart) return;
-        const rect = this.cropTargetRect || this.cropTargetWrapper.getBoundingClientRect();
+      const resolveLiveCropGeometry = (clientX, clientY) => {
+        if (!this.cropTargetWrapper || !this.pdfCropStart) return null;
+        const rect = this.cropTargetWrapper.getBoundingClientRect();
+        if (!(rect.width > 0 && rect.height > 0)) return null;
+        const anchorX = this.pdfCropStartNorm
+          ? Math.max(0, Math.min(rect.width, this.pdfCropStartNorm.nx * rect.width))
+          : Math.max(0, Math.min(rect.width, this.pdfCropStart.x));
+        const anchorY = this.pdfCropStartNorm
+          ? Math.max(0, Math.min(rect.height, this.pdfCropStartNorm.ny * rect.height))
+          : Math.max(0, Math.min(rect.height, this.pdfCropStart.y));
         const curX = Math.max(0, Math.min(rect.width, clientX - rect.left));
         const curY = Math.max(0, Math.min(rect.height, clientY - rect.top));
+        return {
+          rect,
+          x: Math.min(anchorX, curX),
+          y: Math.min(anchorY, curY),
+          w: Math.abs(curX - anchorX),
+          h: Math.abs(curY - anchorY)
+        };
+      };
 
-        const x = Math.min(this.pdfCropStart.x, curX);
-        const y = Math.min(this.pdfCropStart.y, curY);
-        const w = Math.abs(curX - this.pdfCropStart.x);
-        const h = Math.abs(curY - this.pdfCropStart.y);
-
+      const updateCropBoxFromPointer = (clientX, clientY) => {
+        if (!this.isPdfCropping) return;
+        const geo = resolveLiveCropGeometry(clientX, clientY);
+        if (!geo) return;
+        const { rect, x, y, w, h } = geo;
         if (w > 3 || h > 3) {
+          const boxLeft = Math.round(rect.left + x);
+          const boxTop = Math.round(rect.top + y);
+          const boxW = Math.round(w);
+          const boxH = Math.round(h);
+          const boxRight = boxLeft + boxW;
+          const boxBottom = boxTop + boxH;
+          const vRect = viewport.getBoundingClientRect();
           cropBox.style.display = 'block';
-          cropBox.style.transform = `translate3d(${Math.round(rect.left + x)}px, ${Math.round(rect.top + y)}px, 0)`;
-          cropBox.style.width = `${Math.round(w)}px`;
-          cropBox.style.height = `${Math.round(h)}px`;
+          cropBox.style.transform = `translate3d(${boxLeft}px, ${boxTop}px, 0)`;
+          cropBox.style.width = `${boxW}px`;
+          cropBox.style.height = `${boxH}px`;
+          if (
+            vRect.height > 0 &&
+            (boxTop - 6 < vRect.top || boxBottom + 6 > vRect.bottom || boxLeft - 6 < vRect.left || boxRight + 6 > vRect.right)
+          ) {
+            const clipT = (boxTop - 8 < vRect.top) ? (vRect.top - boxTop) : -8;
+            const clipR = (boxRight + 8 > vRect.right) ? (boxRight - vRect.right) : -8;
+            const clipB = (boxBottom + 8 > vRect.bottom) ? (boxBottom - vRect.bottom) : -8;
+            const clipL = (boxLeft - 8 < vRect.left) ? (vRect.left - boxLeft) : -8;
+            cropBox.style.clipPath = `inset(${Math.round(clipT)}px ${Math.round(clipR)}px ${Math.round(clipB)}px ${Math.round(clipL)}px)`;
+          } else {
+            cropBox.style.clipPath = 'none';
+          }
         }
       };
 
-      // 🌟 [대표님 피드백 반영: 영역 캡처 드래그 중 자동 스크롤 전면 비활성화 (한 화면에 맞춘 안정적 캡처 보장)] 🌟
+      this._syncActivePdfCropBoxOverlay = () => {
+        if (!this.isPdfCropping || typeof this._cropLastClientX !== 'number' || typeof this._cropLastClientY !== 'number') return;
+        if (!this._cropBoxRaf) {
+          this._cropBoxRaf = requestAnimationFrame(() => {
+            this._cropBoxRaf = null;
+            if (this.isPdfCropping && typeof this._cropLastClientX === 'number') {
+              updateCropBoxFromPointer(this._cropLastClientX, this._cropLastClientY);
+            }
+          });
+        }
+      };
+
+      // 🌟 [펜·마우스 긴 지문 캡처용 저속 0ms 즉시 반응 & 현재 페이지 경계 단방향 하드스톱 자동 스크롤] 🌟
       const stopCropEdgeAutoScroll = () => {
         if (this._cropEdgeScrollRaf) {
           cancelAnimationFrame(this._cropEdgeScrollRaf);
           this._cropEdgeScrollRaf = null;
         }
+        this._cropEdgeScrollCarryY = 0;
+        this._cropEdgeScrollLastDir = 0;
+      };
+
+      const computeCropEdgeAutoScrollSpec = () => {
+        if (!this.isPdfModalOpen || !this.isPdfCropping || !this.cropTargetWrapper || !this.pdfCropStart) return null;
+        if (typeof this._cropLastClientY !== 'number') return null;
+        const vRect = viewport.getBoundingClientRect();
+        if (!(vRect.height > 120)) return null;
+        const pRect = this.cropTargetWrapper.getBoundingClientRect();
+        if (!(pRect.height > 0)) return null;
+
+        const zonePx = Math.round(Math.max(68, Math.min(96, vRect.height * 0.125)));
+        const clientY = this._cropLastClientY;
+        const anchorLocalY = this.pdfCropStartNorm
+          ? Math.max(0, Math.min(pRect.height, this.pdfCropStartNorm.ny * pRect.height))
+          : Math.max(0, Math.min(pRect.height, this.pdfCropStart.y));
+        const anchorClientY = pRect.top + anchorLocalY;
+        const downY = (typeof this._cropDownClientY === 'number') ? this._cropDownClientY : anchorClientY;
+        const downScrollTop = (typeof this._cropDownScrollTop === 'number') ? this._cropDownScrollTop : viewport.scrollTop;
+
+        const curScrollTop = viewport.scrollTop;
+        const maxViewportScrollTop = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
+        const wTop = this.cropTargetWrapper.offsetTop;
+        const wHeight = this.cropTargetWrapper.offsetHeight || pRect.height || 0;
+        const maxPageScrollTop = Math.max(0, Math.min(maxViewportScrollTop, (wTop + wHeight) - viewport.clientHeight + 28));
+        const minPageScrollTop = Math.max(0, wTop - 24);
+
+        let dir = 0;
+        let t = 0;
+        let limitScrollTop = 0;
+        if (
+          clientY > (vRect.bottom - zonePx) &&
+          clientY > (anchorClientY + 12) &&
+          (clientY >= downY + 8 || curScrollTop > downScrollTop + 4)
+        ) {
+          if (curScrollTop >= maxPageScrollTop - 0.5) return null;
+          dir = 1;
+          t = Math.max(0, Math.min(1, (clientY - (vRect.bottom - zonePx)) / zonePx));
+          limitScrollTop = maxPageScrollTop;
+        } else if (clientY < (vRect.top + zonePx)) {
+          const isUpwardCrop = (clientY < anchorClientY - 12) && (clientY <= downY - 8 || curScrollTop < downScrollTop - 4);
+          const isOvershootRewind = (anchorClientY < vRect.top) && (curScrollTop > downScrollTop + 16);
+          if (!isUpwardCrop && !isOvershootRewind) return null;
+          const effMinTop = (isOvershootRewind && !isUpwardCrop)
+            ? Math.max(minPageScrollTop, downScrollTop)
+            : minPageScrollTop;
+          if (curScrollTop <= effMinTop + 0.5) return null;
+          dir = -1;
+          t = Math.max(0, Math.min(1, ((vRect.top + zonePx) - clientY) / zonePx));
+          limitScrollTop = effMinTop;
+        } else {
+          return null;
+        }
+
+        // 0~72% 구간: 50~130px/s 차분한 저속 / 72~100% 끝까지 밀었을 때만: 130~300px/s 완만한 중속
+        const speedPxPerSec = (t <= 0.72)
+          ? (50 + (t / 0.72) * 80)
+          : (130 + Math.pow((t - 0.72) / 0.28, 1.8) * 170);
+        return { dir, speedPxPerSec, limitScrollTop };
+      };
+
+      const syncCropEdgeAutoScroll = () => {
+        const spec = computeCropEdgeAutoScrollSpec();
+        if (!spec) {
+          stopCropEdgeAutoScroll();
+          return;
+        }
+        if (this._cropEdgeScrollRaf) return;
+        let prevT = performance.now();
+        this._cropEdgeScrollCarryY = 0;
+        this._cropEdgeScrollLastDir = spec.dir;
+
+        const stepAutoScroll = (now) => {
+          this._cropEdgeScrollRaf = null;
+          const liveSpec = computeCropEdgeAutoScrollSpec();
+          if (!liveSpec) {
+            this._cropEdgeScrollCarryY = 0;
+            this._cropEdgeScrollLastDir = 0;
+            return;
+          }
+          if (this._cropEdgeScrollLastDir !== liveSpec.dir) {
+            this._cropEdgeScrollCarryY = 0;
+            this._cropEdgeScrollLastDir = liveSpec.dir;
+          }
+          const dt = Math.min(40, Math.max(4, now - prevT));
+          prevT = now;
+          const rawDelta = liveSpec.dir * liveSpec.speedPxPerSec * (dt / 1000) + (this._cropEdgeScrollCarryY || 0);
+          const stepPx = Math.trunc(rawDelta);
+          this._cropEdgeScrollCarryY = rawDelta - stepPx;
+
+          if (stepPx !== 0) {
+            const curTop = viewport.scrollTop;
+            const nextTop = (liveSpec.dir > 0)
+              ? Math.min(liveSpec.limitScrollTop, curTop + stepPx)
+              : Math.max(liveSpec.limitScrollTop, curTop + stepPx);
+            if (Math.abs(nextTop - curTop) >= 0.5) {
+              viewport.scrollTop = nextTop;
+              this.savedPdfScrollTop = viewport.scrollTop;
+              if (typeof this._cropLastClientX === 'number' && typeof this._cropLastClientY === 'number') {
+                updateCropBoxFromPointer(this._cropLastClientX, this._cropLastClientY);
+              }
+            }
+            if (
+              (liveSpec.dir > 0 && viewport.scrollTop >= liveSpec.limitScrollTop - 0.5) ||
+              (liveSpec.dir < 0 && viewport.scrollTop <= liveSpec.limitScrollTop + 0.5)
+            ) {
+              this._cropEdgeScrollCarryY = 0;
+              this._cropEdgeScrollLastDir = 0;
+              return;
+            }
+          }
+          this._cropEdgeScrollRaf = requestAnimationFrame(stepAutoScroll);
+        };
+
+        this._cropEdgeScrollRaf = requestAnimationFrame(stepAutoScroll);
       };
 
       const handleCropMove = (e) => {
         if (!this.isPdfModalOpen) return;
+        if (e.pointerType === 'touch' && isPenActivelyControllingPdfModal()) return;
         if (hasNativeTouchEvents && e.pointerType === 'touch' && !this.isPdfCropping) return;
         if (!this.isPdfCropping && !this._isPdfViewportPanning && (!this._pdfTouchPointers || this._pdfTouchPointers.size === 0)) return;
         if (e._pdfCropMoveHandled) return;
@@ -7121,10 +7594,14 @@
           viewport.classList.remove('panning-active');
         }
         if (!this.isPdfCropping || !this.cropTargetWrapper || !this.pdfCropStart) return;
+        if (e.pointerId !== undefined && this.activeCropPointerId !== null && this.activeCropPointerId !== undefined && e.pointerId !== this.activeCropPointerId) {
+          return;
+        }
         e.preventDefault();
 
         this._cropLastClientX = e.clientX;
         this._cropLastClientY = e.clientY;
+        syncCropEdgeAutoScroll();
         if (!this._cropBoxRaf) {
           this._cropBoxRaf = requestAnimationFrame(() => {
             this._cropBoxRaf = null;
@@ -7139,14 +7616,9 @@
       window.addEventListener('pointermove', handleCropMove, { passive: false });
 
       const handleCropUp = (e) => {
-        stopCropEdgeAutoScroll();
-        if (this._cropBoxRaf) {
-          cancelAnimationFrame(this._cropBoxRaf);
-          this._cropBoxRaf = null;
-        }
         if (e && this._pdfTouchPointers && this._pdfTouchPointers.has(e.pointerId)) {
           this._pdfTouchPointers.delete(e.pointerId);
-          if (this._pdfTouchPointers.size < 2) {
+          if (this._pdfTouchPointers.size < 2 && this._pdfPinchState) {
             endPdfViewerPinch();
           }
         }
@@ -7175,6 +7647,14 @@
           }
         }
         if (!this.isPdfCropping || !this.cropTargetWrapper || !this.pdfCropStart) return;
+        if (e && e.pointerId !== undefined && this.activeCropPointerId !== null && this.activeCropPointerId !== undefined && e.pointerId !== this.activeCropPointerId) {
+          return;
+        }
+        stopCropEdgeAutoScroll();
+        if (this._cropBoxRaf) {
+          cancelAnimationFrame(this._cropBoxRaf);
+          this._cropBoxRaf = null;
+        }
         this.isPdfCropping = false;
 
         if (this.activeCropPointerId !== null && this.activeCropPointerId !== undefined) {
@@ -7183,24 +7663,31 @@
           } catch (err) { }
           this.activeCropPointerId = null;
         }
+        this.activeCropPointerType = null;
 
         if (e && (e.type === 'pointercancel' || e.type === 'blur')) {
+          this.pdfCropStart = null;
+          this.pdfCropStartNorm = null;
+          this.cropTargetRect = null;
+          this._cropDownClientY = null;
+          this._cropDownScrollTop = null;
           cropBox.style.display = 'none';
+          cropBox.style.clipPath = 'none';
           return;
         }
 
         const clientX = (e && typeof e.clientX === 'number') ? e.clientX : (this._cropLastClientX || 0);
         const clientY = (e && typeof e.clientY === 'number') ? e.clientY : (this._cropLastClientY || 0);
-        const rect = this.cropTargetRect || this.cropTargetWrapper.getBoundingClientRect();
-        const curX = Math.max(0, Math.min(rect.width, clientX - rect.left));
-        const curY = Math.max(0, Math.min(rect.height, clientY - rect.top));
-
-        const x = Math.min(this.pdfCropStart.x, curX);
-        const y = Math.min(this.pdfCropStart.y, curY);
-        const w = Math.abs(curX - this.pdfCropStart.x);
-        const h = Math.abs(curY - this.pdfCropStart.y);
-
+        const geo = resolveLiveCropGeometry(clientX, clientY);
+        this.pdfCropStart = null;
+        this.pdfCropStartNorm = null;
+        this.cropTargetRect = null;
+        this._cropDownClientY = null;
+        this._cropDownScrollTop = null;
         cropBox.style.display = 'none';
+        cropBox.style.clipPath = 'none';
+        if (!geo) return;
+        const { rect, x, y, w, h } = geo;
 
         // ✂️ [0.01초 즉시 캡처 추출 (Direct Canvas Slicing)]:
         // 무거운 재렌더링이나 동기 PNG 압축 대기 없이, 이미 화면에 선명하게 그려진 PDF <canvas>에서
@@ -7220,8 +7707,11 @@
             const sy = y * scaleY;
             const baseSw = Math.max(1, w * scaleX);
             const baseSh = Math.max(1, h * scaleY);
-            const sw = Math.max(1, Math.min(2600, Math.round(w * outScaleX)));
-            const sh = Math.max(1, Math.min(2600, Math.round(h * outScaleY)));
+            const rawSw = Math.max(1, w * outScaleX);
+            const rawSh = Math.max(1, h * outScaleY);
+            const capScale = Math.min(1, 2600 / Math.max(rawSw, rawSh));
+            const sw = Math.max(1, Math.round(rawSw * capScale));
+            const sh = Math.max(1, Math.round(rawSh * capScale));
 
             const cropCanvas = document.createElement('canvas');
             cropCanvas.width = sw;
@@ -7642,25 +8132,25 @@
         if (e && this._pdfTouchPointers && e.pointerId !== undefined) {
           this._pdfTouchPointers.delete(e.pointerId);
         }
-        if (!this._pdfTouchPointers || this._pdfTouchPointers.size < 2) {
+        if ((!this._pdfTouchPointers || this._pdfTouchPointers.size < 2) && this._pdfPinchState) {
           endPdfViewerPinch();
         }
         if (this._isPdfViewportPanning) {
-          if (this._pdfViewportPanStart && this._pdfViewportPanStart.pointerId !== undefined) {
-            try { viewport.releasePointerCapture(this._pdfViewportPanStart.pointerId); } catch (_) { }
+          const panState = this._pdfViewportPanStart;
+          if (!e || e.pointerId === undefined || !panState || panState.pointerId === undefined || e.pointerId === panState.pointerId) {
+            if (panState && panState.pointerId !== undefined) {
+              try { viewport.releasePointerCapture(panState.pointerId); } catch (_) { }
+            }
+            this._isPdfViewportPanning = false;
+            this._pdfViewportPanStart = null;
+            viewport.classList.remove('panning-active');
           }
-          this._isPdfViewportPanning = false;
-          this._pdfViewportPanStart = null;
-          viewport.classList.remove('panning-active');
         }
-        this.isPdfCropping = false;
-        if (this.activeCropPointerId !== null && this.activeCropPointerId !== undefined) {
-          try {
-            viewport.releasePointerCapture(this.activeCropPointerId);
-          } catch (err) { }
-          this.activeCropPointerId = null;
+        if (this.isPdfCropping) {
+          if (!e || e.pointerId === undefined || this.activeCropPointerId === null || this.activeCropPointerId === undefined || e.pointerId === this.activeCropPointerId) {
+            this._abortActivePdfCropDrag();
+          }
         }
-        cropBox.style.display = 'none';
       };
 
       viewport.addEventListener('pointercancel', handleCropCancel);

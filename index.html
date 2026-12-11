@@ -37,7 +37,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=STIX+Two+Text:ital,wght@0,400..700;1,400..700&family=Gaegu:wght@700&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261210_326">
+  <link rel="stylesheet" href="style.css?v=20261211_331">
   <script>
     (function () {
       try {
@@ -3640,7 +3640,7 @@
                   <span class="pricing-tier-unit">/ 평생 무료</span>
                 </div>
                 <div class="pricing-cycle-slot is-free-desc-slot">
-                  <p class="pricing-tier-desc">그래프 · 필기 모든 기능 무료</p>
+                  <p class="pricing-tier-desc">그래프 · 필기 · 녹화 기본 무료</p>
                 </div>
               </div>
 
@@ -3680,7 +3680,7 @@
                     <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
                     <line x1="12" y1="19" x2="12" y2="22"></line>
                   </svg>
-                  <span>1회 최대 녹화 <strong id="lblPlanFreeRec">5분</strong></span>
+                  <span>1회 최대 녹화 <strong id="lblPlanFreeRec">60분</strong></span>
                 </li>
                 <li>
                   <svg class="pricing-feat-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -3903,8 +3903,11 @@
           </div>
         </div>
 
-        <!-- 우측 Premium 하단 단체 도입 문의 (공식 카카오톡 상담 채널 연결) -->
+        <!-- 좌측 1~2열 녹화 안정성 안내 각주 + 우측 Premium 하단 단체 도입 문의 (공식 카카오톡 상담 채널 연결) -->
         <div class="pricing-b2b-row">
+          <div class="pricing-rec-stability-note">
+            <span>* 프로그램 및 녹화 안정성을 위해 1회 연속 녹화는 60분으로 제한됩니다. (종료 후 이어서 녹화 가능)</span>
+          </div>
           <a id="btnPricingB2bKakaoInquiry" href="https://pf.kakao.com/_qNxgNX/chat" target="_blank"
             rel="noopener noreferrer" class="pricing-b2b-inquiry-bar" title="카카오톡 채널로 학원 · 학교 · 기업 단체 도입 문의하기"
             aria-label="학원 학교 기업 단체 도입 문의 (카카오톡 연결)">
@@ -4330,6 +4333,7 @@
             <li><strong>연속 촬영 분할:</strong> 녹화를 켠 채 페이지를 넘겨도 캔버스마다 영상이 자동 분할 저장</li>
             <li><strong>부분 재녹화:</strong> 특정 페이지만 다시 녹화하면 다른 영상은 유지되고 해당 페이지만 교체</li>
             <li><strong>공백 자동 방지:</strong> 녹화 중 PDF 창을 열거나 다른 창으로 이동하면 자동 일시정지</li>
+            <li><strong>1회 최대 60분:</strong> 프로그램 및 녹화 안정성을 위해 1회 연속 녹화는 <strong class="guide-em">60분</strong>으로 제한 <span class="guide-muted-note">(종료 후 이어서 녹화 가능)</span></li>
           </ul>
         </div>
 
@@ -4531,15 +4535,15 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js" defer></script>
-  <script src="engine.js?v=20261210_326"></script>
-  <script src="app-core.js?v=20261210_326"></script>
-  <script src="app-ink.js?v=20261210_326"></script>
-  <script src="app-pdf.js?v=20261210_326"></script>
-  <script src="app-cards.js?v=20261210_326"></script>
-  <script src="app-cloud.js?v=20261210_326"></script>
-  <script src="app-canvas.js?v=20261210_326"></script>
-  <script src="app-toolkit.js?v=20261210_326"></script>
-  <script src="app.js?v=20261210_326"></script>
+  <script src="engine.js?v=20261211_331"></script>
+  <script src="app-core.js?v=20261211_331"></script>
+  <script src="app-ink.js?v=20261211_331"></script>
+  <script src="app-pdf.js?v=20261211_331"></script>
+  <script src="app-cards.js?v=20261211_331"></script>
+  <script src="app-cloud.js?v=20261211_331"></script>
+  <script src="app-canvas.js?v=20261211_331"></script>
+  <script src="app-toolkit.js?v=20261211_331"></script>
+  <script src="app.js?v=20261211_331"></script>
 
   <!-- [📐 수학 시각화 도구 선택 모달 (하위 호환 숨김 유지용 DOM — 좌측 서랍 #panelToolkit으로 일원화됨)] -->
   <div id="modalMathToolkitLauncher" class="n-axis-studio-backdrop math-toolkit-backdrop" style="display: none;">
@@ -5610,7 +5614,7 @@
 
     </div>
   </div>
-  <script src="app-intro.js?v=20261210_326"></script>
+  <script src="app-intro.js?v=20261211_331"></script>
 
   <script>
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
