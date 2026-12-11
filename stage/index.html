@@ -38,7 +38,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=STIX+Two+Text:ital,wght@0,400..700;1,400..700&family=Gaegu:wght@700&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261212_335_stage">
+  <link rel="stylesheet" href="style.css?v=20261212_336_stage">
   <script>
     (function () {
       try {
@@ -4536,15 +4536,15 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js" defer></script>
-  <script src="engine.js?v=20261212_335_stage"></script>
-  <script src="app-core.js?v=20261212_335_stage"></script>
-  <script src="app-ink.js?v=20261212_335_stage"></script>
-  <script src="app-pdf.js?v=20261212_335_stage"></script>
-  <script src="app-cards.js?v=20261212_335_stage"></script>
-  <script src="app-cloud.js?v=20261212_335_stage"></script>
-  <script src="app-canvas.js?v=20261212_335_stage"></script>
-  <script src="app-toolkit.js?v=20261212_335_stage"></script>
-  <script src="app.js?v=20261212_335_stage"></script>
+  <script src="engine.js?v=20261212_336_stage"></script>
+  <script src="app-core.js?v=20261212_336_stage"></script>
+  <script src="app-ink.js?v=20261212_336_stage"></script>
+  <script src="app-pdf.js?v=20261212_336_stage"></script>
+  <script src="app-cards.js?v=20261212_336_stage"></script>
+  <script src="app-cloud.js?v=20261212_336_stage"></script>
+  <script src="app-canvas.js?v=20261212_336_stage"></script>
+  <script src="app-toolkit.js?v=20261212_336_stage"></script>
+  <script src="app.js?v=20261212_336_stage"></script>
 
   <!-- [📐 수학 시각화 도구 선택 모달 (하위 호환 숨김 유지용 DOM — 좌측 서랍 #panelToolkit으로 일원화됨)] -->
   <div id="modalMathToolkitLauncher" class="n-axis-studio-backdrop math-toolkit-backdrop" style="display: none;">
@@ -4730,11 +4730,23 @@
     aria-labelledby="introTourModalTitle" style="display: none;">
     <div class="intro-modal-card">
 
-      <!-- [1단] 최상단 고정 헤더: 슬로건 배지 + 마스터 타이틀 + 건너뛰기 -->
+      <!-- [1단] 최상단 슬림 윈도우 크롬 헤더: 공식 메인 아이콘 + 마스터 타이틀 + 슬로건 배지 + 건너뛰기 -->
       <div class="intro-top-header">
         <div class="brand-title-wrap">
+          <span class="intro-brand-logo-icon" aria-hidden="true">
+            <svg width="28" height="28" viewBox="0 0 128 128" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <rect width="128" height="128" rx="26" fill="#0F172A"/>
+              <rect x="0.75" y="0.75" width="126.5" height="126.5" rx="25.25" stroke="#94A3B8" stroke-opacity="0.18" stroke-width="1.5"/>
+              <g transform="translate(64 64) scale(1.08) translate(-64 -64)">
+                <path d="M 22 92 C 36 28, 52 28, 64 64 C 76 100, 92 100, 106 36" fill="none" stroke="#38BDF8" stroke-width="14.5" stroke-linecap="round"/>
+                <circle cx="43" cy="42" r="13" fill="#FBBF24" stroke="#0F172A" stroke-width="5"/>
+                <circle cx="85" cy="86" r="13" fill="#F43F5E" stroke="#0F172A" stroke-width="5"/>
+              </g>
+            </svg>
+          </span>
+          <h2 class="brand-master-title" id="introTourModalTitle">올인원 판서 프로그램 <span class="brand-en">Graphly</span></h2>
+          <span class="brand-header-divider" aria-hidden="true">|</span>
           <span class="brand-slogan-pill">수업을 통째로 링크 하나에 담다</span>
-          <h2 class="brand-master-title" id="introTourModalTitle">올인원 판서 프로그램, <span class="brand-en">Graphly</span></h2>
         </div>
         <button type="button" class="btn-skip-close" id="btnIntroSkipClose" title="닫기 (Esc)">
           <span>건너뛰기</span>
@@ -4742,18 +4754,26 @@
         </button>
       </div>
 
-      <!-- [2단] 페이지별 명사형 슬로건 헤드라인 -->
-      <div class="slide-headline-bar">
-        <div class="slide-headline-left" id="iv2HeadlineLeft">
-          <span class="slide-step-chip" id="iv2SlideStepChip">01 / 05</span>
-          <h3 class="slide-slogan-text" id="iv2SlideSloganText">수식 입력 없이 드래그만으로 완성하는 수학 그래프와 스탬프 기능</h3>
-        </div>
-        <span class="headline-pause-badge" id="iv2HeadlinePauseBadge">⏸ 일시정지됨 · 화면 클릭 시 재생</span>
-      </div>
+      <!-- [2단] 일체형 티타늄-차콜 스튜디오 모니터 베젤 (상단 캡션·일시정지 립 + 876x462 실물 구동 스테이지) -->
+      <div class="stage-monitor-well">
+        <div class="stage-outer-section">
+          <div class="slide-headline-bar">
+            <div class="slide-headline-left" id="iv2HeadlineLeft">
+              <span class="slide-step-chip" id="iv2SlideStepChip">01 / 05</span>
+              <h3 class="slide-slogan-text" id="iv2SlideSloganText">수식 입력 없이 드래그만으로 완성하는 수학 그래프와 스탬프 기능</h3>
+            </div>
+            <div class="slide-headline-right">
+              <span class="headline-pause-badge" id="iv2HeadlinePauseBadge">⏸ 일시정지됨</span>
+              <button type="button" class="carousel-pause-btn" id="btnIntroTogglePlay" aria-label="일시정지 또는 재생">
+                <span id="iv2PauseBtnIcon" class="pause-btn-icon-wrap">
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="4" width="4.5" height="16" rx="1.2"/><rect x="14.5" y="4" width="4.5" height="16" rx="1.2"/></svg>
+                </span>
+                <span id="iv2PauseBtnLabel">일시정지</span>
+              </button>
+            </div>
+          </div>
 
-      <!-- [3단] 중앙 실제 프로그램 구동 스테이지 + 하단 캐러셀 컨트롤 바 -->
-      <div class="stage-outer-section">
-        <div class="stage-viewport-shell" id="iv2ViewportShell" title="클릭하여 일시정지 / 재생 (좌우 드래그로 페이지 이동)">
+          <div class="stage-viewport-shell" id="iv2ViewportShell" title="클릭하여 일시정지 / 재생 (좌우 드래그로 페이지 이동)">
           <div class="stage-tap-feedback" id="iv2TapFeedback" aria-hidden="true"></div>
 
           <!-- 876 x 462 등비 스케일 실제 Graphly 구동 스테이지 -->
@@ -5565,12 +5585,21 @@
             </div>
 
           </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- [3단] 최하단 단일 행 통합 스튜디오 독: PC버전 추가기능 + 슬라이드 선택 캡슐(무겹침 인플로우) + 바로 시작하기 -->
+      <div class="intro-bottom-footer">
+        <div class="desktop-feature-banner">
+          <span class="pc-extra-chip">PC버전 추가기능</span>
+          <span class="pc-extra-desc">화면 위 스크린 판서 및 빠른 영역 캡처</span>
         </div>
 
-        <!-- 캐러셀 컨트롤 바: ‹ ▬ ○ ○ ○ ○ › | ⏸ 일시정지 -->
+        <!-- 캐러셀 컨트롤 바: ‹ ▬ ○ ○ ○ ○ › (정규 Flex 인플로우 배치 — 글자 가림 0%) -->
         <div class="carousel-controls-bar">
           <button type="button" class="carousel-nav-arrow prev" id="iv2BtnPrevSlide" aria-label="이전 슬라이드">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
               <polyline points="15 18 9 12 15 6"></polyline>
             </svg>
           </button>
@@ -5582,25 +5611,10 @@
             <button type="button" class="carousel-dot" data-slide="4" role="tab" aria-selected="false" aria-label="5번 슬라이드"><span class="carousel-dot-fill" id="iv2DotFill4"></span></button>
           </div>
           <button type="button" class="carousel-nav-arrow next" id="iv2BtnNextSlide" aria-label="다음 슬라이드">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
               <polyline points="9 18 15 12 9 6"></polyline>
             </svg>
           </button>
-          <span class="carousel-ctrl-divider" aria-hidden="true"></span>
-          <button type="button" class="carousel-pause-btn" id="btnIntroTogglePlay" aria-label="일시정지 또는 재생">
-            <span id="iv2PauseBtnIcon" style="display:inline-flex;align-items:center;">
-              <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="4" width="4.5" height="16" rx="1.2"/><rect x="14.5" y="4" width="4.5" height="16" rx="1.2"/></svg>
-            </span>
-            <span id="iv2PauseBtnLabel">일시정지</span>
-          </button>
-        </div>
-      </div>
-
-      <!-- [4단] 최하단 고정 푸터 바: PC버전 추가기능 상시 노출 + 바로 시작하기 -->
-      <div class="intro-bottom-footer">
-        <div class="desktop-feature-banner">
-          <span class="pc-extra-chip">PC버전 추가기능</span>
-          <span>화면 위 스크린 판서 및 빠른 영역 캡처</span>
         </div>
 
         <div class="footer-cta-wrap">
@@ -5615,7 +5629,7 @@
 
     </div>
   </div>
-  <script src="app-intro.js?v=20261212_335_stage"></script>
+  <script src="app-intro.js?v=20261212_336_stage"></script>
 
   <script>
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
