@@ -1445,12 +1445,20 @@
         return e._touchIgnoreChecked;
       }
       const nowT = Date.now();
+      const hasActiveCanvasOp = (typeof this._hasActiveCanvasPrimaryInteraction === 'function')
+        ? this._hasActiveCanvasPrimaryInteraction()
+        : Boolean(this.isDrawingInk || this.isStylusDrawing || this.isLassoSelecting || this.isDrawingSticker || this.draggedHandleIdx !== null || this.isDraggingCurve);
       const isPenDrawingNow = Boolean(
-        (this.isDrawingInk || this.isStylusDrawing || this.isLassoSelecting || this.isDrawingSticker || this.draggedHandleIdx !== null || this.isDraggingCurve) &&
+        hasActiveCanvasOp &&
         this._activeDrawingPointerType === 'pen'
+      );
+      const isMouseDrawingNow = Boolean(
+        (hasActiveCanvasOp || this.isPanning || this.isBoardPanning) &&
+        this._activeDrawingPointerType === 'mouse'
       );
       const isWithinPenGuard = Boolean(
         isPenDrawingNow ||
+        isMouseDrawingNow ||
         (this._lastPenActiveTime && (nowT - this._lastPenActiveTime < 220))
       );
       const isWithinSingleTouchPenGuard = Boolean(
@@ -1558,6 +1566,9 @@
           if (this.activePointers.size >= 3) {
             this._pinchGestureSeq = (this._pinchGestureSeq || 0) + 1;
             this._tappingBoardSticker = null;
+            if (typeof this._abortTouchCanvasInteractionForPinch === 'function') {
+              this._abortTouchCanvasInteractionForPinch();
+            }
             this._pinchState = null;
             this._pinchWasActiveInGesture = true;
             this.isPanning = false;
@@ -1569,6 +1580,9 @@
             this._pinchGestureSeq = (this._pinchGestureSeq || 0) + 1;
             this.isPanning = false;
             this.isBoardPanning = false;
+            if (typeof this._abortTouchCanvasInteractionForPinch === 'function') {
+              this._abortTouchCanvasInteractionForPinch();
+            }
             this._cancelAllActiveCardDrags();
             this._pinchWasActiveInGesture = true;
             this._pinchHadActiveMoveInGesture = false;
