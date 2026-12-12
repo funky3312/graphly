@@ -5342,6 +5342,9 @@
         }
       }
       this.pdfPageBoardData = null;
+      if (typeof this._clearMainLassoSelectionSilent === 'function') {
+        this._clearMainLassoSelectionSilent();
+      }
       this._suspendedPdfBoardState = null;
       this._lastPdfPageScreenRect = null;
       this.ySpan = 6.0;

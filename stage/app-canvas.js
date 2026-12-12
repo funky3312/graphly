@@ -4752,6 +4752,7 @@
                 this.pulseAnimId = null;
               }
               this.renderLayerList();
+              this.syncCurveContextBar();
             }
           };
 
@@ -4765,10 +4766,12 @@
           // 드래그 거리 12px 이상 & 3점 이상인 유효한 올가미 루프 판정
           if (this.lassoPoints && this.lassoPoints.length >= 3) {
             const matchedStrokes = this.inkStrokes.filter(s => this.isStrokeInLasso(s, this.lassoPoints));
-            const matchedTexts = (this.textLabels || []).filter(t => {
-              const s = this.mathToScreen(t.mathX, t.mathY);
-              return this.isPointInPolygon(s, this.lassoPoints);
-            });
+            const matchedTexts = !this.isGraphCovered
+              ? (this.textLabels || []).filter(t => {
+                const s = this.mathToScreen(t.mathX, t.mathY);
+                return this.isPointInPolygon(s, this.lassoPoints);
+              })
+              : [];
 
             if (isEffectiveAdditive) {
               const baseStrokes = wasAdditiveSession
@@ -5445,6 +5448,7 @@
               this.pulseAnimId = null;
             }
             this.renderLayerList();
+            this.syncCurveContextBar();
           }
         }
       }
@@ -6705,6 +6709,7 @@
             this.canvas.classList.remove('is-hover-curve-handle', 'is-hover-selection');
           }
           this.renderLayerList();
+          this.syncCurveContextBar();
           this.render();
           return;
         }
@@ -7280,6 +7285,12 @@
           const fromScr = (sp) => isBoard ? this.screenToBoard(sp.x, sp.y) : this.screenToMath(sp.x, sp.y);
 
           stroke.size = Math.max(1.0, Math.min(28.0, parseFloat(((snap.size || 4.2) * scale).toFixed(2))));
+          if (stroke.isHighlighter) {
+            const baseHlSize = (Number(snap.highlighterSize) > 0)
+              ? Number(snap.highlighterSize)
+              : Math.max(10, (Number(snap.size) || 4.2) * 2.6);
+            stroke.highlighterSize = Math.max(4.0, Math.min(72.0, parseFloat((baseHlSize * scale).toFixed(2))));
+          }
 
           if (snap.points && stroke.points) {
             stroke.points = snap.points.map(pt => {
@@ -7773,13 +7784,19 @@
       // 펜으로 글씨를 긋는 도중이거나 필기 도구가 켜져 있을 때는 조작 핸들을 화면에서 100% 프리징(숨김)!
       // 오직 선택 도구(select)이거나 일반 마우스 모드일 때만 그래프 선택 시 핸들러 노출!
       const isWritingTool = (this.isInkMode && this.activeInkTool !== 'select');
-      if (isWritingTool) {
+      const allowLassoCurveHandles = Boolean(
+        !this.isGraphCovered &&
+        this.isInkMode &&
+        this.activeInkTool === 'lasso' &&
+        this.isCurveSelected
+      );
+      if (isWritingTool && !allowLassoCurveHandles) {
         this.selectedHandleIdx = null;
         this.draggedHandleIdx = null;
       }
-      if (!this.isDrawingInk && !isWritingTool) {
+      if (!this.isDrawingInk && (!isWritingTool || allowLassoCurveHandles)) {
         this.drawHandles(ctx);
-        if (this.useViewfinder) {
+        if (!isWritingTool && this.useViewfinder) {
           this.drawViewfinder(ctx);
         }
       }
@@ -11396,6 +11413,7 @@
   }
 
   hitTestTextLabel(screenPos) {
+    if (this.isGraphCovered) return null;
     if (!this.renderedTextLabels || this.renderedTextLabels.length === 0) return null;
     for (let i = this.renderedTextLabels.length - 1; i >= 0; i--) {
       const entry = this.renderedTextLabels[i];

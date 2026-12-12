@@ -14005,6 +14005,9 @@
         mixStr(s.color || '');
         mix(Math.round((s.size || 4) * 100));
         mix(s.isHighlighter ? 1 : 0);
+        if (s.isHighlighter) {
+          mix(Math.round((s.highlighterSize || 0) * 100));
+        }
         mix(s.isDashed ? 1 : 0);
         const pts = s.points;
         const pLen = Array.isArray(pts) ? pts.length : 0;

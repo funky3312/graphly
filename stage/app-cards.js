@@ -5620,6 +5620,9 @@
       this.draggedHandleIdx = null;
       this.selectedPwBoundaryIdx = null;
       if (!this.isGraphCovered) {
+        if (typeof this._clearMainLassoSelectionSilent === 'function') {
+          this._clearMainLassoSelectionSilent();
+        }
         this._coveredGraphStateBackup = this.getPureGraphSnapshot();
       }
       this.isGraphCovered = true;
