@@ -1905,6 +1905,9 @@
         if (this.activeInkTool === 'select') {
           this.setActiveInkTool('pen');
         } else {
+          if (typeof this.syncPenDashUI === 'function') this.syncPenDashUI();
+          if (typeof this.syncQuickShapeUI === 'function') this.syncQuickShapeUI();
+          if (typeof this.syncQuickPillRemoteUI === 'function') this.syncQuickPillRemoteUI();
           this.updateInkCursor();
         }
         // 필기모드 진입 시 마지막 위치(또는 기본 위치)로 가상 펜 즉시 표출 및 위치 동기화
@@ -1914,6 +1917,18 @@
       } else {
         if (this._lassoFlipAnim && typeof this._finishLassoFlipAnimImmediate === 'function') {
           this._finishLassoFlipAnimImmediate();
+        }
+        if (typeof this._applyPendingLassoInteractionStep === 'function') {
+          this._applyPendingLassoInteractionStep();
+        }
+        if (this.isAudioRecording && this._activeRecLassoOp && typeof this._commitAudioLassoTransformOp === 'function') {
+          try { this._commitAudioLassoTransformOp(); } catch (_) { }
+        }
+        if (typeof this._clearMainLassoSelectionSilent === 'function') {
+          this._clearMainLassoSelectionSilent();
+        }
+        if (typeof this.clearCardLassoSelection === 'function') {
+          this.clearCardLassoSelection();
         }
         if (this.isPenDashed) {
           this.isPenDashed = false;
@@ -9847,6 +9862,11 @@
         return;
       }
 
+      if (!this.isInkMode || this.activeInkTool !== 'lasso') {
+        this.syncLassoActionBarUI();
+        return;
+      }
+
       // 1. 드로잉 중인 올가미는 마우스/펜 끝을 매끄럽게 따라가는 깔끔한 점선으로 표시
       if (this.isLassoSelecting && this.lassoPoints && this.lassoPoints.length > 1) {
         ctx.save();
@@ -10285,6 +10305,25 @@
       const dock = document.getElementById('inkFloatingToolbar');
       if (dock) {
         dock.style.display = showBar ? 'flex' : 'none';
+        if (showBar) {
+          const curTool = this.activeInkTool || 'pen';
+          const btnSelect = document.getElementById('btnInkSelect');
+          const btnPen = document.getElementById('btnInkPen');
+          const btnHighlighter = document.getElementById('btnInkHighlighter');
+          const btnEraser = document.getElementById('btnInkEraser');
+          const btnLasso = document.getElementById('btnInkLasso');
+          const btnLaser = document.getElementById('btnInkLaser');
+          const btnSticker = document.getElementById('btnInkSticker');
+          if (btnSelect) btnSelect.classList.toggle('active', curTool === 'select');
+          if (btnPen) btnPen.classList.toggle('active', Boolean(curTool === 'pen' && !this.quickShapeMode));
+          if (btnHighlighter) btnHighlighter.classList.toggle('active', curTool === 'highlighter');
+          if (btnEraser) btnEraser.classList.toggle('active', curTool === 'eraser');
+          if (btnLasso) btnLasso.classList.toggle('active', curTool === 'lasso');
+          if (btnLaser) btnLaser.classList.toggle('active', curTool === 'laser');
+          if (btnSticker) btnSticker.classList.toggle('active', curTool === 'sticker');
+          if (typeof this.syncPenDashUI === 'function') this.syncPenDashUI();
+          if (typeof this.syncQuickShapeUI === 'function') this.syncQuickShapeUI();
+        }
       }
       if (typeof document !== 'undefined' && document.body) {
         document.body.classList.toggle('ink-bar-right-active', Boolean(showBar && dock && (this.inkDockPosition === 'right')));
@@ -10528,6 +10567,28 @@
         window.addEventListener('resize', () => {
           if (this.isQuickPillRemoteOpen && !this.isDraggingPillRemote && !this._isAudioReplayActive && !this.isStudentAudioVideoOnlyMode) {
             this._applyPillRemotePositionToDom();
+          }
+          if (typeof this.isInkClipsPopoverOpen === 'function' && this.isInkClipsPopoverOpen()) {
+            const clipPop = document.getElementById('inkClipsPopover');
+            if (clipPop) {
+              const sw = window.innerWidth || this.screenWidth || 1280;
+              const sh = window.innerHeight || this.screenHeight || 720;
+              const popW = clipPop.offsetWidth || 294;
+              const popH = clipPop.offsetHeight || 266;
+              const margin = 12;
+              const topGuard = (typeof this._getIosTopGuardPx === 'function') ? this._getIosTopGuardPx() : 0;
+              const minClipTop = Math.max(52, topGuard + 12);
+              const curRect = (typeof clipPop.getBoundingClientRect === 'function') ? clipPop.getBoundingClientRect() : null;
+              const curL = Number.isFinite(parseFloat(clipPop.style.left)) ? parseFloat(clipPop.style.left) : (curRect ? curRect.left : margin);
+              const curT = Number.isFinite(parseFloat(clipPop.style.top)) ? parseFloat(clipPop.style.top) : (curRect ? curRect.top : minClipTop);
+              const clampedL = Math.max(margin, Math.min(Math.max(margin, sw - popW - margin), curL));
+              const clampedT = Math.max(minClipTop, Math.min(Math.max(minClipTop, sh - popH - margin), curT));
+              clipPop.style.left = `${Math.round(clampedL)}px`;
+              clipPop.style.top = `${Math.round(clampedT)}px`;
+            }
+          }
+          if (typeof this.isInkShapesPopoverOpen === 'function' && this.isInkShapesPopoverOpen() && typeof this.closeInkShapesPopover === 'function') {
+            this.closeInkShapesPopover();
           }
         });
       }
@@ -17895,6 +17956,15 @@
           ? defaultSurfaceInk
           : (src.color || defaultSurfaceInk);
 
+        const shapeP = (mappedShape && typeof mappedShape.p === 'number') ? mappedShape.p : 0.5;
+        let finalPts = mappedPts;
+        if (mappedShape && typeof this._buildMainShapeRepresentativePoints === 'function') {
+          const repPts = this._buildMainShapeRepresentativePoints(mappedShape, isTargetBoard, shapeP);
+          if (Array.isArray(repPts) && repPts.length >= 2) {
+            finalPts = repPts.map(rp => ({ x: rp.x, y: rp.y, p: rp.p }));
+          }
+        }
+
         const newSt = {
           id: (typeof this._nextAudioStrokeId === 'function')
             ? this._nextAudioStrokeId('ink')
@@ -17912,7 +17982,9 @@
           penStyle: src.penStyle || 'ballpen',
           isHighlighter: Boolean(src.isHighlighter),
           isDashed: Boolean(src.isDashed),
-          points: mappedPts,
+          isShape: mappedShape ? true : undefined,
+          shapePressure: mappedShape ? shapeP : undefined,
+          points: finalPts,
           shape: mappedShape
         };
 

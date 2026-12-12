@@ -9363,7 +9363,7 @@
             points: pts
           };
 
-          if (gs.isShape && gs.shape) {
+          if ((gs.isShape || gs.shape) && gs.shape) {
             const gsh = gs.shape;
             if (gsh.type === 'line' && gsh.start && gsh.end) {
               const s0 = this.mathToScreen(gsh.start.x, gsh.start.y);

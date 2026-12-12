@@ -29789,6 +29789,11 @@ body.theme-light #inkFloatingToolbar.ink-floating-toolbar {
 #inkFloatingToolbar.ink-floating-toolbar[data-dock-pos="bottom"] {
   padding: 6px 10px;
   gap: 6px;
+  width: max-content;
+  max-width: calc(100% - 20px);
+  flex-wrap: wrap;
+  justify-content: center;
+  box-sizing: border-box;
 }
 
 #inkFloatingToolbar.ink-floating-toolbar[data-dock-pos="left"],

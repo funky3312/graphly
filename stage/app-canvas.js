@@ -11267,6 +11267,14 @@
       if (typeof this.syncQuickShapeUI === 'function') this.syncQuickShapeUI();
       if (typeof this.renderQuickShapeOverlay === 'function') this.renderQuickShapeOverlay();
     }
+    if (this.isTextToolMode) {
+      if (typeof this._clearMainLassoSelectionSilent === 'function') {
+        this._clearMainLassoSelectionSilent();
+      }
+      if (typeof this.clearCardLassoSelection === 'function') {
+        this.clearCardLassoSelection();
+      }
+    }
     const btn = document.getElementById('btnQuickText');
     if (btn) btn.classList.toggle('active', this.isTextToolMode);
     const container = this.canvas.parentElement;
