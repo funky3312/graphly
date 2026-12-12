@@ -1445,12 +1445,20 @@
         return e._touchIgnoreChecked;
       }
       const nowT = Date.now();
+      const hasActiveCanvasOp = (typeof this._hasActiveCanvasPrimaryInteraction === 'function')
+        ? this._hasActiveCanvasPrimaryInteraction()
+        : Boolean(this.isDrawingInk || this.isStylusDrawing || this.isLassoSelecting || this.isDrawingSticker || this.draggedHandleIdx !== null || this.isDraggingCurve);
       const isPenDrawingNow = Boolean(
-        (this.isDrawingInk || this.isStylusDrawing || this.isLassoSelecting || this.isDrawingSticker || this.draggedHandleIdx !== null || this.isDraggingCurve) &&
+        hasActiveCanvasOp &&
         this._activeDrawingPointerType === 'pen'
+      );
+      const isMouseDrawingNow = Boolean(
+        (hasActiveCanvasOp || this.isPanning || this.isBoardPanning) &&
+        this._activeDrawingPointerType === 'mouse'
       );
       const isWithinPenGuard = Boolean(
         isPenDrawingNow ||
+        isMouseDrawingNow ||
         (this._lastPenActiveTime && (nowT - this._lastPenActiveTime < 220))
       );
       const isWithinSingleTouchPenGuard = Boolean(
@@ -1558,6 +1566,9 @@
           if (this.activePointers.size >= 3) {
             this._pinchGestureSeq = (this._pinchGestureSeq || 0) + 1;
             this._tappingBoardSticker = null;
+            if (typeof this._abortTouchCanvasInteractionForPinch === 'function') {
+              this._abortTouchCanvasInteractionForPinch();
+            }
             this._pinchState = null;
             this._pinchWasActiveInGesture = true;
             this.isPanning = false;
@@ -1569,6 +1580,9 @@
             this._pinchGestureSeq = (this._pinchGestureSeq || 0) + 1;
             this.isPanning = false;
             this.isBoardPanning = false;
+            if (typeof this._abortTouchCanvasInteractionForPinch === 'function') {
+              this._abortTouchCanvasInteractionForPinch();
+            }
             this._cancelAllActiveCardDrags();
             this._pinchWasActiveInGesture = true;
             this._pinchHadActiveMoveInGesture = false;
@@ -1891,6 +1905,9 @@
         if (this.activeInkTool === 'select') {
           this.setActiveInkTool('pen');
         } else {
+          if (typeof this.syncPenDashUI === 'function') this.syncPenDashUI();
+          if (typeof this.syncQuickShapeUI === 'function') this.syncQuickShapeUI();
+          if (typeof this.syncQuickPillRemoteUI === 'function') this.syncQuickPillRemoteUI();
           this.updateInkCursor();
         }
         // 필기모드 진입 시 마지막 위치(또는 기본 위치)로 가상 펜 즉시 표출 및 위치 동기화
@@ -1900,6 +1917,18 @@
       } else {
         if (this._lassoFlipAnim && typeof this._finishLassoFlipAnimImmediate === 'function') {
           this._finishLassoFlipAnimImmediate();
+        }
+        if (typeof this._applyPendingLassoInteractionStep === 'function') {
+          this._applyPendingLassoInteractionStep();
+        }
+        if (this.isAudioRecording && this._activeRecLassoOp && typeof this._commitAudioLassoTransformOp === 'function') {
+          try { this._commitAudioLassoTransformOp(); } catch (_) { }
+        }
+        if (typeof this._clearMainLassoSelectionSilent === 'function') {
+          this._clearMainLassoSelectionSilent();
+        }
+        if (typeof this.clearCardLassoSelection === 'function') {
+          this.clearCardLassoSelection();
         }
         if (this.isPenDashed) {
           this.isPenDashed = false;
@@ -2646,7 +2675,19 @@
       };
 
       if (overrideTool === 'pen') {
-        const rawPen = overrideColor || this.currentInkColor || (isLight ? '#1e293b' : '#ffffff');
+        let rawPen = overrideColor || this.currentInkColor || (isLight ? '#1e293b' : '#ffffff');
+        if (!this.isMonochromeMode && !this.isScreenAnnotateMode) {
+          const rawPenLower = String(rawPen).trim().toLowerCase();
+          if (this.pdfPageBoardData) {
+            if (rawPenLower === '#ffffff' || rawPenLower === '#fff' || rawPenLower === '#f8fafc') {
+              rawPen = '#0f172a';
+            }
+          } else if (curTheme.isLight && (rawPenLower === '#ffffff' || rawPenLower === '#fff' || rawPenLower === '#f8fafc')) {
+            rawPen = '#1e293b';
+          } else if (!curTheme.isLight && (rawPenLower === '#1e293b' || rawPenLower === '#0f172a' || rawPenLower === '#000000' || rawPenLower === '#222f3e' || rawPenLower === '#2d3436')) {
+            rawPen = '#f8fafc';
+          }
+        }
         const penFill = this.isMonochromeMode ? '#000000' : rawPen;
         if (this._appliedPenStylusFill !== penFill) {
           this._appliedPenStylusFill = penFill;
@@ -4204,6 +4245,7 @@
         let hit = false;
 
         // 🌟 기하 도형(Shape) 최단거리 검사
+        let handledShape = false;
         if (stroke.shape) {
           let s1 = null, s2 = null;
           if (stroke.shape.start && stroke.shape.end) {
@@ -4216,9 +4258,11 @@
             }
           }
 
-          if (stroke.shape.type === 'line') {
+          if (stroke.shape.type === 'line' && s1 && s2) {
+            handledShape = true;
             if (segHit(s1, s2)) hit = true;
-          } else if (stroke.shape.type === 'circle') {
+          } else if (stroke.shape.type === 'circle' && stroke.shape.center) {
+            handledShape = true;
             const sc = isBoard ? this.boardToScreen(stroke.shape.center.x, stroke.shape.center.y) : this.mathToScreen(stroke.shape.center.x, stroke.shape.center.y);
             const sr = isBoard ? (stroke.shape.radius * bz) : Math.abs(this.mathToScreen(stroke.shape.center.x + stroke.shape.radius, stroke.shape.center.y).x - sc.x);
             const dToCenter = Math.hypot(screenX - sc.x, screenY - sc.y);
@@ -4231,14 +4275,31 @@
               const maxC = Math.max(dPrevCenter, dToCenter);
               if (minC <= sr + eraseRadius && maxC >= Math.max(0, sr - eraseRadius)) hit = true;
             }
-          } else if (stroke.shape.type === 'ellipse') {
+          } else if (stroke.shape.type === 'ellipse' && stroke.shape.center) {
+            handledShape = true;
             const sc = isBoard ? this.boardToScreen(stroke.shape.center.x, stroke.shape.center.y) : this.mathToScreen(stroke.shape.center.x, stroke.shape.center.y);
             const srx = isBoard ? (stroke.shape.rx * bz) : Math.abs(this.mathToScreen(stroke.shape.center.x + stroke.shape.rx, stroke.shape.center.y).x - sc.x);
             const sry = isBoard ? (stroke.shape.ry * bz) : Math.abs(this.mathToScreen(stroke.shape.center.x, stroke.shape.center.y + stroke.shape.ry).y - sc.y);
-            const normD = Math.hypot((screenX - sc.x) / Math.max(1, srx), (screenY - sc.y) / Math.max(1, sry));
-            const avgR = (srx + sry) / 2;
-            if (Math.abs(normD - 1) * avgR <= eraseRadius) hit = true;
-          } else if (stroke.shape.type === 'rect') {
+            if (!(
+              sweepMaxX < sc.x - srx - eraseRadius ||
+              sweepMinX > sc.x + srx + eraseRadius ||
+              sweepMaxY < sc.y - sry - eraseRadius ||
+              sweepMinY > sc.y + sry + eraseRadius
+            )) {
+              const segs = 32;
+              let prevPt = { x: sc.x + srx, y: sc.y };
+              for (let i = 1; i <= segs; i++) {
+                const th = (i / segs) * Math.PI * 2;
+                const curPt = { x: sc.x + Math.cos(th) * srx, y: sc.y + Math.sin(th) * sry };
+                if (segHit(prevPt, curPt)) {
+                  hit = true;
+                  break;
+                }
+                prevPt = curPt;
+              }
+            }
+          } else if (stroke.shape.type === 'rect' && stroke.shape.min && stroke.shape.max) {
+            handledShape = true;
             const rs1 = isBoard ? this.boardToScreen(stroke.shape.min.x, stroke.shape.min.y) : this.mathToScreen(stroke.shape.min.x, stroke.shape.min.y);
             const rs2 = isBoard ? this.boardToScreen(stroke.shape.max.x, stroke.shape.max.y) : this.mathToScreen(stroke.shape.max.x, stroke.shape.max.y);
             const rx = Math.min(rs1.x, rs2.x), ry = Math.min(rs1.y, rs2.y);
@@ -4249,6 +4310,7 @@
               hit = true;
             }
           } else if (stroke.shape.pts && stroke.shape.pts.length >= 2) {
+            handledShape = true;
             const sPts = stroke.shape.pts.map(pt => isBoard ? this.boardToScreen(pt.x, pt.y) : this.mathToScreen(pt.x, pt.y));
             for (let i = 0; i < sPts.length - 1; i++) {
               if (segHit(sPts[i], sPts[i + 1])) {
@@ -4267,6 +4329,10 @@
         if (hit) {
           modified = true;
           removedBatch.push({ stroke, index: sIdx });
+          continue;
+        }
+        if (handledShape) {
+          remaining.push(stroke);
           continue;
         }
 
@@ -6458,9 +6524,19 @@
       if (!st) return null;
       const isBoardNow = Boolean(this.isGraphCovered && !this.pdfPageBoardData);
       const stIsBoard = (st.target || 'board') === 'board';
+      const topUndo = (Array.isArray(this.undoStack) && this.undoStack.length > 0)
+        ? this.undoStack[this.undoStack.length - 1]
+        : null;
+      const isStillLatestEdit = (st === this.currentInkStroke) || !topUndo || (topUndo.type === 'stroke_add' && topUndo.stroke === st);
       const valid = Boolean(
         this.isInkMode &&
         (this.activeInkTool === 'pen' || this.activeInkTool === 'highlighter') &&
+        !this.isDropLineMode &&
+        !this.isTextToolMode &&
+        !this.isGraphSnapMode &&
+        !this.isPdfToGraphCropMode &&
+        !this._isDrawingCardInk &&
+        isStillLatestEdit &&
         !this._isPenInteractionBlockedByReplay() &&
         Array.isArray(this.inkStrokes) &&
         this.inkStrokes.includes(st) &&
@@ -6476,7 +6552,8 @@
     }
 
     commitPendingArcEditStroke(silent = false) {
-      const hadPending = Boolean(this._pendingArcEditStroke || this._isDraggingArcEditHandle || this._hoverArcEditHandle);
+      const pendingSt = this._pendingArcEditStroke;
+      const hadPending = Boolean(pendingSt || this._isDraggingArcEditHandle || this._hoverArcEditHandle);
       this._pendingArcEditStroke = null;
       this._isDraggingArcEditHandle = false;
       this._hoverArcEditHandle = false;
@@ -6487,6 +6564,9 @@
         this.canvas.classList.remove('is-arc-handle-hover', 'is-arc-handle-dragging');
       }
       if (hadPending) {
+        if (pendingSt && Array.isArray(this.inkStrokes) && this.inkStrokes.includes(pendingSt)) {
+          this._hasUnbakedCommittedArc = true;
+        }
         this._invalidateInkOverview();
         this._inkBakeDirty = true;
         this.renderQuickShapeOverlay();
@@ -9782,6 +9862,11 @@
         return;
       }
 
+      if (!this.isInkMode || this.activeInkTool !== 'lasso') {
+        this.syncLassoActionBarUI();
+        return;
+      }
+
       // 1. 드로잉 중인 올가미는 마우스/펜 끝을 매끄럽게 따라가는 깔끔한 점선으로 표시
       if (this.isLassoSelecting && this.lassoPoints && this.lassoPoints.length > 1) {
         ctx.save();
@@ -10220,6 +10305,25 @@
       const dock = document.getElementById('inkFloatingToolbar');
       if (dock) {
         dock.style.display = showBar ? 'flex' : 'none';
+        if (showBar) {
+          const curTool = this.activeInkTool || 'pen';
+          const btnSelect = document.getElementById('btnInkSelect');
+          const btnPen = document.getElementById('btnInkPen');
+          const btnHighlighter = document.getElementById('btnInkHighlighter');
+          const btnEraser = document.getElementById('btnInkEraser');
+          const btnLasso = document.getElementById('btnInkLasso');
+          const btnLaser = document.getElementById('btnInkLaser');
+          const btnSticker = document.getElementById('btnInkSticker');
+          if (btnSelect) btnSelect.classList.toggle('active', curTool === 'select');
+          if (btnPen) btnPen.classList.toggle('active', Boolean(curTool === 'pen' && !this.quickShapeMode));
+          if (btnHighlighter) btnHighlighter.classList.toggle('active', curTool === 'highlighter');
+          if (btnEraser) btnEraser.classList.toggle('active', curTool === 'eraser');
+          if (btnLasso) btnLasso.classList.toggle('active', curTool === 'lasso');
+          if (btnLaser) btnLaser.classList.toggle('active', curTool === 'laser');
+          if (btnSticker) btnSticker.classList.toggle('active', curTool === 'sticker');
+          if (typeof this.syncPenDashUI === 'function') this.syncPenDashUI();
+          if (typeof this.syncQuickShapeUI === 'function') this.syncQuickShapeUI();
+        }
       }
       if (typeof document !== 'undefined' && document.body) {
         document.body.classList.toggle('ink-bar-right-active', Boolean(showBar && dock && (this.inkDockPosition === 'right')));
@@ -10463,6 +10567,28 @@
         window.addEventListener('resize', () => {
           if (this.isQuickPillRemoteOpen && !this.isDraggingPillRemote && !this._isAudioReplayActive && !this.isStudentAudioVideoOnlyMode) {
             this._applyPillRemotePositionToDom();
+          }
+          if (typeof this.isInkClipsPopoverOpen === 'function' && this.isInkClipsPopoverOpen()) {
+            const clipPop = document.getElementById('inkClipsPopover');
+            if (clipPop) {
+              const sw = window.innerWidth || this.screenWidth || 1280;
+              const sh = window.innerHeight || this.screenHeight || 720;
+              const popW = clipPop.offsetWidth || 294;
+              const popH = clipPop.offsetHeight || 266;
+              const margin = 12;
+              const topGuard = (typeof this._getIosTopGuardPx === 'function') ? this._getIosTopGuardPx() : 0;
+              const minClipTop = Math.max(52, topGuard + 12);
+              const curRect = (typeof clipPop.getBoundingClientRect === 'function') ? clipPop.getBoundingClientRect() : null;
+              const curL = Number.isFinite(parseFloat(clipPop.style.left)) ? parseFloat(clipPop.style.left) : (curRect ? curRect.left : margin);
+              const curT = Number.isFinite(parseFloat(clipPop.style.top)) ? parseFloat(clipPop.style.top) : (curRect ? curRect.top : minClipTop);
+              const clampedL = Math.max(margin, Math.min(Math.max(margin, sw - popW - margin), curL));
+              const clampedT = Math.max(minClipTop, Math.min(Math.max(minClipTop, sh - popH - margin), curT));
+              clipPop.style.left = `${Math.round(clampedL)}px`;
+              clipPop.style.top = `${Math.round(clampedT)}px`;
+            }
+          }
+          if (typeof this.isInkShapesPopoverOpen === 'function' && this.isInkShapesPopoverOpen() && typeof this.closeInkShapesPopover === 'function') {
+            this.closeInkShapesPopover();
           }
         });
       }
@@ -11109,6 +11235,7 @@
     clearInkCache(needBoard = true, needGraph = true, opts = null) {
       this._hasSceneFreeze = false;
       this._hasLiveTipPatch = false;
+      this._hasUnbakedCommittedArc = false;
       this._hasBakedStrokes = false;
       this._hasBakedBoardStrokes = false;
       this._hasBakedGraphStrokes = false;
@@ -12875,11 +13002,7 @@
 
       const curTheme = this.canvasThemes[this.currentThemeKey] || this.canvasThemes.dark_charcoal;
       const isLight = Boolean(curTheme.isLight || this.isMonochromeMode);
-      const rawStrokeColor = stroke.color || '#1e293b';
-      const rawStrokeLower = rawStrokeColor.toLowerCase();
-      const strokeColor = this.isMonochromeMode
-        ? '#000000'
-        : ((stroke.onPdfBoard && !isLight && (rawStrokeLower === '#ffffff' || rawStrokeLower === '#fff')) ? '#0f172a' : rawStrokeColor);
+      const strokeColor = this._resolveAdaptivePenStrokeColor(stroke.color || '#1e293b', stroke);
       const isFlatNib = (penStyle === 'flat');
       const nibX = isFlatNib ? 1.38 : 1.0;
       const nibY = isFlatNib ? 0.68 : 1.0;
@@ -13091,8 +13214,8 @@
 
       drawPathOnCtx(strokeColor);
 
-      // 다크 테마에서 흰색 문제 카드 및 고정 문제 스탬프 영역 위 흰색 펜 자동 반전 처리
-      if (isBoardInk && !isLight && !this.isMonochromeMode && (rawStrokeLower === '#ffffff' || rawStrokeLower === '#fff')) {
+      // 다크 테마에서 흰색 문제 카드 및 고정 문제 스탬프 영역 위 무채색 기본 펜 자동 반전 처리
+      if (isBoardInk && !isLight && !this.isMonochromeMode && this._isWhiteBoardContrastStroke(stroke)) {
         const cardRects = this._getVisibleWhiteProblemCardScreenRects(false);
         if (cardRects.length > 0) {
           const i0 = Math.max(0, L - 3);
@@ -13238,11 +13361,7 @@
 
       const curTheme = this.canvasThemes[this.currentThemeKey] || this.canvasThemes.dark_charcoal;
       const isLight = Boolean(curTheme.isLight || this.isMonochromeMode);
-      const rawStrokeColor = stroke.color || '#1e293b';
-      const rawStrokeLower = rawStrokeColor.toLowerCase();
-      const strokeColor = this.isMonochromeMode
-        ? '#000000'
-        : ((stroke.onPdfBoard && !isLight && (rawStrokeLower === '#ffffff' || rawStrokeLower === '#fff')) ? '#0f172a' : rawStrokeColor);
+      const strokeColor = this._resolveAdaptivePenStrokeColor(stroke.color || '#1e293b', stroke);
       const isFlatNib = (penStyle === 'flat');
       const nibX = isFlatNib ? 1.38 : 1.0;
       const nibY = isFlatNib ? 0.68 : 1.0;
@@ -13350,7 +13469,7 @@
 
       renderTipCurve(strokeColor);
 
-      if (isBoardInk && !isLight && !this.isMonochromeMode && (rawStrokeLower === '#ffffff' || rawStrokeLower === '#fff')) {
+      if (isBoardInk && !isLight && !this.isMonochromeMode && this._isWhiteBoardContrastStroke(stroke)) {
         const cardRects = this._getVisibleWhiteProblemCardScreenRects(false);
         if (cardRects.length > 0) {
           let clipped = false;
@@ -13404,13 +13523,9 @@
 
       const curTheme = this.canvasThemes[this.currentThemeKey] || this.canvasThemes.dark_charcoal;
       const isLight = Boolean(curTheme.isLight || this.isMonochromeMode);
-      const rawStrokeColor = stroke.color || '#1e293b';
-      const rawStrokeLower = rawStrokeColor.toLowerCase();
-      let strokeColor = this.isMonochromeMode
-        ? '#000000'
-        : ((stroke.onPdfBoard && !isLight && (rawStrokeLower === '#ffffff' || rawStrokeLower === '#fff')) ? '#0f172a' : rawStrokeColor);
+      let strokeColor = this._resolveAdaptivePenStrokeColor(stroke.color || '#1e293b', stroke);
 
-      if (isBoardInk && !isLight && !this.isMonochromeMode && (rawStrokeLower === '#ffffff' || rawStrokeLower === '#fff')) {
+      if (isBoardInk && !isLight && !this.isMonochromeMode && this._isWhiteBoardContrastStroke(stroke)) {
         const cardRects = this._getVisibleWhiteProblemCardScreenRects(false);
         for (let i = 0; i < cardRects.length; i++) {
           const r = cardRects[i];
@@ -13862,6 +13977,7 @@
       if (wantBoard) this._hasBakedBoardStrokes = true;
       if (wantGraph) this._hasBakedGraphStrokes = true;
       this._hasBakedStrokes = true;
+      this._hasUnbakedCommittedArc = false;
       this._inkBakeDirty = false;
       this._inkBakeCamera = {
         panX: this.panX || 0,
@@ -13950,6 +14066,9 @@
         mixStr(s.color || '');
         mix(Math.round((s.size || 4) * 100));
         mix(s.isHighlighter ? 1 : 0);
+        if (s.isHighlighter) {
+          mix(Math.round((s.highlighterSize || 0) * 100));
+        }
         mix(s.isDashed ? 1 : 0);
         const pts = s.points;
         const pLen = Array.isArray(pts) ? pts.length : 0;
@@ -14633,6 +14752,10 @@
         return true;
       }
 
+      const activePendingArc = (typeof this._getActivePendingArcEditStroke === 'function')
+        ? this._getActivePendingArcEditStroke()
+        : null;
+
       if (this._inkBakeDirty || !this._hasBakedStrokes || !this._inkBakeCamera) {
         return false;
       }
@@ -14689,23 +14812,33 @@
       const maxLimY = sh + padY + 2;
 
       if (hasBoardRemoved && this.inkBakeCtx) {
-        const cx0 = Math.max(minLimX, Math.floor(bMinX));
-        const cy0 = Math.max(minLimY, Math.floor(bMinY));
-        const cx1 = Math.min(maxLimX, Math.ceil(bMaxX));
-        const cy1 = Math.min(maxLimY, Math.ceil(bMaxY));
-        if (cx1 > cx0 && cy1 > cy0) {
+        const rawBx0 = Math.max(minLimX, Math.floor(bMinX));
+        const rawBy0 = Math.max(minLimY, Math.floor(bMinY));
+        const rawBx1 = Math.min(maxLimX, Math.ceil(bMaxX));
+        const rawBy1 = Math.min(maxLimY, Math.ceil(bMaxY));
+        const devX0 = Math.max(0, Math.floor((padX + rawBx0) * dpr));
+        const devY0 = Math.max(0, Math.floor((padY + rawBy0) * dpr));
+        const devX1 = Math.min(bakeW, Math.ceil((padX + rawBx1) * dpr));
+        const devY1 = Math.min(bakeH, Math.ceil((padY + rawBy1) * dpr));
+        if (devX1 > devX0 && devY1 > devY0) {
+          const cx0 = (devX0 / dpr) - padX;
+          const cy0 = (devY0 / dpr) - padY;
+          const cx1 = (devX1 / dpr) - padX;
+          const cy1 = (devY1 / dpr) - padY;
           const bCtx = this.inkBakeCtx;
           bCtx.save();
-          bCtx.setTransform(dpr, 0, 0, dpr, padX * dpr, padY * dpr);
+          bCtx.setTransform(1, 0, 0, 1, 0, 0);
           bCtx.beginPath();
-          bCtx.rect(cx0, cy0, cx1 - cx0, cy1 - cy0);
+          bCtx.rect(devX0, devY0, devX1 - devX0, devY1 - devY0);
           bCtx.clip();
-          bCtx.clearRect(cx0 - 1, cy0 - 1, (cx1 - cx0) + 2, (cy1 - cy0) + 2);
+          bCtx.clearRect(devX0, devY0, devX1 - devX0, devY1 - devY0);
+          bCtx.setTransform(dpr, 0, 0, dpr, padX * dpr, padY * dpr);
           const patchWhiteList = [];
           for (let pass = 0; pass < 4; pass++) {
             for (let i = 0; i < this.inkStrokes.length; i++) {
               const st = this.inkStrokes[i];
               if (!st || st === this.currentInkStroke) continue;
+              if (activePendingArc && st === activePendingArc) continue;
               if (this._lassoExcludedBakeSet && this._lassoExcludedBakeSet.has(st)) continue;
               if (this._getStrokeRenderPass(st) !== pass) continue;
               if ((st.target || 'board') !== 'board') continue;
@@ -14728,22 +14861,32 @@
       }
 
       if (hasGraphRemoved && this.inkGraphBakeCtx) {
-        const cx0 = Math.max(minLimX, Math.floor(gMinX));
-        const cy0 = Math.max(minLimY, Math.floor(gMinY));
-        const cx1 = Math.min(maxLimX, Math.ceil(gMaxX));
-        const cy1 = Math.min(maxLimY, Math.ceil(gMaxY));
-        if (cx1 > cx0 && cy1 > cy0) {
+        const rawGx0 = Math.max(minLimX, Math.floor(gMinX));
+        const rawGy0 = Math.max(minLimY, Math.floor(gMinY));
+        const rawGx1 = Math.min(maxLimX, Math.ceil(gMaxX));
+        const rawGy1 = Math.min(maxLimY, Math.ceil(gMaxY));
+        const devX0 = Math.max(0, Math.floor((padX + rawGx0) * dpr));
+        const devY0 = Math.max(0, Math.floor((padY + rawGy0) * dpr));
+        const devX1 = Math.min(bakeW, Math.ceil((padX + rawGx1) * dpr));
+        const devY1 = Math.min(bakeH, Math.ceil((padY + rawGy1) * dpr));
+        if (devX1 > devX0 && devY1 > devY0) {
+          const cx0 = (devX0 / dpr) - padX;
+          const cy0 = (devY0 / dpr) - padY;
+          const cx1 = (devX1 / dpr) - padX;
+          const cy1 = (devY1 / dpr) - padY;
           const gCtx = this.inkGraphBakeCtx;
           gCtx.save();
-          gCtx.setTransform(dpr, 0, 0, dpr, padX * dpr, padY * dpr);
+          gCtx.setTransform(1, 0, 0, 1, 0, 0);
           gCtx.beginPath();
-          gCtx.rect(cx0, cy0, cx1 - cx0, cy1 - cy0);
+          gCtx.rect(devX0, devY0, devX1 - devX0, devY1 - devY0);
           gCtx.clip();
-          gCtx.clearRect(cx0 - 1, cy0 - 1, (cx1 - cx0) + 2, (cy1 - cy0) + 2);
+          gCtx.clearRect(devX0, devY0, devX1 - devX0, devY1 - devY0);
+          gCtx.setTransform(dpr, 0, 0, dpr, padX * dpr, padY * dpr);
           for (let pass = 0; pass < 4; pass++) {
             for (let i = 0; i < this.inkStrokes.length; i++) {
               const st = this.inkStrokes[i];
               if (!st || st === this.currentInkStroke) continue;
+              if (activePendingArc && st === activePendingArc) continue;
               if (this._lassoExcludedBakeSet && this._lassoExcludedBakeSet.has(st)) continue;
               if (this._getStrokeRenderPass(st) !== pass) continue;
               if ((st.target || 'board') !== 'graph') continue;
@@ -15136,6 +15279,37 @@
       }
     }
 
+    _resolveAdaptivePenStrokeColor(rawColor, stroke = null, forceColor = null) {
+      if (this.isMonochromeMode) {
+        return (stroke && stroke.isHighlighter) ? '#cbd5e1' : '#000000';
+      }
+      const curTheme = (this.canvasThemes && this.canvasThemes[this.currentThemeKey]) || (this.canvasThemes && this.canvasThemes.dark_charcoal) || { isLight: false };
+      const isPdfWhiteSurface = Boolean(
+        stroke &&
+        stroke.onPdfBoard &&
+        !(this._activeExportFilter && this._activeExportFilter.includeProblem === false && !this.exportTransparent)
+      );
+      const isLight = Boolean(curTheme.isLight || isPdfWhiteSurface);
+      const col = forceColor || rawColor || (isLight ? '#1e293b' : '#ffffff');
+      if (stroke && stroke.isHighlighter) {
+        return this.resolveHighlighterStrokeColor(col, isLight);
+      }
+      if (forceColor) return col;
+      const lower = String(col).trim().toLowerCase();
+      if (isPdfWhiteSurface) {
+        return (lower === '#ffffff' || lower === '#fff' || lower === '#f8fafc') ? '#0f172a' : col;
+      }
+      if (!this.isScreenAnnotateMode) {
+        if (isLight && (lower === '#ffffff' || lower === '#fff' || lower === '#f8fafc')) {
+          return '#1e293b';
+        }
+        if (!isLight && (lower === '#1e293b' || lower === '#0f172a' || lower === '#000000' || lower === '#222f3e' || lower === '#2d3436')) {
+          return '#f8fafc';
+        }
+      }
+      return col;
+    }
+
     renderSingleStroke(targetCtx, stroke, forceColor = null, isLiveDrawing = false) {
       if (!stroke || !stroke.points || stroke.points.length === 0) return;
       if (stroke.isGraphStamp && stroke.graphStamp) {
@@ -15191,32 +15365,7 @@
       );
       const isLight = Boolean(curTheme.isLight || this.isMonochromeMode || isPdfWhiteSurface);
 
-      let strokeColor = forceColor || stroke.color;
-      if (this.isMonochromeMode) {
-        strokeColor = stroke.isHighlighter ? '#cbd5e1' : '#000000';
-      } else if (stroke.isHighlighter) {
-        // 🌟 [스마트 형광펜 컬러 매핑]: 라이트/다크 테마별 5색 형광 팔레트로 일원화 발색!
-        strokeColor = this.resolveHighlighterStrokeColor(strokeColor, isLight);
-      } else if (!forceColor && isPdfWhiteSurface && !curTheme.isLight) {
-        const rawPenLower = (strokeColor || '').toLowerCase();
-        if (rawPenLower === '#ffffff' || rawPenLower === '#fff') {
-          strokeColor = '#0f172a';
-        }
-      } else if (
-        !forceColor &&
-        !this.isMonochromeMode &&
-        (stroke.target || 'board') === 'graph' &&
-        !stroke.onPdfBoard &&
-        !this.isScreenAnnotateMode
-      ) {
-        const rawGraphPenLower = (strokeColor || '').toLowerCase();
-        if (isLight && (rawGraphPenLower === '#ffffff' || rawGraphPenLower === '#fff' || rawGraphPenLower === '#f8fafc')) {
-          strokeColor = '#1e293b';
-        } else if (!isLight && (rawGraphPenLower === '#1e293b' || rawGraphPenLower === '#0f172a' || rawGraphPenLower === '#000000' || rawGraphPenLower === '#222f3e' || rawGraphPenLower === '#2d3436')) {
-          strokeColor = '#f8fafc';
-        }
-      }
-
+      const strokeColor = this._resolveAdaptivePenStrokeColor(stroke.color, stroke, forceColor);
       targetCtx.strokeStyle = strokeColor;
 
       const ghostMul = (typeof stroke._ghostAlpha === 'number') ? stroke._ghostAlpha : 1.0;
@@ -15542,12 +15691,9 @@
     }
 
     _isWhiteBoardContrastStroke(s) {
-      if (!s || s.isGraphStamp || (s.target || 'board') !== 'board' || s.isHighlighter) return false;
-      const c = s.color;
-      if (!c) return false;
-      if (c === '#ffffff' || c === '#fff' || c === '#FFFFFF' || c === '#FFF') return Boolean(s.points && s.points.length > 0);
-      const col = c.toLowerCase();
-      return (col === '#ffffff' || col === '#fff') && Boolean(s.points && s.points.length > 0);
+      if (!s || s.isGraphStamp || (s.target || 'board') !== 'board' || s.isHighlighter || this.isScreenAnnotateMode) return false;
+      if (!s.color || !s.points || s.points.length === 0) return false;
+      return this._isNeutralDefaultInkHex(s.color);
     }
 
     _drawWhiteBoardInkContrastOverProblemCards(ctx, strokesList, isExport = false, extraLiveStroke = null) {
@@ -15829,8 +15975,7 @@
         const darkTransparentContrast = Boolean(this.exportTransparent && !isLightExp && !this.isMonochromeMode);
         const resolveExpOverride = (stroke) => {
           if (!darkTransparentContrast || !stroke || stroke.isHighlighter) return null;
-          const c = (stroke.color || '').toLowerCase();
-          return (c === '#ffffff' || c === '#fff' || c === '#f8fafc') ? '#1e293b' : null;
+          return this._isNeutralDefaultInkHex(stroke.color) ? '#1e293b' : null;
         };
         const expFilter = this._activeExportFilter || { includeProblem: true, includeGraph: true, includeInk: true };
         const allowProbExp = expFilter.includeProblem !== false;
@@ -16015,9 +16160,12 @@
         }
         canDeferPostPinchSettle = Boolean(boardCovered && graphCovered);
       }
+      const activePendingArc = (!this._hidePendingArcInRender && typeof this._getActivePendingArcEditStroke === 'function')
+        ? this._getActivePendingArcEditStroke()
+        : null;
       const needRebakeNow = Boolean(
         this._inkBakeDirty &&
-        ((!isActivelyMovingCamera && !canDeferPanSettleWithinOverscan && !canDeferPostPinchSettle) || !this._hasBakedStrokes || !this._inkBakeCamera || layerModeMismatch || (this._isDraggingOrResizingAnyCard && this._inkBakeHasDarkContrast))
+        ((!isActivelyMovingCamera && !canDeferPanSettleWithinOverscan && !canDeferPostPinchSettle) || this._hasUnbakedCommittedArc || !this._hasBakedStrokes || !this._inkBakeCamera || layerModeMismatch || (this._isDraggingOrResizingAnyCard && this._inkBakeHasDarkContrast))
       );
       if (needRebakeNow) {
         this.rebuildInkCache();
@@ -16034,9 +16182,6 @@
         Array.isArray(this.selectedInkStrokes) &&
         this.selectedInkStrokes.length > 0
       );
-      const activePendingArc = (!this._hidePendingArcInRender && typeof this._getActivePendingArcEditStroke === 'function')
-        ? this._getActivePendingArcEditStroke()
-        : null;
 
       // 🌟 [144Hz 초고속 가시 서브렉트 GPU Blit]: 칠판 바깥창 판서 ('board')
       if (!filterTarget || filterTarget === 'board') {
@@ -17478,7 +17623,7 @@
 
         const scrPts = orig.points.map(pt => {
           const sp = toScr(pt);
-          markScr(sp.x, sp.y);
+          if (!orig.shape) markScr(sp.x, sp.y);
           return (typeof pt.p === 'number')
             ? { x: sp.x, y: sp.y, p: Math.round(pt.p * 100) / 100 }
             : { x: sp.x, y: sp.y };
@@ -17811,6 +17956,15 @@
           ? defaultSurfaceInk
           : (src.color || defaultSurfaceInk);
 
+        const shapeP = (mappedShape && typeof mappedShape.p === 'number') ? mappedShape.p : 0.5;
+        let finalPts = mappedPts;
+        if (mappedShape && typeof this._buildMainShapeRepresentativePoints === 'function') {
+          const repPts = this._buildMainShapeRepresentativePoints(mappedShape, isTargetBoard, shapeP);
+          if (Array.isArray(repPts) && repPts.length >= 2) {
+            finalPts = repPts.map(rp => ({ x: rp.x, y: rp.y, p: rp.p }));
+          }
+        }
+
         const newSt = {
           id: (typeof this._nextAudioStrokeId === 'function')
             ? this._nextAudioStrokeId('ink')
@@ -17828,7 +17982,9 @@
           penStyle: src.penStyle || 'ballpen',
           isHighlighter: Boolean(src.isHighlighter),
           isDashed: Boolean(src.isDashed),
-          points: mappedPts,
+          isShape: mappedShape ? true : undefined,
+          shapePressure: mappedShape ? shapeP : undefined,
+          points: finalPts,
           shape: mappedShape
         };
 

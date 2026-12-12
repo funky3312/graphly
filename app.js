@@ -11376,10 +11376,10 @@
             : [];
           if (cardRects.length > 0) {
             const whiteReps = repsList.filter(item => {
-              const s = item.stroke;
-              if (!s || s.isGraphStamp || s.isHighlighter || (s.target || 'board') !== 'board') return false;
-              const c = (s.color || '').toLowerCase();
-              return (c === '#ffffff' || c === '#fff');
+              const s = item && item.stroke;
+              return (typeof this._isWhiteBoardContrastStroke === 'function')
+                ? this._isWhiteBoardContrastStroke(s)
+                : Boolean(s && !s.isGraphStamp && !s.isHighlighter && (s.target || 'board') === 'board' && ((s.color || '').toLowerCase() === '#ffffff' || (s.color || '').toLowerCase() === '#fff'));
             });
             if (whiteReps.length > 0) {
               targetCtx.save();

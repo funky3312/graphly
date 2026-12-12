@@ -1615,6 +1615,9 @@
 
       // 🌟 [액정 타블렛 펜 지우개 버튼 / 펜 꼬리 팁 즉각 발동] 🌟
       if (isStylusEraser) {
+        if (this._pendingArcEditStroke && typeof this.commitPendingArcEditStroke === 'function') {
+          this.commitPendingArcEditStroke(true);
+        }
         this._restoreLiveTipPatch();
         this._isTemporaryStylusEraser = true;
         if (typeof this._cancelPdfBoardHiResTilePending === 'function') {
@@ -2771,35 +2774,50 @@
     const handleMove = (e) => {
       this._lastPointerEvent = e;
       // 🛡️ [포인터 상태 자가 치유 가드]: 카드나 툴바 위로 획이 지나가며 pointerup이 누락되어 마우스 버튼을 뗐는데도(e.buttons === 0)
-      // 드로잉/패닝 상태가 고착되는 현상 및 우클릭을 누른 채 좌클릭만 뗐을 때((e.buttons & 1) === 0) 선이 계속 그어지는 현상을 0.00ms 만에 자동 감지하여 즉시 해제!
+      // 드로잉/패닝 상태가 고착되는 현상, 우클릭을 누른 채 좌클릭만 뗐을 때((e.buttons & 1) === 0) 선이 계속 그어지는 현상,
+      // 및 창 밖에서 스타일러스 펜(pen)을 뗀 뒤 공중 호버로 돌아왔을 때 유령선이 따라다니는 현상을 0.00ms 만에 자동 감지하여 즉시 해제!
+      const hasActivePrimaryOp = this._hasActiveCanvasPrimaryInteraction();
+      const isReleasedPenHoverEvt = Boolean(
+        e &&
+        e.isTrusted !== false &&
+        e.pointerType === 'pen' &&
+        this._activeDrawingPointerType === 'pen' &&
+        this._activePenHadContactSignal &&
+        (this._activeDrawingPointerId === null || this._activeDrawingPointerId === undefined || e.pointerId === this._activeDrawingPointerId) &&
+        typeof e.buttons === 'number' &&
+        e.buttons === 0 &&
+        !(typeof e.pressure === 'number' && e.pressure > 0)
+      );
+      if (
+        isReleasedPenHoverEvt &&
+        (hasActivePrimaryOp || this.isPanning || this.isBoardPanning || this._tappingBoardSticker)
+      ) {
+        this.isPointerDownOnCanvas = false;
+        this._activeDrawingPointerId = null;
+        this._activeDrawingPointerType = null;
+        this._activePenHadContactSignal = false;
+        handleUp({ type: 'pointercancel', pointerType: 'pen', clientX: 0, clientY: 0 });
+        return;
+      }
       const isMouseMoveEvt = Boolean(
         e &&
         e.isTrusted !== false &&
+        this._activeDrawingPointerType !== 'pen' &&
+        this._activeDrawingPointerType !== 'touch' &&
         (e.pointerType === 'mouse' || (!e.pointerType && !e.touches)) &&
         typeof e.buttons === 'number'
-      );
-      const isMousePrimaryStrokeActive = Boolean(
-        this.isDrawingInk ||
-        this.isDrawingSticker ||
-        this._isDraggingArcEditHandle ||
-        this._isAimingDropLine ||
-        this.isGraphSnapDragging ||
-        this.isPdfToGraphCropDragging ||
-        this.isLassoSelecting ||
-        this.isDraggingLassoSelection ||
-        this.isResizingLassoSelection ||
-        this.isRotatingLassoSelection ||
-        this.isDraggingCurve ||
-        this.draggedHandleIdx !== null
       );
       if (
         isMouseMoveEvt &&
         (
-          (e.buttons === 0 && (isMousePrimaryStrokeActive || this.isStylusDrawing || this.isPanning || this.isBoardPanning)) ||
-          ((e.buttons & 1) === 0 && isMousePrimaryStrokeActive && !this._isTemporaryStylusEraser)
+          (e.buttons === 0 && (hasActivePrimaryOp || this.isPanning || this.isBoardPanning)) ||
+          ((e.buttons & 1) === 0 && hasActivePrimaryOp && !this._isTemporaryStylusEraser)
         )
       ) {
         this.isPointerDownOnCanvas = false;
+        this._activeDrawingPointerId = null;
+        this._activeDrawingPointerType = null;
+        this._activePenHadContactSignal = false;
         handleUp(e);
         if (e.buttons !== 0) return;
       }
@@ -4353,6 +4371,15 @@
         return;
       }
       if (this.isDrawingSticker && this.stickerDraftStart) {
+        if (e && e.type === 'pointercancel') {
+          this.isDrawingSticker = false;
+          this.stickerDraftStart = null;
+          this.stickerDraftCurrent = null;
+          this._pendingStickerTap = null;
+          if (this.isAudioRecording) this._recordAudioWorkspaceStateIfNeeded(true);
+          this.render();
+          return;
+        }
         const upPos = getPos(e.touches ? (e.changedTouches ? e.changedTouches[0] : e.touches[0]) : e);
         const start = this.stickerDraftStart;
         const cur = (upPos && Number.isFinite(upPos.x)) ? upPos : (this.stickerDraftCurrent || start);
@@ -4400,6 +4427,13 @@
       }
       // 🌟 [📍 교재 보조 수선 모드: 조준 후 펜/마우스를 뗄 때(pointerup) 수선 생성!] 🌟
       if (this.isDropLineMode && this._isAimingDropLine) {
+        if (e && e.type === 'pointercancel') {
+          this._isAimingDropLine = false;
+          this._dropLineAimStartPos = null;
+          this.dropLineHoverCandidate = null;
+          this.render();
+          return;
+        }
         if (e && e.pointerType === 'touch' && this.isStylusPalmRejectionActive()) {
           return;
         }
@@ -4435,6 +4469,13 @@
         this._activeSnapDragRect = null;
         const dragBox = document.getElementById('graphSnapDragBox');
         if (dragBox) dragBox.style.display = 'none';
+        if (e && e.type === 'pointercancel') {
+          this.pdfToGraphCropStart = null;
+          if (this.isAudioRecording) {
+            this._recordAudioWorkspaceStateIfNeeded(true);
+          }
+          return;
+        }
         const pos = getPos(e);
         if (typeof this.pdfToGraphCropStart.mathX === 'number') {
           const sPt = this.mathToScreen(this.pdfToGraphCropStart.mathX, this.pdfToGraphCropStart.mathY);
@@ -4462,6 +4503,13 @@
         this._activeSnapDragRect = null;
         const dragBox = document.getElementById('graphSnapDragBox');
         if (dragBox) dragBox.style.display = 'none';
+        if (e && e.type === 'pointercancel') {
+          this.graphSnapStart = null;
+          if (this.isAudioRecording) {
+            this._recordAudioWorkspaceStateIfNeeded(true);
+          }
+          return;
+        }
         const pos = getPos(e);
         const x = Math.min(this.graphSnapStart.x, pos.x);
         const y = Math.min(this.graphSnapStart.y, pos.y);
@@ -4496,7 +4544,7 @@
       // [🪢 올가미(Lasso) 툴 인터랙션]
       if (this.isInkMode && this.activeInkTool === 'lasso') {
         this._applyPendingLassoInteractionStep();
-        const pos = e ? getPos(e) : null;
+        const pos = (e && e.type !== 'pointercancel') ? getPos(e) : null;
         if (this.isRotatingLassoSelection) {
           this.isRotatingLassoSelection = false;
           this.lassoRotateStart = null;
@@ -4518,8 +4566,8 @@
             this._commitAudioLassoTransformOp();
           }
           this.lassoBoundingBox = this.calculateStrokesBoundingBox(this.selectedInkStrokes, this.selectedTextLabels);
-          const hitRotAfter = (typeof this.getLassoRotateHandleAt === 'function') ? this.getLassoRotateHandleAt(pos) : null;
-          const hitAfterResize = hitRotAfter ? null : this.getLassoResizeHandleAt(pos);
+          const hitRotAfter = (pos && typeof this.getLassoRotateHandleAt === 'function') ? this.getLassoRotateHandleAt(pos) : null;
+          const hitAfterResize = (!pos || hitRotAfter) ? null : this.getLassoResizeHandleAt(pos);
           this.canvas.classList.remove('is-rotating');
           if (hitRotAfter) {
             this.canvas.style.cursor = 'grab';
@@ -4532,7 +4580,7 @@
             this.canvas.classList.toggle('is-hover-resize-nwse', isNwse);
             this.canvas.classList.toggle('is-hover-resize-nesw', !isNwse);
           } else {
-            const isOverAfter = this.isPointInLassoSelection(pos);
+            const isOverAfter = Boolean(pos && this.isPointInLassoSelection(pos));
             this.canvas.style.cursor = isOverAfter ? 'move' : 'crosshair';
             this.canvas.classList.remove('is-hover-resize-nwse', 'is-hover-resize-nesw', 'is-hover-rotate');
             this.canvas.classList.toggle('is-hover-selection', isOverAfter);
@@ -4564,7 +4612,7 @@
           if (this.isAudioRecording && typeof this._commitAudioLassoTransformOp === 'function') {
             this._commitAudioLassoTransformOp();
           }
-          const hitAfterResize = this.getLassoResizeHandleAt(pos);
+          const hitAfterResize = pos ? this.getLassoResizeHandleAt(pos) : null;
           if (hitAfterResize) {
             const isNwse = (hitAfterResize === 'br' || hitAfterResize === 'tl');
             this.canvas.style.cursor = isNwse ? 'nwse-resize' : 'nesw-resize';
@@ -4572,7 +4620,7 @@
             this.canvas.classList.toggle('is-hover-resize-nwse', isNwse);
             this.canvas.classList.toggle('is-hover-resize-nesw', !isNwse);
           } else {
-            const isOverAfter = this.isPointInLassoSelection(pos);
+            const isOverAfter = Boolean(pos && this.isPointInLassoSelection(pos));
             this.canvas.style.cursor = isOverAfter ? 'move' : 'crosshair';
             this.canvas.classList.remove('is-hover-resize-nwse', 'is-hover-resize-nesw');
             this.canvas.classList.toggle('is-hover-selection', isOverAfter);
@@ -4704,6 +4752,7 @@
                 this.pulseAnimId = null;
               }
               this.renderLayerList();
+              this.syncCurveContextBar();
             }
           };
 
@@ -4717,10 +4766,12 @@
           // 드래그 거리 12px 이상 & 3점 이상인 유효한 올가미 루프 판정
           if (this.lassoPoints && this.lassoPoints.length >= 3) {
             const matchedStrokes = this.inkStrokes.filter(s => this.isStrokeInLasso(s, this.lassoPoints));
-            const matchedTexts = (this.textLabels || []).filter(t => {
-              const s = this.mathToScreen(t.mathX, t.mathY);
-              return this.isPointInPolygon(s, this.lassoPoints);
-            });
+            const matchedTexts = !this.isGraphCovered
+              ? (this.textLabels || []).filter(t => {
+                const s = this.mathToScreen(t.mathX, t.mathY);
+                return this.isPointInPolygon(s, this.lassoPoints);
+              })
+              : [];
 
             if (isEffectiveAdditive) {
               const baseStrokes = wasAdditiveSession
@@ -5051,6 +5102,7 @@
         this._lastEraserScreenPos = null;
         this._inkHoldDetected = false;
         this._prevRawInkScreenPos = null;
+        const lastRawInkScr = this._lastRawInkScreenPos;
         this._lastRawInkScreenPos = null;
         this._lastMoveEventScreenPos = null;
         this._lastInkSampleTs = null;
@@ -5095,6 +5147,7 @@
         const shiftStartScr = this._shiftLineStartScreen;
         const quickLastScr = this._quickShapeLastScreen;
         const rawDownScr = this._rawQuickShapeDownScreen;
+        const quickRawEndScr = quickUpScreenPos || this._quickShapeRawMoveScreen || lastRawInkScr;
         const hadEndSnapUp = Boolean(
           this._activeShapeEndSnap ||
           (finishedStroke && finishedStroke.shape && finishedStroke.shape.snapped === 'endpoint')
@@ -5131,10 +5184,10 @@
             const s1 = shiftStartScr;
             const s2 = quickLastScr || shiftStartScr;
             const dragDistPx = (s1 && s2) ? Math.hypot(s2.x - s1.x, s2.y - s1.y) : 0;
-            const rawDistPx = (rawDownScr && this._lastRawInkScreenPos)
-              ? Math.hypot(this._lastRawInkScreenPos.x - rawDownScr.x, this._lastRawInkScreenPos.y - rawDownScr.y)
+            const rawDistPx = (rawDownScr && quickRawEndScr)
+              ? Math.hypot(quickRawEndScr.x - rawDownScr.x, quickRawEndScr.y - rawDownScr.y)
               : dragDistPx;
-            const isQuickDotFallback = Boolean(isCancelOrZero || dragDistPx < 3.0 || rawDistPx < 3.0 || !finishedStroke.shape);
+            const isQuickDotFallback = Boolean(dragDistPx < 3.0 || rawDistPx < 3.0 || !finishedStroke.shape);
             this._finalizeShiftLinePressure(
               finishedStroke,
               isCancelOrZero ? null : e,
@@ -5382,10 +5435,11 @@
           // 1) 손날이나 손가락(touch)으로 화면을 건드리거나 이동할 때는 핸들러가 절대 사라지지 않음!
           // 2) 펜슬(pen)이나 마우스(mouse)로도 화면을 드래그 이동(moveDist >= 8px)할 때는 핸들러 유지!
           // 3) 오직 펜슬(pen)이나 마우스(mouse)로 그래프 밖 빈 공간을 이동 없이 '툭' 건드렸을 때(moveDist < 8px)만 핸들러 해제!
+          const isCancelUp = Boolean(e && e.type === 'pointercancel');
           const upPType = (e && e.pointerType)
             ? e.pointerType
             : ((this.downInfo && this.downInfo.pointerType) ? this.downInfo.pointerType : (e && (e.touches || e.changedTouches) ? 'touch' : 'mouse'));
-          if ((upPType === 'pen' || upPType === 'mouse' || (upPType === 'touch' && !this.isStylusPalmRejectionActive())) && moveDist < 8) {
+          if (!isCancelUp && (upPType === 'pen' || upPType === 'mouse' || (upPType === 'touch' && !this.isStylusPalmRejectionActive())) && moveDist < 8) {
             this.selectedHandleIdx = null;
             this.isCurveSelected = false;
             this.selectedPwBoundaryIdx = null;
@@ -5394,6 +5448,7 @@
               this.pulseAnimId = null;
             }
             this.renderLayerList();
+            this.syncCurveContextBar();
           }
         }
       }
@@ -5459,6 +5514,10 @@
       this.render();
     };
 
+    this._triggerCanvasPointerCancelUp = (ptrType = 'pen') => {
+      handleUp({ type: 'pointercancel', pointerType: ptrType, clientX: 0, clientY: 0 });
+    };
+
     let lastPointerDownTime = 0;
     let lastPointerMoveTime = 0;
     let lastPointerUpTime = 0;
@@ -5517,6 +5576,16 @@
           this._markStylusPenDetected();
           this._lastPenActiveTime = nowT;
           this._tappingBoardSticker = null;
+          if (
+            this._activeDrawingPointerType !== 'pen' &&
+            this._activeDrawingPointerType !== 'mouse' &&
+            (this._hasActiveCanvasPrimaryInteraction() || this.isPanning || this.isBoardPanning)
+          ) {
+            this._abortTouchCanvasInteractionForPinch();
+          }
+          if (this._isDraggingOrResizingAnyCard) {
+            this._cancelAllActiveCardDrags();
+          }
           const hadActivePinchOnPenDown = Boolean(this._pinchState || this._pinchWasActiveInGesture);
           if (this.activePointers) this.activePointers.clear();
           this._pinchState = null;
@@ -5558,6 +5627,9 @@
             this._pointerDownStart = { time: nowT, x: e.clientX, y: e.clientY };
             this._activeDrawingPointerId = e.pointerId;
             this._activeDrawingPointerType = isEffectivePenDown ? 'pen' : (e.pointerType || 'mouse');
+            this._activePenHadContactSignal = isEffectivePenDown
+              ? Boolean((typeof e.buttons === 'number' && e.buttons > 0) || (typeof e.pressure === 'number' && e.pressure > 0))
+              : false;
             handleDown(e);
             return;
           }
@@ -5630,6 +5702,7 @@
         if (e.pointerType === 'touch') {
           this.isPointerDownOnCanvas = true;
           this._pointerDownStart = { time: nowT, x: e.clientX, y: e.clientY };
+          this._activePenHadContactSignal = false;
           if (!this.isStylusPalmRejectionActive()) {
             this._activeDrawingPointerId = e.pointerId;
             this._activeDrawingPointerType = 'touch';
@@ -5667,6 +5740,9 @@
           this._pointerDownStart = { time: nowT, x: e.clientX, y: e.clientY };
           this._activeDrawingPointerId = e.pointerId;
           this._activeDrawingPointerType = isEffectivePen ? 'pen' : (e.pointerType || 'mouse');
+          this._activePenHadContactSignal = isEffectivePen
+            ? Boolean((typeof e.buttons === 'number' && e.buttons > 0) || (typeof e.pressure === 'number' && e.pressure > 0))
+            : false;
           handleDown(e);
           return;
         }
@@ -5689,6 +5765,36 @@
           lastPointerMoveTime = nowT;
           this._isPointerInsideWindow = true;
           this._lastPointerEvent = e;
+          if (
+            e.pointerType === 'pen' &&
+            this._activePenHadContactSignal &&
+            e.isTrusted !== false &&
+            typeof e.buttons === 'number' &&
+            e.buttons === 0 &&
+            !(typeof e.pressure === 'number' && e.pressure > 0)
+          ) {
+            this.isPointerDownOnCanvas = false;
+            this._activeDrawingPointerId = null;
+            this._activeDrawingPointerType = null;
+            this._activePenHadContactSignal = false;
+            handleUp({ type: 'pointercancel', pointerType: 'pen', clientX: 0, clientY: 0 });
+            return;
+          }
+          if (e.pointerType === 'touch' && this.activePointers && this.activePointers.has(e.pointerId)) {
+            const prevPt = this.activePointers.get(e.pointerId);
+            if (prevPt) {
+              const downX = typeof prevPt.downX === 'number' ? prevPt.downX : e.clientX;
+              const downY = typeof prevPt.downY === 'number' ? prevPt.downY : e.clientY;
+              const stepDist = Math.hypot(e.clientX - prevPt.x, e.clientY - prevPt.y);
+              prevPt.x = e.clientX;
+              prevPt.y = e.clientY;
+              prevPt.maxTravel = Math.max(
+                typeof prevPt.maxTravel === 'number' ? prevPt.maxTravel : 0,
+                Math.hypot(e.clientX - downX, e.clientY - downY)
+              );
+              if (stepDist >= 3.5) prevPt.time = nowT;
+            }
+          }
           if (e.pointerType === 'pen') {
             this._lastPenActiveTime = nowT;
           }
@@ -5746,6 +5852,14 @@
           this.isResizingLassoSelection ||
           this.isRotatingLassoSelection
         ) {
+          if (
+            this._activeDrawingPointerId !== null &&
+            this._activeDrawingPointerId !== undefined &&
+            e.pointerId !== undefined &&
+            e.pointerId !== this._activeDrawingPointerId
+          ) {
+            return;
+          }
           const nowT = Date.now();
           lastPointerMoveTime = nowT;
           if (isEffectivePen) {
@@ -5848,7 +5962,7 @@
           if (isPenContacting) this._lastPenActiveTime = nowT;
         }
 
-        if ((this.isDrawingInk || this.isStylusDrawing || this.isLassoSelecting || this.isDrawingSticker) && this._activeDrawingPointerId !== null && this._activeDrawingPointerId !== undefined) {
+        if (this._hasActiveCanvasPrimaryInteraction() && this._activeDrawingPointerId !== null && this._activeDrawingPointerId !== undefined) {
           if (e.pointerId !== undefined && e.pointerId !== this._activeDrawingPointerId) {
             return;
           }
@@ -5902,6 +6016,7 @@
             if (this._activeDrawingPointerId === e.pointerId) {
               this._activeDrawingPointerId = null;
               this._activeDrawingPointerType = null;
+              this._activePenHadContactSignal = false;
             }
             if (this._activePanPointerId === e.pointerId) {
               this._activePanPointerId = null;
@@ -5909,30 +6024,14 @@
             return;
           }
         }
+        const hasActiveCanvasOp = this._hasActiveCanvasPrimaryInteraction();
         if (
           (wasUiPointer || (!this.isPointerDownOnCanvas && isBlockedMouseCanvasButton(e))) &&
           !hasTrackedTouchOrPinch &&
-          !this.isDrawingInk &&
-          !this.isStylusDrawing &&
-          !this.isDrawingSticker &&
+          !hasActiveCanvasOp &&
           !this._tappingBoardSticker &&
           !this.isPanning &&
-          !this.isBoardPanning &&
-          !this.isDraggingCurve &&
-          this.draggedHandleIdx === null &&
-          !this.isDraggingLassoSelection &&
-          !this.isResizingLassoSelection &&
-          !this.isRotatingLassoSelection &&
-          !this.isLassoSelecting &&
-          !this._isDraggingArcEditHandle &&
-          !this._isAimingDropLine &&
-          !this.isGraphSnapDragging &&
-          !this.isPdfToGraphCropDragging &&
-          !this.isResizingStage &&
-          !this.isMovingStage &&
-          !this.isDraggingTextLabel &&
-          !this.isResizingVf &&
-          this.activePwDragIdx === null
+          !this.isBoardPanning
         ) {
           return;
         }
@@ -5942,15 +6041,8 @@
           // 비접촉 공중 호버 pointercancel(pen)이 _lastPenActiveTime을 오발동시켜 진행 중인 두 손가락 이동·핀치를 끊는 현상 차단
           const hadRealPenContact = Boolean(
             this.isPointerDownOnCanvas ||
-            this.isDrawingInk ||
-            this.isStylusDrawing ||
+            hasActiveCanvasOp ||
             this._isDrawingCardInk ||
-            this._isDraggingArcEditHandle ||
-            this.isLassoSelecting ||
-            this.isDrawingSticker ||
-            this._isAimingDropLine ||
-            this.draggedHandleIdx !== null ||
-            this.isDraggingCurve ||
             (e.type === 'pointerup' && typeof e.pressure === 'number' && e.pressure > 0)
           );
           if (hadRealPenContact) {
@@ -5958,7 +6050,7 @@
           }
         }
 
-        if ((this.isDrawingInk || this.isStylusDrawing || this._isDraggingArcEditHandle || this.isLassoSelecting || this.isDrawingSticker || this.draggedHandleIdx !== null || this.isDraggingCurve) && this._activeDrawingPointerId !== null && this._activeDrawingPointerId !== undefined) {
+        if (hasActiveCanvasOp && this._activeDrawingPointerId !== null && this._activeDrawingPointerId !== undefined) {
           if (e.pointerId !== undefined && e.pointerId !== this._activeDrawingPointerId) {
             return;
           }
@@ -5967,9 +6059,11 @@
           return;
         }
 
+        const hadCanvasPointerDown = Boolean(this.isPointerDownOnCanvas);
         this.isPointerDownOnCanvas = false;
         this._activeDrawingPointerId = null;
         this._activeDrawingPointerType = null;
+        this._activePenHadContactSignal = false;
         this._activePanPointerId = null;
 
         if (e.pointerId !== undefined && this.canvas && this.canvas.releasePointerCapture) {
@@ -5981,7 +6075,15 @@
         }
 
         lastPointerUpTime = nowT;
-        if (hasTrackedTouchOrPinch || this.isDrawingInk || this.isStylusDrawing || this._isDraggingArcEditHandle || this.isDrawingSticker || this._tappingBoardSticker || this.isPanning || this.isBoardPanning || this.isDraggingCurve || this.draggedHandleIdx !== null || this.isDraggingLassoSelection || this.isResizingLassoSelection || this.isRotatingLassoSelection || this.isLassoSelecting || this.isResizingStage || this.isMovingStage || !isClickableUI(e.target)) {
+        if (
+          hadCanvasPointerDown ||
+          hasTrackedTouchOrPinch ||
+          this._hasActiveCanvasPrimaryInteraction() ||
+          this._tappingBoardSticker ||
+          this.isPanning ||
+          this.isBoardPanning ||
+          !isClickableUI(e.target)
+        ) {
           handleUp(e);
         }
       };
@@ -6607,6 +6709,7 @@
             this.canvas.classList.remove('is-hover-curve-handle', 'is-hover-selection');
           }
           this.renderLayerList();
+          this.syncCurveContextBar();
           this.render();
           return;
         }
@@ -6889,6 +6992,43 @@
       }
     });
 
+    const cleanupActivePointersOnWindowBlurOrHide = () => {
+      if (this.isWaitingForFilePicker) return;
+      if (this.activePointers && this.activePointers.size > 0) {
+        this.activePointers.clear();
+      }
+      if (this._uiPointerIds && this._uiPointerIds.size > 0) {
+        this._uiPointerIds.clear();
+      }
+      const hadPinch = Boolean(this._pinchState || this._pinchWasActiveInGesture);
+      this._pinchState = null;
+      this._pinchWasActiveInGesture = false;
+      this._pinchHadActiveMoveInGesture = false;
+      if (this._isDraggingOrResizingAnyCard) {
+        this._cancelAllActiveCardDrags();
+      }
+      const hadActiveCanvasSession = Boolean(
+        this._hasActiveCanvasPrimaryInteraction() ||
+        this._tappingBoardSticker ||
+        this.isPanning ||
+        this.isBoardPanning
+      );
+      this.isPointerDownOnCanvas = false;
+      this._activeDrawingPointerId = null;
+      this._activeDrawingPointerType = null;
+      this._activePenHadContactSignal = false;
+      this._activePanPointerId = null;
+      if (hadActiveCanvasSession) {
+        handleUp({ type: 'pointercancel', pointerType: 'pen', clientX: 0, clientY: 0 });
+      } else if (hadPinch) {
+        this._hasSceneFreeze = false;
+        if (this.isGraphCovered) {
+          this.updateProblemCardPosition(false);
+        }
+        this.requestRender();
+      }
+    };
+
     window.addEventListener('blur', () => {
       if (
         (this._isNudgingLassoWithArrows || (this._pressedLassoArrowKeys && this._pressedLassoArrowKeys.size > 0)) &&
@@ -6896,6 +7036,7 @@
       ) {
         this.finishLassoArrowNudgeSession({ force: true });
       }
+      cleanupActivePointersOnWindowBlurOrHide();
       this.isSpacePressed = false;
       this.isShiftPressed = false;
       this.isCtrlPressed = false;
@@ -6911,6 +7052,14 @@
       this.updateInkCursor();
       this._refreshLassoVisualForCtrlToggle(false);
     });
+
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) {
+          cleanupActivePointersOnWindowBlurOrHide();
+        }
+      });
+    }
 
     // 휠 줌 및 칠판 무한 패닝
     this.canvas.addEventListener('wheel', (e) => {
@@ -7136,6 +7285,12 @@
           const fromScr = (sp) => isBoard ? this.screenToBoard(sp.x, sp.y) : this.screenToMath(sp.x, sp.y);
 
           stroke.size = Math.max(1.0, Math.min(28.0, parseFloat(((snap.size || 4.2) * scale).toFixed(2))));
+          if (stroke.isHighlighter) {
+            const baseHlSize = (Number(snap.highlighterSize) > 0)
+              ? Number(snap.highlighterSize)
+              : Math.max(10, (Number(snap.size) || 4.2) * 2.6);
+            stroke.highlighterSize = Math.max(4.0, Math.min(72.0, parseFloat((baseHlSize * scale).toFixed(2))));
+          }
 
           if (snap.points && stroke.points) {
             stroke.points = snap.points.map(pt => {
@@ -7370,27 +7525,24 @@
       // 다크 칠판 위 흰색 문제 카드 및 고정 문제 스탬프 영역 스마트 오토 컨트라스트
       const isLight = curTheme.isLight || this.isMonochromeMode;
       if (
-        (liveFreezeStroke.target || 'board') === 'board' &&
-        !liveFreezeStroke.isHighlighter &&
         !isLight &&
-        !this.isMonochromeMode
+        !this.isMonochromeMode &&
+        typeof this._isWhiteBoardContrastStroke === 'function' &&
+        this._isWhiteBoardContrastStroke(liveFreezeStroke)
       ) {
-        const c = (liveFreezeStroke.color || '').toLowerCase();
-        if (c === '#ffffff' || c === '#fff') {
-          const cardRects = (typeof this._getVisibleWhiteProblemCardScreenRects === 'function')
-            ? this._getVisibleWhiteProblemCardScreenRects(false)
-            : [];
-          if (cardRects.length > 0) {
-            ctx.save();
-            ctx.beginPath();
-            for (let rIdx = 0; rIdx < cardRects.length; rIdx++) {
-              const r = cardRects[rIdx];
-              ctx.rect(r.x, r.y, r.w, r.h);
-            }
-            ctx.clip();
-            this.renderSingleStroke(ctx, liveFreezeStroke, '#0f172a', true);
-            ctx.restore();
+        const cardRects = (typeof this._getVisibleWhiteProblemCardScreenRects === 'function')
+          ? this._getVisibleWhiteProblemCardScreenRects(false)
+          : [];
+        if (cardRects.length > 0) {
+          ctx.save();
+          ctx.beginPath();
+          for (let rIdx = 0; rIdx < cardRects.length; rIdx++) {
+            const r = cardRects[rIdx];
+            ctx.rect(r.x, r.y, r.w, r.h);
           }
+          ctx.clip();
+          this.renderSingleStroke(ctx, liveFreezeStroke, '#0f172a', true);
+          ctx.restore();
         }
       }
       if (typeof this.renderQuickShapeOverlay === 'function') {
@@ -7632,13 +7784,19 @@
       // 펜으로 글씨를 긋는 도중이거나 필기 도구가 켜져 있을 때는 조작 핸들을 화면에서 100% 프리징(숨김)!
       // 오직 선택 도구(select)이거나 일반 마우스 모드일 때만 그래프 선택 시 핸들러 노출!
       const isWritingTool = (this.isInkMode && this.activeInkTool !== 'select');
-      if (isWritingTool) {
+      const allowLassoCurveHandles = Boolean(
+        !this.isGraphCovered &&
+        this.isInkMode &&
+        this.activeInkTool === 'lasso' &&
+        this.isCurveSelected
+      );
+      if (isWritingTool && !allowLassoCurveHandles) {
         this.selectedHandleIdx = null;
         this.draggedHandleIdx = null;
       }
-      if (!this.isDrawingInk && !isWritingTool) {
+      if (!this.isDrawingInk && (!isWritingTool || allowLassoCurveHandles)) {
         this.drawHandles(ctx);
-        if (this.useViewfinder) {
+        if (!isWritingTool && this.useViewfinder) {
           this.drawViewfinder(ctx);
         }
       }
@@ -8247,8 +8405,181 @@
     return Math.max(minZoom, Math.min(maxZoom, adjustedZoom));
   }
 
+  _hasActiveCanvasPrimaryInteraction() {
+    return Boolean(
+      this.isDrawingInk ||
+      this.isStylusDrawing ||
+      this._isDraggingArcEditHandle ||
+      this.isLassoSelecting ||
+      this.isDraggingLassoSelection ||
+      this.isResizingLassoSelection ||
+      this.isRotatingLassoSelection ||
+      this.isDrawingSticker ||
+      this._isAimingDropLine ||
+      this.isGraphSnapDragging ||
+      this.isPdfToGraphCropDragging ||
+      this.draggedHandleIdx !== null ||
+      this.isDraggingCurve ||
+      this.activePwDragIdx !== null ||
+      this.isDraggingTextLabel ||
+      this.isResizingVf ||
+      this.isResizingStage ||
+      this.isMovingStage
+    );
+  }
+
+  _abortTouchCanvasInteractionForPinch() {
+    if (this._activeDrawingPointerType === 'pen' || this._activeDrawingPointerType === 'mouse') {
+      return false;
+    }
+    const nowT = Date.now();
+    let firstPt = null;
+    if (this.activePointers) {
+      if (
+        this._activeDrawingPointerId !== null &&
+        this._activeDrawingPointerId !== undefined &&
+        this.activePointers.has(this._activeDrawingPointerId)
+      ) {
+        firstPt = this.activePointers.get(this._activeDrawingPointerId);
+      } else {
+        for (const v of this.activePointers.values()) {
+          if (!firstPt || (v.downTime || v.time || 0) < (firstPt.downTime || firstPt.time || 0)) {
+            firstPt = v;
+          }
+        }
+      }
+    }
+    const downStart = this._pointerDownStart;
+    const downAge = firstPt
+      ? Math.max(0, nowT - (firstPt.downTime || firstPt.time || nowT))
+      : (downStart ? Math.max(0, nowT - (downStart.time || nowT)) : 0);
+    let travelPx = (firstPt && typeof firstPt.maxTravel === 'number') ? firstPt.maxTravel : 0;
+    if (this._liveBezierScreenPts && this._liveBezierScreenPts.length >= 2) {
+      const p0 = this._liveBezierScreenPts[0];
+      for (let i = 1; i < this._liveBezierScreenPts.length; i++) {
+        const d = Math.hypot(this._liveBezierScreenPts[i].x - p0.x, this._liveBezierScreenPts[i].y - p0.y);
+        if (d > travelPx) travelPx = d;
+      }
+    }
+    if (this._shiftLineStartScreen && (this._quickShapeRawMoveScreen || this._quickShapeLastScreen)) {
+      const qCur = this._quickShapeRawMoveScreen || this._quickShapeLastScreen;
+      const dq = Math.hypot(qCur.x - this._shiftLineStartScreen.x, qCur.y - this._shiftLineStartScreen.y);
+      if (dq > travelPx) travelPx = dq;
+    }
+    if (downStart && this._lastRawInkScreenPos && this.canvasRect) {
+      const startSx = downStart.x - this.canvasRect.left;
+      const startSy = downStart.y - this.canvasRect.top;
+      const dr = Math.hypot(this._lastRawInkScreenPos.x - startSx, this._lastRawInkScreenPos.y - startSy);
+      if (dr > travelPx) travelPx = dr;
+    }
+    const isShortLandingTouch = (downAge <= 210 && travelPx < 22);
+
+    if (this.isDrawingInk || this._isTemporaryStylusEraser) {
+      if (this.activeInkTool === 'eraser' || this._isTemporaryStylusEraser) {
+        this._clearInkHoldTimer();
+        this._restoreLiveTipPatch();
+        this.isDrawingInk = false;
+        this.isStylusDrawing = false;
+        this._isTemporaryStylusEraser = false;
+        this._hasSceneFreeze = false;
+        this._lastEraserScreenPos = null;
+        this._erasedInCurrentStroke = false;
+        this._currentEraseUndoEntry = null;
+        if (this.virtualStylusEl) this.virtualStylusEl.classList.remove('drawing');
+        this.requestRender();
+      } else if (this.activeInkTool === 'laser' && this.currentMainLaserStroke) {
+        if (isShortLandingTouch) {
+          if (Array.isArray(this.mainLaserStrokes)) {
+            const lIdx = this.mainLaserStrokes.indexOf(this.currentMainLaserStroke);
+            if (lIdx !== -1) this.mainLaserStrokes.splice(lIdx, 1);
+          }
+          if (this.currentMainLaserStroke._recLaserStroke && Array.isArray(this.audioLaserStrokes)) {
+            const rIdx = this.audioLaserStrokes.indexOf(this.currentMainLaserStroke._recLaserStroke);
+            if (rIdx !== -1) this.audioLaserStrokes.splice(rIdx, 1);
+          }
+          this.currentMainLaserStroke = null;
+          this.isDrawingInk = false;
+          this.isStylusDrawing = false;
+          this._hasSceneFreeze = false;
+          if (this.virtualStylusEl) this.virtualStylusEl.classList.remove('drawing');
+          this.requestRender();
+        } else if (typeof this._triggerCanvasPointerCancelUp === 'function') {
+          this._triggerCanvasPointerCancelUp('touch');
+        }
+      } else if (this.currentInkStroke) {
+        if (isShortLandingTouch) {
+          if (Array.isArray(this.inkStrokes)) {
+            const badIdx = this.inkStrokes.indexOf(this.currentInkStroke);
+            if (badIdx !== -1) this.inkStrokes.splice(badIdx, 1);
+          }
+          this._clearInkHoldTimer();
+          this._restoreLiveTipPatch();
+          this.currentInkStroke = null;
+          this.isDrawingInk = false;
+          this.isStylusDrawing = false;
+          this._hasSceneFreeze = false;
+          this._needPostStrokeSceneRefresh = false;
+          this._pcMainStrokeFairer = null;
+          this._liveBezierScreenPts = null;
+          this._lastInkScreenPos = null;
+          this._prevRawInkScreenPos = null;
+          this._lastRawInkScreenPos = null;
+          this._lastMoveEventScreenPos = null;
+          this._lastInkSampleTs = null;
+          this._lastInkAcceptedTs = null;
+          this._inkHoldDetected = false;
+          this._inkHoldLastScreenPos = null;
+          this._inkHoldTrackState = null;
+          this._lastSignificantMoveTime = 0;
+          this._shiftLineStartScreen = null;
+          this._quickShapeLastScreen = null;
+          this._quickShapeRawMoveScreen = null;
+          this._rawQuickShapeDownScreen = null;
+          this._activeShapeStartSnap = null;
+          this._activeShapeEndSnap = null;
+          this._hoverShapeSnapAnchor = null;
+          if (typeof this._clearQuickShapeSnapPulse === 'function') {
+            this._clearQuickShapeSnapPulse();
+          }
+          if (typeof this.renderQuickShapeOverlay === 'function') {
+            this.renderQuickShapeOverlay();
+          }
+          if (this.virtualStylusEl) this.virtualStylusEl.classList.remove('drawing');
+          this.requestRender();
+        } else if (typeof this._triggerCanvasPointerCancelUp === 'function') {
+          this._triggerCanvasPointerCancelUp('touch');
+        }
+      } else {
+        this._clearInkHoldTimer();
+        this.isDrawingInk = false;
+        this.isStylusDrawing = false;
+        this._hasSceneFreeze = false;
+        if (this.virtualStylusEl) this.virtualStylusEl.classList.remove('drawing');
+      }
+    }
+
+    if (this._hasActiveCanvasPrimaryInteraction() || this._tappingBoardSticker) {
+      if (typeof this._triggerCanvasPointerCancelUp === 'function') {
+        this._triggerCanvasPointerCancelUp('touch');
+      }
+    }
+
+    this.isPanning = false;
+    this.isBoardPanning = false;
+    this.boardPanStart = null;
+    if (typeof document !== 'undefined' && document.body) {
+      document.body.classList.remove('space-pan-dragging');
+    }
+    this.isPointerDownOnCanvas = false;
+    this._activeDrawingPointerId = null;
+    this._activeDrawingPointerType = null;
+    this._activePenHadContactSignal = false;
+    this._activePanPointerId = null;
+    return true;
+  }
+
   _startCanvasTwoFingerPinch(p1, p2) {
-    // 🛡️ 애플펜슬 필기/핸들 조작 중이거나 올가미 변형(선택/이동/리사이즈/회전) 중일 때는 핀치를 시작하지 않음!
+    // 🛡️ 전용 스타일러스(pen) / 마우스(mouse) 필기·조작 중이거나 미해제 활성 필기/올가미 중일 때는 핀치를 시작하지 않음!
     if (
       this.isDrawingInk ||
       this.isStylusDrawing ||
@@ -8256,7 +8587,7 @@
       this.isDraggingLassoSelection ||
       this.isResizingLassoSelection ||
       this.isRotatingLassoSelection ||
-      (this._activeDrawingPointerType === 'pen' && (this.draggedHandleIdx !== null || this.isDraggingCurve))
+      ((this._activeDrawingPointerType === 'pen' || this._activeDrawingPointerType === 'mouse') && this._hasActiveCanvasPrimaryInteraction())
     ) {
       return;
     }
@@ -8268,6 +8599,7 @@
     this.draggedTextLabelId = null;
     this.isResizingStage = false;
     this.isMovingStage = false;
+    this.isResizingVf = false;
     this._isAimingDropLine = false;
     this.isPdfToGraphCropDragging = false;
     this.isGraphSnapDragging = false;
@@ -10935,6 +11267,14 @@
       if (typeof this.syncQuickShapeUI === 'function') this.syncQuickShapeUI();
       if (typeof this.renderQuickShapeOverlay === 'function') this.renderQuickShapeOverlay();
     }
+    if (this.isTextToolMode) {
+      if (typeof this._clearMainLassoSelectionSilent === 'function') {
+        this._clearMainLassoSelectionSilent();
+      }
+      if (typeof this.clearCardLassoSelection === 'function') {
+        this.clearCardLassoSelection();
+      }
+    }
     const btn = document.getElementById('btnQuickText');
     if (btn) btn.classList.toggle('active', this.isTextToolMode);
     const container = this.canvas.parentElement;
@@ -11081,6 +11421,7 @@
   }
 
   hitTestTextLabel(screenPos) {
+    if (this.isGraphCovered) return null;
     if (!this.renderedTextLabels || this.renderedTextLabels.length === 0) return null;
     for (let i = this.renderedTextLabels.length - 1; i >= 0; i--) {
       const entry = this.renderedTextLabels[i];
@@ -11133,6 +11474,8 @@
       const resolvedLow = String(resolvedColor || '').toLowerCase();
       if (!this.isMonochromeMode && isLight && (resolvedLow === '#ffffff' || resolvedLow === '#fff' || resolvedLow === '#f8fafc' || resolvedLow === '#f1f5f9')) {
         resolvedColor = '#0f172a';
+      } else if (!this.isMonochromeMode && !isLight && !this.isScreenAnnotateMode && (resolvedLow === '#1e293b' || resolvedLow === '#0f172a' || resolvedLow === '#000000' || resolvedLow === '#222f3e' || resolvedLow === '#2d3436')) {
+        resolvedColor = '#f8fafc';
       }
 
       ctx.save();
