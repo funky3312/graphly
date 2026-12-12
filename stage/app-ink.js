@@ -2653,7 +2653,7 @@
       }
     }
 
-    _syncStylusTipColors(overrideColor = null, overrideTool = null) {
+    _syncStylusTipColors(overrideColor = null, overrideTool = null, forceWhiteSurface = false) {
       if (typeof document === 'undefined') return;
       const curTheme = (this.canvasThemes && this.canvasThemes[this.currentThemeKey]) || { isLight: true };
       const isLight = Boolean(curTheme.isLight || this.isMonochromeMode);
@@ -2678,8 +2678,8 @@
         let rawPen = overrideColor || this.currentInkColor || (isLight ? '#1e293b' : '#ffffff');
         if (!this.isMonochromeMode && !this.isScreenAnnotateMode) {
           const rawPenLower = String(rawPen).trim().toLowerCase();
-          if (this.pdfPageBoardData) {
-            if (rawPenLower === '#ffffff' || rawPenLower === '#fff' || rawPenLower === '#f8fafc') {
+          if (this.pdfPageBoardData || forceWhiteSurface) {
+            if (this._isNeutralDefaultInkHex(rawPenLower)) {
               rawPen = '#0f172a';
             }
           } else if (curTheme.isLight && (rawPenLower === '#ffffff' || rawPenLower === '#fff' || rawPenLower === '#f8fafc')) {
@@ -15539,27 +15539,60 @@
       }
       const hasPrimaryProb = (typeof this.hasActiveProblemCard === 'function') && this.hasActiveProblemCard();
       const hasExtraProb = Array.isArray(this.extraProblemCards) && this.extraProblemCards.length > 0;
+      const isReplay = Boolean(!isExport && this._isAudioReplayActive && this.audioSyncData);
+      const isFixedStage = Boolean(!isExport && typeof this._isFixedReplayStageActive === 'function' && this._isFixedReplayStageActive());
+      const canShowBoardProbStamp = Boolean(this.isGraphCovered && !this.pdfPageBoardData);
       const allStrokes = Array.isArray(this.inkStrokes) ? this.inkStrokes : [];
+      let activeReplayProbStamps = null;
       let probStampSig = '';
       let hasProbStamp = false;
-      const activeLiveId = (!isExport && this.isDrawingInk && this.currentInkStroke && this.currentInkStroke.id)
-        ? this.currentInkStroke.id
-        : null;
-      if (activeLiveId && this._activeStrokeProbStampCache && this._activeStrokeProbStampCache.id === activeLiveId) {
-        hasProbStamp = this._activeStrokeProbStampCache.hasProbStamp;
-        probStampSig = this._activeStrokeProbStampCache.probStampSig;
-      } else {
-        for (let i = 0; i < allStrokes.length; i++) {
-          const st = allStrokes[i];
-          if (st && st.isProblemStamp && (st.target || 'board') === 'board' && Array.isArray(st.points) && st.points.length >= 2) {
+      if (canShowBoardProbStamp) {
+        if (isReplay) {
+          const playMs = Math.max(0, Number(this.audioPlayCurrentMs) || 0);
+          const includeErased = (this.audioReplayViewMode || 'video') === 'video';
+          activeReplayProbStamps = [];
+          const pushIfActiveProbStamp = (st, idxTag) => {
+            if (!st || !st.isProblemStamp || (st.target || 'board') !== 'board' || !Array.isArray(st.points) || st.points.length < 2) return;
+            if (!st.preExisting && typeof st.tStart === 'number' && playMs < st.tStart) return;
+            activeReplayProbStamps.push(st);
             hasProbStamp = true;
             const p0 = st.points[0];
             const p1 = st.points[1];
-            probStampSig += `|S:${st.id || i},${Math.round((p0.x || 0) * 10)},${Math.round((p0.y || 0) * 10)},${Math.round((p1.x || 0) * 10)},${Math.round((p1.y || 0) * 10)}`;
+            probStampSig += `|S:${st.id || idxTag},${Math.round((p0.x || 0) * 10)},${Math.round((p0.y || 0) * 10)},${Math.round((p1.x || 0) * 10)},${Math.round((p1.y || 0) * 10)}`;
+          };
+          for (let i = 0; i < allStrokes.length; i++) {
+            pushIfActiveProbStamp(allStrokes[i], i);
           }
-        }
-        if (activeLiveId) {
-          this._activeStrokeProbStampCache = { id: activeLiveId, hasProbStamp, probStampSig };
+          if (includeErased && Array.isArray(this.audioSyncData.erasedStrokes)) {
+            const erasedList = this.audioSyncData.erasedStrokes;
+            for (let i = 0; i < erasedList.length; i++) {
+              const est = erasedList[i];
+              if (!est || est.cardKey) continue;
+              if (typeof est.erasedAt === 'number' && playMs >= est.erasedAt) continue;
+              pushIfActiveProbStamp(est, `e${i}`);
+            }
+          }
+        } else {
+          const activeLiveId = (!isExport && this.isDrawingInk && this.currentInkStroke && this.currentInkStroke.id)
+            ? this.currentInkStroke.id
+            : null;
+          if (activeLiveId && this._activeStrokeProbStampCache && this._activeStrokeProbStampCache.id === activeLiveId) {
+            hasProbStamp = this._activeStrokeProbStampCache.hasProbStamp;
+            probStampSig = this._activeStrokeProbStampCache.probStampSig;
+          } else {
+            for (let i = 0; i < allStrokes.length; i++) {
+              const st = allStrokes[i];
+              if (st && st.isProblemStamp && (st.target || 'board') === 'board' && Array.isArray(st.points) && st.points.length >= 2) {
+                hasProbStamp = true;
+                const p0 = st.points[0];
+                const p1 = st.points[1];
+                probStampSig += `|S:${st.id || i},${Math.round((p0.x || 0) * 10)},${Math.round((p0.y || 0) * 10)},${Math.round((p1.x || 0) * 10)},${Math.round((p1.y || 0) * 10)}`;
+              }
+            }
+            if (activeLiveId) {
+              this._activeStrokeProbStampCache = { id: activeLiveId, hasProbStamp, probStampSig };
+            }
+          }
         }
       }
       if (!hasPrimaryProb && !hasExtraProb && !hasProbStamp) {
@@ -15571,7 +15604,7 @@
       // 카드 이동/리사이즈 중이 아닐 때는 순수 JS 스타일 시그니처가 바뀌었을 때만 측정하고 평소에는 0.000ms 캐시를 반환!
       if (!isExport && !this._isDraggingOrResizingAnyCard) {
         const pWidget = (hasPrimaryProb && typeof document !== 'undefined') ? document.getElementById('problemCardWidget') : null;
-        let layoutSig = `${this.screenWidth || 0}|${this.screenHeight || 0}|${this.boardPanX || 0}|${this.boardPanY || 0}|${this.boardZoom || 1}|${this.boardZoomOffsetX || 0}|${this.boardZoomOffsetY || 0}${probStampSig}`;
+        let layoutSig = `${isReplay ? 1 : 0}|${isFixedStage ? 1 : 0}|${this.screenWidth || 0}|${this.screenHeight || 0}|${this.boardPanX || 0}|${this.boardPanY || 0}|${this.boardZoom || 1}|${this.boardZoomOffsetX || 0}|${this.boardZoomOffsetY || 0}${probStampSig}`;
         if (pWidget) {
           const pMin = (pWidget.classList && pWidget.classList.contains('minimized')) ? 1 : 0;
           const pr = this.problemCardRect;
@@ -15596,8 +15629,9 @@
       }
 
       if (hasProbStamp) {
-        for (let i = 0; i < allStrokes.length; i++) {
-          const st = allStrokes[i];
+        const stampSource = isReplay ? (activeReplayProbStamps || []) : allStrokes;
+        for (let i = 0; i < stampSource.length; i++) {
+          const st = stampSource[i];
           if (!st || !st.isProblemStamp || (st.target || 'board') !== 'board' || !Array.isArray(st.points) || st.points.length < 2) continue;
           const s0 = this.boardToScreen(st.points[0].x, st.points[0].y);
           const s1 = this.boardToScreen(st.points[1].x, st.points[1].y);
@@ -15619,6 +15653,7 @@
         const offY = (isExport && this._exportCropOffset && typeof this._exportCropOffset.y === 'number') ? this._exportCropOffset.y : 0;
         const useFastCachedRect = Boolean(
           !isExport &&
+          !isFixedStage &&
           (this.isPanning || this.isBoardPanning || this._pinchState || this._isZoomAnimating || this._isWheelZooming)
         );
         let canvasRect = null;
@@ -15650,6 +15685,18 @@
             }
             const bodyEl = widgetEl._cachedBodyEl || (widgetEl.querySelector ? (widgetEl._cachedBodyEl = widgetEl.querySelector('.problem-card-body')) : null);
             if (bodyEl && typeof bodyEl.getBoundingClientRect === 'function') {
+              if (isFixedStage && typeof this._getStageElementRect === 'function') {
+                const sRect = this._getStageElementRect(bodyEl);
+                if (sRect && sRect.width > 2 && sRect.height > 2) {
+                  rects.push({
+                    x: sRect.x - offX,
+                    y: sRect.y - offY,
+                    w: sRect.width,
+                    h: sRect.height
+                  });
+                  return;
+                }
+              }
               const bRect = bodyEl.getBoundingClientRect();
               if (bRect.width > 2 && bRect.height > 2) {
                 const cRect = getCanvasRectLazy();

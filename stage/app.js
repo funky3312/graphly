@@ -10855,7 +10855,23 @@
       }
 
       if ((baseKind === 'pen' || baseKind === 'highlighter') && typeof this._syncStylusTipColors === 'function') {
-        this._syncStylusTipColors(color, baseKind);
+        let onWhiteProbSurface = false;
+        if (baseKind === 'pen' && !this.pdfPageBoardData && !this.isMonochromeMode && !this.isScreenAnnotateMode) {
+          const curTheme = this.canvasThemes && this.canvasThemes[this.currentThemeKey];
+          if (!(curTheme && curTheme.isLight) && typeof this._isNeutralDefaultInkHex === 'function' && this._isNeutralDefaultInkHex(color || this.currentInkColor)) {
+            const cardRects = (typeof this._getVisibleWhiteProblemCardScreenRects === 'function')
+              ? this._getVisibleWhiteProblemCardScreenRects(false)
+              : [];
+            for (let rIdx = 0; rIdx < cardRects.length; rIdx++) {
+              const r = cardRects[rIdx];
+              if (r && screenX >= r.x && screenX <= r.x + r.w && screenY >= r.y && screenY <= r.y + r.h) {
+                onWhiteProbSurface = true;
+                break;
+              }
+            }
+          }
+        }
+        this._syncStylusTipColors(color, baseKind, onWhiteProbSurface);
       }
       if (baseKind === 'pen' && typeof this._syncStylusPenDashVisual === 'function') {
         this._syncStylusPenDashVisual(isDashedPen);
