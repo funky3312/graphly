@@ -2066,6 +2066,7 @@
 
     togglePauseAudioRecording(forcePause = null) {
       if (!this.isAudioRecording) return false;
+      if (this._isPromptingSlideAudioOverwrite) return this.isAudioRecordPaused;
       const nextPaused = (typeof forcePause === 'boolean') ? forcePause : !this.isAudioRecordPaused;
       if (nextPaused === this.isAudioRecordPaused) return this.isAudioRecordPaused;
 
@@ -2094,11 +2095,12 @@
           this.isAudioRecordPaused = false;
           this.audioRecordPauseStartMs = 0;
           this._isPausedStandbyOnSlide = false;
-          this._standbyExistingStrokeIds = null;
-          this._standbyExistingStickers = null;
           this._autoPausedByAppBackground = false;
           this._beginNextSlideAudioSegmentAfterSwitch();
-          this.showToast('▶ 녹화를 이어서 진행합니다!');
+          if (!this.isAudioRecordPaused) {
+            this._acquireAudioRecordWakeLock();
+            this.showToast('▶ 녹화를 이어서 진행합니다!');
+          }
           this.syncAudioRecordUI();
           return this.isAudioRecordPaused;
         }
@@ -3021,8 +3023,8 @@
           okOverwrite = await this.promptCloudConfirmDialog({
             title: '기존 녹화 덮어쓰기 확인',
             descHtml: '이 캔버스에는 이미 녹화된 영상이 있습니다.<br>기존 영상을 덮어쓰고 계속 녹화하시겠습니까?',
-            confirmLabel: '덮어쓰기',
-            cancelLabel: '녹화 종료',
+            confirmLabel: '덮어쓰고 녹화',
+            cancelLabel: '취소 (일시정지 유지)',
             isDanger: true,
             defaultFocus: 'cancel'
           });
@@ -3031,12 +3033,15 @@
           return;
         }
         if (!okOverwrite) {
-          this._clearDanglingNextSlideJumpsFromSession(promptSessionId, promptSlideIdx);
-          await this.stopAudioRecording({ silentToast: true });
+          this.syncAudioRecordUI();
           return;
         }
         if (promptSlideIdx >= 0 && this.isLessonPlaylistActive && this.lessonPlaylistIndex !== promptSlideIdx) {
           return;
+        }
+        this._clearDanglingNextSlideJumpsFromSession(promptSessionId, promptSlideIdx, true);
+        if (promptSlideIdx >= 0 && Array.isArray(this.lessonPlaylistSlides) && this.lessonPlaylistSlides[promptSlideIdx]) {
+          this.lessonPlaylistSlides[promptSlideIdx].audioSyncData = null;
         }
         const pausedDelta = this.audioRecordPauseStartMs
           ? Math.max(0, performance.now() - this.audioRecordPauseStartMs)
@@ -3048,7 +3053,9 @@
         this._standbyExistingStrokeIds = null;
         this._standbyExistingStickers = null;
         this._autoPausedByAppBackground = false;
+        this._acquireAudioRecordWakeLock();
         this._beginNextSlideAudioSegmentAfterSwitch({ forceOverwriteExisting: true });
+        this.showToast('▶ 녹화를 이어서 진행합니다!');
         this.syncAudioRecordUI();
       } finally {
         this._isPromptingSlideAudioOverwrite = false;
@@ -3073,7 +3080,7 @@
         this.audioSyncData.durationMs > 0
       );
 
-      // 이미 녹화해 둔 캔버스에 확인 없이 진입한 경우(방어선): 즉시 파괴하지 않고 안전 스탠바이 상태로 보호 후 [녹화 종료 / 덮어쓰기] 확인!
+      // 이미 녹화해 둔 캔버스에 확인 없이 진입한 경우(방어선): 즉시 파괴하지 않고 안전 스탠바이 상태로 보호 후 [취소 (일시정지 유지) / 덮어쓰고 녹화] 확인!
       if (hasExistingAudio && !forceOverwrite && typeof this.promptCloudConfirmDialog === 'function') {
         this._flushRecorderBootHoldIfActive(true, true);
         this.isAudioRecordPaused = true;
@@ -3081,7 +3088,9 @@
         this._isPausedStandbyOnSlide = true;
         this._autoPausedByAppBackground = false;
         this._releaseAudioRecordWakeLock();
-        this._captureStandbyBaselineItems();
+        if (!(this._standbyExistingStrokeIds instanceof Set)) {
+          this._captureStandbyBaselineItems();
+        }
         this.syncAudioRecordUI();
         this._promptOverwriteExistingSlideRecordingOnEnter();
         return;

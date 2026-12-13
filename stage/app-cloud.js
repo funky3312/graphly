@@ -20133,7 +20133,7 @@
       if (this.isAudioRecording && this._isPromptingSlideAudioOverwrite) return;
       const nextIdx = this.lessonPlaylistIndex + delta;
       if (nextIdx < 0 || nextIdx >= this.lessonPlaylistSlides.length) return;
-      if (this.isAudioRecording && !this._allowConfirmedAudioOverwriteJump && this._slideHasRecordedAudio(this.lessonPlaylistSlides[nextIdx])) {
+      if (this.isAudioRecording && !this.isAudioRecordPaused && !this._allowConfirmedAudioOverwriteJump && this._slideHasRecordedAudio(this.lessonPlaylistSlides[nextIdx])) {
         this._promptAndExecuteRecordedSlideJump(nextIdx);
         return;
       }
@@ -21586,7 +21586,7 @@
       if (targetIdx < 0 || targetIdx >= this.lessonPlaylistSlides.length) return;
       const prevIdx = this.lessonPlaylistIndex || 0;
       if (targetIdx === prevIdx) return;
-      if (this.isAudioRecording && !this._allowConfirmedAudioOverwriteJump && this._slideHasRecordedAudio(this.lessonPlaylistSlides[targetIdx])) {
+      if (this.isAudioRecording && !this.isAudioRecordPaused && !this._allowConfirmedAudioOverwriteJump && this._slideHasRecordedAudio(this.lessonPlaylistSlides[targetIdx])) {
         this._promptAndExecuteRecordedSlideJump(targetIdx);
         return;
       }
