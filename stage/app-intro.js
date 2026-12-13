@@ -458,6 +458,7 @@
         this.btnTogglePlay = document.getElementById('btnIntroTogglePlay');
         this.pauseBtnIconEl = document.getElementById('iv2PauseBtnIcon');
         this.pauseBtnLabelEl = document.getElementById('iv2PauseBtnLabel');
+        this.btnDownloadPcEl = document.getElementById('btnIntroDownloadPc');
 
         this.boardStampCanvas = document.getElementById('iv2BoardStampCanvas');
         this.pipLiveCanvas = document.getElementById('iv2PipLiveCanvas');
@@ -495,7 +496,26 @@
         this._resizeObserver = null;
 
         this.initSlide2OverviewGrid();
+        this.syncPcDownloadEnvUI();
         this.bindEvents();
+      }
+
+      syncPcDownloadEnvUI() {
+        if (!this.modalEl) return;
+        const isDesktopApp = Boolean(
+          (typeof window !== 'undefined' && (
+            (window.__GRAPHLY_DESKTOP__ && window.__GRAPHLY_DESKTOP__.isDesktopApp) ||
+            window.__TAURI__ ||
+            window.__TAURI_INTERNALS__
+          )) ||
+          (typeof document !== 'undefined' && document.body && document.body.classList.contains('graphly-desktop-app'))
+        );
+        const ua = (typeof navigator !== 'undefined' && navigator.userAgent) ? navigator.userAgent : '';
+        const maxTouch = (typeof navigator !== 'undefined') ? Number(navigator.maxTouchPoints || 0) : 0;
+        const isMobileOrTablet = /iPhone|iPad|iPod|Android/i.test(ua) || (/Macintosh/i.test(ua) && maxTouch > 1);
+        const isMacHost = /Macintosh|Mac OS X/i.test(ua) && maxTouch <= 1;
+        const showWinPcDownload = !isDesktopApp && !isMobileOrTablet && !isMacHost;
+        this.modalEl.classList.toggle('has-win-pc-download', showWinPcDownload);
       }
 
       initSlide2OverviewGrid() {
@@ -540,6 +560,9 @@
           this.stageRootEl.classList.remove('is-sliding-card');
           this.stageRootEl.style.transform = `scale(${this.currentStageScale})`;
         }
+        if (this.titleVeilEl) {
+          this.titleVeilEl.style.transform = 'none';
+        }
         if (this.cursorCanvas) {
           this.cursorCanvas.style.opacity = '1';
         }
@@ -560,6 +583,9 @@
         if (!this.transActive || prog >= 1) {
           this.stageRootEl.style.transform = `scale(${this.currentStageScale})`;
           this.stageRootEl.classList.remove('is-sliding-card');
+          if (this.titleVeilEl) {
+            this.titleVeilEl.style.transform = 'none';
+          }
           this.cursorCanvas.style.opacity = '1';
           if (this.activeGhostEl) {
             this.activeGhostEl.remove();
@@ -573,6 +599,10 @@
         const outX = -this.transDir * travel * eased;
         this.stageRootEl.classList.add('is-sliding-card');
         this.stageRootEl.style.transform = `scale(${this.currentStageScale}) translateX(${inX.toFixed(2)}px)`;
+        if (this.titleVeilEl) {
+          const inXPx = Math.round(inX * this.currentStageScale);
+          this.titleVeilEl.style.transform = inXPx === 0 ? 'none' : `translateX(${inXPx}px)`;
+        }
         if (this.activeGhostEl) {
           this.activeGhostEl.style.transform = `scale(${this.currentStageScale}) translateX(${outX.toFixed(2)}px)`;
         }
@@ -585,6 +615,8 @@
         if (shellW < 40) return;
 
         this.currentStageScale = shellW / STAGE_W;
+        const nativeScale = clamp(this.currentStageScale, 0.32, 1);
+        this.shellEl.style.setProperty('--intro-native-scale', nativeScale.toFixed(4));
         this.applyStageCarouselTransforms(
           this.transActive ? clamp(this.transElapsed / TRANS_DUR, 0, 1) : 1
         );
@@ -638,6 +670,7 @@
         }
 
         markIntroAsSeen();
+        this.syncPcDownloadEnvUI();
         this.isOpen = true;
         this.modalEl.style.display = 'flex';
 
@@ -645,6 +678,7 @@
         this.openRafId = requestAnimationFrame(() => {
           this.openRafId = null;
           if (!this.isOpen) return;
+          this.syncPcDownloadEnvUI();
           this.modalEl.classList.remove('is-hidden');
           this.clearOutgoingGhost();
           this.setPausedState(false, false);
@@ -744,20 +778,17 @@
       updateIntroTitleOverlay(wallT) {
         if (!this.titleVeilEl || !this.titleBannerEl) return;
         let alpha = 0;
-        let scale = 1;
         if (wallT <= INTRO_TITLE_HOLD_END) {
           alpha = 1;
-          scale = 1.0;
         } else if (wallT < INTRO_TITLE_FADE_END) {
           const p = easeInOutCubic((wallT - INTRO_TITLE_HOLD_END) / (INTRO_TITLE_FADE_END - INTRO_TITLE_HOLD_END));
           alpha = 1 - p;
-          scale = lerp(1.0, 1.02, p);
         } else {
           alpha = 0;
-          scale = 1.02;
         }
         this.titleVeilEl.style.opacity = alpha.toFixed(3);
-        this.titleBannerEl.style.transform = `scale(${scale.toFixed(4)})`;
+        this.titleVeilEl.style.visibility = alpha <= 0.002 ? 'hidden' : 'visible';
+        this.titleBannerEl.style.transform = 'none';
       }
 
       spawnOutgoingSlideGhost(dir) {
@@ -1449,6 +1480,18 @@
 
         const btnStart = document.getElementById('btnIntroStartNow');
         if (btnStart) btnStart.addEventListener('click', () => this.close());
+
+        if (this.btnDownloadPcEl) {
+          this.btnDownloadPcEl.addEventListener('click', () => {
+            try {
+              const ua = (typeof navigator !== 'undefined' && navigator.userAgent) ? navigator.userAgent : '';
+              const appInst = (typeof window !== 'undefined') ? (window.graphApp || window.app) : null;
+              if (/Edg\//i.test(ua) && appInst && typeof appInst.showToast === 'function') {
+                appInst.showToast('Edge 다운로드 차단 시 우측 상단 [⋯ → 유지]를 누르거나 Chrome에서 받아주세요.', { important: true });
+              }
+            } catch (_) {}
+          });
+        }
 
         this.modalEl.addEventListener('click', (e) => {
           if (e.target === this.modalEl) this.close();
