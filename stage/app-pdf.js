@@ -2030,7 +2030,63 @@
           if (uid) keep.add(uid);
         });
       }
+      if (this._transientPinnedPdfDocUidCounts instanceof Map) {
+        this._transientPinnedPdfDocUidCounts.forEach((cnt, uid) => {
+          if (uid && cnt > 0) keep.add(uid);
+        });
+      }
       return keep;
+    }
+
+    _acquireTransientSlidePdfDocPins(slides) {
+      const pinned = [];
+      if (!Array.isArray(slides) || !slides.length) {
+        return () => { };
+      }
+      if (!(this._transientPinnedPdfDocUidCounts instanceof Map)) {
+        this._transientPinnedPdfDocUidCounts = new Map();
+      }
+      const uidSet = new Set();
+      for (let i = 0; i < slides.length; i++) {
+        const s = slides[i];
+        if (!s) continue;
+        if (s.pdfPageBoardData && s.pdfPageBoardData.pdfDocUid) uidSet.add(s.pdfPageBoardData.pdfDocUid);
+        if (s.suspendedPdfBoardState && s.suspendedPdfBoardState.pdfPageBoardData && s.suspendedPdfBoardState.pdfPageBoardData.pdfDocUid) {
+          uidSet.add(s.suspendedPdfBoardState.pdfPageBoardData.pdfDocUid);
+        }
+        if (s.audioSyncData && s.audioSyncData.archivedPdfBoards && typeof s.audioSyncData.archivedPdfBoards === 'object') {
+          Object.values(s.audioSyncData.archivedPdfBoards).forEach((ap) => {
+            if (ap && ap.pdfDocUid) uidSet.add(ap.pdfDocUid);
+          });
+        }
+        this._forEachPdfCropRefInSlide(s, (ref) => {
+          if (ref && ref.pdfDocUid) uidSet.add(ref.pdfDocUid);
+        });
+      }
+      const inBatch = (this._batchPdfPinDepth || 0) > 0;
+      if (inBatch && !this._tempPinnedPdfDocUids) {
+        this._tempPinnedPdfDocUids = new Set();
+      }
+      uidSet.forEach((uid) => {
+        if (!uid) return;
+        this._transientPinnedPdfDocUidCounts.set(uid, (this._transientPinnedPdfDocUidCounts.get(uid) || 0) + 1);
+        pinned.push(uid);
+        if (inBatch) {
+          this._tempPinnedPdfDocUids.add(uid);
+        }
+      });
+      let released = false;
+      return () => {
+        if (released) return;
+        released = true;
+        if (!(this._transientPinnedPdfDocUidCounts instanceof Map)) return;
+        for (let i = 0; i < pinned.length; i++) {
+          const uid = pinned[i];
+          const nextCnt = (this._transientPinnedPdfDocUidCounts.get(uid) || 1) - 1;
+          if (nextCnt <= 0) this._transientPinnedPdfDocUidCounts.delete(uid);
+          else this._transientPinnedPdfDocUidCounts.set(uid, nextCnt);
+        }
+      };
     }
 
     _pinSlidePdfDocUidsToBatchSet(slides) {
@@ -2045,6 +2101,11 @@
         if (s.suspendedPdfBoardState && s.suspendedPdfBoardState.pdfPageBoardData && s.suspendedPdfBoardState.pdfPageBoardData.pdfDocUid) {
           this._tempPinnedPdfDocUids.add(s.suspendedPdfBoardState.pdfPageBoardData.pdfDocUid);
         }
+        if (s.audioSyncData && s.audioSyncData.archivedPdfBoards && typeof s.audioSyncData.archivedPdfBoards === 'object') {
+          Object.values(s.audioSyncData.archivedPdfBoards).forEach((ap) => {
+            if (ap && ap.pdfDocUid) this._tempPinnedPdfDocUids.add(ap.pdfDocUid);
+          });
+        }
         this._forEachPdfCropRefInSlide(s, (ref) => {
           if (ref && ref.pdfDocUid) this._tempPinnedPdfDocUids.add(ref.pdfDocUid);
         });
@@ -2058,8 +2119,22 @@
         return await asyncFn();
       } finally {
         this._batchPdfPinDepth = Math.max(0, (this._batchPdfPinDepth || 1) - 1);
-        if (this._batchPdfPinDepth === 0 && this._tempPinnedPdfDocUids) {
-          this._tempPinnedPdfDocUids.clear();
+        if (this._batchPdfPinDepth === 0) {
+          if (this._tempPinnedPdfDocUids) {
+            this._tempPinnedPdfDocUids.clear();
+          }
+          if (this._pdfBytesByDocUid && this._pdfBytesByDocUid.size > 0 && typeof this._collectProtectedPdfDocUids === 'function') {
+            const keep = this._collectProtectedPdfDocUids();
+            for (const k of Array.from(this._pdfBytesByDocUid.keys())) {
+              if (keep.has(k)) continue;
+              this._pdfBytesByDocUid.delete(k);
+              const oldDoc = this._embeddedPdfDocs && this._embeddedPdfDocs.get(k);
+              if (this._embeddedPdfDocs) this._embeddedPdfDocs.delete(k);
+              if (oldDoc && oldDoc !== this.pdfDoc && typeof oldDoc.destroy === 'function') {
+                try { oldDoc.destroy(); } catch (_) { }
+              }
+            }
+          }
         }
       }
     }
@@ -2137,6 +2212,12 @@
         standardFontDataUrl
       }).promise.then((pdf) => {
         if (pdf) {
+          if (this._pdfBytesByDocUid && !this._pdfBytesByDocUid.has(docUid)) {
+            if (pdf !== this.pdfDoc && typeof pdf.destroy === 'function') {
+              try { pdf.destroy(); } catch (_) { }
+            }
+            return null;
+          }
           pdf._graphlyDocUid = docUid;
           if (!this._embeddedPdfDocs) this._embeddedPdfDocs = new Map();
           this._embeddedPdfDocs.set(docUid, pdf);
@@ -2167,59 +2248,79 @@
 
     _extractAndQueueEmbeddedPdfFromSlidesSync(slides) {
       if (!Array.isArray(slides) || !slides.length) return;
-      const inspectCarrier = (carrier) => {
-        if (!carrier || typeof carrier !== 'object') return;
-        if ((this._batchPdfPinDepth || 0) > 0 && carrier.pdfDocUid) {
-          if (!this._tempPinnedPdfDocUids) this._tempPinnedPdfDocUids = new Set();
-          this._tempPinnedPdfDocUids.add(carrier.pdfDocUid);
-        }
-        if (typeof carrier._embeddedPdfBase64 === 'string' && carrier._embeddedPdfBase64.length > 32 && carrier.pdfDocUid) {
-          try {
-            if (!this._pdfBytesByDocUid || !this._pdfBytesByDocUid.has(carrier.pdfDocUid)) {
-              const u8 = this._base64ToUint8ArrayFast(carrier._embeddedPdfBase64);
-              if (u8 && u8.byteLength > 64) {
-                this._registerPdfBytesForDocUid(carrier.pdfDocUid, u8, null);
-                this._mountEmbeddedPdfBytes(carrier.pdfDocUid, u8);
+      const releasePins = this._acquireTransientSlidePdfDocPins(slides);
+      try {
+        const inspectCarrier = (carrier) => {
+          if (!carrier || typeof carrier !== 'object') return;
+          if ((this._batchPdfPinDepth || 0) > 0 && carrier.pdfDocUid) {
+            if (!this._tempPinnedPdfDocUids) this._tempPinnedPdfDocUids = new Set();
+            this._tempPinnedPdfDocUids.add(carrier.pdfDocUid);
+          }
+          if (typeof carrier._embeddedPdfBase64 === 'string' && carrier._embeddedPdfBase64.length > 32 && carrier.pdfDocUid) {
+            try {
+              if (!this._pdfBytesByDocUid || !this._pdfBytesByDocUid.has(carrier.pdfDocUid)) {
+                const u8 = this._base64ToUint8ArrayFast(carrier._embeddedPdfBase64);
+                if (u8 && u8.byteLength > 64) {
+                  this._registerPdfBytesForDocUid(carrier.pdfDocUid, u8, null);
+                  this._mountEmbeddedPdfBytes(carrier.pdfDocUid, u8);
+                }
+              } else if (!this._getLivePdfDocForUid(carrier.pdfDocUid)) {
+                this._mountEmbeddedPdfBytes(carrier.pdfDocUid, this._pdfBytesByDocUid.get(carrier.pdfDocUid));
               }
-            } else if (!this._getLivePdfDocForUid(carrier.pdfDocUid)) {
-              this._mountEmbeddedPdfBytes(carrier.pdfDocUid, this._pdfBytesByDocUid.get(carrier.pdfDocUid));
-            }
-            delete carrier._embeddedPdfBase64;
-          } catch (_) { }
-        } else if (carrier.pdfDocUid && this._pdfBytesByDocUid && this._pdfBytesByDocUid.has(carrier.pdfDocUid) && !this._getLivePdfDocForUid(carrier.pdfDocUid)) {
-          this._mountEmbeddedPdfBytes(carrier.pdfDocUid, this._pdfBytesByDocUid.get(carrier.pdfDocUid));
+              delete carrier._embeddedPdfBase64;
+            } catch (_) { }
+          } else if (carrier.pdfDocUid && this._pdfBytesByDocUid && this._pdfBytesByDocUid.has(carrier.pdfDocUid) && !this._getLivePdfDocForUid(carrier.pdfDocUid)) {
+            this._mountEmbeddedPdfBytes(carrier.pdfDocUid, this._pdfBytesByDocUid.get(carrier.pdfDocUid));
+          }
+        };
+        for (let i = 0; i < slides.length; i++) {
+          const s = slides[i];
+          if (!s) continue;
+          inspectCarrier(s.pdfPageBoardData);
+          if (s.suspendedPdfBoardState && s.suspendedPdfBoardState.pdfPageBoardData) {
+            inspectCarrier(s.suspendedPdfBoardState.pdfPageBoardData);
+          }
+          if (s.audioSyncData && s.audioSyncData.archivedPdfBoards && typeof s.audioSyncData.archivedPdfBoards === 'object') {
+            Object.values(s.audioSyncData.archivedPdfBoards).forEach((ap) => {
+              inspectCarrier(ap);
+            });
+          }
+          this._forEachPdfCropRefInSlide(s, (ref) => {
+            inspectCarrier(ref);
+          });
         }
-      };
-      for (let i = 0; i < slides.length; i++) {
-        const s = slides[i];
-        if (!s) continue;
-        inspectCarrier(s.pdfPageBoardData);
-        if (s.suspendedPdfBoardState && s.suspendedPdfBoardState.pdfPageBoardData) {
-          inspectCarrier(s.suspendedPdfBoardState.pdfPageBoardData);
-        }
-        this._forEachPdfCropRefInSlide(s, (ref) => {
-          inspectCarrier(ref);
-        });
+      } finally {
+        releasePins();
       }
     }
 
     async _mountEmbeddedPdfFromSlidesIfPresent(slides) {
       if (!Array.isArray(slides) || !slides.length) return;
-      this._extractAndQueueEmbeddedPdfFromSlidesSync(slides);
-      const uids = new Set();
-      for (let i = 0; i < slides.length; i++) {
-        const s = slides[i];
-        if (!s) continue;
-        if (s.pdfPageBoardData && s.pdfPageBoardData.pdfDocUid) uids.add(s.pdfPageBoardData.pdfDocUid);
-        if (s.suspendedPdfBoardState && s.suspendedPdfBoardState.pdfPageBoardData && s.suspendedPdfBoardState.pdfPageBoardData.pdfDocUid) {
-          uids.add(s.suspendedPdfBoardState.pdfPageBoardData.pdfDocUid);
+      const releasePins = this._acquireTransientSlidePdfDocPins(slides);
+      try {
+        this._extractAndQueueEmbeddedPdfFromSlidesSync(slides);
+        const uids = new Set();
+        for (let i = 0; i < slides.length; i++) {
+          const s = slides[i];
+          if (!s) continue;
+          if (s.pdfPageBoardData && s.pdfPageBoardData.pdfDocUid) uids.add(s.pdfPageBoardData.pdfDocUid);
+          if (s.suspendedPdfBoardState && s.suspendedPdfBoardState.pdfPageBoardData && s.suspendedPdfBoardState.pdfPageBoardData.pdfDocUid) {
+            uids.add(s.suspendedPdfBoardState.pdfPageBoardData.pdfDocUid);
+          }
+          if (s.audioSyncData && s.audioSyncData.archivedPdfBoards && typeof s.audioSyncData.archivedPdfBoards === 'object') {
+            Object.values(s.audioSyncData.archivedPdfBoards).forEach((ap) => {
+              if (ap && ap.pdfDocUid) uids.add(ap.pdfDocUid);
+            });
+          }
+          this._forEachPdfCropRefInSlide(s, (ref) => {
+            if (ref && ref.pdfDocUid) uids.add(ref.pdfDocUid);
+          });
         }
-        this._forEachPdfCropRefInSlide(s, (ref) => {
-          if (ref && ref.pdfDocUid) uids.add(ref.pdfDocUid);
-        });
-      }
-      if (uids.size > 0) {
-        await Promise.all(Array.from(uids).map((u) => this._getOrWaitLivePdfDocForUid(u)));
+        if (uids.size > 0) {
+          await Promise.all(Array.from(uids).map((u) => this._getOrWaitLivePdfDocForUid(u)));
+        }
+      } finally {
+        releasePins();
       }
     }
 
@@ -2318,6 +2419,7 @@
       let carrierPbd = null;
       let carrierCropRef = null;
       let fallbackAudioCropRef = null;
+      let fallbackAudioPbd = null;
       for (let i = 0; i < slides.length; i++) {
         const s = slides[i];
         if (!s) continue;
@@ -2332,7 +2434,12 @@
           addIfBacked(s.suspendedPdfBoardState.pdfPageBoardData, !carrierPbd);
         }
         if (s.audioSyncData && s.audioSyncData.archivedPdfBoards && typeof s.audioSyncData.archivedPdfBoards === 'object') {
-          Object.values(s.audioSyncData.archivedPdfBoards).forEach((ap) => addIfBacked(ap, false));
+          Object.values(s.audioSyncData.archivedPdfBoards).forEach((ap) => {
+            addIfBacked(ap, false);
+            if (!fallbackAudioPbd && ap && ap.pdfDocUid && this._pdfBytesByDocUid && this._pdfBytesByDocUid.has(ap.pdfDocUid)) {
+              fallbackAudioPbd = ap;
+            }
+          });
         }
         this._forEachPdfCropRefInSlide(s, (ref, owner, kind) => {
           if (!ref || !ref.pdfDocUid) return;
@@ -2345,7 +2452,7 @@
           }
         });
       }
-      const carrierTarget = carrierPbd || carrierCropRef || fallbackAudioCropRef;
+      const carrierTarget = carrierPbd || carrierCropRef || fallbackAudioCropRef || fallbackAudioPbd;
       if ((!pbdTargets.length && !cropTargets.length) || !carrierTarget) return slides;
 
       try {

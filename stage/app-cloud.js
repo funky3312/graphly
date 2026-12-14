@@ -13885,13 +13885,13 @@
           bestCarrierByUid.set(uid, { carrier, prio });
         }
       };
-      const visitPbd = (pbd) => {
+      const visitPbd = (pbd, prio = 0) => {
         if (!pbd || !pbd.pdfDocUid) return;
         const uid = pbd.pdfDocUid;
         if (typeof pbd._embeddedPdfBase64 === 'string' && pbd._embeddedPdfBase64.length > 32) {
           alreadyHasBase64Uid.add(uid);
         } else if (!pbd.dataUrl) {
-          registerCandidate(uid, pbd, 0);
+          registerCandidate(uid, pbd, prio);
         }
       };
       const kindPriority = (kind) => {
@@ -13904,9 +13904,14 @@
       for (let i = 0; i < slides.length; i++) {
         const s = slides[i];
         if (!s) continue;
-        visitPbd(s.pdfPageBoardData);
+        visitPbd(s.pdfPageBoardData, 0);
         if (s.suspendedPdfBoardState && s.suspendedPdfBoardState.pdfPageBoardData) {
-          visitPbd(s.suspendedPdfBoardState.pdfPageBoardData);
+          visitPbd(s.suspendedPdfBoardState.pdfPageBoardData, 0);
+        }
+        if (s.audioSyncData && s.audioSyncData.archivedPdfBoards && typeof s.audioSyncData.archivedPdfBoards === 'object') {
+          Object.values(s.audioSyncData.archivedPdfBoards).forEach((ap) => {
+            visitPbd(ap, 6);
+          });
         }
         if (typeof this._forEachPdfCropRefInSlide === 'function') {
           this._forEachPdfCropRefInSlide(s, (ref, owner, kind) => {
@@ -17247,6 +17252,7 @@
       const files = Array.from(fileList || []).filter(Boolean);
       if (!files.length) return [];
 
+      const runBatchUpload = async () => {
       const rawDest = (targetFolder !== null && targetFolder !== undefined)
         ? String(targetFolder).trim()
         : String(this._activeCloudFolder || '').trim();
@@ -17461,6 +17467,10 @@
         ? `📤 ${folderPrefix}[${uploadedItems[0].title}] 파일을 클라우드에 올렸습니다!`
         : `📤 ${folderPrefix}총 ${uploadedItems.length}개 파일을 클라우드에 올렸습니다!`);
       return uploadedItems;
+      };
+      return (typeof this._withBatchPinnedPdfDocUids === 'function')
+        ? await this._withBatchPinnedPdfDocUids(runBatchUpload)
+        : await runBatchUpload();
     }
 
     // 체크한 보관함 문항들을 하나의 N문항 풀세트로 묶어 슬라이드 배열 반환 (경량 매니페스트 항목도 자동 청크 복원)
@@ -20792,6 +20802,13 @@
         }
         if (s.suspendedPdfBoardState && s.suspendedPdfBoardState.pdfPageBoardData && s.suspendedPdfBoardState.pdfPageBoardData.pdfDocUid) {
           uids.add(String(s.suspendedPdfBoardState.pdfPageBoardData.pdfDocUid));
+        }
+        if (s.audioSyncData && s.audioSyncData.archivedPdfBoards && typeof s.audioSyncData.archivedPdfBoards === 'object') {
+          Object.values(s.audioSyncData.archivedPdfBoards).forEach((ap) => {
+            if (ap && ap.pdfDocUid) {
+              uids.add(String(ap.pdfDocUid));
+            }
+          });
         }
         if (typeof this._forEachPdfCropRefInSlide === 'function') {
           this._forEachPdfCropRefInSlide(s, (ref) => {
@@ -27415,6 +27432,66 @@
         return pkg;
       }
 
+      const hasValidPkgId = Boolean(pkg.id);
+      const canSyncToLivePlaylist = () => Boolean(
+        this.isLessonPlaylistActive &&
+        Array.isArray(this.lessonPlaylistSlides) &&
+        !pkg._isOriginSolutionOverlay &&
+        (
+          this.lessonPlaylistSlides === pkg.playlistSlides ||
+          Boolean(
+            hasValidPkgId &&
+            this._isPureSharedViewerSession &&
+            (
+              (this._viewerPkg && this._viewerPkg.id === pkg.id) ||
+              (this._initialSharedCloudPkg && this._initialSharedCloudPkg.id === pkg.id)
+            )
+          )
+        )
+      );
+      const hasAllRequiredPdfBytesForCache = (slidesArr) => {
+        if (!Array.isArray(slidesArr) || !slidesArr.length) return true;
+        const hasPermImg = (u) => (typeof u === 'string' && u.startsWith('data:image/') && u.length > 256);
+        const hasEmbB64 = (obj) => Boolean(obj && typeof obj._embeddedPdfBase64 === 'string' && obj._embeddedPdfBase64.length > 32);
+        const hasUidBytes = (uid) => Boolean(uid && this._pdfBytesByDocUid && this._pdfBytesByDocUid.has(uid));
+        const checkPbd = (pbd) => {
+          if (!pbd || !pbd.pdfDocUid) return true;
+          if (hasEmbB64(pbd) || hasPermImg(pbd.dataUrl)) return true;
+          return hasUidBytes(pbd.pdfDocUid);
+        };
+        let allOk = true;
+        for (let i = 0; i < slidesArr.length && allOk; i++) {
+          const s = slidesArr[i];
+          if (!s) continue;
+          if (!checkPbd(s.pdfPageBoardData)) { allOk = false; break; }
+          if (s.suspendedPdfBoardState && !checkPbd(s.suspendedPdfBoardState.pdfPageBoardData)) { allOk = false; break; }
+          if (s.audioSyncData && s.audioSyncData.archivedPdfBoards && typeof s.audioSyncData.archivedPdfBoards === 'object') {
+            const archList = Object.values(s.audioSyncData.archivedPdfBoards);
+            for (let j = 0; j < archList.length; j++) {
+              if (!checkPbd(archList[j])) { allOk = false; break; }
+            }
+          }
+          if (allOk && typeof this._forEachPdfCropRefInSlide === 'function') {
+            this._forEachPdfCropRefInSlide(s, (ref, owner, kind) => {
+              if (!allOk || !ref || !ref.pdfDocUid) return;
+              if (kind === 'audioPool' && owner && owner.stampRefId) return;
+              const targetRef = (kind === 'primary' && owner && owner.pdfCropRef && typeof owner.pdfCropRef === 'object')
+                ? owner.pdfCropRef
+                : ref;
+              if (hasEmbB64(targetRef) || hasEmbB64(ref)) return;
+              const curUrl = (kind === 'primary')
+                ? ((owner && (owner.imgSrc || (owner.problemCardData && owner.problemCardData.imgUrl))) || '')
+                : ((owner && owner.dataUrl) || '');
+              if (hasPermImg(curUrl)) return;
+              if (!hasUidBytes(ref.pdfDocUid)) {
+                allOk = false;
+              }
+            });
+          }
+        }
+        return allOk;
+      };
+
       const loadTask = (async () => {
         try {
           // 1. 먼저 IndexedDB에 최신 버전의 전체 오디오가 포함된 캐시가 있는지 확인
@@ -27434,11 +27511,41 @@
                 Array.isArray(parsedCached.playlistSlides) &&
                 parsedCached.playlistSlides.some(s => s && s.audioSyncData && !s.audioSyncData._isLazyAudioStub && (s.audioSyncData.audioDataUrl || (Array.isArray(s.audioSyncData.audioSegments) && s.audioSyncData.audioSegments.length > 0)))
               ) {
-                parsedCached.playlistSlides.forEach((cachedSlide, idx) => {
-                  if (cachedSlide && cachedSlide.audioSyncData && !cachedSlide.audioSyncData._isLazyAudioStub && pkg.playlistSlides[idx]) {
-                    pkg.playlistSlides[idx].audioSyncData = cachedSlide.audioSyncData;
+                const releaseCachedPins = (typeof this._acquireTransientSlidePdfDocPins === 'function')
+                  ? this._acquireTransientSlidePdfDocPins(parsedCached.playlistSlides)
+                  : () => { };
+                try {
+                  if (typeof this._extractAndQueueEmbeddedPdfFromSlidesSync === 'function') {
+                    this._extractAndQueueEmbeddedPdfFromSlidesSync(parsedCached.playlistSlides);
                   }
-                });
+                  const copyCachedAudioToSlides = (slidesArr) => {
+                    if (!Array.isArray(slidesArr)) return;
+                    parsedCached.playlistSlides.forEach((cachedSlide, idx) => {
+                      if (cachedSlide && cachedSlide.audioSyncData && !cachedSlide.audioSyncData._isLazyAudioStub && slidesArr[idx]) {
+                        slidesArr[idx].audioSyncData = this._fastCloneSlideValue(cachedSlide.audioSyncData);
+                      }
+                    });
+                  };
+                  copyCachedAudioToSlides(pkg.playlistSlides);
+                  if (hasValidPkgId && this._viewerPkg && this._viewerPkg.id === pkg.id && this._viewerPkg !== pkg) {
+                    copyCachedAudioToSlides(this._viewerPkg.playlistSlides);
+                    this._viewerPkg._hasLazyAudio = false;
+                    this._viewerPkg._lazyAudioLoaded = true;
+                  }
+                  if (hasValidPkgId && this._initialSharedCloudPkg && this._initialSharedCloudPkg.id === pkg.id && this._initialSharedCloudPkg !== pkg) {
+                    copyCachedAudioToSlides(this._initialSharedCloudPkg.playlistSlides);
+                    this._initialSharedCloudPkg._hasLazyAudio = false;
+                    this._initialSharedCloudPkg._lazyAudioLoaded = true;
+                  }
+                  if (canSyncToLivePlaylist() && this.lessonPlaylistSlides !== pkg.playlistSlides) {
+                    copyCachedAudioToSlides(this.lessonPlaylistSlides);
+                  }
+                  if (typeof this._mountEmbeddedPdfFromSlidesIfPresent === 'function') {
+                    await this._mountEmbeddedPdfFromSlidesIfPresent(pkg.playlistSlides);
+                  }
+                } finally {
+                  releaseCachedPins();
+                }
                 pkg._hasLazyAudio = false;
                 pkg._lazyAudioLoaded = true;
                 return pkg;
@@ -27492,28 +27599,50 @@
               });
             };
             applyAudioMapToSlides(pkg.playlistSlides);
-            if (this._viewerPkg && this._viewerPkg.id === pkg.id && this._viewerPkg !== pkg) {
-              applyAudioMapToSlides(this._viewerPkg.playlistSlides);
-              this._viewerPkg._hasLazyAudio = false;
-              this._viewerPkg._lazyAudioLoaded = true;
-            }
-            if (this._initialSharedCloudPkg && this._initialSharedCloudPkg.id === pkg.id && this._initialSharedCloudPkg !== pkg) {
-              applyAudioMapToSlides(this._initialSharedCloudPkg.playlistSlides);
-              this._initialSharedCloudPkg._hasLazyAudio = false;
-              this._initialSharedCloudPkg._lazyAudioLoaded = true;
-            }
-            if (this.isLessonPlaylistActive && Array.isArray(this.lessonPlaylistSlides)) {
-              applyAudioMapToSlides(this.lessonPlaylistSlides);
-            }
-            pkg._hasLazyAudio = false;
-            pkg._lazyAudioLoaded = true;
-            delete pkg._forceSkipVaultCache;
+            const releaseNetPins = (typeof this._acquireTransientSlidePdfDocPins === 'function')
+              ? this._acquireTransientSlidePdfDocPins(pkg.playlistSlides)
+              : () => { };
+            try {
+              if (typeof this._extractAndQueueEmbeddedPdfFromSlidesSync === 'function') {
+                this._extractAndQueueEmbeddedPdfFromSlidesSync(pkg.playlistSlides);
+              }
+              if (hasValidPkgId && this._viewerPkg && this._viewerPkg.id === pkg.id && this._viewerPkg !== pkg) {
+                applyAudioMapToSlides(this._viewerPkg.playlistSlides);
+                if (typeof this._extractAndQueueEmbeddedPdfFromSlidesSync === 'function') {
+                  this._extractAndQueueEmbeddedPdfFromSlidesSync(this._viewerPkg.playlistSlides);
+                }
+                this._viewerPkg._hasLazyAudio = false;
+                this._viewerPkg._lazyAudioLoaded = true;
+              }
+              if (hasValidPkgId && this._initialSharedCloudPkg && this._initialSharedCloudPkg.id === pkg.id && this._initialSharedCloudPkg !== pkg) {
+                applyAudioMapToSlides(this._initialSharedCloudPkg.playlistSlides);
+                if (typeof this._extractAndQueueEmbeddedPdfFromSlidesSync === 'function') {
+                  this._extractAndQueueEmbeddedPdfFromSlidesSync(this._initialSharedCloudPkg.playlistSlides);
+                }
+                this._initialSharedCloudPkg._hasLazyAudio = false;
+                this._initialSharedCloudPkg._lazyAudioLoaded = true;
+              }
+              if (canSyncToLivePlaylist() && this.lessonPlaylistSlides !== pkg.playlistSlides) {
+                applyAudioMapToSlides(this.lessonPlaylistSlides);
+                if (typeof this._extractAndQueueEmbeddedPdfFromSlidesSync === 'function') {
+                  this._extractAndQueueEmbeddedPdfFromSlidesSync(this.lessonPlaylistSlides);
+                }
+              }
+              if (typeof this._mountEmbeddedPdfFromSlidesIfPresent === 'function') {
+                await this._mountEmbeddedPdfFromSlidesIfPresent(pkg.playlistSlides);
+              }
+              pkg._hasLazyAudio = false;
+              pkg._lazyAudioLoaded = true;
+              delete pkg._forceSkipVaultCache;
 
-            // 3. 음성까지 완전체로 합쳐진 패키지를 IndexedDB에 캐싱 (새로고침이나 재방문 시 재다운로드 0바이트!)
-            if (pkg.id) {
-              const hydratedCompressed = await this._compressJsonStringGzipBase64(this._stringifyWithDeduplicatedSnapshots(pkg));
-              await this._idbCacheSet('graphly_cloud_share_' + pkg.id, hydratedCompressed, pkg.expiresAt || 0).catch(() => { });
-              await this._idbCacheSet('graphly_full_doc_' + pkg.id, hydratedCompressed, pkg.expiresAt || 0).catch(() => { });
+              // 3. 음성까지 완전체로 합쳐진 패키지를 IndexedDB에 캐싱 (새로고침이나 재방문 시 재다운로드 0바이트!)
+              if (pkg.id && hasAllRequiredPdfBytesForCache(pkg.playlistSlides)) {
+                const hydratedCompressed = await this._compressJsonStringGzipBase64(this._stringifyWithDeduplicatedSnapshots(pkg));
+                await this._idbCacheSet('graphly_cloud_share_' + pkg.id, hydratedCompressed, pkg.expiresAt || 0).catch(() => { });
+                await this._idbCacheSet('graphly_full_doc_' + pkg.id, hydratedCompressed, pkg.expiresAt || 0).catch(() => { });
+              }
+            } finally {
+              releaseNetPins();
             }
           }
         } catch (e) { }
