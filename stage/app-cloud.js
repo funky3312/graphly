@@ -11503,11 +11503,29 @@
         h = Math.imul(h, 16777619) >>> 0;
       };
       const mixStr = (s) => {
-        if (!s) return;
-        const l = s.length;
+        if (s === null || s === undefined || s === '') return;
+        const str = typeof s === 'string' ? s : String(s);
+        const l = str.length;
         mix(l);
         const step = l > 24 ? Math.floor(l / 12) : 1;
-        for (let i = 0; i < l; i += step) mix(s.charCodeAt(i));
+        for (let i = 0; i < l; i += step) mix(str.charCodeAt(i));
+      };
+      const mixStrFull = (s) => {
+        if (s === null || s === undefined || s === '') return;
+        const str = typeof s === 'string' ? s : String(s);
+        const l = str.length;
+        mix(l);
+        for (let i = 0; i < l; i++) mix(str.charCodeAt(i));
+      };
+      const mixPdfAnchor = (anc) => {
+        if (!anc || typeof anc !== 'object') {
+          mix(0);
+          return;
+        }
+        mix(1);
+        mix(Math.round((anc.mx || 0) * 1000));
+        mix(Math.round((anc.my || 0) * 1000));
+        mix(Math.round((anc.unitScale || 0) * 100));
       };
       const mixStickers = (arr) => {
         const list = Array.isArray(arr) ? arr : [];
@@ -11515,24 +11533,81 @@
         for (let i = 0; i < list.length; i++) {
           const stk = list[i];
           if (!stk) continue;
-          mix(stk.revealed ? 1 : 0);
-          mixStr(stk.text || stk.label || '');
-          if (stk.nx !== undefined || stk.ny !== undefined) {
-            mix(Math.round((stk.nx || 0) * 1000));
-            mix(Math.round((stk.ny || 0) * 1000));
+          mix((stk.revealed ? 1 : 0) | (stk.onPdfBoard ? 2 : 0));
+          mixStr(stk.target || '');
+          mixStrFull(stk.text || stk.label || '');
+          mixStr(stk.color || stk.bgColor || '');
+          if (stk.fontSize !== undefined) mix(Math.round((Number(stk.fontSize) || 0) * 10));
+          if (stk.x1 !== undefined || stk.y1 !== undefined || stk.x2 !== undefined || stk.y2 !== undefined) {
+            mix(Math.round((stk.x1 || 0) * 1000));
+            mix(Math.round((stk.y1 || 0) * 1000));
+            mix(Math.round((stk.x2 || 0) * 1000));
+            mix(Math.round((stk.y2 || 0) * 1000));
+          } else if (stk.nx !== undefined || stk.ny !== undefined) {
+            mix(Math.round((stk.nx || 0) * 10000));
+            mix(Math.round((stk.ny || 0) * 10000));
+            mix(Math.round((stk.nw || 0) * 10000));
+            mix(Math.round((stk.nh || 0) * 10000));
           } else {
-            mix(Math.round((stk.x || 0) * 10));
-            mix(Math.round((stk.y || 0) * 10));
+            mix(Math.round((stk.x || 0) * 100));
+            mix(Math.round((stk.y || 0) * 100));
+            mix(Math.round((stk.w || 0) * 100));
+            mix(Math.round((stk.h || 0) * 100));
           }
+        }
+      };
+      const mixPiecewiseState = (pwMap, pwInc, isPeriodic, stepY, isLocked) => {
+        mix((isPeriodic ? 1 : 0) | (isLocked ? 2 : 0));
+        mix(Math.round((Number(stepY) || 0) * 1000));
+        if (pwMap && typeof pwMap === 'object') {
+          const keys = Object.keys(pwMap);
+          keys.sort();
+          mix(keys.length);
+          for (let ki = 0; ki < keys.length; ki++) {
+            const k = keys[ki];
+            mixStr(k);
+            mixStr(pwMap[k]);
+          }
+        } else {
+          mix(0);
+        }
+        if (Array.isArray(pwInc)) {
+          mix(pwInc.length);
+          for (let ii = 0; ii < pwInc.length; ii++) {
+            const inc = pwInc[ii];
+            if (inc && typeof inc === 'object') {
+              mix((inc.left ? 1 : 0) | (inc.right ? 2 : 0));
+            } else {
+              mix(inc ? 1 : 0);
+            }
+          }
+        } else {
+          mix(0);
         }
       };
       const mixGraphObj = (g) => {
         if (!g) return;
-        mixStr(g.id || '');
+        mixStr(g.id);
         mixStr(g.type || '');
+        mixStr(g.baseFuncType || '');
         mixStr(g.color || '');
+        mixStrFull(g.customExpr || '');
+        mixStr(g.label || '');
         mix(Math.round((Number(g.lineWidth) || 2.8) * 10));
-        mix((g.isAbsolute ? 1 : 0) | (g.isFrozen ? 2 : 0) | (g.isTransposedYX ? 4 : 0) | (g.isAbsPristine ? 8 : 0));
+        mix(
+          (g.isAbsolute ? 1 : 0) |
+          (g.isFrozen ? 2 : 0) |
+          (g.isTransposedYX ? 4 : 0) |
+          (g.isAbsPristine ? 8 : 0) |
+          (g.visible === false ? 16 : 0) |
+          (g.showAsymptotes ? 32 : 0) |
+          (g.showExtrema ? 64 : 0) |
+          (g.isDashed ? 128 : 0) |
+          (g.frozenInvertH ? 256 : 0) |
+          (g.frozenInvertV ? 512 : 0) |
+          (g.frozenAbsolute ? 1024 : 0) |
+          (g.isIndependent ? 2048 : 0)
+        );
         if (Array.isArray(g.handles)) {
           mix(g.handles.length);
           for (let j = 0; j < g.handles.length; j++) {
@@ -11540,6 +11615,8 @@
             if (hd) {
               mix(Math.round((hd.x || 0) * 1000));
               mix(Math.round((hd.y || 0) * 1000));
+              mixStrFull(hd.rawExpr || '');
+              mixStr(hd.label || '');
             }
           }
         }
@@ -11560,11 +11637,125 @@
           }
         }
       };
+      const mixDropLines = (dls) => {
+        const list = Array.isArray(dls) ? dls : [];
+        mix(list.length);
+        for (let di = 0; di < list.length; di++) {
+          const dl = list[di];
+          if (dl) {
+            mix(Math.round((dl.sourceX || 0) * 1000));
+            mix(Math.round((dl.sourceY || 0) * 1000));
+            mixStrFull(dl.labelX || '');
+            mixStrFull(dl.labelY || '');
+            mixStr(dl.style || '');
+            mixStr(dl.color || '');
+            mix(
+              (dl.showX !== false ? 1 : 0) |
+              (dl.showY !== false ? 2 : 0) |
+              (dl.showPoint !== false ? 4 : 0) |
+              (dl.isFilled !== false ? 8 : 0)
+            );
+          }
+        }
+      };
+      const mixTextLabels = (tls) => {
+        const list = Array.isArray(tls) ? tls : [];
+        mix(list.length);
+        for (let li = 0; li < list.length; li++) {
+          const tl = list[li];
+          if (tl) {
+            mixStrFull(tl.text || '');
+            mix(Math.round((tl.mathX || 0) * 1000));
+            mix(Math.round((tl.mathY || 0) * 1000));
+            mixStr(tl.color || '');
+            if (tl.fontSize !== undefined) mix(Math.round((Number(tl.fontSize) || 0) * 10));
+          }
+        }
+      };
+      const mixPointCoord = (pt) => {
+        if (!pt) return;
+        if (pt.nx !== undefined || pt.ny !== undefined) {
+          mix(Math.round((pt.nx || 0) * 10000));
+          mix(Math.round((pt.ny || 0) * 10000));
+        } else {
+          mix(Math.round((pt.x || 0) * 1000));
+          mix(Math.round((pt.y || 0) * 1000));
+        }
+      };
+      const mixStrokeList = (arr, allowStampInner = true) => {
+        const list = Array.isArray(arr) ? arr : [];
+        mix(list.length);
+        for (let i = 0; i < list.length; i++) {
+          const s = list[i];
+          if (!s) continue;
+          mixStr(s.id || '');
+          mixStr(s.color || '');
+          mixStr(s.tool || '');
+          mixStr(s.target || '');
+          mix(Math.round((Number(s.size) || 0) * 20));
+          mix(Math.round((Number(s.highlighterSize) || 0) * 20));
+          mix(
+            (s.isDashed ? 1 : 0) |
+            (s.isHighlighter ? 2 : 0) |
+            (s.onPdfBoard ? 4 : 0) |
+            (s.isGraphStamp ? 8 : 0) |
+            (s.isProblemStamp ? 16 : 0)
+          );
+          const pts = s.points;
+          const pLen = Array.isArray(pts) ? pts.length : 0;
+          mix(pLen);
+          if (pLen > 0) {
+            mixPointCoord(pts[0]);
+            if (pLen > 3) mixPointCoord(pts[pLen >> 2]);
+            if (pLen > 2) mixPointCoord(pts[pLen >> 1]);
+            if (pLen > 1) mixPointCoord(pts[pLen - 1]);
+          }
+          const sh = s.shape || s.cardShape;
+          if (sh && typeof sh === 'object') {
+            mixStr(sh.type || '');
+            if (sh.start) mixPointCoord(sh.start);
+            if (sh.end) mixPointCoord(sh.end);
+            if (sh.min) mixPointCoord(sh.min);
+            if (sh.max) mixPointCoord(sh.max);
+            if (sh.center) mixPointCoord(sh.center);
+            if (sh.radius !== undefined || sh.r !== undefined) {
+              mix(Math.round((Number(sh.radius !== undefined ? sh.radius : sh.r) || 0) * 1000));
+            }
+            if (sh.rx !== undefined || sh.ry !== undefined) {
+              mix(Math.round((Number(sh.rx) || 0) * 1000));
+              mix(Math.round((Number(sh.ry) || 0) * 1000));
+            }
+            const sPts = sh.pts;
+            const spLen = Array.isArray(sPts) ? sPts.length : 0;
+            if (spLen > 0) {
+              mix(spLen);
+              mixPointCoord(sPts[0]);
+              if (spLen > 2) mixPointCoord(sPts[spLen >> 1]);
+              if (spLen > 1) mixPointCoord(sPts[spLen - 1]);
+            }
+          }
+          if (allowStampInner && s.graphStamp && typeof s.graphStamp === 'object') {
+            const gst = s.graphStamp;
+            mix(gst.dataUrl ? gst.dataUrl.length : 0);
+            mix(Math.round((gst.logicalW || 0) * 10));
+            mix(Math.round((gst.logicalH || 0) * 10));
+            if (Array.isArray(gst.cardStrokes)) mixStrokeList(gst.cardStrokes, false);
+            if (Array.isArray(gst.cardStickers)) mixStickers(gst.cardStickers);
+          }
+        }
+      };
       const mixPipSnap = (ps) => {
         if (!ps || typeof ps !== 'object') return;
         mix(Math.round((ps.panX || 0) * 10));
         mix(Math.round((ps.panY || 0) * 10));
         mix(Math.round((ps.zoomLevel || 1) * 1000));
+        mix(Math.round((ps.xSpan || 0) * 100));
+        mix(Math.round((ps.ySpan || 0) * 100));
+        mixStrFull(ps.axisLabelX || 'x');
+        mixStrFull(ps.axisLabelY || 'y');
+        if (ps.textLabelFontSize !== undefined) {
+          mix(Math.round((Number(ps.textLabelFontSize) || 0) * 10));
+        }
         mix(
           (ps.isPipLocked ? 1 : 0) |
           (ps.showAxes !== false ? 2 : 0) |
@@ -11581,32 +11772,14 @@
             mix(Math.round((ps.piecewiseBoundaries[bi] || 0) * 100));
           }
         }
+        mixPiecewiseState(ps.piecewiseFuncMap, ps.piecewiseInclusions, ps.isPiecewisePeriodic, ps.periodicStepY, ps.isPiecewiseLocked);
         const pgs = Array.isArray(ps.graphs) ? ps.graphs : [];
         mix(pgs.length);
         for (let gi = 0; gi < pgs.length; gi++) {
           mixGraphObj(pgs[gi]);
         }
-        const pdls = Array.isArray(ps.dropLines) ? ps.dropLines : [];
-        mix(pdls.length);
-        for (let di = 0; di < pdls.length; di++) {
-          const dl = pdls[di];
-          if (dl) {
-            mix(Math.round((dl.sourceX || 0) * 100));
-            mix(Math.round((dl.sourceY || 0) * 100));
-            mixStr(dl.labelX || '');
-            mixStr(dl.labelY || '');
-          }
-        }
-        const ptls = Array.isArray(ps.textLabels) ? ps.textLabels : [];
-        mix(ptls.length);
-        for (let li = 0; li < ptls.length; li++) {
-          const tl = ptls[li];
-          if (tl) {
-            mixStr(tl.text || '');
-            mix(Math.round((tl.mathX || 0) * 100));
-            mix(Math.round((tl.mathY || 0) * 100));
-          }
-        }
+        mixDropLines(ps.dropLines);
+        mixTextLabels(ps.textLabels);
       };
       mix(this.isGraphCovered ? 1 : 0);
       mixStr(this.currentThemeKey || '');
@@ -11627,63 +11800,48 @@
       mix(Math.round((this.boardZoom || 1) * 1000));
       mix(Math.round((this.boardZoomOffsetX || 0) * 10));
       mix(Math.round((this.boardZoomOffsetY || 0) * 10));
+      mixStrFull(this.axisLabelX || 'x');
+      mixStrFull(this.axisLabelY || 'y');
+      mix(Math.round((Number(this.textLabelFontSize) || 0) * 10));
       mix((this.showAxes ? 1 : 0) | (this.showXAxis !== false ? 2 : 0) | (this.showYAxis !== false ? 4 : 0) | (this.showGuides ? 8 : 0) | (this.showGridNumbers ? 16 : 0) | (this.showInverseGuide ? 32 : 0) | (this.usePiecewise ? 64 : 0));
       if (Array.isArray(this.piecewiseBoundaries)) {
         mix(this.piecewiseBoundaries.length);
         for (let i = 0; i < this.piecewiseBoundaries.length; i++) mix(Math.round((this.piecewiseBoundaries[i] || 0) * 100));
       }
+      mixPiecewiseState(this.piecewiseFuncMap, this.piecewiseInclusions, this.isPiecewisePeriodic, this.periodicStepY, this.isPiecewiseLocked);
       const gs = Array.isArray(this.graphs) ? this.graphs : [];
       mix(gs.length);
       for (let i = 0; i < gs.length; i++) {
         mixGraphObj(gs[i]);
       }
-      mix(Array.isArray(this.dropLines) ? this.dropLines.length : 0);
-      if (Array.isArray(this.dropLines)) {
-        for (let i = 0; i < this.dropLines.length; i++) {
-          const dl = this.dropLines[i];
-          if (dl) {
-            mix(Math.round((dl.sourceX || 0) * 100));
-            mix(Math.round((dl.sourceY || 0) * 100));
-            mixStr(dl.labelX || '');
-            mixStr(dl.labelY || '');
-          }
-        }
-      }
-      mix(Array.isArray(this.textLabels) ? this.textLabels.length : 0);
-      if (Array.isArray(this.textLabels)) {
-        for (let i = 0; i < this.textLabels.length; i++) {
-          const tl = this.textLabels[i];
-          if (tl) { mixStr(tl.text || ''); mix(Math.round((tl.mathX || 0) * 100)); mix(Math.round((tl.mathY || 0) * 100)); }
-        }
+      mixDropLines(this.dropLines);
+      mixTextLabels(this.textLabels);
+      if (typeof this._coveredGraphStateBackup === 'string') {
+        mixStrFull(this._coveredGraphStateBackup);
+      } else if (this._coveredGraphStateBackup && typeof this._coveredGraphStateBackup === 'object') {
+        mixPipSnap(this._coveredGraphStateBackup);
+      } else {
+        mix(0);
       }
       const inks = Array.isArray(this.inkStrokes) ? this.inkStrokes : [];
-      mix(inks.length);
-      for (let i = 0; i < inks.length; i++) {
-        const s = inks[i];
-        if (!s) continue;
-        mixStr(s.id || '');
-        mixStr(s.color || '');
-        const pts = s.points;
-        const pLen = Array.isArray(pts) ? pts.length : 0;
-        mix(pLen);
-        if (pLen > 0) {
-          mix(Math.round((pts[0].x || 0) * 20));
-          mix(Math.round((pts[0].y || 0) * 20));
-          mix(Math.round((pts[pLen - 1].x || 0) * 20));
-          mix(Math.round((pts[pLen - 1].y || 0) * 20));
-        }
-      }
+      mixStrokeList(inks, true);
       mixStickers(this.boardStickers);
 
       const pWidget = document.getElementById('problemCardWidget');
       if (pWidget && this.problemCardData) {
         mix(1);
+        mixStr(this.problemCardUid || pWidget._cardUid || '');
+        const pTitleEl = document.getElementById('problemCardTitle');
+        mixStrFull(pTitleEl ? pTitleEl.textContent : '');
         mixStr(this.problemCardData.imgUrl ? String(this.problemCardData.imgUrl.length) : '');
+        mix(Math.round((this.problemCardAspect || 0) * 1000));
         mix(Math.round(this.problemCardBaseX || 0));
         mix(Math.round(this.problemCardBaseY || 0));
+        mixPdfAnchor(pWidget._pdfAnchor || this.problemCardPdfAnchor);
         mixStr(pWidget.style.width || '');
-        mix((pWidget.classList.contains('minimized') ? 1 : 0) | (pWidget.classList.contains('pip-locked-mode') ? 2 : 0) | (pWidget.classList.contains('pip-stealth-locked') ? 4 : 0));
-        mix(Array.isArray(this.problemInkStrokes) ? this.problemInkStrokes.length : 0);
+        mixStr(pWidget.style.zIndex || '');
+        mix((pWidget.classList.contains('minimized') ? 1 : 0) | (pWidget.classList.contains('pip-locked-mode') ? 2 : 0));
+        mixStrokeList(this.problemInkStrokes, false);
         mixStickers(this.problemCardStickers);
       } else {
         mix(0);
@@ -11693,14 +11851,19 @@
         for (let i = 0; i < this.extraProblemCards.length; i++) {
           const ep = this.extraProblemCards[i];
           if (ep && ep.el) {
+            mixStr(ep.cardUid || ep.el._cardUid || '');
+            const epTitleEl = ep.el.querySelector('.card-title-text');
+            mixStrFull(epTitleEl ? epTitleEl.textContent : '');
             const epImg = ep.el.querySelector('.problem-card-img');
             const epSrc = (epImg && epImg.getAttribute('src')) || '';
             mixStr(epSrc ? String(epSrc.length) : '');
             mix(Math.round(ep.baseX || 0));
             mix(Math.round(ep.baseY || 0));
+            mixPdfAnchor(ep.el._pdfAnchor || ep.pdfAnchor);
             mixStr(ep.el.style.width || '');
-            mix(ep.isMin ? 1 : 0);
-            mix(Array.isArray(ep.el._cardInkStrokes) ? ep.el._cardInkStrokes.length : 0);
+            mixStr(ep.el.style.zIndex || '');
+            mix((ep.isMin ? 1 : 0) | (ep.el.classList.contains('pip-locked-mode') ? 2 : 0));
+            mixStrokeList(ep.el._cardInkStrokes, false);
             mixStickers(ep.el._cardStickers);
           }
         }
@@ -11708,17 +11871,25 @@
       const gWidget = document.getElementById('graphCardWidget');
       if (gWidget && this._hasPrimaryGraphCard && this.graphCardData) {
         mix(1);
+        mixStr(this.graphCardUid || gWidget._cardUid || '');
+        const gTitleEl = document.getElementById('graphCardTitle');
+        mixStrFull(gTitleEl ? gTitleEl.textContent : '');
+        const gDataUrl = (this.graphCardData && this.graphCardData.dataUrl) || '';
+        mix(gDataUrl ? gDataUrl.length : 0);
+        mix(Math.round((this.graphCardAspect || 0) * 1000));
         mix(Math.round(this.graphCardBaseX || 0));
         mix(Math.round(this.graphCardBaseY || 0));
+        mixPdfAnchor(gWidget._pdfAnchor || this.graphCardPdfAnchor);
         mixStr(gWidget.style.width || '');
+        mixStr(gWidget.style.zIndex || '');
         mix(gWidget.classList.contains('minimized') ? 1 : 0);
-        mix(Array.isArray(this.graphInkStrokes) ? this.graphInkStrokes.length : 0);
+        mixStrokeList(this.graphInkStrokes, false);
         mixStickers(this.graphCardStickers);
         const ps = gWidget._pipSnapObj;
         if (ps) {
           mixPipSnap(ps);
         } else if (typeof this.primaryGraphCardSnapshot === 'string') {
-          mixStr(this.primaryGraphCardSnapshot);
+          mixStrFull(this.primaryGraphCardSnapshot);
         }
       } else {
         mix(0);
@@ -11728,24 +11899,50 @@
         for (let i = 0; i < this.extraGraphCards.length; i++) {
           const eg = this.extraGraphCards[i];
           if (eg && eg.el) {
+            mixStr(eg.cardUid || eg.el._cardUid || '');
+            mix(eg.caseIdx || 0);
+            const egTitleEl = eg.el.querySelector('.card-title-text');
+            mixStrFull(egTitleEl ? egTitleEl.textContent : '');
+            mix(eg.dataUrl ? eg.dataUrl.length : 0);
+            mix(Math.round((eg.aspect || 0) * 1000));
             mix(Math.round(eg.baseX || 0));
             mix(Math.round(eg.baseY || 0));
+            mixPdfAnchor(eg.el._pdfAnchor || eg.pdfAnchor);
             mixStr(eg.el.style.width || '');
+            mixStr(eg.el.style.zIndex || '');
             mix(eg.isMin ? 1 : 0);
-            mix(Array.isArray(eg.el._cardInkStrokes) ? eg.el._cardInkStrokes.length : 0);
+            mixStrokeList(eg.el._cardInkStrokes, false);
             mixStickers(eg.el._cardStickers);
             const es = eg.el._pipSnapObj || eg._pipSnapObj;
             if (es) {
               mixPipSnap(es);
             } else if (typeof eg.graphSnapshot === 'string') {
-              mixStr(eg.graphSnapshot);
+              mixStrFull(eg.graphSnapshot);
             }
           }
         }
       }
       const activePdf = this.pdfPageBoardData || (this._suspendedPdfBoardState && this._suspendedPdfBoardState.pdfPageBoardData) || null;
-      mix(activePdf ? (activePdf.pageNum || 1) : 0);
-      mix(this.audioSyncData ? (this.audioSyncData.durationMs || 1) : 0);
+      if (activePdf) {
+        mix(activePdf.pageNum || 1);
+        mixStr(activePdf.pdfDocUid || '');
+        mix(Math.round((activePdf.centerX || 0) * 100));
+        mix(Math.round((activePdf.centerY || 0) * 100));
+        mix(Math.round((activePdf.mathW || 0) * 100));
+        mix(Math.round((activePdf.mathH || 0) * 100));
+        mix(activePdf.rotation || 0);
+      } else {
+        mix(0);
+      }
+      if (this.audioSyncData) {
+        mix(this.audioSyncData.durationMs || 1);
+        mix(Array.isArray(this.audioSyncData.timeline) ? this.audioSyncData.timeline.length : 0);
+        mix(Array.isArray(this.audioSyncData.erasedStrokes) ? this.audioSyncData.erasedStrokes.length : 0);
+        mix(Array.isArray(this.audioSyncData.laserStrokes) ? this.audioSyncData.laserStrokes.length : 0);
+        mix(Array.isArray(this.audioSyncData.audioSegments) ? this.audioSyncData.audioSegments.length : 0);
+      } else {
+        mix(0);
+      }
       mix(this.undoStack ? this.undoStack.length : 0);
       mix(this.redoStack ? this.redoStack.length : 0);
       return `${h.toString(36)}_${inks.length}_${this.undoStack ? this.undoStack.length : 0}`;
@@ -12236,6 +12433,11 @@
         this.extraGraphCards = [];
       }
 
+      // 이전 슬라이드의 통PDF 보드 잔류 참조를 카드 소환 전에 먼저 비워, 일반 칠판/타 비율 PDF 카드 소환 시 좌표 강제 클램핑 원천 차단
+      this.pdfPageBoardData = null;
+      this._suspendedPdfBoardState = null;
+      this._lastPdfPageScreenRect = null;
+
       // 기본 히스토리 상태(판서 획, 텍스트, 뷰포트, 실시간 그래프) 복원 (중간 중복 렌더링/베이킹 생략!)
       if (slideData.historyJson) {
         this.restoreHistorySnapshot(slideData.historyJson, true);
@@ -12330,6 +12532,10 @@
         pWidget.style.left = pc.left || '72px';
         pWidget.style.top = pc.top || '18px';
         pWidget.style.width = pc.width || '520px';
+        const parsedPcW = parseFloat(pWidget.style.width);
+        if (Number.isFinite(parsedPcW) && parsedPcW >= 180) {
+          pWidget._savedExpandedWidth = `${Math.round(parsedPcW)}px`;
+        }
         if (pc.zIndex) pWidget.style.zIndex = pc.zIndex;
         pWidget.style.display = pc.display || 'flex';
         this.syncProblemCardRectFromWidget();
@@ -12359,6 +12565,14 @@
           });
           const createdProb = this.extraProblemCards[this.extraProblemCards.length - 1];
           if (createdProb && createdProb.el) {
+            if (Number.isFinite(ep.baseX)) {
+              createdProb.baseX = ep.baseX;
+              createdProb.el.style.left = `${Math.round(ep.baseX)}px`;
+            }
+            if (Number.isFinite(ep.baseY)) {
+              createdProb.baseY = ep.baseY;
+              createdProb.el.style.top = `${Math.round(ep.baseY)}px`;
+            }
             if (ep.zIndex) createdProb.el.style.zIndex = ep.zIndex;
             createdProb.pdfAnchor = ep.pdfAnchor ? { ...ep.pdfAnchor } : null;
             createdProb.el._pdfAnchor = createdProb.pdfAnchor ? { ...createdProb.pdfAnchor } : null;
@@ -12428,6 +12642,10 @@
         gWidget.style.left = gc.left || '580px';
         gWidget.style.top = gc.top || '18px';
         gWidget.style.width = gc.width || '400px';
+        const parsedGcW = parseFloat(gWidget.style.width);
+        if (Number.isFinite(parsedGcW) && parsedGcW >= 140) {
+          gWidget._savedExpandedWidth = `${Math.round(parsedGcW)}px`;
+        }
         if (gc.zIndex) gWidget.style.zIndex = gc.zIndex;
         gWidget.style.display = gc.display || 'flex';
         this.syncGraphCardRectFromWidget();

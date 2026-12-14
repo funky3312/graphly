@@ -1299,6 +1299,7 @@ class GraphApp {
         ? (typeof this._fastCloneSlideValue === 'function' ? this._fastCloneSlideValue(this.audioSyncData) : JSON.parse(JSON.stringify(this.audioSyncData)))
         : null,
       suspendedPdfBoardState: this._suspendedPdfBoardState ? { ...this._suspendedPdfBoardState } : null,
+      retainedPdfAudioProbCard: Boolean(this._retainedPdfAudioProbCard),
       isTempPdfProblemCard: Boolean(this._isTempPdfProblemCard),
       graphSessionArchived: Boolean(this._graphSessionArchived),
       editingGraphCardTargetKey: (!this.isGraphCovered && this._editingGraphCardTarget)
@@ -1324,6 +1325,9 @@ class GraphApp {
 
   _restoreFullWorkspaceSnapshot(wsSnap) {
     if (!wsSnap) return;
+    if (typeof this.clearCardLassoSelection === 'function') {
+      this.clearCardLassoSelection(true);
+    }
     if (typeof this._invalidatePdfBoardHiResTile === 'function') {
       this._invalidatePdfBoardHiResTile(true);
     }
@@ -1410,6 +1414,10 @@ class GraphApp {
       pWidget.style.left = pc.left || '72px';
       pWidget.style.top = pc.top || '18px';
       pWidget.style.width = pc.width || '520px';
+      const parsedSnapPcW = parseFloat(pWidget.style.width);
+      if (Number.isFinite(parsedSnapPcW) && parsedSnapPcW >= 180) {
+        pWidget._savedExpandedWidth = `${Math.round(parsedSnapPcW)}px`;
+      }
       pWidget.style.transform = pc.transform || '';
       if (pc.zIndex) pWidget.style.zIndex = pc.zIndex;
       pWidget.style.display = pc.display || 'flex';
@@ -1522,6 +1530,10 @@ class GraphApp {
       gWidget.style.left = gc.left || '580px';
       gWidget.style.top = gc.top || '68px';
       gWidget.style.width = gc.width || '430px';
+      const parsedSnapGcW = parseFloat(gWidget.style.width);
+      if (Number.isFinite(parsedSnapGcW) && parsedSnapGcW >= 140) {
+        gWidget._savedExpandedWidth = `${Math.round(parsedSnapGcW)}px`;
+      }
       if (gBody && gc.bodyHeight) gBody.style.height = gc.bodyHeight;
       gWidget.style.transform = gc.transform || '';
       if (gc.zIndex) gWidget.style.zIndex = gc.zIndex;
@@ -1688,6 +1700,7 @@ class GraphApp {
     this._loadedSlideFastSig = '';
     this._slideDirty = true;
     this._suspendedPdfBoardState = wsSnap.suspendedPdfBoardState ? { ...wsSnap.suspendedPdfBoardState } : null;
+    this._retainedPdfAudioProbCard = Boolean(wsSnap.retainedPdfAudioProbCard);
     this._isTempPdfProblemCard = Boolean(wsSnap.isTempPdfProblemCard);
     this._graphSessionArchived = Boolean(wsSnap.graphSessionArchived);
     if (!this.isGraphCovered && wsSnap.editingGraphCardTargetKey) {
@@ -1727,6 +1740,7 @@ class GraphApp {
     if (typeof this.closeRailAddTargetPopover === 'function') {
       this.closeRailAddTargetPopover();
     }
+    this._cancelDeferredInkBakeTimersForHistory();
     this._inkBakeDirty = true;
     this.updateIntersections();
     if (!this._isCapturingExportSnapshots) {
@@ -1864,6 +1878,26 @@ class GraphApp {
       return entry.cardEl._cardInkStrokes;
     }
     return Array.isArray(entry.strokesArr) ? entry.strokesArr : null;
+  }
+
+  _cancelDeferredInkBakeTimersForHistory() {
+    if (this._idleInkCacheRebuildTimer) {
+      clearTimeout(this._idleInkCacheRebuildTimer);
+      this._idleInkCacheRebuildTimer = null;
+    }
+    if (this._pendingIncrementalBakeTimer) {
+      clearTimeout(this._pendingIncrementalBakeTimer);
+      this._pendingIncrementalBakeTimer = null;
+    }
+    if (Array.isArray(this._pendingIncrementalBakeStrokes) && this._pendingIncrementalBakeStrokes.length > 0) {
+      this._pendingIncrementalBakeStrokes.length = 0;
+    }
+    this._lastCameraSettleDeferUntil = 0;
+    this._needsRenderAfterInkStroke = false;
+    this._needsDeferredUndoRedoUiSync = false;
+    if (!this._isApplyingAudioTimelineState) {
+      this._inkBakeCamera = null;
+    }
   }
 
   undo() {
@@ -2098,6 +2132,7 @@ class GraphApp {
       if (typeof this._reconcileMainLassoSelectionWithLiveObjects === 'function') {
         this._reconcileMainLassoSelectionWithLiveObjects();
       }
+      this._cancelDeferredInkBakeTimersForHistory();
       this._inkBakeDirty = true;
       this.isHistoryProcessing = false;
       this.updateUndoRedoUI();
@@ -2133,6 +2168,7 @@ class GraphApp {
         }
       }
       this.redoStack.push(prevSnap);
+      this._cancelDeferredInkBakeTimersForHistory();
       this._inkBakeDirty = true;
       this.isHistoryProcessing = false;
       this.updateUndoRedoUI();
@@ -2237,6 +2273,7 @@ class GraphApp {
           this._hasUnbakedCommittedArc = true;
         }
       }
+      this._cancelDeferredInkBakeTimersForHistory();
       this._inkBakeDirty = true;
       this.isHistoryProcessing = false;
       this.updateUndoRedoUI();
@@ -2449,6 +2486,7 @@ class GraphApp {
         this.boardStickers.push(...nextSnap.promotedStickers);
       }
       this.undoStack.push(nextSnap);
+      this._cancelDeferredInkBakeTimersForHistory();
       this._inkBakeDirty = true;
       this.isHistoryProcessing = false;
       this.updateUndoRedoUI();
@@ -2485,6 +2523,7 @@ class GraphApp {
       if (typeof this._reconcileMainLassoSelectionWithLiveObjects === 'function') {
         this._reconcileMainLassoSelectionWithLiveObjects();
       }
+      this._cancelDeferredInkBakeTimersForHistory();
       this._inkBakeDirty = true;
       this.isHistoryProcessing = false;
       this.updateUndoRedoUI();
@@ -2674,6 +2713,7 @@ class GraphApp {
         this.boardStickers = [];
       }
       if (typeof this._invalidateInkOverview === 'function') this._invalidateInkOverview();
+      this._cancelDeferredInkBakeTimersForHistory();
       this._inkBakeDirty = true;
       if (
         !this._isApplyingAudioTimelineState &&
