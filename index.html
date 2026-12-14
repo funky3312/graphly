@@ -37,7 +37,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=STIX+Two+Text:ital,wght@0,400..700;1,400..700&family=Gaegu:wght@700&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261213_338">
+  <link rel="stylesheet" href="style.css?v=20261215_346">
   <script>
     (function () {
       try {
@@ -4535,15 +4535,15 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js" defer></script>
-  <script src="engine.js?v=20261213_338"></script>
-  <script src="app-core.js?v=20261213_338"></script>
-  <script src="app-ink.js?v=20261213_338"></script>
-  <script src="app-pdf.js?v=20261213_338"></script>
-  <script src="app-cards.js?v=20261213_338"></script>
-  <script src="app-cloud.js?v=20261213_338"></script>
-  <script src="app-canvas.js?v=20261213_338"></script>
-  <script src="app-toolkit.js?v=20261213_338"></script>
-  <script src="app.js?v=20261213_338"></script>
+  <script src="engine.js?v=20261215_346"></script>
+  <script src="app-core.js?v=20261215_346"></script>
+  <script src="app-ink.js?v=20261215_346"></script>
+  <script src="app-pdf.js?v=20261215_346"></script>
+  <script src="app-cards.js?v=20261215_346"></script>
+  <script src="app-cloud.js?v=20261215_346"></script>
+  <script src="app-canvas.js?v=20261215_346"></script>
+  <script src="app-toolkit.js?v=20261215_346"></script>
+  <script src="app.js?v=20261215_346"></script>
 
   <!-- [📐 수학 시각화 도구 선택 모달 (하위 호환 숨김 유지용 DOM — 좌측 서랍 #panelToolkit으로 일원화됨)] -->
   <div id="modalMathToolkitLauncher" class="n-axis-studio-backdrop math-toolkit-backdrop" style="display: none;">
@@ -5575,27 +5575,27 @@
             <!-- 마우스 포인터 & 클릭 리플 최상단 캔버스 -->
             <canvas class="iv2-full-canvas iv2-cursor-canvas" id="iv2CursorCanvas"></canvas>
 
-            <!-- 슬라이드 진입 시 중앙에 1.7초간 크게 뜨는 28px 초압축 타이틀 오버레이 -->
-            <div class="stage-intro-title-veil" id="iv2TitleVeil">
-              <div class="stage-intro-title-banner" id="iv2TitleBanner">
-                <span class="sit-step-pill" id="iv2SitStepPill">01 / 05</span>
-                <span class="sit-headline-text" id="iv2SitHeadlineText">드래그로 완성하는 그래프</span>
-              </div>
-            </div>
+          </div>
 
+          <!-- 슬라이드 진입 시 중앙에 1.7초간 크게 뜨는 28px 초압축 타이틀 오버레이 (#iv2ViewportShell 1:1 네이티브 픽셀 직속 배치) -->
+          <div class="stage-intro-title-veil" id="iv2TitleVeil">
+            <div class="stage-intro-title-banner" id="iv2TitleBanner">
+              <span class="sit-step-pill" id="iv2SitStepPill">01 / 05</span>
+              <span class="sit-headline-text" id="iv2SitHeadlineText">드래그로 완성하는 그래프</span>
+            </div>
           </div>
           </div>
         </div>
       </div>
 
-      <!-- [3단] 최하단 단일 행 통합 스튜디오 독: PC버전 추가기능 + 슬라이드 선택 캡슐(무겹침 인플로우) + 바로 시작하기 -->
+      <!-- [3단] 최하단 단일 행 통합 스튜디오 독: PC버전 추가기능 + 슬라이드 선택 캡슐(무겹침 인플로우) + PC버전 다운로드 / 바로 시작하기 -->
       <div class="intro-bottom-footer">
         <div class="desktop-feature-banner">
-          <span class="pc-extra-chip">PC버전 추가기능</span>
-          <span class="pc-extra-desc">화면 위 스크린 판서 및 빠른 영역 캡처</span>
+          <span class="pc-extra-chip"><span class="pc-chip-default">PC버전 추가기능</span><span class="pc-chip-win">PC버전</span></span>
+          <span class="pc-extra-desc"><span class="pc-desc-default">화면 위 스크린 판서 및 빠른 영역 캡처</span><span class="pc-desc-win">화면 위 스크린 판서 · 빠른 영역 캡처</span></span>
         </div>
 
-        <!-- 캐러셀 컨트롤 바: ‹ ▬ ○ ○ ○ ○ › (정규 Flex 인플로우 배치 — 글자 가림 0%) -->
+        <!-- 캐러셀 컨트롤 바: ‹ ▬ ○ ○ ○ ○ › (정규 인플로우 배치 — 글자 가림 0%) -->
         <div class="carousel-controls-bar">
           <button type="button" class="carousel-nav-arrow prev" id="iv2BtnPrevSlide" aria-label="이전 슬라이드">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
@@ -5617,6 +5617,16 @@
         </div>
 
         <div class="footer-cta-wrap">
+          <a href="/downloads/GraphlySetup_Windows_x64.exe?v=1.2.10" download="GraphlySetup_Windows_x64.exe"
+            class="btn-download-pc-sub" id="btnIntroDownloadPc">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25"
+              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="7 10 12 15 17 10" />
+              <line x1="12" y1="15" x2="12" y2="3" />
+            </svg>
+            <span>PC버전 다운로드</span>
+          </a>
           <button type="button" class="btn-start-graphly" id="btnIntroStartNow">
             <span>바로 시작하기</span>
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
@@ -5628,7 +5638,7 @@
 
     </div>
   </div>
-  <script src="app-intro.js?v=20261213_338"></script>
+  <script src="app-intro.js?v=20261215_346"></script>
 
   <script>
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {

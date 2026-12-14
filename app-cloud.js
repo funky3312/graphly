@@ -546,6 +546,9 @@
           try { activeEl.scrollIntoView({ block: 'nearest' }); } catch (_) { }
         }
       });
+      if (this._activeCloudSharePopoverItemId && typeof this._positionCloudShareOptionPopover === 'function') {
+        this._positionCloudShareOptionPopover();
+      }
     }
 
     _initModalVisualViewportKeyboardSync() {
@@ -2907,71 +2910,105 @@
       } catch (e) { }
     }
 
+    async _runWithBatchPinnedPdfSafe(asyncFn) {
+      return (typeof this._withBatchPinnedPdfDocUids === 'function')
+        ? await this._withBatchPinnedPdfDocUids(asyncFn)
+        : await asyncFn();
+    }
+
+    _dismissExistingCloudDupResolveModal() {
+      if (typeof document === 'undefined') return;
+      const existingModal = document.getElementById('modalCloudDupResolve');
+      if (!existingModal) return;
+      if (typeof existingModal._forceCancelModal === 'function') {
+        existingModal._forceCancelModal();
+      } else if (existingModal.parentNode) {
+        existingModal.parentNode.removeChild(existingModal);
+      }
+    }
+
     async _deleteCloudLibraryItemCompletely(item) {
       if (!item || !item.id) return;
-      if (this._activeCloudSharePopoverItemId === item.id && typeof this.closeCloudItemSharePopover === 'function') {
-        this.closeCloudItemSharePopover();
+      const delId = String(item.id);
+      if (!(this._deletingCloudLibraryItemIds instanceof Set)) {
+        this._deletingCloudLibraryItemIds = new Set();
       }
-      if (this._activeLoadedCloudLibraryMeta && this._activeLoadedCloudLibraryMeta.id === item.id) {
-        this._activeLoadedCloudLibraryMeta = null;
-      }
-      if (Array.isArray(this.myLibraryCache)) {
-        this.myLibraryCache = this.myLibraryCache.filter(x => x && x.id !== item.id);
-      }
+      this._deletingCloudLibraryItemIds.add(delId);
       try {
-        localStorage.removeItem('graphly_full_doc_' + item.id);
-      } catch (e) { }
-      if (typeof this._idbCacheDelete === 'function') {
-        await this._idbCacheDelete('graphly_full_doc_' + item.id).catch(() => { });
-      }
-      // 1) 다중 삭제 도중 창 닫힘 시 본문 없는 유령 파일 잔류를 원천 차단하기 위해 user_library 매니페스트를 최우선 삭제
-      try {
-        await this._firestoreRestDeleteDoc('user_library', item.id);
-      } catch (e) { }
-      // 2) 이어서 연결된 공유 주소표 · 6채널 볼트 · 구버전 청크를 순차 청소 (firestore.rules에서 매니페스트 삭제 후에도 본인 ownerUid 기준 100% 삭제 허용)
-      const shareIdsToPurge = new Set();
-      if (item.linkedShareId) shareIdsToPurge.add(String(item.linkedShareId));
-      if (item._tempShareId) shareIdsToPurge.add(String(item._tempShareId));
-      if (item._shareLinksMap && typeof item._shareLinksMap === 'object') {
-        Object.values(item._shareLinksMap).forEach((entry) => {
-          if (entry && entry.shortId) {
-            shareIdsToPurge.add(String(entry.shortId));
+        if (this._activeCloudSharePopoverItemId === item.id && typeof this.closeCloudItemSharePopover === 'function') {
+          this.closeCloudItemSharePopover();
+        }
+        if (this._activeLoadedCloudLibraryMeta && this._activeLoadedCloudLibraryMeta.id === item.id) {
+          this._activeLoadedCloudLibraryMeta = null;
+        }
+        if (Array.isArray(this.myLibraryCache)) {
+          this.myLibraryCache = this.myLibraryCache.filter(x => x && x.id !== item.id);
+        }
+        try {
+          await Promise.race([
+            this._mergeLatestRemoteLibraryManifestIntoItem(item, null),
+            new Promise((r) => setTimeout(r, 3500))
+          ]);
+          if (Array.isArray(this.myLibraryCache)) {
+            this.myLibraryCache = this.myLibraryCache.filter(x => x && x.id !== item.id);
           }
-          if (entry && entry.permShortId) {
-            shareIdsToPurge.add(String(entry.permShortId));
-          }
-        });
+        } catch (_) { }
+        try {
+          localStorage.removeItem('graphly_full_doc_' + item.id);
+        } catch (e) { }
+        if (typeof this._idbCacheDelete === 'function') {
+          await this._idbCacheDelete('graphly_full_doc_' + item.id).catch(() => { });
+        }
+        // 1) 다중 삭제 도중 창 닫힘 시 본문 없는 유령 파일 잔류를 원천 차단하기 위해 user_library 매니페스트를 최우선 삭제
+        try {
+          await this._firestoreRestDeleteDoc('user_library', item.id);
+        } catch (e) { }
+        // 2) 이어서 연결된 공유 주소표 · 6채널 볼트 · 구버전 청크를 순차 청소 (firestore.rules에서 매니페스트 삭제 후에도 본인 ownerUid 기준 100% 삭제 허용)
+        const shareIdsToPurge = new Set();
+        if (item.linkedShareId) shareIdsToPurge.add(String(item.linkedShareId));
+        if (item._tempShareId) shareIdsToPurge.add(String(item._tempShareId));
+        if (item._shareLinksMap && typeof item._shareLinksMap === 'object') {
+          Object.values(item._shareLinksMap).forEach((entry) => {
+            if (entry && entry.shortId) {
+              shareIdsToPurge.add(String(entry.shortId));
+            }
+            if (entry && entry.permShortId) {
+              shareIdsToPurge.add(String(entry.permShortId));
+            }
+          });
+        }
+        if (shareIdsToPurge.size > 0) {
+          const shareCleanupTasks = [];
+          shareIdsToPurge.forEach((shareId) => {
+            if (!shareId) return;
+            if (this._activeSessionShareShortId === shareId) {
+              this._resetActiveShareSessionCache();
+            }
+            try { localStorage.removeItem('graphly_cloud_share_' + shareId); } catch (e) { }
+            try { localStorage.removeItem('graphly_full_doc_' + shareId); } catch (e) { }
+            if (typeof this._idbCacheDelete === 'function') {
+              shareCleanupTasks.push(this._idbCacheDelete('graphly_cloud_share_' + shareId).catch(() => { }));
+              shareCleanupTasks.push(this._idbCacheDelete('graphly_full_doc_' + shareId).catch(() => { }));
+            }
+            shareCleanupTasks.push(this._firestoreRestDeleteDoc('shared_workspaces', shareId).catch(() => { }));
+          });
+          await Promise.all(shareCleanupTasks);
+        }
+        if (item.vaultKeys && typeof this._deleteCloudVaultLayersFromServer === 'function') {
+          await this._deleteCloudVaultLayersFromServer(item).catch(() => { });
+        }
+        await this._cleanupCloudItemChunks(item);
+      } finally {
+        if (this._deletingCloudLibraryItemIds instanceof Set) {
+          this._deletingCloudLibraryItemIds.delete(delId);
+        }
       }
-      if (shareIdsToPurge.size > 0) {
-        const shareCleanupTasks = [];
-        shareIdsToPurge.forEach((shareId) => {
-          if (!shareId) return;
-          if (this._activeSessionShareShortId === shareId) {
-            this._resetActiveShareSessionCache();
-          }
-          try { localStorage.removeItem('graphly_cloud_share_' + shareId); } catch (e) { }
-          try { localStorage.removeItem('graphly_full_doc_' + shareId); } catch (e) { }
-          if (typeof this._idbCacheDelete === 'function') {
-            shareCleanupTasks.push(this._idbCacheDelete('graphly_cloud_share_' + shareId).catch(() => { }));
-            shareCleanupTasks.push(this._idbCacheDelete('graphly_full_doc_' + shareId).catch(() => { }));
-          }
-          shareCleanupTasks.push(this._firestoreRestDeleteDoc('shared_workspaces', shareId).catch(() => { }));
-        });
-        await Promise.all(shareCleanupTasks);
-      }
-      if (item.vaultKeys && typeof this._deleteCloudVaultLayersFromServer === 'function') {
-        await this._deleteCloudVaultLayersFromServer(item).catch(() => { });
-      }
-      await this._cleanupCloudItemChunks(item);
     }
 
     // 🪟 윈도우 탐색기 표준: 같은 폴더 내 동일 파일명 충돌 시 [🔄 덮어쓰기] / [➕ 파일명 (2)로 저장] / [취소] 선택 모달
     promptCloudDuplicateResolution(title, folderPath = '', nextTitle = '', remainingCount = 0) {
       return new Promise((resolve) => {
-        const existingModal = document.getElementById('modalCloudDupResolve');
-        if (existingModal && existingModal.parentNode) {
-          existingModal.parentNode.removeChild(existingModal);
-        }
+        this._dismissExistingCloudDupResolveModal();
         const safeTitle = String(title || '파일')
           .replace(/&/g, '&amp;')
           .replace(/</g, '&lt;')
@@ -3023,13 +3060,17 @@
         </div>
       `;
 
+        let settled = false;
         const cleanupAndResolve = (action) => {
+          if (settled) return;
+          settled = true;
           window.removeEventListener('keydown', onKeyDown, true);
           const chkAll = backdrop.querySelector('#chkCloudDupApplyAll');
           const applyToAll = Boolean(chkAll && chkAll.checked);
           if (backdrop.parentNode) backdrop.parentNode.removeChild(backdrop);
           resolve({ action, applyToAll });
         };
+        backdrop._forceCancelModal = () => cleanupAndResolve('cancel');
 
         const onKeyDown = (e) => {
           if (e.key === 'Escape') {
@@ -3097,10 +3138,7 @@
     // 🛡️ [내보내기 / 공유] 모달에서 일부 요소 체크 해제 상태로 저장 클릭 시 확인 모달 (풀체크 시에는 호출되지 않고 즉시 저장)
     promptPartialFilterSaveResolution(filterOpts = null, targetType = 'local') {
       return new Promise((resolve) => {
-        const existingModal = document.getElementById('modalCloudDupResolve');
-        if (existingModal && existingModal.parentNode) {
-          existingModal.parentNode.removeChild(existingModal);
-        }
+        this._dismissExistingCloudDupResolveModal();
         const f = filterOpts || {};
         const layerDefs = [
           { key: 'includeProblem', label: '문제' },
@@ -3152,11 +3190,15 @@
         </div>
       `;
 
+        let settled = false;
         const cleanupAndResolve = (action) => {
+          if (settled) return;
+          settled = true;
           window.removeEventListener('keydown', onKeyDown, true);
           if (backdrop.parentNode) backdrop.parentNode.removeChild(backdrop);
           resolve(action);
         };
+        backdrop._forceCancelModal = () => cleanupAndResolve('cancel');
 
         const onKeyDown = (e) => {
           if (e.key === 'Escape') {
@@ -3198,10 +3240,7 @@
         return Promise.resolve(true);
       }
       return new Promise((resolve) => {
-        const existingModal = document.getElementById('modalCloudDupResolve');
-        if (existingModal && existingModal.parentNode) {
-          existingModal.parentNode.removeChild(existingModal);
-        }
+        this._dismissExistingCloudDupResolveModal();
         const iconSvg = isDanger
           ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#dc2626" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>'
           : '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>';
@@ -3234,7 +3273,10 @@
           this._postUiRecTimer35 = null;
         }
 
+        let settled = false;
         const cleanupAndResolve = (srcEv = null) => {
+          if (settled) return;
+          settled = true;
           window.removeEventListener('keydown', onKeyDown, true);
           if (backdrop.parentNode) backdrop.parentNode.removeChild(backdrop);
           if (typeof this._onConfirmModalDismissedForAudio === 'function') {
@@ -3242,6 +3284,7 @@
           }
           resolve(true);
         };
+        backdrop._forceCancelModal = () => cleanupAndResolve(null);
 
         const onKeyDown = (e) => {
           if (e.key === 'Escape' || e.key === 'Enter') {
@@ -3276,10 +3319,7 @@
         return Promise.resolve(true);
       }
       return new Promise((resolve) => {
-        const existingModal = document.getElementById('modalCloudDupResolve');
-        if (existingModal && existingModal.parentNode) {
-          existingModal.parentNode.removeChild(existingModal);
-        }
+        this._dismissExistingCloudDupResolveModal();
         const escHtml = (str) => String(str || '')
           .replace(/&/g, '&amp;')
           .replace(/</g, '&lt;')
@@ -3317,7 +3357,10 @@
           this._postUiRecTimer35 = null;
         }
 
+        let settled = false;
         const cleanupAndResolve = (ok, srcEv = null) => {
+          if (settled) return;
+          settled = true;
           window.removeEventListener('keydown', onKeyDown, true);
           if (backdrop.parentNode) backdrop.parentNode.removeChild(backdrop);
           if (typeof this._onConfirmModalDismissedForAudio === 'function') {
@@ -3325,6 +3368,7 @@
           }
           resolve(Boolean(ok));
         };
+        backdrop._forceCancelModal = () => cleanupAndResolve(false, null);
 
         const onKeyDown = (e) => {
           if (e.key === 'Escape') {
@@ -3507,76 +3551,84 @@
         }
       }
 
-      const resolvedSrc = await this._resolveChunkedItem(sourceItem);
-      if (resolvedSrc && resolvedSrc._vaultLayerLoadFailed) {
-        this.showToast('⚠️ 원본 파일 데이터를 불러오지 못해 기존 파일을 그대로 보존했습니다.');
-        return { ok: false };
-      }
-      const slides = Array.isArray(resolvedSrc && resolvedSrc.playlistSlides) && resolvedSrc.playlistSlides.length > 0
-        ? JSON.parse(JSON.stringify(resolvedSrc.playlistSlides))
-        : ((resolvedSrc && resolvedSrc.slideData) ? [JSON.parse(JSON.stringify(resolvedSrc.slideData))] : []);
-      if (!slides.length) {
-        this.showToast('⚠️ 덮어쓸 원본 파일 데이터를 불러오지 못해 기존 파일을 그대로 보존했습니다.');
-        return { ok: false };
-      }
-
-      const wasLoadedActive = Boolean(
-        this._activeLoadedCloudLibraryMeta &&
-        (
-          this._activeLoadedCloudLibraryMeta.id === dupTarget.id ||
-          (!keepSourceItem && this._activeLoadedCloudLibraryMeta.id === sourceItem.id)
-        )
-      );
-      const isDeck = slides.length > 1 || Boolean((resolvedSrc && resolvedSrc.isPlaylist) || sourceItem.isPlaylist);
-      const summaryText = (resolvedSrc && resolvedSrc.summary) || sourceItem.summary || (isDeck
-        ? `📚 ${slides.length}문항 통째 수업 · ${this._buildSlideSummaryBadge(slides[0])}`
-        : this._buildSlideSummaryBadge(slides[0]));
-
-      const mergedItemObj = {
-        id: dupTarget.id,
-        title: finalTitle,
-        tags: sourceItem.tags || dupTarget.tags || (isDeck ? '#통째수업' : '#수학그래프'),
-        folder: finalFolder,
-        summary: summaryText,
-        isPlaylist: isDeck,
-        slideCount: slides.length,
-        playlistSlides: slides,
-        ownerUid: (this.cloudUser && this.cloudUser.uid) ? this.cloudUser.uid : (dupTarget.ownerUid || sourceItem.ownerUid),
-        ownerEmail: (this.cloudUser && this.cloudUser.email) || dupTarget.ownerEmail || sourceItem.ownerEmail || '',
-        authProvider: (this.cloudUser && this.cloudUser.authProvider) || dupTarget.authProvider || sourceItem.authProvider || 'email',
-        authorName: (this.cloudUser && this.cloudUser.displayName) || dupTarget.authorName || sourceItem.authorName || '내 보관함',
-        createdAt: dupTarget.createdAt || sourceItem.createdAt || Date.now(),
-        slideData: null
-      };
-
-      const saveRes = await this._saveLibraryItemWithVaultOrFallback(mergedItemObj, dupTarget, null, !keepSourceItem, '파일 덮어쓰기');
-      if (!saveRes || !saveRes.ok) {
-        if (!saveRes || saveRes.reason !== 'QUOTA_EXCEEDED') {
-          this.showToast('⚠️ 클라우드 서버 덮어쓰기에 실패하여 기존 파일을 그대로 보존했습니다.');
+      return await this._runWithBatchPinnedPdfSafe(async () => {
+        const resolvedSrc = await this._resolveChunkedItem(sourceItem);
+        if (resolvedSrc && resolvedSrc._vaultLayerLoadFailed) {
+          this.showToast('⚠️ 원본 파일 데이터를 불러오지 못해 기존 파일을 그대로 보존했습니다.');
+          return { ok: false };
         }
-        return { ok: false, reason: saveRes && saveRes.reason };
-      }
+        const slides = Array.isArray(resolvedSrc && resolvedSrc.playlistSlides) && resolvedSrc.playlistSlides.length > 0
+          ? JSON.parse(JSON.stringify(resolvedSrc.playlistSlides))
+          : ((resolvedSrc && resolvedSrc.slideData) ? [JSON.parse(JSON.stringify(resolvedSrc.slideData))] : []);
+        if (!slides.length) {
+          this.showToast('⚠️ 덮어쓸 원본 파일 데이터를 불러오지 못해 기존 파일을 그대로 보존했습니다.');
+          return { ok: false };
+        }
+        if (typeof this._pinSlidePdfDocUidsToBatchSet === 'function') {
+          this._pinSlidePdfDocUidsToBatchSet(slides);
+        }
+        if (keepSourceItem) {
+          this._isolateDeckSlideUidsAndAudioJumps(slides, null, null, true);
+        }
 
-      const savedManifest = saveRes.manifestItem || mergedItemObj;
-      if (!keepSourceItem) {
-        await this._deleteCloudLibraryItemCompletely(sourceItem);
-      }
-      this.myLibraryCache = (this.myLibraryCache || []).filter(x => (
-        x && x.id !== savedManifest.id && (keepSourceItem || x.id !== sourceItem.id)
-      ));
-      this.myLibraryCache.unshift(savedManifest);
-      this._flashSavedLibraryItemRow(savedManifest.id);
-      if (wasLoadedActive) {
-        this._activeLoadedCloudLibraryMeta = {
-          id: savedManifest.id,
-          title: savedManifest.title,
-          folder: savedManifest.folder || '',
-          tags: savedManifest.tags || ''
+        const wasLoadedActive = Boolean(
+          this._activeLoadedCloudLibraryMeta &&
+          (
+            this._activeLoadedCloudLibraryMeta.id === dupTarget.id ||
+            (!keepSourceItem && this._activeLoadedCloudLibraryMeta.id === sourceItem.id)
+          )
+        );
+        const isDeck = slides.length > 1 || Boolean((resolvedSrc && resolvedSrc.isPlaylist) || sourceItem.isPlaylist);
+        const summaryText = (resolvedSrc && resolvedSrc.summary) || sourceItem.summary || (isDeck
+          ? `📚 ${slides.length}문항 통째 수업 · ${this._buildSlideSummaryBadge(slides[0])}`
+          : this._buildSlideSummaryBadge(slides[0]));
+
+        const mergedItemObj = {
+          id: dupTarget.id,
+          title: finalTitle,
+          tags: sourceItem.tags || dupTarget.tags || (isDeck ? '#통째수업' : '#수학그래프'),
+          folder: finalFolder,
+          summary: summaryText,
+          isPlaylist: isDeck,
+          slideCount: slides.length,
+          playlistSlides: slides,
+          ownerUid: (this.cloudUser && this.cloudUser.uid) ? this.cloudUser.uid : (dupTarget.ownerUid || sourceItem.ownerUid),
+          ownerEmail: (this.cloudUser && this.cloudUser.email) || dupTarget.ownerEmail || sourceItem.ownerEmail || '',
+          authProvider: (this.cloudUser && this.cloudUser.authProvider) || dupTarget.authProvider || sourceItem.authProvider || 'email',
+          authorName: (this.cloudUser && this.cloudUser.displayName) || dupTarget.authorName || sourceItem.authorName || '내 보관함',
+          createdAt: dupTarget.createdAt || sourceItem.createdAt || Date.now(),
+          slideData: null
         };
-        this._syncWorkspaceTitleInputs(savedManifest.title || '');
-      }
-      this._saveMyLibraryCacheForCurrentUser();
-      return { ok: true, item: savedManifest };
+
+        const saveRes = await this._saveLibraryItemWithVaultOrFallback(mergedItemObj, dupTarget, null, !keepSourceItem, '파일 덮어쓰기');
+        if (!saveRes || !saveRes.ok) {
+          if (!saveRes || saveRes.reason !== 'QUOTA_EXCEEDED') {
+            this.showToast('⚠️ 클라우드 서버 덮어쓰기에 실패하여 기존 파일을 그대로 보존했습니다.');
+          }
+          return { ok: false, reason: saveRes && saveRes.reason };
+        }
+
+        const savedManifest = saveRes.manifestItem || mergedItemObj;
+        if (!keepSourceItem) {
+          await this._deleteCloudLibraryItemCompletely(sourceItem);
+        }
+        this.myLibraryCache = (this.myLibraryCache || []).filter(x => (
+          x && x.id !== savedManifest.id && (keepSourceItem || x.id !== sourceItem.id)
+        ));
+        this.myLibraryCache.unshift(savedManifest);
+        this._flashSavedLibraryItemRow(savedManifest.id);
+        if (wasLoadedActive) {
+          this._activeLoadedCloudLibraryMeta = {
+            id: savedManifest.id,
+            title: savedManifest.title,
+            folder: savedManifest.folder || '',
+            tags: savedManifest.tags || ''
+          };
+          this._syncWorkspaceTitleInputs(savedManifest.title || '');
+        }
+        this._saveMyLibraryCacheForCurrentUser();
+        return { ok: true, item: savedManifest };
+      });
     }
 
     async renameCloudLibraryItem(item, newTitle) {
@@ -3689,26 +3741,31 @@
 
     async downloadCloudItemAsFile(item, customTitle = '') {
       if (!item) return null;
-      const resolved = await this._resolveChunkedItem(item);
-      const slides = Array.isArray(resolved.playlistSlides) && resolved.playlistSlides.length > 0
-        ? JSON.parse(JSON.stringify(resolved.playlistSlides))
-        : (resolved.slideData ? [JSON.parse(JSON.stringify(resolved.slideData))] : []);
-      if (!slides.length) {
-        if (typeof this.showImportantAlertModal === 'function') {
-          this.showImportantAlertModal({
-            title: '파일 내려받기 실패',
-            descHtml: '네트워크 연결이 불안정하여 클라우드 노트 데이터를 불러오지 못했습니다.<br>연결 상태를 확인한 뒤 다시 시도해 주세요.',
-            isDanger: true
-          });
-        } else {
-          this.showToast('⚠️ 내려받을 파일 데이터가 없습니다.');
+      return await this._runWithBatchPinnedPdfSafe(async () => {
+        const resolved = await this._resolveChunkedItem(item);
+        const slides = Array.isArray(resolved.playlistSlides) && resolved.playlistSlides.length > 0
+          ? JSON.parse(JSON.stringify(resolved.playlistSlides))
+          : (resolved.slideData ? [JSON.parse(JSON.stringify(resolved.slideData))] : []);
+        if (!slides.length) {
+          if (typeof this.showImportantAlertModal === 'function') {
+            this.showImportantAlertModal({
+              title: '파일 내려받기 실패',
+              descHtml: '네트워크 연결이 불안정하여 클라우드 노트 데이터를 불러오지 못했습니다.<br>연결 상태를 확인한 뒤 다시 시도해 주세요.',
+              isDanger: true
+            });
+          } else {
+            this.showToast('⚠️ 내려받을 파일 데이터가 없습니다.');
+          }
+          return null;
         }
-        return null;
-      }
-      const title = (customTitle && String(customTitle).trim()) || resolved.title || 'Graphly_Note';
-      const tags = resolved.tags || '#노트';
-      const fullFilter = { includeProblem: true, includeGraph: true, includeInk: true, includeAudio: true };
-      return await this.exportGraphlyDeckFile(title, tags, slides, fullFilter);
+        if (typeof this._pinSlidePdfDocUidsToBatchSet === 'function') {
+          this._pinSlidePdfDocUidsToBatchSet(slides);
+        }
+        const title = (customTitle && String(customTitle).trim()) || resolved.title || 'Graphly_Note';
+        const tags = resolved.tags || '#노트';
+        const fullFilter = { includeProblem: true, includeGraph: true, includeInk: true, includeAudio: true };
+        return await this.exportGraphlyDeckFile(title, tags, slides, fullFilter);
+      });
     }
 
     async handleCloudExplorerDownloadSelected() {
@@ -3802,8 +3859,10 @@
           const canProceed = await this._confirmDiscardUnsavedBeforeFileOpen();
           if (!canProceed) return;
           const maxSlides = typeof this.getMaxLessonSlidesLimit === 'function' ? this.getMaxLessonSlidesLimit() : 100;
-          await this._withBatchPinnedPdfDocUids(async () => {
+          await this._runWithBatchPinnedPdfSafe(async () => {
             const combinedSlides = [];
+            const usedMergeSlideUids = new Set();
+            const usedMergeSessionIds = new Set();
             let hasVaultLayerFailure = false;
             let exceededMaxLimit = false;
             for (const it of selectedFiles) {
@@ -3816,15 +3875,16 @@
                 if (typeof this._pinSlidePdfDocUidsToBatchSet === 'function') {
                   this._pinSlidePdfDocUidsToBatchSet(resolved.playlistSlides);
                 }
-                for (let sIdx = 0; sIdx < resolved.playlistSlides.length; sIdx++) {
+                const fileClones = resolved.playlistSlides.map(sl => this._fastCloneSlideValue(sl));
+                this._isolateDeckSlideUidsAndAudioJumps(fileClones, usedMergeSlideUids, usedMergeSessionIds, false);
+                for (let sIdx = 0; sIdx < fileClones.length; sIdx++) {
                   if (combinedSlides.length >= maxSlides) {
                     exceededMaxLimit = true;
                     break;
                   }
-                  const sl = resolved.playlistSlides[sIdx];
-                  const cloneSlide = this._fastCloneSlideValue(sl);
+                  const cloneSlide = fileClones[sIdx];
                   if (!cloneSlide.slideTitle) {
-                    cloneSlide.slideTitle = resolved.playlistSlides.length > 1
+                    cloneSlide.slideTitle = fileClones.length > 1
                       ? `${resolved.title || '문항'} (${sIdx + 1})`
                       : (resolved.title || `문항 ${combinedSlides.length + 1}`);
                   }
@@ -3839,6 +3899,7 @@
                   break;
                 }
                 const cloneSlide = this._fastCloneSlideValue(resolved.slideData);
+                this._isolateDeckSlideUidsAndAudioJumps([cloneSlide], usedMergeSlideUids, usedMergeSessionIds, false);
                 cloneSlide.slideTitle = resolved.title || cloneSlide.slideTitle || `문항 ${combinedSlides.length + 1}`;
                 combinedSlides.push(cloneSlide);
               }
@@ -3863,6 +3924,7 @@
             if (this._checkAndBlockMixedLessonModeSlides(combinedSlides)) {
               return;
             }
+            this._remapPlaylistAudioNextSlideIndices(combinedSlides);
             await this._abortActiveRecordingBeforeWorkspaceReplace();
             this._isLoadingSavedWorkspacePackage = true;
             try {
@@ -4479,69 +4541,78 @@
           }
         }
 
-        const resolvedSrc = await this._resolveChunkedItem(srcItem);
-        if (!resolvedSrc || resolvedSrc._vaultLayerLoadFailed) {
-          if (typeof this.showImportantAlertModal === 'function') {
-            this.showImportantAlertModal({
-              title: '파일 복사 실패',
-              descHtml: '네트워크 연결이 불안정하여 원본 파일 데이터를 완전히 불러오지 못했습니다.<br>연결 상태를 확인한 뒤 다시 시도해 주세요.',
-              isDanger: true
-            });
-          } else {
-            this.showToast('⚠️ 원본 파일 데이터를 불러오지 못해 복사를 중단했습니다.');
+        const stepStatus = await this._runWithBatchPinnedPdfSafe(async () => {
+          const resolvedSrc = await this._resolveChunkedItem(srcItem);
+          if (!resolvedSrc || resolvedSrc._vaultLayerLoadFailed) {
+            if (typeof this.showImportantAlertModal === 'function') {
+              this.showImportantAlertModal({
+                title: '파일 복사 실패',
+                descHtml: '네트워크 연결이 불안정하여 원본 파일 데이터를 완전히 불러오지 못했습니다.<br>연결 상태를 확인한 뒤 다시 시도해 주세요.',
+                isDanger: true
+              });
+            } else {
+              this.showToast('⚠️ 원본 파일 데이터를 불러오지 못해 복사를 중단했습니다.');
+            }
+            return 'break';
           }
-          break;
-        }
 
-        const slides = Array.isArray(resolvedSrc.playlistSlides) && resolvedSrc.playlistSlides.length > 0
-          ? JSON.parse(JSON.stringify(resolvedSrc.playlistSlides))
-          : (resolvedSrc.slideData ? [JSON.parse(JSON.stringify(resolvedSrc.slideData))] : []);
-        if (!slides.length) {
-          this.showToast('⚠️ 복사할 슬라이드 데이터가 없습니다.');
-          continue;
-        }
-
-        const isDeck = slides.length > 1 || Boolean(resolvedSrc.isPlaylist || srcItem.isPlaylist);
-        const summaryText = resolvedSrc.summary || srcItem.summary || (isDeck
-          ? `📚 ${slides.length}문항 통째 수업 · ${this._buildSlideSummaryBadge(slides[0])}`
-          : this._buildSlideSummaryBadge(slides[0]));
-        const newItemId = 'lib_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
-        const canonDestFolder = plan.destFolder
-          ? (this._ensureCloudFolderPathRegistered(plan.destFolder, true) || plan.destFolder)
-          : '';
-
-        // 🛡️ 독립된 새 문서 ID와 빈 공유 맵으로 저장하여 원본 영구 QR · vaultKeys 무오염 100% 보장
-        const newItemObj = {
-          id: newItemId,
-          title: plan.finalTitle,
-          tags: srcItem.tags || resolvedSrc.tags || (isDeck ? '#통째수업' : '#수학그래프'),
-          folder: canonDestFolder,
-          summary: summaryText,
-          isPlaylist: isDeck,
-          slideCount: slides.length,
-          playlistSlides: slides,
-          ownerUid: this.cloudUser.uid,
-          ownerEmail: this.cloudUser.email || '',
-          authProvider: this.cloudUser.authProvider || 'email',
-          authorName: this.cloudUser.displayName || '내 보관함',
-          createdAt: Date.now(),
-          slideData: null
-        };
-
-        const saveRes = await this._saveLibraryItemWithVaultOrFallback(newItemObj, null, null, false, '파일 복사');
-        if (!saveRes || !saveRes.ok) {
-          if (!saveRes || saveRes.reason !== 'QUOTA_EXCEEDED') {
-            this.showToast('⚠️ 클라우드 서버 복사에 실패했습니다. 네트워크 상태를 확인해 주세요.');
+          const slides = Array.isArray(resolvedSrc.playlistSlides) && resolvedSrc.playlistSlides.length > 0
+            ? JSON.parse(JSON.stringify(resolvedSrc.playlistSlides))
+            : (resolvedSrc.slideData ? [JSON.parse(JSON.stringify(resolvedSrc.slideData))] : []);
+          if (!slides.length) {
+            this.showToast('⚠️ 복사할 슬라이드 데이터가 없습니다.');
+            return 'continue';
           }
-          break;
-        }
+          if (typeof this._pinSlidePdfDocUidsToBatchSet === 'function') {
+            this._pinSlidePdfDocUidsToBatchSet(slides);
+          }
+          this._isolateDeckSlideUidsAndAudioJumps(slides, null, null, true);
 
-        const savedManifest = saveRes.manifestItem || newItemObj;
-        this.myLibraryCache = (this.myLibraryCache || []).filter(x => x && x.id !== savedManifest.id);
-        this.myLibraryCache.unshift(savedManifest);
-        copiedCnt++;
-        lastCreatedTitle = savedManifest.title || plan.finalTitle;
-        lastFlashedId = savedManifest.id;
+          const isDeck = slides.length > 1 || Boolean(resolvedSrc.isPlaylist || srcItem.isPlaylist);
+          const summaryText = resolvedSrc.summary || srcItem.summary || (isDeck
+            ? `📚 ${slides.length}문항 통째 수업 · ${this._buildSlideSummaryBadge(slides[0])}`
+            : this._buildSlideSummaryBadge(slides[0]));
+          const newItemId = 'lib_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+          const canonDestFolder = plan.destFolder
+            ? (this._ensureCloudFolderPathRegistered(plan.destFolder, true) || plan.destFolder)
+            : '';
+
+          // 🛡️ 독립된 새 문서 ID와 빈 공유 맵으로 저장하여 원본 영구 QR · vaultKeys 무오염 100% 보장
+          const newItemObj = {
+            id: newItemId,
+            title: plan.finalTitle,
+            tags: srcItem.tags || resolvedSrc.tags || (isDeck ? '#통째수업' : '#수학그래프'),
+            folder: canonDestFolder,
+            summary: summaryText,
+            isPlaylist: isDeck,
+            slideCount: slides.length,
+            playlistSlides: slides,
+            ownerUid: this.cloudUser.uid,
+            ownerEmail: this.cloudUser.email || '',
+            authProvider: this.cloudUser.authProvider || 'email',
+            authorName: this.cloudUser.displayName || '내 보관함',
+            createdAt: Date.now(),
+            slideData: null
+          };
+
+          const saveRes = await this._saveLibraryItemWithVaultOrFallback(newItemObj, null, null, false, '파일 복사');
+          if (!saveRes || !saveRes.ok) {
+            if (!saveRes || saveRes.reason !== 'QUOTA_EXCEEDED') {
+              this.showToast('⚠️ 클라우드 서버 복사에 실패했습니다. 네트워크 상태를 확인해 주세요.');
+            }
+            return 'break';
+          }
+
+          const savedManifest = saveRes.manifestItem || newItemObj;
+          this.myLibraryCache = (this.myLibraryCache || []).filter(x => x && x.id !== savedManifest.id);
+          this.myLibraryCache.unshift(savedManifest);
+          copiedCnt++;
+          lastCreatedTitle = savedManifest.title || plan.finalTitle;
+          lastFlashedId = savedManifest.id;
+          return 'ok';
+        });
+        if (stepStatus === 'break') break;
+        if (stepStatus === 'continue') continue;
       }
 
       if (copiedCnt > 0) {
@@ -4923,6 +4994,12 @@
       }
 
       // 2. 선택된 파일 및 삭제 폴더 내부의 모든 하위 파일 일괄 영구 삭제 (볼트·공유 링크·로컬 캐시 완전 제거)
+      if (!(this._deletingCloudLibraryItemIds instanceof Set)) {
+        this._deletingCloudLibraryItemIds = new Set();
+      }
+      finalDeleteIdSet.forEach(dId => {
+        if (dId) this._deletingCloudLibraryItemIds.add(String(dId));
+      });
       if (Array.isArray(this.myLibraryCache) && finalDeleteIdSet.size > 0) {
         this.myLibraryCache = this.myLibraryCache.filter(it => {
           if (it && finalDeleteIdSet.has(it.id)) {
@@ -4946,8 +5023,16 @@
         this.showToast(`🗑️ 선택한 파일 ${itemsToDelete.length}개를 영구 삭제했습니다.`);
       }
 
-      for (const delItem of itemsToDelete) {
-        try { await this._deleteCloudLibraryItemCompletely(delItem); } catch (e) { }
+      try {
+        for (const delItem of itemsToDelete) {
+          try { await this._deleteCloudLibraryItemCompletely(delItem); } catch (e) { }
+        }
+      } finally {
+        if (this._deletingCloudLibraryItemIds instanceof Set) {
+          finalDeleteIdSet.forEach(dId => {
+            if (dId) this._deletingCloudLibraryItemIds.delete(String(dId));
+          });
+        }
       }
     }
 
@@ -11503,11 +11588,29 @@
         h = Math.imul(h, 16777619) >>> 0;
       };
       const mixStr = (s) => {
-        if (!s) return;
-        const l = s.length;
+        if (s === null || s === undefined || s === '') return;
+        const str = typeof s === 'string' ? s : String(s);
+        const l = str.length;
         mix(l);
         const step = l > 24 ? Math.floor(l / 12) : 1;
-        for (let i = 0; i < l; i += step) mix(s.charCodeAt(i));
+        for (let i = 0; i < l; i += step) mix(str.charCodeAt(i));
+      };
+      const mixStrFull = (s) => {
+        if (s === null || s === undefined || s === '') return;
+        const str = typeof s === 'string' ? s : String(s);
+        const l = str.length;
+        mix(l);
+        for (let i = 0; i < l; i++) mix(str.charCodeAt(i));
+      };
+      const mixPdfAnchor = (anc) => {
+        if (!anc || typeof anc !== 'object') {
+          mix(0);
+          return;
+        }
+        mix(1);
+        mix(Math.round((anc.mx || 0) * 1000));
+        mix(Math.round((anc.my || 0) * 1000));
+        mix(Math.round((anc.unitScale || 0) * 100));
       };
       const mixStickers = (arr) => {
         const list = Array.isArray(arr) ? arr : [];
@@ -11515,24 +11618,81 @@
         for (let i = 0; i < list.length; i++) {
           const stk = list[i];
           if (!stk) continue;
-          mix(stk.revealed ? 1 : 0);
-          mixStr(stk.text || stk.label || '');
-          if (stk.nx !== undefined || stk.ny !== undefined) {
-            mix(Math.round((stk.nx || 0) * 1000));
-            mix(Math.round((stk.ny || 0) * 1000));
+          mix((stk.revealed ? 1 : 0) | (stk.onPdfBoard ? 2 : 0));
+          mixStr(stk.target || '');
+          mixStrFull(stk.text || stk.label || '');
+          mixStr(stk.color || stk.bgColor || '');
+          if (stk.fontSize !== undefined) mix(Math.round((Number(stk.fontSize) || 0) * 10));
+          if (stk.x1 !== undefined || stk.y1 !== undefined || stk.x2 !== undefined || stk.y2 !== undefined) {
+            mix(Math.round((stk.x1 || 0) * 1000));
+            mix(Math.round((stk.y1 || 0) * 1000));
+            mix(Math.round((stk.x2 || 0) * 1000));
+            mix(Math.round((stk.y2 || 0) * 1000));
+          } else if (stk.nx !== undefined || stk.ny !== undefined) {
+            mix(Math.round((stk.nx || 0) * 10000));
+            mix(Math.round((stk.ny || 0) * 10000));
+            mix(Math.round((stk.nw || 0) * 10000));
+            mix(Math.round((stk.nh || 0) * 10000));
           } else {
-            mix(Math.round((stk.x || 0) * 10));
-            mix(Math.round((stk.y || 0) * 10));
+            mix(Math.round((stk.x || 0) * 100));
+            mix(Math.round((stk.y || 0) * 100));
+            mix(Math.round((stk.w || 0) * 100));
+            mix(Math.round((stk.h || 0) * 100));
           }
+        }
+      };
+      const mixPiecewiseState = (pwMap, pwInc, isPeriodic, stepY, isLocked) => {
+        mix((isPeriodic ? 1 : 0) | (isLocked ? 2 : 0));
+        mix(Math.round((Number(stepY) || 0) * 1000));
+        if (pwMap && typeof pwMap === 'object') {
+          const keys = Object.keys(pwMap);
+          keys.sort();
+          mix(keys.length);
+          for (let ki = 0; ki < keys.length; ki++) {
+            const k = keys[ki];
+            mixStr(k);
+            mixStr(pwMap[k]);
+          }
+        } else {
+          mix(0);
+        }
+        if (Array.isArray(pwInc)) {
+          mix(pwInc.length);
+          for (let ii = 0; ii < pwInc.length; ii++) {
+            const inc = pwInc[ii];
+            if (inc && typeof inc === 'object') {
+              mix((inc.left ? 1 : 0) | (inc.right ? 2 : 0));
+            } else {
+              mix(inc ? 1 : 0);
+            }
+          }
+        } else {
+          mix(0);
         }
       };
       const mixGraphObj = (g) => {
         if (!g) return;
-        mixStr(g.id || '');
+        mixStr(g.id);
         mixStr(g.type || '');
+        mixStr(g.baseFuncType || '');
         mixStr(g.color || '');
+        mixStrFull(g.customExpr || '');
+        mixStr(g.label || '');
         mix(Math.round((Number(g.lineWidth) || 2.8) * 10));
-        mix((g.isAbsolute ? 1 : 0) | (g.isFrozen ? 2 : 0) | (g.isTransposedYX ? 4 : 0) | (g.isAbsPristine ? 8 : 0));
+        mix(
+          (g.isAbsolute ? 1 : 0) |
+          (g.isFrozen ? 2 : 0) |
+          (g.isTransposedYX ? 4 : 0) |
+          (g.isAbsPristine ? 8 : 0) |
+          (g.visible === false ? 16 : 0) |
+          (g.showAsymptotes ? 32 : 0) |
+          (g.showExtrema ? 64 : 0) |
+          (g.isDashed ? 128 : 0) |
+          (g.frozenInvertH ? 256 : 0) |
+          (g.frozenInvertV ? 512 : 0) |
+          (g.frozenAbsolute ? 1024 : 0) |
+          (g.isIndependent ? 2048 : 0)
+        );
         if (Array.isArray(g.handles)) {
           mix(g.handles.length);
           for (let j = 0; j < g.handles.length; j++) {
@@ -11540,6 +11700,8 @@
             if (hd) {
               mix(Math.round((hd.x || 0) * 1000));
               mix(Math.round((hd.y || 0) * 1000));
+              mixStrFull(hd.rawExpr || '');
+              mixStr(hd.label || '');
             }
           }
         }
@@ -11560,11 +11722,125 @@
           }
         }
       };
+      const mixDropLines = (dls) => {
+        const list = Array.isArray(dls) ? dls : [];
+        mix(list.length);
+        for (let di = 0; di < list.length; di++) {
+          const dl = list[di];
+          if (dl) {
+            mix(Math.round((dl.sourceX || 0) * 1000));
+            mix(Math.round((dl.sourceY || 0) * 1000));
+            mixStrFull(dl.labelX || '');
+            mixStrFull(dl.labelY || '');
+            mixStr(dl.style || '');
+            mixStr(dl.color || '');
+            mix(
+              (dl.showX !== false ? 1 : 0) |
+              (dl.showY !== false ? 2 : 0) |
+              (dl.showPoint !== false ? 4 : 0) |
+              (dl.isFilled !== false ? 8 : 0)
+            );
+          }
+        }
+      };
+      const mixTextLabels = (tls) => {
+        const list = Array.isArray(tls) ? tls : [];
+        mix(list.length);
+        for (let li = 0; li < list.length; li++) {
+          const tl = list[li];
+          if (tl) {
+            mixStrFull(tl.text || '');
+            mix(Math.round((tl.mathX || 0) * 1000));
+            mix(Math.round((tl.mathY || 0) * 1000));
+            mixStr(tl.color || '');
+            if (tl.fontSize !== undefined) mix(Math.round((Number(tl.fontSize) || 0) * 10));
+          }
+        }
+      };
+      const mixPointCoord = (pt) => {
+        if (!pt) return;
+        if (pt.nx !== undefined || pt.ny !== undefined) {
+          mix(Math.round((pt.nx || 0) * 10000));
+          mix(Math.round((pt.ny || 0) * 10000));
+        } else {
+          mix(Math.round((pt.x || 0) * 1000));
+          mix(Math.round((pt.y || 0) * 1000));
+        }
+      };
+      const mixStrokeList = (arr, allowStampInner = true) => {
+        const list = Array.isArray(arr) ? arr : [];
+        mix(list.length);
+        for (let i = 0; i < list.length; i++) {
+          const s = list[i];
+          if (!s) continue;
+          mixStr(s.id || '');
+          mixStr(s.color || '');
+          mixStr(s.tool || '');
+          mixStr(s.target || '');
+          mix(Math.round((Number(s.size) || 0) * 20));
+          mix(Math.round((Number(s.highlighterSize) || 0) * 20));
+          mix(
+            (s.isDashed ? 1 : 0) |
+            (s.isHighlighter ? 2 : 0) |
+            (s.onPdfBoard ? 4 : 0) |
+            (s.isGraphStamp ? 8 : 0) |
+            (s.isProblemStamp ? 16 : 0)
+          );
+          const pts = s.points;
+          const pLen = Array.isArray(pts) ? pts.length : 0;
+          mix(pLen);
+          if (pLen > 0) {
+            mixPointCoord(pts[0]);
+            if (pLen > 3) mixPointCoord(pts[pLen >> 2]);
+            if (pLen > 2) mixPointCoord(pts[pLen >> 1]);
+            if (pLen > 1) mixPointCoord(pts[pLen - 1]);
+          }
+          const sh = s.shape || s.cardShape;
+          if (sh && typeof sh === 'object') {
+            mixStr(sh.type || '');
+            if (sh.start) mixPointCoord(sh.start);
+            if (sh.end) mixPointCoord(sh.end);
+            if (sh.min) mixPointCoord(sh.min);
+            if (sh.max) mixPointCoord(sh.max);
+            if (sh.center) mixPointCoord(sh.center);
+            if (sh.radius !== undefined || sh.r !== undefined) {
+              mix(Math.round((Number(sh.radius !== undefined ? sh.radius : sh.r) || 0) * 1000));
+            }
+            if (sh.rx !== undefined || sh.ry !== undefined) {
+              mix(Math.round((Number(sh.rx) || 0) * 1000));
+              mix(Math.round((Number(sh.ry) || 0) * 1000));
+            }
+            const sPts = sh.pts;
+            const spLen = Array.isArray(sPts) ? sPts.length : 0;
+            if (spLen > 0) {
+              mix(spLen);
+              mixPointCoord(sPts[0]);
+              if (spLen > 2) mixPointCoord(sPts[spLen >> 1]);
+              if (spLen > 1) mixPointCoord(sPts[spLen - 1]);
+            }
+          }
+          if (allowStampInner && s.graphStamp && typeof s.graphStamp === 'object') {
+            const gst = s.graphStamp;
+            mix(gst.dataUrl ? gst.dataUrl.length : 0);
+            mix(Math.round((gst.logicalW || 0) * 10));
+            mix(Math.round((gst.logicalH || 0) * 10));
+            if (Array.isArray(gst.cardStrokes)) mixStrokeList(gst.cardStrokes, false);
+            if (Array.isArray(gst.cardStickers)) mixStickers(gst.cardStickers);
+          }
+        }
+      };
       const mixPipSnap = (ps) => {
         if (!ps || typeof ps !== 'object') return;
         mix(Math.round((ps.panX || 0) * 10));
         mix(Math.round((ps.panY || 0) * 10));
         mix(Math.round((ps.zoomLevel || 1) * 1000));
+        mix(Math.round((ps.xSpan || 0) * 100));
+        mix(Math.round((ps.ySpan || 0) * 100));
+        mixStrFull(ps.axisLabelX || 'x');
+        mixStrFull(ps.axisLabelY || 'y');
+        if (ps.textLabelFontSize !== undefined) {
+          mix(Math.round((Number(ps.textLabelFontSize) || 0) * 10));
+        }
         mix(
           (ps.isPipLocked ? 1 : 0) |
           (ps.showAxes !== false ? 2 : 0) |
@@ -11581,32 +11857,14 @@
             mix(Math.round((ps.piecewiseBoundaries[bi] || 0) * 100));
           }
         }
+        mixPiecewiseState(ps.piecewiseFuncMap, ps.piecewiseInclusions, ps.isPiecewisePeriodic, ps.periodicStepY, ps.isPiecewiseLocked);
         const pgs = Array.isArray(ps.graphs) ? ps.graphs : [];
         mix(pgs.length);
         for (let gi = 0; gi < pgs.length; gi++) {
           mixGraphObj(pgs[gi]);
         }
-        const pdls = Array.isArray(ps.dropLines) ? ps.dropLines : [];
-        mix(pdls.length);
-        for (let di = 0; di < pdls.length; di++) {
-          const dl = pdls[di];
-          if (dl) {
-            mix(Math.round((dl.sourceX || 0) * 100));
-            mix(Math.round((dl.sourceY || 0) * 100));
-            mixStr(dl.labelX || '');
-            mixStr(dl.labelY || '');
-          }
-        }
-        const ptls = Array.isArray(ps.textLabels) ? ps.textLabels : [];
-        mix(ptls.length);
-        for (let li = 0; li < ptls.length; li++) {
-          const tl = ptls[li];
-          if (tl) {
-            mixStr(tl.text || '');
-            mix(Math.round((tl.mathX || 0) * 100));
-            mix(Math.round((tl.mathY || 0) * 100));
-          }
-        }
+        mixDropLines(ps.dropLines);
+        mixTextLabels(ps.textLabels);
       };
       mix(this.isGraphCovered ? 1 : 0);
       mixStr(this.currentThemeKey || '');
@@ -11627,63 +11885,48 @@
       mix(Math.round((this.boardZoom || 1) * 1000));
       mix(Math.round((this.boardZoomOffsetX || 0) * 10));
       mix(Math.round((this.boardZoomOffsetY || 0) * 10));
+      mixStrFull(this.axisLabelX || 'x');
+      mixStrFull(this.axisLabelY || 'y');
+      mix(Math.round((Number(this.textLabelFontSize) || 0) * 10));
       mix((this.showAxes ? 1 : 0) | (this.showXAxis !== false ? 2 : 0) | (this.showYAxis !== false ? 4 : 0) | (this.showGuides ? 8 : 0) | (this.showGridNumbers ? 16 : 0) | (this.showInverseGuide ? 32 : 0) | (this.usePiecewise ? 64 : 0));
       if (Array.isArray(this.piecewiseBoundaries)) {
         mix(this.piecewiseBoundaries.length);
         for (let i = 0; i < this.piecewiseBoundaries.length; i++) mix(Math.round((this.piecewiseBoundaries[i] || 0) * 100));
       }
+      mixPiecewiseState(this.piecewiseFuncMap, this.piecewiseInclusions, this.isPiecewisePeriodic, this.periodicStepY, this.isPiecewiseLocked);
       const gs = Array.isArray(this.graphs) ? this.graphs : [];
       mix(gs.length);
       for (let i = 0; i < gs.length; i++) {
         mixGraphObj(gs[i]);
       }
-      mix(Array.isArray(this.dropLines) ? this.dropLines.length : 0);
-      if (Array.isArray(this.dropLines)) {
-        for (let i = 0; i < this.dropLines.length; i++) {
-          const dl = this.dropLines[i];
-          if (dl) {
-            mix(Math.round((dl.sourceX || 0) * 100));
-            mix(Math.round((dl.sourceY || 0) * 100));
-            mixStr(dl.labelX || '');
-            mixStr(dl.labelY || '');
-          }
-        }
-      }
-      mix(Array.isArray(this.textLabels) ? this.textLabels.length : 0);
-      if (Array.isArray(this.textLabels)) {
-        for (let i = 0; i < this.textLabels.length; i++) {
-          const tl = this.textLabels[i];
-          if (tl) { mixStr(tl.text || ''); mix(Math.round((tl.mathX || 0) * 100)); mix(Math.round((tl.mathY || 0) * 100)); }
-        }
+      mixDropLines(this.dropLines);
+      mixTextLabels(this.textLabels);
+      if (typeof this._coveredGraphStateBackup === 'string') {
+        mixStrFull(this._coveredGraphStateBackup);
+      } else if (this._coveredGraphStateBackup && typeof this._coveredGraphStateBackup === 'object') {
+        mixPipSnap(this._coveredGraphStateBackup);
+      } else {
+        mix(0);
       }
       const inks = Array.isArray(this.inkStrokes) ? this.inkStrokes : [];
-      mix(inks.length);
-      for (let i = 0; i < inks.length; i++) {
-        const s = inks[i];
-        if (!s) continue;
-        mixStr(s.id || '');
-        mixStr(s.color || '');
-        const pts = s.points;
-        const pLen = Array.isArray(pts) ? pts.length : 0;
-        mix(pLen);
-        if (pLen > 0) {
-          mix(Math.round((pts[0].x || 0) * 20));
-          mix(Math.round((pts[0].y || 0) * 20));
-          mix(Math.round((pts[pLen - 1].x || 0) * 20));
-          mix(Math.round((pts[pLen - 1].y || 0) * 20));
-        }
-      }
+      mixStrokeList(inks, true);
       mixStickers(this.boardStickers);
 
       const pWidget = document.getElementById('problemCardWidget');
       if (pWidget && this.problemCardData) {
         mix(1);
+        mixStr(this.problemCardUid || pWidget._cardUid || '');
+        const pTitleEl = document.getElementById('problemCardTitle');
+        mixStrFull(pTitleEl ? pTitleEl.textContent : '');
         mixStr(this.problemCardData.imgUrl ? String(this.problemCardData.imgUrl.length) : '');
+        mix(Math.round((this.problemCardAspect || 0) * 1000));
         mix(Math.round(this.problemCardBaseX || 0));
         mix(Math.round(this.problemCardBaseY || 0));
+        mixPdfAnchor(pWidget._pdfAnchor || this.problemCardPdfAnchor);
         mixStr(pWidget.style.width || '');
-        mix((pWidget.classList.contains('minimized') ? 1 : 0) | (pWidget.classList.contains('pip-locked-mode') ? 2 : 0) | (pWidget.classList.contains('pip-stealth-locked') ? 4 : 0));
-        mix(Array.isArray(this.problemInkStrokes) ? this.problemInkStrokes.length : 0);
+        mixStr(pWidget.style.zIndex || '');
+        mix((pWidget.classList.contains('minimized') ? 1 : 0) | (pWidget.classList.contains('pip-locked-mode') ? 2 : 0));
+        mixStrokeList(this.problemInkStrokes, false);
         mixStickers(this.problemCardStickers);
       } else {
         mix(0);
@@ -11693,14 +11936,19 @@
         for (let i = 0; i < this.extraProblemCards.length; i++) {
           const ep = this.extraProblemCards[i];
           if (ep && ep.el) {
+            mixStr(ep.cardUid || ep.el._cardUid || '');
+            const epTitleEl = ep.el.querySelector('.card-title-text');
+            mixStrFull(epTitleEl ? epTitleEl.textContent : '');
             const epImg = ep.el.querySelector('.problem-card-img');
             const epSrc = (epImg && epImg.getAttribute('src')) || '';
             mixStr(epSrc ? String(epSrc.length) : '');
             mix(Math.round(ep.baseX || 0));
             mix(Math.round(ep.baseY || 0));
+            mixPdfAnchor(ep.el._pdfAnchor || ep.pdfAnchor);
             mixStr(ep.el.style.width || '');
-            mix(ep.isMin ? 1 : 0);
-            mix(Array.isArray(ep.el._cardInkStrokes) ? ep.el._cardInkStrokes.length : 0);
+            mixStr(ep.el.style.zIndex || '');
+            mix((ep.isMin ? 1 : 0) | (ep.el.classList.contains('pip-locked-mode') ? 2 : 0));
+            mixStrokeList(ep.el._cardInkStrokes, false);
             mixStickers(ep.el._cardStickers);
           }
         }
@@ -11708,17 +11956,25 @@
       const gWidget = document.getElementById('graphCardWidget');
       if (gWidget && this._hasPrimaryGraphCard && this.graphCardData) {
         mix(1);
+        mixStr(this.graphCardUid || gWidget._cardUid || '');
+        const gTitleEl = document.getElementById('graphCardTitle');
+        mixStrFull(gTitleEl ? gTitleEl.textContent : '');
+        const gDataUrl = (this.graphCardData && this.graphCardData.dataUrl) || '';
+        mix(gDataUrl ? gDataUrl.length : 0);
+        mix(Math.round((this.graphCardAspect || 0) * 1000));
         mix(Math.round(this.graphCardBaseX || 0));
         mix(Math.round(this.graphCardBaseY || 0));
+        mixPdfAnchor(gWidget._pdfAnchor || this.graphCardPdfAnchor);
         mixStr(gWidget.style.width || '');
+        mixStr(gWidget.style.zIndex || '');
         mix(gWidget.classList.contains('minimized') ? 1 : 0);
-        mix(Array.isArray(this.graphInkStrokes) ? this.graphInkStrokes.length : 0);
+        mixStrokeList(this.graphInkStrokes, false);
         mixStickers(this.graphCardStickers);
         const ps = gWidget._pipSnapObj;
         if (ps) {
           mixPipSnap(ps);
         } else if (typeof this.primaryGraphCardSnapshot === 'string') {
-          mixStr(this.primaryGraphCardSnapshot);
+          mixStrFull(this.primaryGraphCardSnapshot);
         }
       } else {
         mix(0);
@@ -11728,24 +11984,50 @@
         for (let i = 0; i < this.extraGraphCards.length; i++) {
           const eg = this.extraGraphCards[i];
           if (eg && eg.el) {
+            mixStr(eg.cardUid || eg.el._cardUid || '');
+            mix(eg.caseIdx || 0);
+            const egTitleEl = eg.el.querySelector('.card-title-text');
+            mixStrFull(egTitleEl ? egTitleEl.textContent : '');
+            mix(eg.dataUrl ? eg.dataUrl.length : 0);
+            mix(Math.round((eg.aspect || 0) * 1000));
             mix(Math.round(eg.baseX || 0));
             mix(Math.round(eg.baseY || 0));
+            mixPdfAnchor(eg.el._pdfAnchor || eg.pdfAnchor);
             mixStr(eg.el.style.width || '');
+            mixStr(eg.el.style.zIndex || '');
             mix(eg.isMin ? 1 : 0);
-            mix(Array.isArray(eg.el._cardInkStrokes) ? eg.el._cardInkStrokes.length : 0);
+            mixStrokeList(eg.el._cardInkStrokes, false);
             mixStickers(eg.el._cardStickers);
             const es = eg.el._pipSnapObj || eg._pipSnapObj;
             if (es) {
               mixPipSnap(es);
             } else if (typeof eg.graphSnapshot === 'string') {
-              mixStr(eg.graphSnapshot);
+              mixStrFull(eg.graphSnapshot);
             }
           }
         }
       }
       const activePdf = this.pdfPageBoardData || (this._suspendedPdfBoardState && this._suspendedPdfBoardState.pdfPageBoardData) || null;
-      mix(activePdf ? (activePdf.pageNum || 1) : 0);
-      mix(this.audioSyncData ? (this.audioSyncData.durationMs || 1) : 0);
+      if (activePdf) {
+        mix(activePdf.pageNum || 1);
+        mixStr(activePdf.pdfDocUid || '');
+        mix(Math.round((activePdf.centerX || 0) * 100));
+        mix(Math.round((activePdf.centerY || 0) * 100));
+        mix(Math.round((activePdf.mathW || 0) * 100));
+        mix(Math.round((activePdf.mathH || 0) * 100));
+        mix(activePdf.rotation || 0);
+      } else {
+        mix(0);
+      }
+      if (this.audioSyncData) {
+        mix(this.audioSyncData.durationMs || 1);
+        mix(Array.isArray(this.audioSyncData.timeline) ? this.audioSyncData.timeline.length : 0);
+        mix(Array.isArray(this.audioSyncData.erasedStrokes) ? this.audioSyncData.erasedStrokes.length : 0);
+        mix(Array.isArray(this.audioSyncData.laserStrokes) ? this.audioSyncData.laserStrokes.length : 0);
+        mix(Array.isArray(this.audioSyncData.audioSegments) ? this.audioSyncData.audioSegments.length : 0);
+      } else {
+        mix(0);
+      }
       mix(this.undoStack ? this.undoStack.length : 0);
       mix(this.redoStack ? this.redoStack.length : 0);
       return `${h.toString(36)}_${inks.length}_${this.undoStack ? this.undoStack.length : 0}`;
@@ -11823,6 +12105,130 @@
           }
         }
       }
+      if (
+        slides === this.lessonPlaylistSlides &&
+        !this.isAudioRecording &&
+        this.audioSyncData &&
+        Array.isArray(this.audioSyncData.audioSegments)
+      ) {
+        const curIdx = Number(this.lessonPlaylistIndex) || 0;
+        for (let k = 0; k < this.audioSyncData.audioSegments.length; k++) {
+          const liveSeg = this.audioSyncData.audioSegments[k];
+          if (!liveSeg) continue;
+          if (!liveSeg.nextSlideUid && typeof liveSeg.nextSlideIdx === 'number' && liveSeg.nextSlideIdx !== curIdx) {
+            const tgt = slides[liveSeg.nextSlideIdx];
+            if (tgt && typeof tgt.slideUid === 'string' && tgt.slideUid) {
+              liveSeg.nextSlideUid = tgt.slideUid;
+            }
+          }
+        }
+      }
+    }
+
+    _isolateDeckSlideUidsAndAudioJumps(slides, usedSlideUids = null, usedSessionIds = null, forceReissueAll = false) {
+      if (!Array.isArray(slides) || slides.length === 0) return slides;
+      const pendingTargets = [];
+      for (let i = 0; i < slides.length; i++) {
+        const s = slides[i];
+        const aud = s && s.audioSyncData;
+        if (!aud || !Array.isArray(aud.audioSegments)) continue;
+        for (let k = 0; k < aud.audioSegments.length; k++) {
+          const seg = aud.audioSegments[k];
+          if (!seg) continue;
+          const hasUidJump = (typeof seg.nextSlideUid === 'string' && seg.nextSlideUid.length > 0);
+          const hasIdxJump = (typeof seg.nextSlideIdx === 'number' && Number.isFinite(seg.nextSlideIdx));
+          if (!hasUidJump && !hasIdxJump) continue;
+
+          let targetLocalIdx = -1;
+          if (hasIdxJump && seg.nextSlideIdx >= 0 && seg.nextSlideIdx < slides.length && seg.nextSlideIdx !== i) {
+            const idxCand = slides[seg.nextSlideIdx];
+            if (idxCand && (!hasUidJump || idxCand.slideUid === seg.nextSlideUid)) {
+              targetLocalIdx = seg.nextSlideIdx;
+            }
+          }
+          if (targetLocalIdx < 0 && hasUidJump) {
+            const foundIdx = slides.findIndex((cand, cIdx) => cIdx !== i && cand && cand.slideUid === seg.nextSlideUid);
+            if (foundIdx >= 0) targetLocalIdx = foundIdx;
+          }
+
+          const tgtSlide = targetLocalIdx >= 0 ? slides[targetLocalIdx] : null;
+          const tgtAud = tgtSlide && tgtSlide.audioSyncData;
+          const sameSession = Boolean(
+            tgtAud &&
+            Number(tgtAud.durationMs) > 0 &&
+            (!aud.sessionId || !tgtAud.sessionId || aud.sessionId === tgtAud.sessionId)
+          );
+          if (targetLocalIdx >= 0 && sameSession) {
+            pendingTargets.push({ seg, targetLocalIdx });
+          } else {
+            seg.nextSlideIdx = null;
+            seg.nextSlideStartMs = 0;
+            delete seg.nextSlideUid;
+          }
+        }
+      }
+
+      const localSeenUids = new Set();
+      for (let i = 0; i < slides.length; i++) {
+        const s = slides[i];
+        if (!s || typeof s !== 'object') continue;
+        const curUid = (typeof s.slideUid === 'string') ? s.slideUid.trim() : '';
+        const needNewUid = Boolean(
+          forceReissueAll ||
+          !curUid ||
+          localSeenUids.has(curUid) ||
+          (usedSlideUids && usedSlideUids.has(curUid))
+        );
+        if (needNewUid) {
+          let freshUid = this._allocateSlideUid();
+          while (localSeenUids.has(freshUid) || (usedSlideUids && usedSlideUids.has(freshUid))) {
+            freshUid = this._allocateSlideUid();
+          }
+          s.slideUid = freshUid;
+        }
+        localSeenUids.add(s.slideUid);
+        if (usedSlideUids) usedSlideUids.add(s.slideUid);
+      }
+
+      const sessionRemap = new Map();
+      const localNewSessions = new Set();
+      for (let i = 0; i < slides.length; i++) {
+        const s = slides[i];
+        const aud = s && s.audioSyncData;
+        if (!aud || !aud.sessionId) continue;
+        const rawSid = String(aud.sessionId);
+        if (sessionRemap.has(rawSid)) {
+          aud.sessionId = sessionRemap.get(rawSid);
+          continue;
+        }
+        if (forceReissueAll || (usedSessionIds && usedSessionIds.has(rawSid))) {
+          let freshSid = `${rawSid}_${Math.random().toString(36).slice(2, 7)}`;
+          while (localNewSessions.has(freshSid) || (usedSessionIds && usedSessionIds.has(freshSid))) {
+            freshSid = `${rawSid}_${Math.random().toString(36).slice(2, 7)}`;
+          }
+          sessionRemap.set(rawSid, freshSid);
+          localNewSessions.add(freshSid);
+          aud.sessionId = freshSid;
+        } else {
+          sessionRemap.set(rawSid, aud.sessionId);
+        }
+      }
+      if (usedSessionIds) {
+        for (let i = 0; i < slides.length; i++) {
+          const aud = slides[i] && slides[i].audioSyncData;
+          if (aud && aud.sessionId) usedSessionIds.add(String(aud.sessionId));
+        }
+      }
+
+      for (let p = 0; p < pendingTargets.length; p++) {
+        const { seg, targetLocalIdx } = pendingTargets[p];
+        const tgt = slides[targetLocalIdx];
+        if (tgt && tgt.slideUid) {
+          seg.nextSlideUid = tgt.slideUid;
+          seg.nextSlideIdx = targetLocalIdx;
+        }
+      }
+      return slides;
     }
 
     _remapPlaylistAudioNextSlideIndices(slides) {
@@ -11886,10 +12292,45 @@
       return slides;
     }
 
+    _syncLiveAudioSegmentsFromActivePlaylistSlide() {
+      if (
+        this.isAudioRecording ||
+        !this.isLessonPlaylistActive ||
+        !Array.isArray(this.lessonPlaylistSlides) ||
+        !this.audioSyncData ||
+        !Array.isArray(this.audioSyncData.audioSegments)
+      ) {
+        return;
+      }
+      const curSlide = this.lessonPlaylistSlides[this.lessonPlaylistIndex];
+      const slideSegs = curSlide && curSlide.audioSyncData && Array.isArray(curSlide.audioSyncData.audioSegments)
+        ? curSlide.audioSyncData.audioSegments
+        : null;
+      if (!slideSegs) return;
+      for (let k = 0; k < this.audioSyncData.audioSegments.length; k++) {
+        const liveSeg = this.audioSyncData.audioSegments[k];
+        if (!liveSeg) continue;
+        const matched = (liveSeg.segUid && slideSegs.find(sg => sg && sg.segUid === liveSeg.segUid))
+          || slideSegs[k]
+          || null;
+        if (!matched) continue;
+        liveSeg.nextSlideIdx = (matched.nextSlideIdx !== undefined) ? matched.nextSlideIdx : null;
+        liveSeg.nextSlideStartMs = Number(matched.nextSlideStartMs) || 0;
+        if (typeof matched.nextSlideUid === 'string' && matched.nextSlideUid) {
+          liveSeg.nextSlideUid = matched.nextSlideUid;
+        } else {
+          delete liveSeg.nextSlideUid;
+        }
+      }
+    }
+
     // 현재 워크스페이스(판서 + 문제 카드 + #1,#2 그래프 카드 + 실시간 그래프)를 100% 직렬화 가능한 JSON 객체로 추출
     serializeFullSlideState(title = '', explicitSlideUid = '') {
       if (typeof this._finishLassoFlipAnimImmediate === 'function') {
         this._finishLassoFlipAnimImmediate();
+      }
+      if (typeof this._commitActiveGraphInlineEditors === 'function') {
+        this._commitActiveGraphInlineEditors();
       }
       const pWidget = document.getElementById('problemCardWidget');
       const pImg = document.getElementById('problemCardImg');
@@ -12020,6 +12461,7 @@
           ySpan: this._suspendedPdfBoardState.ySpan
         } : null,
         retainedPdfAudioProbCard: Boolean(this._retainedPdfAudioProbCard),
+        isTempPdfProblemCard: Boolean(this._isTempPdfProblemCard),
         graphSessionArchived: Boolean(this._graphSessionArchived),
         editingGraphCardTargetKey: (!this.isGraphCovered && this._editingGraphCardTarget)
           ? (this._editingGraphCardTarget === 'primary'
@@ -12233,6 +12675,11 @@
         this.extraGraphCards = [];
       }
 
+      // 이전 슬라이드의 통PDF 보드 잔류 참조를 카드 소환 전에 먼저 비워, 일반 칠판/타 비율 PDF 카드 소환 시 좌표 강제 클램핑 원천 차단
+      this.pdfPageBoardData = null;
+      this._suspendedPdfBoardState = null;
+      this._lastPdfPageScreenRect = null;
+
       // 기본 히스토리 상태(판서 획, 텍스트, 뷰포트, 실시간 그래프) 복원 (중간 중복 렌더링/베이킹 생략!)
       if (slideData.historyJson) {
         this.restoreHistorySnapshot(slideData.historyJson, true);
@@ -12250,7 +12697,13 @@
         if (resolvedPcCropRef && this._cropBlobUrlCache && typeof this._getCropRefCacheKey === 'function') {
           syncCachedCropEntry = this._cropBlobUrlCache.get(this._getCropRefCacheKey(resolvedPcCropRef)) || null;
         }
-        const effectivePcImgSrc = (pc.imgSrc || (pc.problemCardData && pc.problemCardData.imgUrl) || (syncCachedCropEntry && syncCachedCropEntry.blobUrl) || '');
+        const isUsableLiveProbUrl = (u) => Boolean(
+          u && (!String(u).startsWith('blob:') || (typeof this._isLiveCropBlobUrl === 'function' && this._isLiveCropBlobUrl(u)))
+        );
+        const rawPcUrl = isUsableLiveProbUrl(pc.imgSrc)
+          ? pc.imgSrc
+          : ((pc.problemCardData && isUsableLiveProbUrl(pc.problemCardData.imgUrl)) ? pc.problemCardData.imgUrl : '');
+        const effectivePcImgSrc = (rawPcUrl || (syncCachedCropEntry && isUsableLiveProbUrl(syncCachedCropEntry.blobUrl) ? syncCachedCropEntry.blobUrl : '') || '');
         this.problemCardUid = pc.cardUid || (typeof this._nextAudioStrokeId === 'function' ? this._nextAudioStrokeId('problem_uid') : 'problem_main');
         pWidget._cardUid = this.problemCardUid;
         pWidget._replayBoundUid = null;
@@ -12327,6 +12780,10 @@
         pWidget.style.left = pc.left || '72px';
         pWidget.style.top = pc.top || '18px';
         pWidget.style.width = pc.width || '520px';
+        const parsedPcW = parseFloat(pWidget.style.width);
+        if (Number.isFinite(parsedPcW) && parsedPcW >= 180) {
+          pWidget._savedExpandedWidth = `${Math.round(parsedPcW)}px`;
+        }
         if (pc.zIndex) pWidget.style.zIndex = pc.zIndex;
         pWidget.style.display = pc.display || 'flex';
         this.syncProblemCardRectFromWidget();
@@ -12342,7 +12799,12 @@
           if (ep && ep.pdfCropRef && this._cropBlobUrlCache && typeof this._getCropRefCacheKey === 'function') {
             syncExtraCrop = this._cropBlobUrlCache.get(this._getCropRefCacheKey(ep.pdfCropRef)) || null;
           }
-          const effEpUrl = (ep && ep.dataUrl) || (syncExtraCrop && syncExtraCrop.blobUrl) || '';
+          const isUsableExtraUrl = (u) => Boolean(
+            u && (!String(u).startsWith('blob:') || (typeof this._isLiveCropBlobUrl === 'function' && this._isLiveCropBlobUrl(u)))
+          );
+          const effEpUrl = (ep && isUsableExtraUrl(ep.dataUrl) ? ep.dataUrl : '')
+            || (syncExtraCrop && isUsableExtraUrl(syncExtraCrop.blobUrl) ? syncExtraCrop.blobUrl : '')
+            || '';
           this.spawnExtraProblemCard(effEpUrl, ep.pdfPageNum || 1, ep.cardW || 460, null, {
             customX: ep.baseX,
             customY: ep.baseY,
@@ -12356,6 +12818,14 @@
           });
           const createdProb = this.extraProblemCards[this.extraProblemCards.length - 1];
           if (createdProb && createdProb.el) {
+            if (Number.isFinite(ep.baseX)) {
+              createdProb.baseX = ep.baseX;
+              createdProb.el.style.left = `${Math.round(ep.baseX)}px`;
+            }
+            if (Number.isFinite(ep.baseY)) {
+              createdProb.baseY = ep.baseY;
+              createdProb.el.style.top = `${Math.round(ep.baseY)}px`;
+            }
             if (ep.zIndex) createdProb.el.style.zIndex = ep.zIndex;
             createdProb.pdfAnchor = ep.pdfAnchor ? { ...ep.pdfAnchor } : null;
             createdProb.el._pdfAnchor = createdProb.pdfAnchor ? { ...createdProb.pdfAnchor } : null;
@@ -12420,15 +12890,18 @@
         if (gTitle) gTitle.textContent = gc.titleText || '#1';
         if (gToggle) gToggle.textContent = gc.toggleText || (gc.minimized ? '▸' : '▾');
         gWidget.classList.toggle('minimized', Boolean(gc.minimized));
+        gWidget.classList.remove('pip-manipulating', 'card-ink-active');
+        gWidget.style.transform = '';
         gWidget.style.left = gc.left || '580px';
         gWidget.style.top = gc.top || '18px';
         gWidget.style.width = gc.width || '400px';
+        const parsedGcW = parseFloat(gWidget.style.width);
+        if (Number.isFinite(parsedGcW) && parsedGcW >= 140) {
+          gWidget._savedExpandedWidth = `${Math.round(parsedGcW)}px`;
+        }
         if (gc.zIndex) gWidget.style.zIndex = gc.zIndex;
         gWidget.style.display = gc.display || 'flex';
         this.syncGraphCardRectFromWidget();
-        if (typeof this.renderPipGraphCard === 'function') {
-          this.renderPipGraphCard('primary');
-        }
         const restoredPrimarySnap = this._getMutablePipCardSnapshot('primary');
         if (restoredPrimarySnap && restoredPrimarySnap.isPipLocked) {
           this.schedulePipGraphCardStealth('primary', 0);
@@ -12436,9 +12909,21 @@
           this.clearPipGraphCardStealthTimer('primary');
           gWidget.classList.remove('pip-locked-mode', 'pip-stealth-locked');
         }
+        gWidget._lastPipLockUiSig = '';
+        if (typeof this.syncPipCardLockUI === 'function') {
+          this.syncPipCardLockUI('primary');
+        }
+        if (typeof this.renderPipGraphCard === 'function') {
+          this.renderPipGraphCard('primary');
+        }
+        if (typeof this.renderGraphCardCanvas === 'function') {
+          this.renderGraphCardCanvas();
+        }
       } else {
         this._hasPrimaryGraphCard = false;
         this.graphCardData = null;
+        this.graphCardImage = null;
+        this.primaryGraphCardSnapshot = null;
         this.graphCardRect = null;
         this.graphCardPdfAnchor = null;
         this.graphInkStrokes = [];
@@ -12448,9 +12933,14 @@
           gWidget._pdfAnchor = null;
           gWidget._pipSnapObj = null;
           gWidget._pipSnapRawRef = null;
-          gWidget.classList.remove('pip-locked-mode', 'pip-stealth-locked');
+          gWidget._lastPipLockUiSig = '';
+          gWidget.classList.remove('pip-manipulating', 'pip-locked-mode', 'pip-stealth-locked', 'card-ink-active');
+          gWidget.style.transform = '';
           gWidget.style.display = 'none';
           if (typeof gWidget._renderCardStickers === 'function') gWidget._renderCardStickers();
+        }
+        if (typeof this.renderGraphCardCanvas === 'function') {
+          this.renderGraphCardCanvas();
         }
       }
 
@@ -12458,10 +12948,15 @@
       if (Array.isArray(slideData.extraGraphs)) {
         slideData.extraGraphs.forEach(eg => {
           this.spawnExtraGraphArchiveCard(eg.dataUrl, eg.cardW || 360, eg.aspect || 0.65, eg.graphSnapshot || null, null, {
-            cardUid: eg.cardUid || null
+            cardUid: eg.cardUid || null,
+            explicitCaseIdx: eg.caseIdx || undefined
           });
           const created = this.extraGraphCards[this.extraGraphCards.length - 1];
           if (created && created.el) {
+            if (eg.titleText) {
+              const tEl = created.el.querySelector('.card-title-text');
+              if (tEl) tEl.textContent = eg.titleText;
+            }
             if (eg.zIndex) created.el.style.zIndex = eg.zIndex;
             created.el._cardInkStrokes = JSON.parse(JSON.stringify(eg.cardInkStrokes || []));
             created.el._cardStickers = JSON.parse(JSON.stringify(eg.cardStickers || []));
@@ -12482,6 +12977,10 @@
             const restoredExtraSnap = this._getMutablePipCardSnapshot(created);
             if (restoredExtraSnap && restoredExtraSnap.isPipLocked) {
               this.schedulePipGraphCardStealth(created, 0);
+            }
+            created.el._lastPipLockUiSig = '';
+            if (typeof this.syncPipCardLockUI === 'function') {
+              this.syncPipCardLockUI(created);
             }
           }
         });
@@ -12512,6 +13011,7 @@
       this._coveredGraphStateBackup = slideData.coveredGraphStateBackup ? JSON.parse(JSON.stringify(slideData.coveredGraphStateBackup)) : null;
       this._savedLayer2BoardPan = slideData.savedLayer2BoardPan ? { ...slideData.savedLayer2BoardPan } : null;
       this._retainedPdfAudioProbCard = Boolean(slideData.retainedPdfAudioProbCard);
+      this._isTempPdfProblemCard = Boolean(slideData.isTempPdfProblemCard);
       this._graphSessionArchived = Boolean(slideData.graphSessionArchived);
       if (!this.isGraphCovered && slideData.editingGraphCardTargetKey) {
         if (slideData.editingGraphCardTargetKey === 'primary') {
@@ -13639,13 +14139,13 @@
           bestCarrierByUid.set(uid, { carrier, prio });
         }
       };
-      const visitPbd = (pbd) => {
+      const visitPbd = (pbd, prio = 0) => {
         if (!pbd || !pbd.pdfDocUid) return;
         const uid = pbd.pdfDocUid;
         if (typeof pbd._embeddedPdfBase64 === 'string' && pbd._embeddedPdfBase64.length > 32) {
           alreadyHasBase64Uid.add(uid);
         } else if (!pbd.dataUrl) {
-          registerCandidate(uid, pbd, 0);
+          registerCandidate(uid, pbd, prio);
         }
       };
       const kindPriority = (kind) => {
@@ -13658,9 +14158,14 @@
       for (let i = 0; i < slides.length; i++) {
         const s = slides[i];
         if (!s) continue;
-        visitPbd(s.pdfPageBoardData);
+        visitPbd(s.pdfPageBoardData, 0);
         if (s.suspendedPdfBoardState && s.suspendedPdfBoardState.pdfPageBoardData) {
-          visitPbd(s.suspendedPdfBoardState.pdfPageBoardData);
+          visitPbd(s.suspendedPdfBoardState.pdfPageBoardData, 0);
+        }
+        if (s.audioSyncData && s.audioSyncData.archivedPdfBoards && typeof s.audioSyncData.archivedPdfBoards === 'object') {
+          Object.values(s.audioSyncData.archivedPdfBoards).forEach((ap) => {
+            visitPbd(ap, 6);
+          });
         }
         if (typeof this._forEachPdfCropRefInSlide === 'function') {
           this._forEachPdfCropRefInSlide(s, (ref, owner, kind) => {
@@ -14222,7 +14727,7 @@
       const KNOWN_ROOT_KEYS = new Set([
         'version', 'slideTitle', 'timestamp', 'historyJson',
         'isGraphCovered', 'coveredGraphStateBackup', 'savedLayer2BoardPan',
-        'suspendedPdfBoardState', 'retainedPdfAudioProbCard', 'graphSessionArchived',
+        'suspendedPdfBoardState', 'retainedPdfAudioProbCard', 'isTempPdfProblemCard', 'graphSessionArchived',
         'graphCaseCounter', 'primaryProblemCard', 'extraProblems',
         'primaryGraphCard', 'extraGraphs', 'pdfPageBoardData', 'audioSyncData',
         'viewerSnapshotDataUrl', 'viewerSnapshotWidth', 'viewerSnapshotHeight',
@@ -14574,6 +15079,7 @@
           savedLayer2BoardPan: s.savedLayer2BoardPan || null,
           suspendedPdfBoardState: s.suspendedPdfBoardState || null,
           retainedPdfAudioProbCard: Boolean(s.retainedPdfAudioProbCard),
+          isTempPdfProblemCard: Boolean(s.isTempPdfProblemCard),
           graphSessionArchived: Boolean(s.graphSessionArchived),
           graphCaseCounter: s.graphCaseCounter || 0,
           hasHistoryJson,
@@ -14670,6 +15176,7 @@
         slide.savedLayer2BoardPan = sk.savedLayer2BoardPan ? JSON.parse(JSON.stringify(sk.savedLayer2BoardPan)) : null;
         slide.suspendedPdfBoardState = sk.suspendedPdfBoardState ? JSON.parse(JSON.stringify(sk.suspendedPdfBoardState)) : null;
         slide.retainedPdfAudioProbCard = Boolean(sk.retainedPdfAudioProbCard);
+        slide.isTempPdfProblemCard = Boolean(sk.isTempPdfProblemCard);
         slide.graphSessionArchived = Boolean(sk.graphSessionArchived);
         slide.graphCaseCounter = sk.graphCaseCounter || 0;
 
@@ -15092,7 +15599,7 @@
         await this._idbCacheDelete('graphly_vault_layer_' + vaultKey).catch(() => { });
       }
       let effChunks = Math.max(0, Number(maxChunkCount) || 0);
-      if (effChunks === 0 && typeof window !== 'undefined' && window.location && /^https?:$/i.test(window.location.protocol)) {
+      if (typeof window !== 'undefined' && window.location && /^https?:$/i.test(window.location.protocol)) {
         try {
           const url = `https://firestore.googleapis.com/v1/projects/${this._firebaseProjectId}/databases/(default)/documents/cloud_share_vault/${encodeURIComponent(vaultKey)}`;
           const r = await fetch(url);
@@ -15102,7 +15609,7 @@
             if (dInfo.ok && dInfo.utf8Text) {
               const parsed = JSON.parse(dInfo.utf8Text);
               if (parsed && parsed._isVaultChunkManifest && Number(parsed.chunkCount) > 0) {
-                effChunks = Number(parsed.chunkCount) || 0;
+                effChunks = Math.max(effChunks, Number(parsed.chunkCount) || 0);
               }
             }
           }
@@ -16673,8 +17180,6 @@
           this._syncWorkspaceTitleInputs(this._activeLoadedCloudLibraryMeta.title);
         }
 
-        const hasPageSlides = slides.some(s => Boolean(s && s.pdfPageBoardData));
-        this.setLessonTeachingMode(hasPageSlides ? 'page' : 'crop');
         if (slides.length > 1 || resolved.isPlaylist) {
           this.startLessonPlaylist(slides, 0);
           this.showToast(`🎯 [${resolved.title}] (${slides.length}문항 통째 수업) 시작! 1번부터 넘기며 그래프를 조작해 보세요.`);
@@ -16683,6 +17188,7 @@
           this.lessonPlaylistIndex = 0;
           this.isLessonPlaylistActive = true;
           this.deserializeFullSlideState(slides[0]);
+          this._syncLessonTeachingModeForSlides(slides);
           this.syncLessonPlaylistNavBarUI();
           this.showToast(`⚡ [${resolved.title}] 세팅을 내 캔버스로 가져왔습니다.`);
         }
@@ -16844,10 +17350,9 @@
           this.showToast(`⚠️ 한 수업 노트는 최대 ${maxSlides}문항까지 지원되어 앞 ${maxSlides}문항만 불러왔습니다. (원본 ${slides.length}문항)`);
           slides = slides.slice(0, maxSlides);
         }
-        const hasPageSlides = slides.some(s => Boolean(s && s.pdfPageBoardData));
         const prevTeachingMode = this.lessonTeachingMode;
+        const prevSuppressStalePdf = Boolean(this._suppressStaleIdbPdfForImportedDeck);
         try {
-          this.setLessonTeachingMode(hasPageSlides ? 'page' : 'crop');
           if (slides.length > 1 || pack.isPlaylist) {
             this.startLessonPlaylist(slides, 0);
           } else {
@@ -16855,10 +17360,12 @@
             this.lessonPlaylistIndex = 0;
             this.isLessonPlaylistActive = true;
             this.deserializeFullSlideState(slides[0]);
+            this._syncLessonTeachingModeForSlides(slides);
             this.syncLessonPlaylistNavBarUI();
           }
         } catch (loadErr) {
           this.setLessonTeachingMode(prevTeachingMode || null);
+          if (prevSuppressStalePdf) this._suppressStaleIdbPdfForImportedDeck = true;
           throw loadErr;
         }
         const modalCloud = document.getElementById('modalCloudHub');
@@ -17001,6 +17508,7 @@
       const files = Array.from(fileList || []).filter(Boolean);
       if (!files.length) return [];
 
+      const runBatchUpload = async () => {
       const rawDest = (targetFolder !== null && targetFolder !== undefined)
         ? String(targetFolder).trim()
         : String(this._activeCloudFolder || '').trim();
@@ -17215,12 +17723,18 @@
         ? `📤 ${folderPrefix}[${uploadedItems[0].title}] 파일을 클라우드에 올렸습니다!`
         : `📤 ${folderPrefix}총 ${uploadedItems.length}개 파일을 클라우드에 올렸습니다!`);
       return uploadedItems;
+      };
+      return (typeof this._withBatchPinnedPdfDocUids === 'function')
+        ? await this._withBatchPinnedPdfDocUids(runBatchUpload)
+        : await runBatchUpload();
     }
 
     // 체크한 보관함 문항들을 하나의 N문항 풀세트로 묶어 슬라이드 배열 반환 (경량 매니페스트 항목도 자동 청크 복원)
     async _collectSelectedLibrarySlides() {
       this._lastCollectSlidesAborted = false;
       const selectedSlides = [];
+      const usedMergeSlideUids = new Set();
+      const usedMergeSessionIds = new Set();
       const maxSlides = typeof this.getMaxLessonSlidesLimit === 'function' ? this.getMaxLessonSlidesLimit() : 100;
       const selectedFileIds = Array.from(this._selectedCloudExplorerKeys || [])
         .filter(k => k.startsWith('file:'))
@@ -17250,16 +17764,17 @@
           if (typeof this._pinSlidePdfDocUidsToBatchSet === 'function') {
             this._pinSlidePdfDocUidsToBatchSet(item.playlistSlides);
           }
-          for (let sIdx = 0; sIdx < item.playlistSlides.length; sIdx++) {
+          const fileClones = item.playlistSlides.map(sl => this._fastCloneSlideValue(sl));
+          this._isolateDeckSlideUidsAndAudioJumps(fileClones, usedMergeSlideUids, usedMergeSessionIds, false);
+          for (let sIdx = 0; sIdx < fileClones.length; sIdx++) {
             if (selectedSlides.length >= maxSlides) {
               this._lastCollectSlidesAborted = true;
               this.showToast(`⚠️ 한 수업 노트에는 최대 ${maxSlides}문항까지만 묶을 수 있습니다.`);
               return [];
             }
-            const sl = item.playlistSlides[sIdx];
-            const cloneSlide = this._fastCloneSlideValue(sl);
+            const cloneSlide = fileClones[sIdx];
             if (!cloneSlide.slideTitle) {
-              cloneSlide.slideTitle = item.playlistSlides.length > 1 ? `${item.title || '문항'} (${sIdx + 1})` : (item.title || `문항 ${selectedSlides.length + 1}`);
+              cloneSlide.slideTitle = fileClones.length > 1 ? `${item.title || '문항'} (${sIdx + 1})` : (item.title || `문항 ${selectedSlides.length + 1}`);
             }
             selectedSlides.push(cloneSlide);
           }
@@ -17273,6 +17788,7 @@
             return [];
           }
           const cloneSlide = this._fastCloneSlideValue(item.slideData);
+          this._isolateDeckSlideUidsAndAudioJumps([cloneSlide], usedMergeSlideUids, usedMergeSessionIds, false);
           cloneSlide.slideTitle = item.title || cloneSlide.slideTitle || `문항 ${selectedSlides.length + 1}`;
           selectedSlides.push(cloneSlide);
         }
@@ -17281,7 +17797,7 @@
         this._lastCollectSlidesAborted = true;
         return [];
       }
-      return selectedSlides;
+      return this._remapPlaylistAudioNextSlideIndices(selectedSlides);
     }
 
     _slideUsesPdfPageBoardMode(slide) {
@@ -17301,7 +17817,31 @@
         !slide.isTempPdfProblemCard
       );
       const hasExtraProb = Boolean(Array.isArray(slide.extraProblems) && slide.extraProblems.length > 0);
-      return Boolean(hasPrimaryProb || hasExtraProb);
+      if (hasPrimaryProb || hasExtraProb) return true;
+      const hObj = this._parseSlideHistoryObjectSafe(slide);
+      if (hObj && Array.isArray(hObj.inkStrokes)) {
+        return hObj.inkStrokes.some(st => Boolean(
+          st &&
+          st.isProblemStamp &&
+          !st.onPdfBoard &&
+          st.graphStamp &&
+          (st.graphStamp.pdfCropRef || st.graphStamp.dataUrl)
+        ));
+      }
+      return false;
+    }
+
+    _syncLessonTeachingModeForSlides(slides) {
+      const arr = Array.isArray(slides) ? slides : [];
+      const hasPageSlides = arr.some(s => this._slideUsesPdfPageBoardMode(s));
+      const hasCropSlides = !hasPageSlides && arr.some(s => this._slideUsesCropProblemCardMode(s));
+      const nextMode = hasPageSlides ? 'page' : (hasCropSlides ? 'crop' : null);
+      const keepSuppress = Boolean(this._suppressStaleIdbPdfForImportedDeck);
+      this.setLessonTeachingMode(nextMode);
+      if (keepSuppress) {
+        this._suppressStaleIdbPdfForImportedDeck = true;
+      }
+      return nextMode;
     }
 
     _checkAndBlockMixedLessonModeSlides(slidesArray) {
@@ -17428,10 +17968,15 @@
 
         // 1. 수업 파일 목록 및 파일별 폴더 위치(folder)·제목(title) 클라우드 최신본 우선 반영
         if (Array.isArray(remoteItems)) {
-          const filtered = remoteItems.filter(it => this._isOwnedByCurrentCloudUser(it));
+          const deletingSet = (this._deletingCloudLibraryItemIds instanceof Set) ? this._deletingCloudLibraryItemIds : null;
+          const filtered = remoteItems.filter(it => (
+            it &&
+            (!deletingSet || !deletingSet.has(String(it.id || ''))) &&
+            this._isOwnedByCurrentCloudUser(it)
+          ));
           const prevMap = new Map();
           (this.myLibraryCache || []).forEach(it => {
-            if (it && it.id && this._isOwnedByCurrentCloudUser(it)) {
+            if (it && it.id && (!deletingSet || !deletingSet.has(String(it.id))) && this._isOwnedByCurrentCloudUser(it)) {
               prevMap.set(it.id, it);
             }
           });
@@ -17472,6 +18017,7 @@
           // 방금 현재 기기에서 생성 중이어서 아직 서버 응답에 반영 안 된 최신 항목(15초 이내)만 임시 보호
           const now = Date.now();
           prevMap.forEach((prevIt, id) => {
+            if (deletingSet && deletingSet.has(String(id || ''))) return;
             if (!mergedMap.has(id) && prevIt.createdAt && (now - prevIt.createdAt < 15000)) {
               mergedMap.set(id, prevIt);
             }
@@ -18110,27 +18656,42 @@
 
       const popW = popEl.offsetWidth || 274;
       const popH = popEl.offsetHeight || 168;
-      const vw = window.innerWidth || 1280;
-      const vh = window.innerHeight || 800;
+      const vv = (typeof window !== 'undefined' && window.visualViewport) ? window.visualViewport : null;
+      const vvLeft = vv ? (Number(vv.offsetLeft) || 0) : 0;
+      const vvTop = vv ? (Number(vv.offsetTop) || 0) : 0;
+      const vw = (vv && Number(vv.width) > 0) ? Number(vv.width) : (window.innerWidth || 1280);
+      const vh = (vv && Number(vv.height) > 0) ? Number(vv.height) : (window.innerHeight || 800);
+      const minLeft = Math.round(vvLeft + 12);
+      const maxRight = Math.round(vvLeft + vw - 12);
 
       let left = Math.round(btnRect.left);
-      if (left + popW > vw - 12) left = vw - popW - 12;
-      if (left < 12) left = 12;
+      if (left + popW > maxRight) left = maxRight - popW;
+      if (left < minLeft) left = minLeft;
 
       const iosGuard = (typeof this._getIosTopGuardPx === 'function') ? this._getIosTopGuardPx() : 0;
       const deskGuard = (typeof document !== 'undefined' && document.body && document.body.classList.contains('graphly-desktop-app') && !document.body.classList.contains('fullscreen-mode')) ? 36 : 0;
-      const minTop = 12 + Math.max(iosGuard, deskGuard);
+      const minTop = Math.round(Math.max(vvTop + 12, 12 + Math.max(iosGuard, deskGuard)));
+      const maxBottom = Math.round(vvTop + vh);
       let top = Math.round(btnRect.bottom + 6);
-      if (top + popH > vh - 14 && btnRect.top - popH - 6 >= minTop) {
+      if (top + popH > maxBottom - 14 && btnRect.top - popH - 6 >= minTop) {
         top = Math.round(btnRect.top - popH - 6);
-      } else if (top + popH > vh - 10) {
-        top = Math.max(minTop, vh - popH - 10);
+      } else if (top + popH > maxBottom - 10) {
+        top = Math.max(minTop, maxBottom - popH - 10);
       } else if (top < minTop) {
         top = minTop;
       }
 
       popEl.style.left = `${left}px`;
       popEl.style.top = `${top}px`;
+      const placedRect = popEl.getBoundingClientRect();
+      const dx = placedRect.left - left;
+      const dy = placedRect.top - top;
+      if (Math.abs(dx) > 0.5) {
+        popEl.style.left = `${Math.round((left - dx) * 10) / 10}px`;
+      }
+      if (Math.abs(dy) > 0.5) {
+        popEl.style.top = `${Math.round((top - dy) * 10) / 10}px`;
+      }
     }
 
     _syncCloudShareOptionPopoverUI() {
@@ -18330,6 +18891,7 @@
       }
 
       try {
+        return await this._runWithBatchPinnedPdfSafe(async () => {
         this._purgeExpiredSharedWorkspaces().catch(() => { });
         await this._awaitPendingLibrarySyncBeforeWrite();
         cacheTarget = (this.myLibraryCache || []).find(x => x && x.id === item.id) || cacheTarget;
@@ -18403,6 +18965,9 @@
           if (rawSlides.length > maxSlides) {
             this.showToast(`공유 링크는 한 번에 최대 ${maxSlides}문항까지만 생성할 수 있습니다. (현재 ${rawSlides.length}문항)`);
             return null;
+          }
+          if (typeof this._pinSlidePdfDocUidsToBatchSet === 'function') {
+            this._pinSlidePdfDocUidsToBatchSet(rawSlides);
           }
 
           await this._populateSlideViewerSnapshotsForExport(rawSlides, fullFilter, false);
@@ -18774,6 +19339,7 @@
           this.showToast('⚠️ 공유 링크가 생성되었습니다. 링크 버튼을 한 번 더 눌러 복사해 주세요.');
         }
         return shareUrl;
+        });
       } finally {
         if (deferredClip) {
           await deferredClip.abort();
@@ -19850,13 +20416,12 @@
 
     startLessonPlaylist(slidesArray, startIndex = 0) {
       if (!Array.isArray(slidesArray) || slidesArray.length === 0) return;
-      const hasPageSlides = slidesArray.some(s => Boolean(s && s.pdfPageBoardData));
-      this.setLessonTeachingMode(hasPageSlides ? 'page' : 'crop');
       this.lessonPlaylistSlides = this._fastCloneSlideValue(slidesArray);
       this.lessonPlaylistIndex = Math.max(0, Math.min(slidesArray.length - 1, startIndex));
       this.isLessonPlaylistActive = true;
 
       this.deserializeFullSlideState(this.lessonPlaylistSlides[this.lessonPlaylistIndex]);
+      this._syncLessonTeachingModeForSlides(this.lessonPlaylistSlides);
       this.syncLessonPlaylistNavBarUI();
       this.showToast(`🎯 수업 캔버스 시작! (${this.lessonPlaylistIndex + 1} / ${this.lessonPlaylistSlides.length} : ${this.lessonPlaylistSlides[this.lessonPlaylistIndex].slideTitle || '문항'})`);
     }
@@ -19869,6 +20434,9 @@
       }
       if (typeof this.commitPendingArcEditStroke === 'function') {
         this.commitPendingArcEditStroke(true);
+      }
+      if (typeof this._commitActiveGraphInlineEditors === 'function') {
+        this._commitActiveGraphInlineEditors();
       }
       if (this.isDrawingInk) {
         if (this.activeInkTool === 'laser' && this.currentMainLaserStroke) {
@@ -20133,7 +20701,7 @@
       if (this.isAudioRecording && this._isPromptingSlideAudioOverwrite) return;
       const nextIdx = this.lessonPlaylistIndex + delta;
       if (nextIdx < 0 || nextIdx >= this.lessonPlaylistSlides.length) return;
-      if (this.isAudioRecording && !this._allowConfirmedAudioOverwriteJump && this._slideHasRecordedAudio(this.lessonPlaylistSlides[nextIdx])) {
+      if (this.isAudioRecording && !this.isAudioRecordPaused && !this._allowConfirmedAudioOverwriteJump && this._slideHasRecordedAudio(this.lessonPlaylistSlides[nextIdx])) {
         this._promptAndExecuteRecordedSlideJump(nextIdx);
         return;
       }
@@ -20487,7 +21055,9 @@
         this._isStartingAudioRecording ||
         this._stoppingAudioRecordingPromise ||
         this.isAudioPlaying ||
-        this._isAudioReplayActive
+        this._isAudioReplayActive ||
+        this.activeEditingTextId ||
+        this.activeEditingLabel
       );
     }
 
@@ -20521,13 +21091,38 @@
       const audDur = aud ? (Math.round(Number(aud.durationMs) || 0)) : 0;
       const segs = (aud && Array.isArray(aud.audioSegments)) ? aud.audioSegments : [];
       let segDataSum = 0;
+      const segJumpParts = [];
       for (let i = 0; i < segs.length; i++) {
-        if (segs[i] && typeof segs[i].audioDataUrl === 'string') {
-          segDataSum += segs[i].audioDataUrl.length;
+        const sg = segs[i];
+        if (!sg) continue;
+        if (typeof sg.audioDataUrl === 'string') {
+          segDataSum += sg.audioDataUrl.length;
         }
+        segJumpParts.push(`${sg.nextSlideIdx ?? ''}:${sg.nextSlideUid || ''}:${Math.round(Number(sg.nextSlideStartMs) || 0)}`);
       }
       const primaryLen = (aud && typeof aud.audioDataUrl === 'string') ? aud.audioDataUrl.length : 0;
-      return `${pureSig}::${audDur}::${segs.length}::${segDataSum || primaryLen}::${slide.themeKey || ''}::${slide.boardPaperType || ''}`;
+      const layoutParts = [];
+      const pc = slide.primaryProblemCard;
+      if (pc) {
+        layoutParts.push(`pc:${Math.round(Number(pc.problemCardBaseX) || 0)},${Math.round(Number(pc.problemCardBaseY) || 0)},${pc.width || ''},${pc.minimized ? 1 : 0},${pc.titleText || ''}`);
+      }
+      if (Array.isArray(slide.extraProblems)) {
+        for (let i = 0; i < slide.extraProblems.length; i++) {
+          const ep = slide.extraProblems[i];
+          if (ep) layoutParts.push(`ep:${Math.round(Number(ep.baseX) || 0)},${Math.round(Number(ep.baseY) || 0)},${Math.round(Number(ep.cardW) || 0)},${ep.isMin ? 1 : 0},${ep.titleText || ''}`);
+        }
+      }
+      const gc = slide.primaryGraphCard;
+      if (gc) {
+        layoutParts.push(`gc:${Math.round(Number(gc.graphCardBaseX) || 0)},${Math.round(Number(gc.graphCardBaseY) || 0)},${gc.width || ''},${gc.minimized ? 1 : 0},${gc.titleText || ''}`);
+      }
+      if (Array.isArray(slide.extraGraphs)) {
+        for (let i = 0; i < slide.extraGraphs.length; i++) {
+          const eg = slide.extraGraphs[i];
+          if (eg) layoutParts.push(`eg:${Math.round(Number(eg.baseX) || 0)},${Math.round(Number(eg.baseY) || 0)},${Math.round(Number(eg.cardW) || 0)},${eg.isMin ? 1 : 0},${eg.titleText || ''}`);
+        }
+      }
+      return `${pureSig}::${audDur}::${segs.length}::${segDataSum || primaryLen}::${segJumpParts.join('|')}::${slide.themeKey || ''}::${slide.boardPaperType || ''}::${slide.isMonochromeMode ? 1 : 0}::${slide.slideTitle || ''}::${layoutParts.join(';')}`;
     }
 
     _collectReferencedPdfUidsFromSlides(slides) {
@@ -20541,6 +21136,13 @@
         }
         if (s.suspendedPdfBoardState && s.suspendedPdfBoardState.pdfPageBoardData && s.suspendedPdfBoardState.pdfPageBoardData.pdfDocUid) {
           uids.add(String(s.suspendedPdfBoardState.pdfPageBoardData.pdfDocUid));
+        }
+        if (s.audioSyncData && s.audioSyncData.archivedPdfBoards && typeof s.audioSyncData.archivedPdfBoards === 'object') {
+          Object.values(s.audioSyncData.archivedPdfBoards).forEach((ap) => {
+            if (ap && ap.pdfDocUid) {
+              uids.add(String(ap.pdfDocUid));
+            }
+          });
         }
         if (typeof this._forEachPdfCropRefInSlide === 'function') {
           this._forEachPdfCropRefInSlide(s, (ref) => {
@@ -20759,6 +21361,42 @@
       return pdfUids;
     }
 
+    _stripStalePdfCropBlobUrlsInSlide(slide, opts = null) {
+      if (!slide || typeof slide !== 'object') return slide;
+      const stripAll = Boolean(opts && opts.stripAllBlobOnPdfBacked);
+      const shouldStrip = (u) => {
+        if (typeof u !== 'string' || !u.startsWith('blob:')) return false;
+        if (stripAll) return true;
+        return !(typeof this._isLiveCropBlobUrl === 'function' && this._isLiveCropBlobUrl(u));
+      };
+      const cleanPbd = (pbd) => {
+        if (pbd && typeof pbd === 'object' && pbd.pdfDocUid && shouldStrip(pbd.dataUrl)) {
+          pbd.dataUrl = '';
+        }
+      };
+      cleanPbd(slide.pdfPageBoardData);
+      if (slide.suspendedPdfBoardState && slide.suspendedPdfBoardState.pdfPageBoardData) {
+        cleanPbd(slide.suspendedPdfBoardState.pdfPageBoardData);
+      }
+      if (slide.audioSyncData && slide.audioSyncData.archivedPdfBoards && typeof slide.audioSyncData.archivedPdfBoards === 'object') {
+        Object.values(slide.audioSyncData.archivedPdfBoards).forEach(cleanPbd);
+      }
+      if (typeof this._forEachPdfCropRefInSlide === 'function') {
+        this._forEachPdfCropRefInSlide(slide, (ref, owner, kind) => {
+          if (!ref || !ref.pdfDocUid || !owner || typeof owner !== 'object') return;
+          if (kind === 'primary') {
+            if (shouldStrip(owner.imgSrc)) owner.imgSrc = '';
+            if (owner.problemCardData && typeof owner.problemCardData === 'object' && shouldStrip(owner.problemCardData.imgUrl)) {
+              owner.problemCardData.imgUrl = '';
+            }
+          } else if (shouldStrip(owner.dataUrl)) {
+            owner.dataUrl = '';
+          }
+        });
+      }
+      return slide;
+    }
+
     _prepareCleanSlideCloneForAutoBackup(slide) {
       const cloned = this._fastCloneSlideValue(slide);
       if (!cloned || typeof cloned !== 'object') return cloned;
@@ -20772,87 +21410,108 @@
       delete cloned.viewerGraphHotspots;
       delete cloned.viewerStickerHotspots;
       delete cloned.viewerSmartBounds;
+      this._stripStalePdfCropBlobUrlsInSlide(cloned, { stripAllBlobOnPdfBacked: true });
       return cloned;
     }
 
     async _checkpointFinalizedAudioSlideBackup(segUid) {
       if (!segUid || this._isAutoBackupBypassedContext() || typeof this._idbCacheSet !== 'function') return false;
       if (this._localPreviewOriginalBackup || this._localEditBackupBeforeOriginSolution) return false;
-      const slides = (this.isLessonPlaylistActive && Array.isArray(this.lessonPlaylistSlides))
-        ? this.lessonPlaylistSlides
-        : [];
-      let targetSlide = null;
-      for (let i = 0; i < slides.length; i++) {
-        const sl = slides[i];
-        const segs = sl && sl.audioSyncData && Array.isArray(sl.audioSyncData.audioSegments)
-          ? sl.audioSyncData.audioSegments
-          : null;
-        if (segs && segs.some(sg => Boolean(sg && sg.segUid === segUid))) {
-          targetSlide = sl;
-          break;
+      const runCheckpoint = async () => {
+        if (this._isAutoBackupBypassedContext() || typeof this._idbCacheSet !== 'function') return false;
+        if (this._localPreviewOriginalBackup || this._localEditBackupBeforeOriginSolution) return false;
+        const slides = (this.isLessonPlaylistActive && Array.isArray(this.lessonPlaylistSlides))
+          ? this.lessonPlaylistSlides
+          : [];
+        let targetSlide = null;
+        for (let i = 0; i < slides.length; i++) {
+          const sl = slides[i];
+          const segs = sl && sl.audioSyncData && Array.isArray(sl.audioSyncData.audioSegments)
+            ? sl.audioSyncData.audioSegments
+            : null;
+          if (segs && segs.some(sg => Boolean(sg && sg.segUid === segUid))) {
+            targetSlide = sl;
+            break;
+          }
         }
-      }
-      if (!targetSlide) return false;
+        if (!targetSlide) return false;
 
-      const TTL_MS = this._getAutoBackupTtlMs();
-      const now = Date.now();
-      const expiresAt = now + TTL_MS;
-      const { slotKey, manifestKey } = this._getAutoBackupSlotInfo();
-      this._ensurePlaylistSlideUids(slides, true);
-      const targetUid = this._ensureSlideHasUid(targetSlide);
-      if (!this._autoSavedSlideSigMap) this._autoSavedSlideSigMap = new Map();
+        const TTL_MS = this._getAutoBackupTtlMs();
+        const now = Date.now();
+        const expiresAt = now + TTL_MS;
+        const { slotKey, manifestKey } = this._getAutoBackupSlotInfo();
+        this._ensurePlaylistSlideUids(slides, true);
+        const targetUid = this._ensureSlideHasUid(targetSlide);
+        if (!this._autoSavedSlideSigMap) this._autoSavedSlideSigMap = new Map();
 
-      await this._persistAutoBackupPdfBytesForSlides([targetSlide], expiresAt);
-      const cleanSlide = this._prepareCleanSlideCloneForAutoBackup(targetSlide);
-      const packedSlide = await this._compressJsonStringGzipBase64(JSON.stringify(cleanSlide));
-      const targetIdbKey = this._buildAutoBackupSlideIdbKey(slotKey, targetUid);
-      await this._idbCacheSet(targetIdbKey, packedSlide, expiresAt);
-      this._autoSavedSlideSigMap.set(targetIdbKey, this._computeAutoBackupSlideSig(targetSlide));
-
-      // 아직 백업되지 않은 이전 비녹화 슬라이드가 있으면 가볍게 함께 보장
-      for (let i = 0; i < slides.length; i++) {
-        const sl = slides[i];
-        if (!sl || sl === targetSlide) continue;
-        const uid = this._ensureSlideHasUid(sl);
-        const slIdbKey = this._buildAutoBackupSlideIdbKey(slotKey, uid);
-        if (!this._autoSavedSlideSigMap.has(slIdbKey)) {
-          await this._persistAutoBackupPdfBytesForSlides([sl], expiresAt);
-          const cSl = this._prepareCleanSlideCloneForAutoBackup(sl);
-          const pSl = await this._compressJsonStringGzipBase64(JSON.stringify(cSl));
-          await this._idbCacheSet(slIdbKey, pSl, expiresAt);
-          this._autoSavedSlideSigMap.set(slIdbKey, this._computeAutoBackupSlideSig(sl));
+        await this._persistAutoBackupPdfBytesForSlides([targetSlide], expiresAt);
+        const cleanSlide = this._prepareCleanSlideCloneForAutoBackup(targetSlide);
+        const packedSlide = await this._compressJsonStringGzipBase64(JSON.stringify(cleanSlide));
+        const targetIdbKey = this._buildAutoBackupSlideIdbKey(slotKey, targetUid);
+        const savedTargetOk = await this._idbCacheSet(targetIdbKey, packedSlide, expiresAt);
+        if (savedTargetOk) {
+          this._autoSavedSlideSigMap.set(targetIdbKey, this._computeAutoBackupSlideSig(targetSlide));
         }
-      }
 
-      const allPdfUids = this._collectReferencedPdfUidsFromSlides(slides);
-      const slideUids = slides.map(s => this._ensureSlideHasUid(s));
-      const recCount = slides.filter(s => this._slideHasRecordedAudio(s)).length;
-      const manifest = {
-        version: 2,
-        slotKey,
-        savedAt: now,
-        expiresAt,
-        ownerUid: (this.cloudUser && this.cloudUser.uid) ? String(this.cloudUser.uid) : 'guest',
-        isSharedDerived: Boolean(this._isSharedEditDerivedSession),
-        originShortId: this._originSharedShortId || '',
-        hasOriginSolutionBtn: Boolean(this._hasOriginSolutionBtnEnabled),
-        isLessonPlaylistActive: true,
-        lessonPlaylistIndex: Math.max(0, Math.min(slides.length - 1, Number(this.lessonPlaylistIndex) || 0)),
-        slideUids,
-        pdfDocUids: allPdfUids,
-        recordedSlideCount: recCount,
-        themeKey: this.currentThemeKey || 'white_paper',
-        boardPaperType: this.boardPaperType || 'blank',
-        userPreferredThemeKey: this._userPreferredThemeKey || '',
-        userPreferredBoardPaperType: this._userPreferredBoardPaperType || '',
-        hasImportedThemeCtx: Boolean(this._hasImportedSlideThemeContext),
-        deckTitle: String((this._activeLoadedCloudLibraryMeta && this._activeLoadedCloudLibraryMeta.title) || this._lastShareModalDeckTitle || '').trim()
+        // 미백업 또는 변경된 비녹화 슬라이드도 시그니처 비교로 함께 증분 보장
+        for (let i = 0; i < slides.length; i++) {
+          const sl = slides[i];
+          if (!sl || sl === targetSlide) continue;
+          const uid = this._ensureSlideHasUid(sl);
+          const slIdbKey = this._buildAutoBackupSlideIdbKey(slotKey, uid);
+          const nextSig = this._computeAutoBackupSlideSig(sl);
+          if (this._autoSavedSlideSigMap.get(slIdbKey) !== nextSig) {
+            await this._persistAutoBackupPdfBytesForSlides([sl], expiresAt);
+            const cSl = this._prepareCleanSlideCloneForAutoBackup(sl);
+            const pSl = await this._compressJsonStringGzipBase64(JSON.stringify(cSl));
+            const savedSlOk = await this._idbCacheSet(slIdbKey, pSl, expiresAt);
+            if (savedSlOk) {
+              this._autoSavedSlideSigMap.set(slIdbKey, nextSig);
+            }
+          }
+        }
+
+        const allPdfUids = this._collectReferencedPdfUidsFromSlides(slides);
+        const slideUids = slides.map(s => this._ensureSlideHasUid(s));
+        const recCount = slides.filter(s => this._slideHasRecordedAudio(s)).length;
+        const manifest = {
+          version: 2,
+          slotKey,
+          savedAt: now,
+          expiresAt,
+          ownerUid: (this.cloudUser && this.cloudUser.uid) ? String(this.cloudUser.uid) : 'guest',
+          isSharedDerived: Boolean(this._isSharedEditDerivedSession),
+          originShortId: this._originSharedShortId || '',
+          hasOriginSolutionBtn: Boolean(this._hasOriginSolutionBtnEnabled),
+          isLessonPlaylistActive: true,
+          lessonPlaylistIndex: Math.max(0, Math.min(slides.length - 1, Number(this.lessonPlaylistIndex) || 0)),
+          slideUids,
+          pdfDocUids: allPdfUids,
+          recordedSlideCount: recCount,
+          themeKey: this.currentThemeKey || 'white_paper',
+          boardPaperType: this.boardPaperType || 'blank',
+          userPreferredThemeKey: this._userPreferredThemeKey || '',
+          userPreferredBoardPaperType: this._userPreferredBoardPaperType || '',
+          hasImportedThemeCtx: Boolean(this._hasImportedSlideThemeContext),
+          deckTitle: String((this._activeLoadedCloudLibraryMeta && this._activeLoadedCloudLibraryMeta.title) || this._lastShareModalDeckTitle || '').trim()
+        };
+        await this._idbCacheSet(manifestKey, manifest, expiresAt);
+        if (slotKey === 'ws') {
+          try { localStorage.removeItem('graphly_ws_autosave_discarded_at_v1'); } catch (_) { }
+        }
+        return true;
       };
-      await this._idbCacheSet(manifestKey, manifest, expiresAt);
-      if (slotKey === 'ws') {
-        try { localStorage.removeItem('graphly_ws_autosave_discarded_at_v1'); } catch (_) { }
+
+      const prevChain = this._autoBackupCheckpointPromise || Promise.resolve();
+      const chained = prevChain.catch(() => false).then(runCheckpoint);
+      this._autoBackupCheckpointPromise = chained;
+      try {
+        return await chained;
+      } finally {
+        if (this._autoBackupCheckpointPromise === chained) {
+          this._autoBackupCheckpointPromise = null;
+        }
       }
-      return true;
     }
 
     async _flushWorkspaceAutoBackupNow({ reason = 'idle' } = {}) {
@@ -20874,6 +21533,9 @@
 
       const task = (async () => {
         try {
+          if (this._autoBackupCheckpointPromise) {
+            try { await this._autoBackupCheckpointPromise; } catch (_) { }
+          }
           if (this._autoBackupIdleTimer) {
             clearTimeout(this._autoBackupIdleTimer);
             this._autoBackupIdleTimer = null;
@@ -21240,6 +21902,7 @@
           const slObj = typeof uncomp === 'string' ? JSON.parse(uncomp) : uncomp;
           if (slObj && typeof slObj === 'object') {
             slObj.slideUid = sUid;
+            this._stripStalePdfCropBlobUrlsInSlide(slObj, { stripAllBlobOnPdfBacked: false });
             slides.push(slObj);
             if (typeof manifest.slotKey === 'string' && manifest.slotKey.trim()) {
               this._autoSavedSlideSigMap.set(scopedSlideKey, this._computeAutoBackupSlideSig(slObj));
@@ -21254,38 +21917,59 @@
           return false;
         }
 
-        if (typeof this._extractAndQueueEmbeddedPdfFromSlidesSync === 'function') {
-          this._extractAndQueueEmbeddedPdfFromSlidesSync(slides);
-        }
-        if (typeof this._mountEmbeddedPdfFromSlidesIfPresent === 'function') {
-          await this._mountEmbeddedPdfFromSlidesIfPresent(slides).catch(() => { });
-        }
+        const releaseRestorePins = (typeof this._acquireTransientSlidePdfDocPins === 'function')
+          ? this._acquireTransientSlidePdfDocPins(slides)
+          : () => { };
+        try {
+          if (typeof this._extractAndQueueEmbeddedPdfFromSlidesSync === 'function') {
+            this._extractAndQueueEmbeddedPdfFromSlidesSync(slides);
+          }
+          if (typeof this._mountEmbeddedPdfFromSlidesIfPresent === 'function') {
+            await this._mountEmbeddedPdfFromSlidesIfPresent(slides).catch(() => { });
+          }
 
-        if (manifest.userPreferredThemeKey && this.canvasThemes && this.canvasThemes[manifest.userPreferredThemeKey]) {
-          this._userPreferredThemeKey = manifest.userPreferredThemeKey;
-        }
-        if (manifest.userPreferredBoardPaperType && ['blank', 'grid', 'lined', 'dot'].includes(manifest.userPreferredBoardPaperType)) {
-          this._userPreferredBoardPaperType = manifest.userPreferredBoardPaperType;
-        }
-        if (manifest.hasImportedThemeCtx) {
-          this._enterImportedSlideThemeContext();
-        }
-        if (manifest.themeKey && this.canvasThemes && this.canvasThemes[manifest.themeKey] && typeof this._applyReplayVisualThemeAndPaper === 'function') {
-          this._applyReplayVisualThemeAndPaper(manifest.themeKey, manifest.boardPaperType || 'blank', false);
-        }
+          if (manifest.userPreferredThemeKey && this.canvasThemes && this.canvasThemes[manifest.userPreferredThemeKey]) {
+            this._userPreferredThemeKey = manifest.userPreferredThemeKey;
+          }
+          if (manifest.userPreferredBoardPaperType && ['blank', 'grid', 'lined', 'dot'].includes(manifest.userPreferredBoardPaperType)) {
+            this._userPreferredBoardPaperType = manifest.userPreferredBoardPaperType;
+          }
+          if (manifest.hasImportedThemeCtx) {
+            this._enterImportedSlideThemeContext();
+          }
+          if (manifest.themeKey && this.canvasThemes && this.canvasThemes[manifest.themeKey] && typeof this._applyReplayVisualThemeAndPaper === 'function') {
+            this._applyReplayVisualThemeAndPaper(manifest.themeKey, manifest.boardPaperType || 'blank', false);
+          }
 
-        const safeIdx = Math.max(0, Math.min(slides.length - 1, Number(manifest.lessonPlaylistIndex) || 0));
-        if (slides.length > 1 || manifest.isLessonPlaylistActive) {
-          this.startLessonPlaylist(slides, safeIdx);
-        } else {
-          this._singleSlideAutoBackupUid = slides[0].slideUid || null;
-          this.isLessonPlaylistActive = false;
-          this.syncLessonPlaylistNavBarUI();
-          this.deserializeFullSlideState(slides[0]);
+          const safeIdx = Math.max(0, Math.min(slides.length - 1, Number(manifest.lessonPlaylistIndex) || 0));
+          if (slides.length > 1 || manifest.isLessonPlaylistActive) {
+            this.startLessonPlaylist(slides, safeIdx);
+          } else {
+            this._singleSlideAutoBackupUid = slides[0].slideUid || null;
+            this.isLessonPlaylistActive = false;
+            this.syncLessonPlaylistNavBarUI();
+            this.deserializeFullSlideState(slides[0]);
+          }
+          const hasPageSlides = slides.some(s => this._slideUsesPdfPageBoardMode(s));
+          const hasCropSlides = slides.some(s => this._slideUsesCropProblemCardMode(s));
+          this.setLessonTeachingMode(hasPageSlides ? 'page' : (hasCropSlides ? 'crop' : null));
+
+          const preferredPdf = (typeof this._resolvePreferredRestoredPdfDocUid === 'function')
+            ? this._resolvePreferredRestoredPdfDocUid(slides, safeIdx)
+            : null;
+          if (preferredPdf && preferredPdf.docUid && typeof this._attachRestoredLessonPdfDocByUid === 'function') {
+            await this._attachRestoredLessonPdfDocByUid(preferredPdf.docUid, { fallbackPageNum: preferredPdf.pageNum });
+          } else {
+            const allRefUids = this._collectReferencedPdfUidsFromSlides(slides);
+            if (allRefUids.some(u => typeof u === 'string' && u.startsWith('pdfsub_'))) {
+              this._activeLessonPdfDocUid = null;
+              this._suppressStaleIdbPdfForImportedDeck = true;
+              this.syncLessonPlaylistNavBarUI();
+            }
+          }
+        } finally {
+          releaseRestorePins();
         }
-        const hasPageSlides = slides.some(s => this._slideUsesPdfPageBoardMode(s));
-        const hasCropSlides = slides.some(s => this._slideUsesCropProblemCardMode(s));
-        this.setLessonTeachingMode(hasPageSlides ? 'page' : (hasCropSlides ? 'crop' : null));
 
         if (manifest.deckTitle) {
           this._syncWorkspaceTitleInputs(manifest.deckTitle);
@@ -21586,7 +22270,7 @@
       if (targetIdx < 0 || targetIdx >= this.lessonPlaylistSlides.length) return;
       const prevIdx = this.lessonPlaylistIndex || 0;
       if (targetIdx === prevIdx) return;
-      if (this.isAudioRecording && !this._allowConfirmedAudioOverwriteJump && this._slideHasRecordedAudio(this.lessonPlaylistSlides[targetIdx])) {
+      if (this.isAudioRecording && !this.isAudioRecordPaused && !this._allowConfirmedAudioOverwriteJump && this._slideHasRecordedAudio(this.lessonPlaylistSlides[targetIdx])) {
         this._promptAndExecuteRecordedSlideJump(targetIdx);
         return;
       }
@@ -21652,9 +22336,8 @@
         this._clearQuickShapeSnapPulse();
       }
       if (this.activeEditingTextId || this.activeEditingLabel) {
-        const inp = (typeof document !== 'undefined') ? document.getElementById('canvasTextInlineInput') : null;
-        if (inp && typeof inp.blur === 'function') {
-          try { inp.blur(); } catch (_) { }
+        if (typeof this._commitActiveGraphInlineEditors === 'function') {
+          this._commitActiveGraphInlineEditors();
         }
       }
       if (typeof this._clearMainLassoSelectionSilent === 'function') {
@@ -21901,8 +22584,9 @@
       }
 
       this._cleanupActiveEditOverlaysBeforeSolutionClear();
-      this._ensurePlaylistSlideUids(this.lessonPlaylistSlides, true);
+      this._ensurePlaylistSlideUids(this.lessonPlaylistSlides, false);
       this.saveCurrentSlideIntoPlaylist();
+      this._bindAudioNextSlideUidsBeforePlaylistMutate(this.lessonPlaylistSlides);
 
       const hasAnyToClear = this.lessonPlaylistSlides.some(sl => this._slideHasSolutionOrOpenBlindToClear(sl));
       if (!hasAnyToClear) {
@@ -22040,8 +22724,9 @@
       }
       if (delIdx < 0 || delIdx >= this.lessonPlaylistSlides.length) return;
 
-      this._ensurePlaylistSlideUids(this.lessonPlaylistSlides, true);
+      this._ensurePlaylistSlideUids(this.lessonPlaylistSlides, false);
       this.saveCurrentSlideIntoPlaylist();
+      this._bindAudioNextSlideUidsBeforePlaylistMutate(this.lessonPlaylistSlides);
       const preDeleteFullSnap = (!this.isHistoryProcessing && typeof this._captureFullWorkspaceSnapshot === 'function')
         ? this._captureFullWorkspaceSnapshot({ includePlaylist: true })
         : null;
@@ -22518,6 +23203,9 @@
             e.stopImmediatePropagation();
             if (typeof this.undo === 'function') {
               this.undo();
+              if (!this.isAudioRecording && !this._isAudioReplayActive && !this.isStudentAudioVideoOnlyMode && this.isLessonPlaylistActive && Array.isArray(this.lessonPlaylistSlides) && this.lessonPlaylistSlides.length > 0) {
+                this.saveCurrentSlideIntoPlaylist();
+              }
               this._renderSlideOverviewModalContent();
             }
             return;
@@ -22527,6 +23215,9 @@
             e.stopImmediatePropagation();
             if (typeof this.redo === 'function') {
               this.redo();
+              if (!this.isAudioRecording && !this._isAudioReplayActive && !this.isStudentAudioVideoOnlyMode && this.isLessonPlaylistActive && Array.isArray(this.lessonPlaylistSlides) && this.lessonPlaylistSlides.length > 0) {
+                this.saveCurrentSlideIntoPlaylist();
+              }
               this._renderSlideOverviewModalContent();
             }
             return;
@@ -22609,6 +23300,9 @@
 
     _extractSlideOverviewVisualMeta(slide, idx) {
       const isTinyGif = (u) => !u || u === 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7' || u === '__SAME_AS_PDF_BOARD__';
+      const isUsableAssetUrl = (u) => Boolean(
+        !isTinyGif(u) && (!String(u).startsWith('blob:') || (typeof this._isLiveCropBlobUrl === 'function' && this._isLiveCropBlobUrl(u)))
+      );
       let immediateUrl = '';
       let lazyJob = null;
       let problemCount = 0;
@@ -22618,7 +23312,7 @@
         const ck = this._getCropRefCacheKey(ref);
         if (ck && this._cropBlobUrlCache && this._cropBlobUrlCache.has(ck)) {
           const hit = this._cropBlobUrlCache.get(ck);
-          if (hit && hit.blobUrl) return hit.blobUrl;
+          if (hit && hit.blobUrl && isUsableAssetUrl(hit.blobUrl)) return hit.blobUrl;
         }
         const ovKey = ck ? `crop|${ck}` : '';
         if (ovKey && this._slideOverviewThumbBlobMap instanceof Map && this._slideOverviewThumbBlobMap.has(ovKey)) {
@@ -22630,8 +23324,8 @@
       const pc = slide && slide.primaryProblemCard;
       if (pc) {
         const pcRef = pc.pdfCropRef || (pc.problemCardData && pc.problemCardData.pdfCropRef) || null;
-        const pcSrc = (!isTinyGif(pc.imgSrc) ? pc.imgSrc : '')
-          || (pc.problemCardData && !isTinyGif(pc.problemCardData.imgUrl) ? pc.problemCardData.imgUrl : '')
+        const pcSrc = (isUsableAssetUrl(pc.imgSrc) ? pc.imgSrc : '')
+          || (pc.problemCardData && isUsableAssetUrl(pc.problemCardData.imgUrl) ? pc.problemCardData.imgUrl : '')
           || lookupCropCacheUrl(pcRef);
         if (pcSrc || pcRef) problemCount++;
         if (pcSrc) {
@@ -22650,7 +23344,7 @@
           const ep = slide.extraProblems[i];
           if (!ep) continue;
           const epRef = ep.pdfCropRef || null;
-          const epSrc = (!isTinyGif(ep.dataUrl) ? ep.dataUrl : '') || lookupCropCacheUrl(epRef);
+          const epSrc = (isUsableAssetUrl(ep.dataUrl) ? ep.dataUrl : '') || lookupCropCacheUrl(epRef);
           if (epSrc || epRef) problemCount++;
           if (!immediateUrl && !lazyJob) {
             if (epSrc) {
@@ -22675,7 +23369,7 @@
         if (st.isProblemStamp && st.graphStamp) {
           const gs = st.graphStamp;
           const gsRef = gs.pdfCropRef || null;
-          const gsSrc = (!isTinyGif(gs.dataUrl) ? gs.dataUrl : '') || lookupCropCacheUrl(gsRef);
+          const gsSrc = (isUsableAssetUrl(gs.dataUrl) ? gs.dataUrl : '') || lookupCropCacheUrl(gsRef);
           if (gsSrc || gsRef) problemCount++;
           if (!immediateUrl && !lazyJob) {
             if (gsSrc) {
@@ -22698,13 +23392,13 @@
       if (pbd && !immediateUrl) {
         const docUid = pbd.pdfDocUid || ((this._slideOvMode === 'workspace' && this.pdfDoc && this.pdfDoc._graphlyDocUid) ? this.pdfDoc._graphlyDocUid : '');
         const pageKey = `page|${docUid || 'live'}|${pdfPageNum}`;
-        if (!isTinyGif(pbd.dataUrl)) {
+        if (isUsableAssetUrl(pbd.dataUrl)) {
           immediateUrl = pbd.dataUrl;
-        } else if (pbd.canvas && !pbd.canvas._evicted && !isTinyGif(pbd.canvas._cachedDataUrl)) {
+        } else if (pbd.canvas && !pbd.canvas._evicted && isUsableAssetUrl(pbd.canvas._cachedDataUrl)) {
           immediateUrl = pbd.canvas._cachedDataUrl;
         } else if (typeof this._getPdfPageCanvasFromCache === 'function') {
           const cachedCv = this._getPdfPageCanvasFromCache(pbd.pageNum, '', docUid, pdfPageNum);
-          if (cachedCv && !isTinyGif(cachedCv._cachedDataUrl)) {
+          if (cachedCv && isUsableAssetUrl(cachedCv._cachedDataUrl)) {
             immediateUrl = cachedCv._cachedDataUrl;
           }
         }
@@ -22716,7 +23410,7 @@
         }
       }
 
-      if (!immediateUrl && slide && typeof slide.viewerSnapshotDataUrl === 'string' && !isTinyGif(slide.viewerSnapshotDataUrl)) {
+      if (!immediateUrl && slide && typeof slide.viewerSnapshotDataUrl === 'string' && isUsableAssetUrl(slide.viewerSnapshotDataUrl)) {
         if (slide.viewerSnapshotDataUrl.startsWith('data:image/') || slide.viewerSnapshotDataUrl.startsWith('blob:')) {
           immediateUrl = slide.viewerSnapshotDataUrl;
         }
@@ -22806,7 +23500,9 @@
 
     _mountThumbUrlIntoStage(stageEl, url) {
       if (!stageEl || !url || !stageEl.isConnected) return;
-      stageEl.innerHTML = '';
+      stageEl.querySelectorAll('.slide-ov-placeholder, .slide-ov-thumb-img').forEach((el) => {
+        if (el.parentNode) el.parentNode.removeChild(el);
+      });
       stageEl.classList.remove('is-dark-canvas');
       const img = document.createElement('img');
       img.className = 'slide-ov-thumb-img';
@@ -22814,7 +23510,7 @@
       img.decoding = 'async';
       img.draggable = false;
       img.src = url;
-      stageEl.appendChild(img);
+      stageEl.insertBefore(img, stageEl.firstChild);
     }
 
     async _drainSlideOverviewThumbQueue(token) {
@@ -23643,8 +24339,9 @@
       if (this._isAudioReplayActive || this.isAudioPlaying) {
         this.stopAudioPlayback(false);
       }
-      this._bindAudioNextSlideUidsBeforePlaylistMutate(this.lessonPlaylistSlides);
+      this._ensurePlaylistSlideUids(this.lessonPlaylistSlides, false);
       this.saveCurrentSlideIntoPlaylist();
+      this._bindAudioNextSlideUidsBeforePlaylistMutate(this.lessonPlaylistSlides);
 
       const activeUid = this.lessonPlaylistSlides[this.lessonPlaylistIndex]
         ? this.lessonPlaylistSlides[this.lessonPlaylistIndex].slideUid
@@ -23668,6 +24365,9 @@
           this.lessonPlaylistIndex = nextActiveIdx;
         }
       }
+      this._syncLiveAudioSegmentsFromActivePlaylistSlide();
+      this._loadedSlideRef = this.lessonPlaylistSlides[this.lessonPlaylistIndex] || null;
+      this._loadedSlideFastSig = this._computeLiveWorkspaceFastSignature();
 
       this._injectPostSlideDeleteUndoEntry(
         preMoveSnap,
@@ -23687,13 +24387,16 @@
     _extractProblemCardsFromSlideForMerge(slide) {
       if (!slide || typeof slide !== 'object') return [];
       const isTinyGif = (u) => !u || u === 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+      const isUsableMergeUrl = (u) => Boolean(
+        !isTinyGif(u) && (!String(u).startsWith('blob:') || (typeof this._isLiveCropBlobUrl === 'function' && this._isLiveCropBlobUrl(u)))
+      );
       const extracted = [];
 
       if (slide.primaryProblemCard) {
         const pc = slide.primaryProblemCard;
         const ref = pc.pdfCropRef || (pc.problemCardData && pc.problemCardData.pdfCropRef) || null;
-        const url = (!isTinyGif(pc.imgSrc) ? pc.imgSrc : '')
-          || (pc.problemCardData && !isTinyGif(pc.problemCardData.imgUrl) ? pc.problemCardData.imgUrl : '');
+        const url = (isUsableMergeUrl(pc.imgSrc) ? pc.imgSrc : '')
+          || (pc.problemCardData && isUsableMergeUrl(pc.problemCardData.imgUrl) ? pc.problemCardData.imgUrl : '');
         if (url || ref) {
           extracted.push({
             dataUrl: url || '',
@@ -23711,7 +24414,7 @@
         slide.extraProblems.forEach((ep) => {
           if (!ep) return;
           const ref = ep.pdfCropRef || null;
-          const url = !isTinyGif(ep.dataUrl) ? ep.dataUrl : '';
+          const url = isUsableMergeUrl(ep.dataUrl) ? ep.dataUrl : '';
           if (url || ref) {
             extracted.push({
               dataUrl: url || '',
@@ -23733,7 +24436,7 @@
         if (!st || !st.isProblemStamp || !st.graphStamp) return;
         const gs = st.graphStamp;
         const ref = gs.pdfCropRef || null;
-        const url = !isTinyGif(gs.dataUrl) ? gs.dataUrl : '';
+        const url = isUsableMergeUrl(gs.dataUrl) ? gs.dataUrl : '';
         if (url || ref) {
           extracted.push({
             dataUrl: url || '',
@@ -23786,8 +24489,9 @@
         return false;
       }
 
-      this._bindAudioNextSlideUidsBeforePlaylistMutate(this.lessonPlaylistSlides);
+      this._ensurePlaylistSlideUids(this.lessonPlaylistSlides, false);
       this.saveCurrentSlideIntoPlaylist();
+      this._bindAudioNextSlideUidsBeforePlaylistMutate(this.lessonPlaylistSlides);
 
       for (let i = 0; i < sortedIndices.length; i++) {
         const s = this.lessonPlaylistSlides[sortedIndices[i]];
@@ -23887,6 +24591,8 @@
         });
       });
 
+      delete targetSlide.viewerSnapshotDataUrl;
+      delete targetSlide._viewerHiResRendered;
       this.lessonPlaylistSlides = this.lessonPlaylistSlides.filter((_, idx) => !donorSet.has(idx));
       this._remapPlaylistAudioNextSlideIndices(this.lessonPlaylistSlides);
       if (typeof this._renumberDefaultPlaylistSlideTitles === 'function') {
@@ -23963,8 +24669,9 @@
         return;
       }
 
-      this._ensurePlaylistSlideUids(this.lessonPlaylistSlides, true);
+      this._ensurePlaylistSlideUids(this.lessonPlaylistSlides, false);
       this.saveCurrentSlideIntoPlaylist();
+      this._bindAudioNextSlideUidsBeforePlaylistMutate(this.lessonPlaylistSlides);
       const totalBefore = this.lessonPlaylistSlides.length;
       const validSelected = Array.from(selectedSet)
         .filter(idx => typeof idx === 'number' && idx >= 0 && idx < totalBefore)
@@ -24242,10 +24949,17 @@
           basePage = this.pdfCurrentPage;
         }
         const liveDocUid = (this.pdfDoc && this.pdfDoc._graphlyDocUid) ? String(this.pdfDoc._graphlyDocUid) : '';
+        const liveMatchedDoc = (slideDocUid && slideDocUid.startsWith('pdfdoc_') && typeof this._getLivePdfDocForUid === 'function')
+          ? this._getLivePdfDocForUid(slideDocUid)
+          : null;
+        if (liveMatchedDoc && liveMatchedDoc.numPages) {
+          pdfTotal = liveMatchedDoc.numPages;
+        }
         const hasMatchingLivePdfDoc = Boolean(
-          this.pdfDoc &&
-          !this._suppressStaleIdbPdfForImportedDeck &&
-          (!slideDocUid || liveDocUid === slideDocUid)
+          !this._suppressStaleIdbPdfForImportedDeck && (
+            (this.pdfDoc && (!slideDocUid || liveDocUid === slideDocUid)) ||
+            (slideDocUid && slideDocUid.startsWith('pdfdoc_') && typeof this._hasLivePdfSourceForBoard === 'function' && this._hasLivePdfSourceForBoard({ pdfDocUid: slideDocUid }))
+          )
         );
         nextPdfPageNum = basePage > 0 ? (basePage + 1) : 0;
         const alreadyInPlaylist = Boolean(
@@ -24371,7 +25085,15 @@
     }
 
     _restoreProblemBoardStateWhenGraphExcluded(slide, hObj = null, hasRetainedAudio = false) {
-      if (!slide || typeof slide !== 'object' || slide.isGraphCovered) return;
+      if (!slide || typeof slide !== 'object') return;
+      slide.isTempPdfProblemCard = false;
+      if (slide.isGraphCovered) {
+        if (!hasRetainedAudio && slide.retainedPdfAudioProbCard && slide.pdfPageBoardData) {
+          slide.primaryProblemCard = null;
+          slide.retainedPdfAudioProbCard = false;
+        }
+        return;
+      }
       if (typeof this._slideHasProblemLayer !== 'function' || !this._slideHasProblemLayer(slide)) return;
 
       slide.isGraphCovered = true;
@@ -24528,9 +25250,17 @@
           const hasBoardGraphStamp = Array.isArray(hObj.inkStrokes) && hObj.inkStrokes.some(st => st && st.isGraphStamp && !st.isProblemStamp);
           if (!incGraph) {
             hObj.graphs = [];
+            hObj.activeGraphIdx = -1;
             hObj.dropLines = [];
             hObj.textLabels = [];
             hObj.usePiecewise = false;
+            hObj.piecewiseBoundaries = [];
+            hObj.piecewiseFuncMap = [];
+            hObj.piecewiseInclusions = [];
+            hObj.isPiecewisePeriodic = false;
+            hObj.periodicStepY = 0;
+            hObj.isPiecewiseLocked = false;
+            hObj.showInverseGuide = false;
           } else if (!incProb && !incInk && slide.isGraphCovered && !hasBoardGraphStamp && !slide.primaryGraphCard && (!slide.extraGraphs || slide.extraGraphs.length === 0)) {
             // 그래프만 내보내기할 때 칠판 판서 모드로 덮여 있던 실시간 그래프가 있으면 자동으로 꺼내서 복원
             if ((!hObj.graphs || hObj.graphs.length === 0) && slide.coveredGraphStateBackup && Array.isArray(slide.coveredGraphStateBackup.graphs) && slide.coveredGraphStateBackup.graphs.length > 0) {
@@ -27157,6 +27887,66 @@
         return pkg;
       }
 
+      const hasValidPkgId = Boolean(pkg.id);
+      const canSyncToLivePlaylist = () => Boolean(
+        this.isLessonPlaylistActive &&
+        Array.isArray(this.lessonPlaylistSlides) &&
+        !pkg._isOriginSolutionOverlay &&
+        (
+          this.lessonPlaylistSlides === pkg.playlistSlides ||
+          Boolean(
+            hasValidPkgId &&
+            this._isPureSharedViewerSession &&
+            (
+              (this._viewerPkg && this._viewerPkg.id === pkg.id) ||
+              (this._initialSharedCloudPkg && this._initialSharedCloudPkg.id === pkg.id)
+            )
+          )
+        )
+      );
+      const hasAllRequiredPdfBytesForCache = (slidesArr) => {
+        if (!Array.isArray(slidesArr) || !slidesArr.length) return true;
+        const hasPermImg = (u) => (typeof u === 'string' && u.startsWith('data:image/') && u.length > 256);
+        const hasEmbB64 = (obj) => Boolean(obj && typeof obj._embeddedPdfBase64 === 'string' && obj._embeddedPdfBase64.length > 32);
+        const hasUidBytes = (uid) => Boolean(uid && this._pdfBytesByDocUid && this._pdfBytesByDocUid.has(uid));
+        const checkPbd = (pbd) => {
+          if (!pbd || !pbd.pdfDocUid) return true;
+          if (hasEmbB64(pbd) || hasPermImg(pbd.dataUrl)) return true;
+          return hasUidBytes(pbd.pdfDocUid);
+        };
+        let allOk = true;
+        for (let i = 0; i < slidesArr.length && allOk; i++) {
+          const s = slidesArr[i];
+          if (!s) continue;
+          if (!checkPbd(s.pdfPageBoardData)) { allOk = false; break; }
+          if (s.suspendedPdfBoardState && !checkPbd(s.suspendedPdfBoardState.pdfPageBoardData)) { allOk = false; break; }
+          if (s.audioSyncData && s.audioSyncData.archivedPdfBoards && typeof s.audioSyncData.archivedPdfBoards === 'object') {
+            const archList = Object.values(s.audioSyncData.archivedPdfBoards);
+            for (let j = 0; j < archList.length; j++) {
+              if (!checkPbd(archList[j])) { allOk = false; break; }
+            }
+          }
+          if (allOk && typeof this._forEachPdfCropRefInSlide === 'function') {
+            this._forEachPdfCropRefInSlide(s, (ref, owner, kind) => {
+              if (!allOk || !ref || !ref.pdfDocUid) return;
+              if (kind === 'audioPool' && owner && owner.stampRefId) return;
+              const targetRef = (kind === 'primary' && owner && owner.pdfCropRef && typeof owner.pdfCropRef === 'object')
+                ? owner.pdfCropRef
+                : ref;
+              if (hasEmbB64(targetRef) || hasEmbB64(ref)) return;
+              const curUrl = (kind === 'primary')
+                ? ((owner && (owner.imgSrc || (owner.problemCardData && owner.problemCardData.imgUrl))) || '')
+                : ((owner && owner.dataUrl) || '');
+              if (hasPermImg(curUrl)) return;
+              if (!hasUidBytes(ref.pdfDocUid)) {
+                allOk = false;
+              }
+            });
+          }
+        }
+        return allOk;
+      };
+
       const loadTask = (async () => {
         try {
           // 1. 먼저 IndexedDB에 최신 버전의 전체 오디오가 포함된 캐시가 있는지 확인
@@ -27176,11 +27966,41 @@
                 Array.isArray(parsedCached.playlistSlides) &&
                 parsedCached.playlistSlides.some(s => s && s.audioSyncData && !s.audioSyncData._isLazyAudioStub && (s.audioSyncData.audioDataUrl || (Array.isArray(s.audioSyncData.audioSegments) && s.audioSyncData.audioSegments.length > 0)))
               ) {
-                parsedCached.playlistSlides.forEach((cachedSlide, idx) => {
-                  if (cachedSlide && cachedSlide.audioSyncData && !cachedSlide.audioSyncData._isLazyAudioStub && pkg.playlistSlides[idx]) {
-                    pkg.playlistSlides[idx].audioSyncData = cachedSlide.audioSyncData;
+                const releaseCachedPins = (typeof this._acquireTransientSlidePdfDocPins === 'function')
+                  ? this._acquireTransientSlidePdfDocPins(parsedCached.playlistSlides)
+                  : () => { };
+                try {
+                  if (typeof this._extractAndQueueEmbeddedPdfFromSlidesSync === 'function') {
+                    this._extractAndQueueEmbeddedPdfFromSlidesSync(parsedCached.playlistSlides);
                   }
-                });
+                  const copyCachedAudioToSlides = (slidesArr) => {
+                    if (!Array.isArray(slidesArr)) return;
+                    parsedCached.playlistSlides.forEach((cachedSlide, idx) => {
+                      if (cachedSlide && cachedSlide.audioSyncData && !cachedSlide.audioSyncData._isLazyAudioStub && slidesArr[idx]) {
+                        slidesArr[idx].audioSyncData = this._fastCloneSlideValue(cachedSlide.audioSyncData);
+                      }
+                    });
+                  };
+                  copyCachedAudioToSlides(pkg.playlistSlides);
+                  if (hasValidPkgId && this._viewerPkg && this._viewerPkg.id === pkg.id && this._viewerPkg !== pkg) {
+                    copyCachedAudioToSlides(this._viewerPkg.playlistSlides);
+                    this._viewerPkg._hasLazyAudio = false;
+                    this._viewerPkg._lazyAudioLoaded = true;
+                  }
+                  if (hasValidPkgId && this._initialSharedCloudPkg && this._initialSharedCloudPkg.id === pkg.id && this._initialSharedCloudPkg !== pkg) {
+                    copyCachedAudioToSlides(this._initialSharedCloudPkg.playlistSlides);
+                    this._initialSharedCloudPkg._hasLazyAudio = false;
+                    this._initialSharedCloudPkg._lazyAudioLoaded = true;
+                  }
+                  if (canSyncToLivePlaylist() && this.lessonPlaylistSlides !== pkg.playlistSlides) {
+                    copyCachedAudioToSlides(this.lessonPlaylistSlides);
+                  }
+                  if (typeof this._mountEmbeddedPdfFromSlidesIfPresent === 'function') {
+                    await this._mountEmbeddedPdfFromSlidesIfPresent(pkg.playlistSlides);
+                  }
+                } finally {
+                  releaseCachedPins();
+                }
                 pkg._hasLazyAudio = false;
                 pkg._lazyAudioLoaded = true;
                 return pkg;
@@ -27234,28 +28054,50 @@
               });
             };
             applyAudioMapToSlides(pkg.playlistSlides);
-            if (this._viewerPkg && this._viewerPkg.id === pkg.id && this._viewerPkg !== pkg) {
-              applyAudioMapToSlides(this._viewerPkg.playlistSlides);
-              this._viewerPkg._hasLazyAudio = false;
-              this._viewerPkg._lazyAudioLoaded = true;
-            }
-            if (this._initialSharedCloudPkg && this._initialSharedCloudPkg.id === pkg.id && this._initialSharedCloudPkg !== pkg) {
-              applyAudioMapToSlides(this._initialSharedCloudPkg.playlistSlides);
-              this._initialSharedCloudPkg._hasLazyAudio = false;
-              this._initialSharedCloudPkg._lazyAudioLoaded = true;
-            }
-            if (this.isLessonPlaylistActive && Array.isArray(this.lessonPlaylistSlides)) {
-              applyAudioMapToSlides(this.lessonPlaylistSlides);
-            }
-            pkg._hasLazyAudio = false;
-            pkg._lazyAudioLoaded = true;
-            delete pkg._forceSkipVaultCache;
+            const releaseNetPins = (typeof this._acquireTransientSlidePdfDocPins === 'function')
+              ? this._acquireTransientSlidePdfDocPins(pkg.playlistSlides)
+              : () => { };
+            try {
+              if (typeof this._extractAndQueueEmbeddedPdfFromSlidesSync === 'function') {
+                this._extractAndQueueEmbeddedPdfFromSlidesSync(pkg.playlistSlides);
+              }
+              if (hasValidPkgId && this._viewerPkg && this._viewerPkg.id === pkg.id && this._viewerPkg !== pkg) {
+                applyAudioMapToSlides(this._viewerPkg.playlistSlides);
+                if (typeof this._extractAndQueueEmbeddedPdfFromSlidesSync === 'function') {
+                  this._extractAndQueueEmbeddedPdfFromSlidesSync(this._viewerPkg.playlistSlides);
+                }
+                this._viewerPkg._hasLazyAudio = false;
+                this._viewerPkg._lazyAudioLoaded = true;
+              }
+              if (hasValidPkgId && this._initialSharedCloudPkg && this._initialSharedCloudPkg.id === pkg.id && this._initialSharedCloudPkg !== pkg) {
+                applyAudioMapToSlides(this._initialSharedCloudPkg.playlistSlides);
+                if (typeof this._extractAndQueueEmbeddedPdfFromSlidesSync === 'function') {
+                  this._extractAndQueueEmbeddedPdfFromSlidesSync(this._initialSharedCloudPkg.playlistSlides);
+                }
+                this._initialSharedCloudPkg._hasLazyAudio = false;
+                this._initialSharedCloudPkg._lazyAudioLoaded = true;
+              }
+              if (canSyncToLivePlaylist() && this.lessonPlaylistSlides !== pkg.playlistSlides) {
+                applyAudioMapToSlides(this.lessonPlaylistSlides);
+                if (typeof this._extractAndQueueEmbeddedPdfFromSlidesSync === 'function') {
+                  this._extractAndQueueEmbeddedPdfFromSlidesSync(this.lessonPlaylistSlides);
+                }
+              }
+              if (typeof this._mountEmbeddedPdfFromSlidesIfPresent === 'function') {
+                await this._mountEmbeddedPdfFromSlidesIfPresent(pkg.playlistSlides);
+              }
+              pkg._hasLazyAudio = false;
+              pkg._lazyAudioLoaded = true;
+              delete pkg._forceSkipVaultCache;
 
-            // 3. 음성까지 완전체로 합쳐진 패키지를 IndexedDB에 캐싱 (새로고침이나 재방문 시 재다운로드 0바이트!)
-            if (pkg.id) {
-              const hydratedCompressed = await this._compressJsonStringGzipBase64(this._stringifyWithDeduplicatedSnapshots(pkg));
-              await this._idbCacheSet('graphly_cloud_share_' + pkg.id, hydratedCompressed, pkg.expiresAt || 0).catch(() => { });
-              await this._idbCacheSet('graphly_full_doc_' + pkg.id, hydratedCompressed, pkg.expiresAt || 0).catch(() => { });
+              // 3. 음성까지 완전체로 합쳐진 패키지를 IndexedDB에 캐싱 (새로고침이나 재방문 시 재다운로드 0바이트!)
+              if (pkg.id && hasAllRequiredPdfBytesForCache(pkg.playlistSlides)) {
+                const hydratedCompressed = await this._compressJsonStringGzipBase64(this._stringifyWithDeduplicatedSnapshots(pkg));
+                await this._idbCacheSet('graphly_cloud_share_' + pkg.id, hydratedCompressed, pkg.expiresAt || 0).catch(() => { });
+                await this._idbCacheSet('graphly_full_doc_' + pkg.id, hydratedCompressed, pkg.expiresAt || 0).catch(() => { });
+              }
+            } finally {
+              releaseNetPins();
             }
           }
         } catch (e) { }
@@ -34356,10 +35198,7 @@
         return Promise.resolve('problem_and_ink');
       }
       return new Promise((resolve) => {
-        const existingModal = document.getElementById('modalCloudDupResolve');
-        if (existingModal && existingModal.parentNode) {
-          existingModal.parentNode.removeChild(existingModal);
-        }
+        this._dismissExistingCloudDupResolveModal();
 
         const fullTitleText = isGraphOnlyWithoutInk ? '문제와 그래프 가져오기' : '문제와 필기 가져오기';
         const fullSubText = isGraphOnlyWithoutInk
@@ -34415,11 +35254,15 @@
         </div>
       `;
 
+        let settled = false;
         const cleanupAndResolve = (action) => {
+          if (settled) return;
+          settled = true;
           window.removeEventListener('keydown', onKeyDown, true);
           if (backdrop.parentNode) backdrop.parentNode.removeChild(backdrop);
           resolve(action);
         };
+        backdrop._forceCancelModal = () => cleanupAndResolve('cancel');
 
         const onKeyDown = (e) => {
           if (e.key === 'Escape') {
@@ -35007,8 +35850,9 @@
         this.startLessonPlaylist(pkg.playlistSlides, pkg.currentIndex || 0);
       } else {
         this.isLessonPlaylistActive = false;
-        this.syncLessonPlaylistNavBarUI();
         this.deserializeFullSlideState(pkg.playlistSlides[0]);
+        this._syncLessonTeachingModeForSlides(pkg.playlistSlides);
+        this.syncLessonPlaylistNavBarUI();
       }
     }
 

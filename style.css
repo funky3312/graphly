@@ -31456,7 +31456,7 @@ body.ios-top-guard-active #graphlyIntroModal.intro-modal-backdrop {
 
 #graphlyIntroModal .intro-modal-card {
   width: 100%;
-  max-width: 944px;
+  max-width: 942px;
   max-height: calc(100vh - 32px);
   max-height: calc(100dvh - 32px);
   background: #f4f6f9;
@@ -31701,11 +31701,12 @@ body.ios-top-guard-active #graphlyIntroModal.intro-modal-backdrop {
   animation: iv2TapFeedbackPop 0.56s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
-/* 슬라이드 진입 시 중앙 1.70초 28px 초압축 타이틀 배너 */
+/* 슬라이드 진입 시 중앙 1.70초 28px 초압축 타이틀 배너 (#iv2ViewportShell 1:1 네이티브 벡터 레이어) */
 #graphlyIntroModal .stage-intro-title-veil {
   position: absolute;
   inset: 0;
   z-index: 84;
+  border-radius: 10px;
   background: rgba(248, 250, 252, 0.42);
   backdrop-filter: blur(2.2px);
   -webkit-backdrop-filter: blur(2.2px);
@@ -31715,7 +31716,6 @@ body.ios-top-guard-active #graphlyIntroModal.intro-modal-backdrop {
   padding: 0 12px;
   pointer-events: none;
   opacity: 0;
-  will-change: opacity;
 }
 
 #graphlyIntroModal .stage-intro-title-banner {
@@ -31723,27 +31723,26 @@ body.ios-top-guard-active #graphlyIntroModal.intro-modal-backdrop {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 10px;
-  min-width: 440px;
-  max-width: 854px;
-  padding: 22px 44px 26px;
-  border-radius: 22px;
+  gap: calc(10px * var(--intro-native-scale, 1));
+  min-width: min(calc(440px * var(--intro-native-scale, 1)), calc(100% - 16px));
+  max-width: calc(100% - 16px);
+  padding: calc(22px * var(--intro-native-scale, 1)) calc(44px * var(--intro-native-scale, 1)) calc(26px * var(--intro-native-scale, 1));
+  border-radius: calc(22px * var(--intro-native-scale, 1));
   background: rgba(255, 255, 255, 0.98);
   border: 1.5px solid rgba(37, 99, 235, 0.25);
   box-shadow:
     0 26px 56px -12px rgba(15, 23, 42, 0.22),
     0 6px 18px -2px rgba(37, 99, 235, 0.11);
   text-align: center;
-  will-change: transform, opacity;
 }
 
 #graphlyIntroModal .sit-step-pill {
-  height: 27px;
-  padding: 0 13px;
+  height: clamp(16px, calc(27px * var(--intro-native-scale, 1)), 27px);
+  padding: 0 calc(13px * var(--intro-native-scale, 1));
   border-radius: 999px;
   background: #2563eb;
   color: #ffffff;
-  font-size: 12.5px;
+  font-size: clamp(9.5px, calc(12.5px * var(--intro-native-scale, 1)), 12.5px);
   font-weight: 800;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.05em;
@@ -31755,7 +31754,7 @@ body.ios-top-guard-active #graphlyIntroModal.intro-modal-backdrop {
 }
 
 #graphlyIntroModal .sit-headline-text {
-  font-size: 28px;
+  font-size: clamp(11px, calc(28px * var(--intro-native-scale, 1)), 28px);
   font-weight: 800;
   color: #0f172a;
   letter-spacing: -0.032em;
@@ -31954,6 +31953,55 @@ body.graphly-desktop-app:not(.fullscreen-mode):not(.screen-annotate-mode):not(.g
   text-overflow: ellipsis;
 }
 
+#graphlyIntroModal .desktop-feature-banner .pc-chip-win,
+#graphlyIntroModal .desktop-feature-banner .pc-desc-win {
+  display: none;
+}
+
+/* Windows 웹 브라우저 접속 시 시안 1: 좌측 무테두리 슬림 캡션 + 중앙 점 정중앙 + 우측 [PC버전 다운로드][바로 시작하기] */
+body:not(.graphly-desktop-app) #graphlyIntroModal.has-win-pc-download .desktop-feature-banner {
+  background: transparent;
+  border-color: transparent;
+  padding: 4px 2px;
+  color: #475569;
+}
+
+body:not(.graphly-desktop-app) #graphlyIntroModal.has-win-pc-download .desktop-feature-banner .pc-chip-default,
+body:not(.graphly-desktop-app) #graphlyIntroModal.has-win-pc-download .desktop-feature-banner .pc-desc-default {
+  display: none;
+}
+
+body:not(.graphly-desktop-app) #graphlyIntroModal.has-win-pc-download .desktop-feature-banner .pc-chip-win,
+body:not(.graphly-desktop-app) #graphlyIntroModal.has-win-pc-download .desktop-feature-banner .pc-desc-win {
+  display: inline;
+}
+
+body:not(.graphly-desktop-app) #graphlyIntroModal.has-win-pc-download .desktop-feature-banner .pc-extra-chip::after {
+  content: '|';
+  color: #cbd5e1;
+  font-weight: 500;
+  margin-left: 6px;
+}
+
+@media (min-width: 900px) {
+  body:not(.graphly-desktop-app) #graphlyIntroModal.has-win-pc-download .intro-bottom-footer {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    gap: 12px;
+  }
+  body:not(.graphly-desktop-app) #graphlyIntroModal.has-win-pc-download .desktop-feature-banner {
+    justify-self: start;
+  }
+  body:not(.graphly-desktop-app) #graphlyIntroModal.has-win-pc-download .carousel-controls-bar {
+    justify-self: center;
+    margin: 0;
+  }
+  body:not(.graphly-desktop-app) #graphlyIntroModal.has-win-pc-download .footer-cta-wrap {
+    justify-self: end;
+  }
+}
+
 /* 하단 중앙 슬라이드 선택 캡슐 (margin: 0 auto 인플로우 배치로 좌·우 요소 사이 남은 여백의 정중앙 안착) */
 #graphlyIntroModal .carousel-controls-bar {
   display: inline-flex;
@@ -32034,6 +32082,53 @@ body.graphly-desktop-app:not(.fullscreen-mode):not(.screen-annotate-mode):not(.g
   align-items: center;
   gap: 8px;
   flex-shrink: 0;
+}
+
+#graphlyIntroModal .btn-download-pc-sub {
+  height: 40px;
+  padding: 0 14px;
+  border-radius: 10px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #1e293b;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  text-decoration: none;
+  cursor: pointer;
+  font-family: inherit;
+  white-space: nowrap;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6.5px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.14s ease;
+}
+
+#graphlyIntroModal .btn-download-pc-sub svg {
+  color: #2563eb;
+  flex-shrink: 0;
+  transition: transform 0.16s ease;
+}
+
+#graphlyIntroModal .btn-download-pc-sub:hover {
+  background: #eff6ff;
+  border-color: #93c5fd;
+  color: #1d4ed8;
+  transform: translateY(-1px);
+}
+
+#graphlyIntroModal .btn-download-pc-sub:hover svg {
+  transform: translateY(1px);
+}
+
+body:not(.graphly-desktop-app) #graphlyIntroModal.has-win-pc-download .btn-download-pc-sub {
+  display: inline-flex;
+}
+
+body.graphly-desktop-app #graphlyIntroModal .btn-download-pc-sub {
+  display: none !important;
 }
 
 #graphlyIntroModal .btn-start-graphly {
@@ -33794,6 +33889,11 @@ body.graphly-desktop-app:not(.fullscreen-mode):not(.screen-annotate-mode):not(.g
     min-height: 52px;
     padding: 7px 18px;
   }
+  #graphlyIntroModal .btn-download-pc-sub {
+    height: 38px;
+    padding: 0 13px;
+    font-size: 12.5px;
+  }
   #graphlyIntroModal .btn-start-graphly {
     height: 38px;
     padding: 0 18px;
@@ -33901,6 +34001,13 @@ body.graphly-desktop-app:not(.fullscreen-mode):not(.screen-annotate-mode):not(.g
   }
   #graphlyIntroModal .btn-start-graphly {
     width: 100%;
+    justify-content: center;
+  }
+  body:not(.graphly-desktop-app) #graphlyIntroModal.has-win-pc-download .footer-cta-wrap > .btn-download-pc-sub,
+  body:not(.graphly-desktop-app) #graphlyIntroModal.has-win-pc-download .footer-cta-wrap > .btn-start-graphly {
+    width: auto;
+    flex: 1 1 0;
+    min-width: 0;
     justify-content: center;
   }
 }

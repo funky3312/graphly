@@ -914,6 +914,15 @@ class GraphApp {
   }
 
   // --- [↺ 실행 취소 & ↻ 다시 실행 (Undo / Redo) 히스토리 스택 엔진] ---
+  _commitActiveGraphInlineEditors() {
+    if (this.activeEditingLabel && typeof this.commitEditingDropLineLabel === 'function') {
+      this.commitEditingDropLineLabel();
+    }
+    if (this.activeEditingTextId && typeof this.commitEditingTextLabel === 'function') {
+      this.commitEditingTextLabel();
+    }
+  }
+
   initHistoryControls() {
     const btnUndo = document.getElementById('btnUndo');
     const btnRedo = document.getElementById('btnRedo');
@@ -1194,6 +1203,16 @@ class GraphApp {
       }
     }
 
+    if (includePlaylist && this.isLessonPlaylistActive && Array.isArray(this.lessonPlaylistSlides)) {
+      const curSlide = this.lessonPlaylistSlides[this.lessonPlaylistIndex || 0];
+      if (curSlide && typeof this._saveLiveUndoStackToSlide === 'function') {
+        this._saveLiveUndoStackToSlide(curSlide);
+      }
+    }
+    const nonRecursiveLiveUndo = includePlaylist && Array.isArray(this.undoStack)
+      ? this.undoStack.filter(e => !(e && typeof e === 'object' && e.type === 'workspace_snapshot' && e.snapshot && e.snapshot.restorePlaylist))
+      : null;
+
     return {
       historyJson: this.getHistorySnapshot(),
       stampCaches,
@@ -1269,6 +1288,7 @@ class GraphApp {
       pdfSavedPageStates: this.pdfSavedPageStates ? { ...this.pdfSavedPageStates } : {},
       pdfWorkedPages: Array.isArray(this.pdfWorkedPages) ? [...this.pdfWorkedPages] : [],
       restorePlaylist: includePlaylist,
+      liveUndoStack: nonRecursiveLiveUndo,
       isLessonPlaylistActive: includePlaylist ? Boolean(this.isLessonPlaylistActive) : false,
       lessonPlaylistSlides: (includePlaylist && Array.isArray(this.lessonPlaylistSlides))
         ? this._clonePlaylistSlidesForHistorySnapshot(this.lessonPlaylistSlides)
@@ -1279,6 +1299,7 @@ class GraphApp {
         ? (typeof this._fastCloneSlideValue === 'function' ? this._fastCloneSlideValue(this.audioSyncData) : JSON.parse(JSON.stringify(this.audioSyncData)))
         : null,
       suspendedPdfBoardState: this._suspendedPdfBoardState ? { ...this._suspendedPdfBoardState } : null,
+      retainedPdfAudioProbCard: Boolean(this._retainedPdfAudioProbCard),
       isTempPdfProblemCard: Boolean(this._isTempPdfProblemCard),
       graphSessionArchived: Boolean(this._graphSessionArchived),
       editingGraphCardTargetKey: (!this.isGraphCovered && this._editingGraphCardTarget)
@@ -1304,6 +1325,9 @@ class GraphApp {
 
   _restoreFullWorkspaceSnapshot(wsSnap) {
     if (!wsSnap) return;
+    if (typeof this.clearCardLassoSelection === 'function') {
+      this.clearCardLassoSelection(true);
+    }
     if (typeof this._invalidatePdfBoardHiResTile === 'function') {
       this._invalidatePdfBoardHiResTile(true);
     }
@@ -1361,6 +1385,7 @@ class GraphApp {
       this.isProblemCardMinimized = Boolean(pc.isProblemCardMinimized);
       this.problemCardBaseX = pc.problemCardBaseX;
       this.problemCardBaseY = pc.problemCardBaseY;
+      this.problemCardPdfAnchor = pc.pdfAnchor ? { ...pc.pdfAnchor } : null;
       pWidget._pdfAnchor = pc.pdfAnchor ? { ...pc.pdfAnchor } : null;
       this.problemInkStrokes = JSON.parse(JSON.stringify(pc.problemInkStrokes || []));
       this.problemCardStickers = JSON.parse(JSON.stringify(pc.problemCardStickers || []));
@@ -1389,6 +1414,10 @@ class GraphApp {
       pWidget.style.left = pc.left || '72px';
       pWidget.style.top = pc.top || '18px';
       pWidget.style.width = pc.width || '520px';
+      const parsedSnapPcW = parseFloat(pWidget.style.width);
+      if (Number.isFinite(parsedSnapPcW) && parsedSnapPcW >= 180) {
+        pWidget._savedExpandedWidth = `${Math.round(parsedSnapPcW)}px`;
+      }
       pWidget.style.transform = pc.transform || '';
       if (pc.zIndex) pWidget.style.zIndex = pc.zIndex;
       pWidget.style.display = pc.display || 'flex';
@@ -1425,6 +1454,7 @@ class GraphApp {
         if (st) {
           c.baseX = st.baseX;
           c.baseY = st.baseY;
+          c.pdfAnchor = st.pdfAnchor ? { ...st.pdfAnchor } : null;
           c.el._pdfAnchor = st.pdfAnchor ? { ...st.pdfAnchor } : null;
           c.el._cardInkStrokes = JSON.parse(JSON.stringify(st.strokes || []));
           c.el._cardStickers = JSON.parse(JSON.stringify(st.stickers || []));
@@ -1500,6 +1530,10 @@ class GraphApp {
       gWidget.style.left = gc.left || '580px';
       gWidget.style.top = gc.top || '68px';
       gWidget.style.width = gc.width || '430px';
+      const parsedSnapGcW = parseFloat(gWidget.style.width);
+      if (Number.isFinite(parsedSnapGcW) && parsedSnapGcW >= 140) {
+        gWidget._savedExpandedWidth = `${Math.round(parsedSnapGcW)}px`;
+      }
       if (gBody && gc.bodyHeight) gBody.style.height = gc.bodyHeight;
       gWidget.style.transform = gc.transform || '';
       if (gc.zIndex) gWidget.style.zIndex = gc.zIndex;
@@ -1568,6 +1602,7 @@ class GraphApp {
           c._pipSnapObj = restoredExtraSnap;
           c.el._pipSnapObj = restoredExtraSnap;
           c.el._pipSnapRawRef = restoredExtraSnap ? (c.graphSnapshot || null) : null;
+          c.pdfAnchor = st.pdfAnchor ? { ...st.pdfAnchor } : null;
           c.el._pdfAnchor = st.pdfAnchor ? { ...st.pdfAnchor } : null;
           c.el._cardInkStrokes = JSON.parse(JSON.stringify(st.strokes || []));
           c.el._cardStickers = JSON.parse(JSON.stringify(st.stickers || []));
@@ -1665,6 +1700,7 @@ class GraphApp {
     this._loadedSlideFastSig = '';
     this._slideDirty = true;
     this._suspendedPdfBoardState = wsSnap.suspendedPdfBoardState ? { ...wsSnap.suspendedPdfBoardState } : null;
+    this._retainedPdfAudioProbCard = Boolean(wsSnap.retainedPdfAudioProbCard);
     this._isTempPdfProblemCard = Boolean(wsSnap.isTempPdfProblemCard);
     this._graphSessionArchived = Boolean(wsSnap.graphSessionArchived);
     if (!this.isGraphCovered && wsSnap.editingGraphCardTargetKey) {
@@ -1704,6 +1740,7 @@ class GraphApp {
     if (typeof this.closeRailAddTargetPopover === 'function') {
       this.closeRailAddTargetPopover();
     }
+    this._cancelDeferredInkBakeTimersForHistory();
     this._inkBakeDirty = true;
     this.updateIntersections();
     if (!this._isCapturingExportSnapshots) {
@@ -1843,11 +1880,43 @@ class GraphApp {
     return Array.isArray(entry.strokesArr) ? entry.strokesArr : null;
   }
 
+  _cancelDeferredInkBakeTimersForHistory() {
+    if (this._idleInkCacheRebuildTimer) {
+      clearTimeout(this._idleInkCacheRebuildTimer);
+      this._idleInkCacheRebuildTimer = null;
+    }
+    if (this._pendingIncrementalBakeTimer) {
+      clearTimeout(this._pendingIncrementalBakeTimer);
+      this._pendingIncrementalBakeTimer = null;
+    }
+    if (Array.isArray(this._pendingIncrementalBakeStrokes) && this._pendingIncrementalBakeStrokes.length > 0) {
+      this._pendingIncrementalBakeStrokes.length = 0;
+    }
+    this._lastCameraSettleDeferUntil = 0;
+    this._needsRenderAfterInkStroke = false;
+    this._needsDeferredUndoRedoUiSync = false;
+    if (!this._isApplyingAudioTimelineState) {
+      this._inkBakeCamera = null;
+    }
+  }
+
   undo() {
     if (typeof this._getActivePendingArcEditStroke === 'function') {
       const pendingArc = this._getActivePendingArcEditStroke();
       if (pendingArc && pendingArc.shape && pendingArc.shape.type !== 'line' && typeof this._revertPendingArcToStraightLine === 'function') {
+        this.redoStack.push({
+          type: 'arc_curve_edit',
+          stroke: pendingArc,
+          strokeId: pendingArc.id || null,
+          curvedShape: JSON.parse(JSON.stringify(pendingArc.shape)),
+          curvedPoints: Array.isArray(pendingArc.points) ? JSON.parse(JSON.stringify(pendingArc.points)) : [],
+          snapKind: this._arcEditSnapKind || 'arc',
+          label: this._arcEditLabel || '',
+          arcEditStartAt: pendingArc.arcEditStartAt,
+          curvedTEnd: pendingArc.tEnd
+        });
         this._revertPendingArcToStraightLine(pendingArc);
+        this.updateUndoRedoUI();
         return;
       }
       if (pendingArc && typeof this.commitPendingArcEditStroke === 'function') {
@@ -1878,6 +1947,21 @@ class GraphApp {
         stampedStrokeId: stampedId
       });
       this._restoreFullWorkspaceSnapshot(prevSnap.snapshot);
+      if (keepPlaylist) {
+        const restoredSlide = (this.isLessonPlaylistActive && Array.isArray(this.lessonPlaylistSlides))
+          ? this.lessonPlaylistSlides[this.lessonPlaylistIndex || 0]
+          : null;
+        if (prevSnap.snapshot && Array.isArray(prevSnap.snapshot.liveUndoStack)) {
+          this.undoStack = [...prevSnap.snapshot.liveUndoStack];
+        } else if (restoredSlide && Array.isArray(restoredSlide._runtimeUndoStack)) {
+          this.undoStack = [...restoredSlide._runtimeUndoStack];
+        } else if (restoredSlide) {
+          this.undoStack = [];
+        }
+        if (restoredSlide && typeof this._saveLiveUndoStackToSlide === 'function') {
+          this._saveLiveUndoStackToSlide(restoredSlide);
+        }
+      }
       if (prevInkRec && this.isAudioRecording && typeof this._reconcileInkStrokesForAudioRecording === 'function') {
         this._reconcileInkStrokesForAudioRecording(prevInkRec, this.inkStrokes);
       }
@@ -2048,6 +2132,7 @@ class GraphApp {
       if (typeof this._reconcileMainLassoSelectionWithLiveObjects === 'function') {
         this._reconcileMainLassoSelectionWithLiveObjects();
       }
+      this._cancelDeferredInkBakeTimersForHistory();
       this._inkBakeDirty = true;
       this.isHistoryProcessing = false;
       this.updateUndoRedoUI();
@@ -2083,6 +2168,7 @@ class GraphApp {
         }
       }
       this.redoStack.push(prevSnap);
+      this._cancelDeferredInkBakeTimersForHistory();
       this._inkBakeDirty = true;
       this.isHistoryProcessing = false;
       this.updateUndoRedoUI();
@@ -2111,16 +2197,94 @@ class GraphApp {
   }
 
   redo() {
-    if (this._pendingArcEditStroke && typeof this.commitPendingArcEditStroke === 'function') {
-      this.commitPendingArcEditStroke(true);
-    }
     if (this.redoStack.length === 0) {
       this.showToast('ℹ️ 다시 실행할 다음 작업이 없습니다.');
       return;
     }
+    const peekRedo = this.redoStack[this.redoStack.length - 1];
+    const isSamePendingArcRedo = Boolean(
+      this._pendingArcEditStroke &&
+      peekRedo &&
+      typeof peekRedo === 'object' &&
+      peekRedo.type === 'arc_curve_edit' &&
+      (peekRedo.stroke === this._pendingArcEditStroke || (peekRedo.strokeId && this._pendingArcEditStroke.id === peekRedo.strokeId))
+    );
+    if (this._pendingArcEditStroke && !isSamePendingArcRedo && typeof this.commitPendingArcEditStroke === 'function') {
+      this.commitPendingArcEditStroke(true);
+    }
     if (typeof this._invalidateInkOverview === 'function') this._invalidateInkOverview();
     this.isHistoryProcessing = true;
     const nextSnap = this.redoStack.pop();
+
+    // 🌟 [호(Arc) 가운데 곡률 핸들 변형 다시 실행]
+    if (typeof nextSnap === 'object' && nextSnap !== null && nextSnap.type === 'arc_curve_edit') {
+      let targetStroke = null;
+      if (Array.isArray(this.inkStrokes)) {
+        if (nextSnap.stroke && this.inkStrokes.includes(nextSnap.stroke)) {
+          targetStroke = nextSnap.stroke;
+        } else if (nextSnap.strokeId) {
+          for (let k = this.inkStrokes.length - 1; k >= 0; k--) {
+            if (this.inkStrokes[k] && this.inkStrokes[k].id === nextSnap.strokeId) {
+              targetStroke = this.inkStrokes[k];
+              break;
+            }
+          }
+        }
+      }
+      if (targetStroke && nextSnap.curvedShape) {
+        targetStroke.shape = JSON.parse(JSON.stringify(nextSnap.curvedShape));
+        if (Array.isArray(nextSnap.curvedPoints) && nextSnap.curvedPoints.length > 0) {
+          targetStroke.points = JSON.parse(JSON.stringify(nextSnap.curvedPoints));
+        }
+        delete targetStroke._rawBounds;
+        if (this.isAudioRecording) {
+          const isRestampedStroke = Boolean(
+            targetStroke._duplicatedInAudio ||
+            (typeof targetStroke.tStart === 'number' && typeof nextSnap.curvedTEnd === 'number' && targetStroke.tStart > nextSnap.curvedTEnd)
+          );
+          if (isRestampedStroke) {
+            delete targetStroke.arcEditStartAt;
+            delete targetStroke.arcLineEndAt;
+            if (targetStroke.shape) {
+              delete targetStroke.shape.endTrack;
+              delete targetStroke.shape.arcTrack;
+            }
+            const recNowMs = (typeof this.getAudioRecordElapsedMs === 'function')
+              ? Math.round(this.getAudioRecordElapsedMs())
+              : (targetStroke.tStart || 0);
+            targetStroke.tEnd = Math.max(targetStroke.tStart || 0, recNowMs);
+          } else {
+            if (typeof nextSnap.arcEditStartAt === 'number') targetStroke.arcEditStartAt = nextSnap.arcEditStartAt;
+            if (typeof nextSnap.curvedTEnd === 'number') targetStroke.tEnd = nextSnap.curvedTEnd;
+          }
+        }
+        const topUndo = this.undoStack.length > 0 ? this.undoStack[this.undoStack.length - 1] : null;
+        const canReenterPendingArc = Boolean(
+          this.isInkMode &&
+          (this.activeInkTool === 'pen' || this.activeInkTool === 'highlighter') &&
+          (!topUndo || (topUndo.type === 'stroke_add' && topUndo.stroke === targetStroke))
+        );
+        if (canReenterPendingArc) {
+          this._pendingArcEditStroke = targetStroke;
+          this._arcEditSnapKind = nextSnap.snapKind || 'arc';
+          this._arcEditLabel = nextSnap.label || '';
+        } else {
+          this._pendingArcEditStroke = null;
+          this._hasUnbakedCommittedArc = true;
+        }
+      }
+      this._cancelDeferredInkBakeTimersForHistory();
+      this._inkBakeDirty = true;
+      this.isHistoryProcessing = false;
+      this.updateUndoRedoUI();
+      if (typeof this.renderQuickShapeOverlay === 'function') this.renderQuickShapeOverlay();
+      if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+        this._recordAudioWorkspaceStateIfNeeded(true);
+      }
+      this.render();
+      this.showToast('↻ 호 곡률 다시 적용됨');
+      return;
+    }
 
     // 🌟 [새 캔버스 전체 초기화 / 그래프·문제 창 닫기·스탬프 박제 다시 실행]
     if (typeof nextSnap === 'object' && nextSnap !== null && nextSnap.type === 'workspace_snapshot') {
@@ -2136,8 +2300,30 @@ class GraphApp {
         toastRedo: nextSnap.toastRedo,
         stampedStrokeId: nextSnap.stampedStrokeId || null
       };
-      this.undoStack.push(undoEntry);
       this._restoreFullWorkspaceSnapshot(nextSnap.snapshot);
+      if (keepPlaylist) {
+        const restoredSlide = (this.isLessonPlaylistActive && Array.isArray(this.lessonPlaylistSlides))
+          ? this.lessonPlaylistSlides[this.lessonPlaylistIndex || 0]
+          : null;
+        let baseUndo = [];
+        if (nextSnap.snapshot && Array.isArray(nextSnap.snapshot.liveUndoStack)) {
+          baseUndo = [...nextSnap.snapshot.liveUndoStack];
+        } else if (restoredSlide && Array.isArray(restoredSlide._runtimeUndoStack)) {
+          baseUndo = [...restoredSlide._runtimeUndoStack];
+        }
+        this.undoStack = [...baseUndo, undoEntry];
+        if (typeof this._trimPlaylistSnapshotsInUndoStack === 'function') {
+          this._trimPlaylistSnapshotsInUndoStack(8);
+        }
+        if (this.undoStack.length > this.maxHistory) {
+          this.undoStack.shift();
+        }
+        if (restoredSlide && typeof this._saveLiveUndoStackToSlide === 'function') {
+          this._saveLiveUndoStackToSlide(restoredSlide);
+        }
+      } else {
+        this.undoStack.push(undoEntry);
+      }
       let matched = null;
       if (nextSnap.stampedStrokeId && Array.isArray(this.inkStrokes)) {
         for (let k = this.inkStrokes.length - 1; k >= 0; k--) {
@@ -2300,6 +2486,7 @@ class GraphApp {
         this.boardStickers.push(...nextSnap.promotedStickers);
       }
       this.undoStack.push(nextSnap);
+      this._cancelDeferredInkBakeTimersForHistory();
       this._inkBakeDirty = true;
       this.isHistoryProcessing = false;
       this.updateUndoRedoUI();
@@ -2336,6 +2523,7 @@ class GraphApp {
       if (typeof this._reconcileMainLassoSelectionWithLiveObjects === 'function') {
         this._reconcileMainLassoSelectionWithLiveObjects();
       }
+      this._cancelDeferredInkBakeTimersForHistory();
       this._inkBakeDirty = true;
       this.isHistoryProcessing = false;
       this.updateUndoRedoUI();
@@ -2366,8 +2554,11 @@ class GraphApp {
   restoreHistorySnapshot(jsonStr, skipRender = false) {
     try {
       if (!jsonStr) return;
-      const data = (typeof jsonStr === 'string') ? JSON.parse(jsonStr) : jsonStr;
-      this.graphs = data.graphs || [];
+      const isParsedFromJson = (typeof jsonStr === 'string');
+      const data = isParsedFromJson ? JSON.parse(jsonStr) : jsonStr;
+      this.graphs = Array.isArray(data.graphs)
+        ? (isParsedFromJson ? data.graphs : JSON.parse(JSON.stringify(data.graphs)))
+        : [];
       if (this.engine && typeof this.engine.ensureCompiledFunctions === 'function') {
         this.engine.ensureCompiledFunctions(this.graphs);
       }
@@ -2420,8 +2611,15 @@ class GraphApp {
       if (typeof this.syncAxisVisibilityUI === 'function') {
         this.syncAxisVisibilityUI();
       }
+      if (data.showGuides !== undefined) {
+        this.showGuides = Boolean(data.showGuides);
+      } else if (this._isDeserializingSlide) {
+        this.showGuides = false;
+      }
       const chkG = document.getElementById('chkGuides');
       if (chkG) chkG.checked = Boolean(this.showGuides);
+      const btnGrid = document.getElementById('btnQuickGrid');
+      if (btnGrid) btnGrid.classList.toggle('active', Boolean(this.showGuides));
       if (data.showGridNumbers !== undefined) {
         this.showGridNumbers = Boolean(data.showGridNumbers);
         const chkGN = document.getElementById('chkGridNumbers');
@@ -2515,6 +2713,7 @@ class GraphApp {
         this.boardStickers = [];
       }
       if (typeof this._invalidateInkOverview === 'function') this._invalidateInkOverview();
+      this._cancelDeferredInkBakeTimersForHistory();
       this._inkBakeDirty = true;
       if (
         !this._isApplyingAudioTimelineState &&

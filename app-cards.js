@@ -2532,6 +2532,7 @@
       }
 
       this._isTempPdfProblemCard = Boolean(options && options.isTempPdfCard);
+      this._retainedPdfAudioProbCard = false;
       const nextPrimaryProbUid = (options && options.cardUid)
         ? options.cardUid
         : (typeof this._nextAudioStrokeId === 'function' ? this._nextAudioStrokeId('problem_uid') : `problem_uid_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`);
@@ -3523,6 +3524,8 @@
       if (this.isAudioRecording && typeof this._archiveCardAssetForAudioRecording === 'function') {
         this._archiveCardAssetForAudioRecording('prob', 'primary');
       }
+      this._isTempPdfProblemCard = false;
+      this._retainedPdfAudioProbCard = false;
       const preserveBoardPan = Boolean(options && options.preserveBoardPan);
       const pCanvas = document.getElementById('problemCardCanvas');
       if (pCanvas) {
@@ -6569,7 +6572,14 @@
 
     spawnExtraGraphArchiveCard(dataUrl, cardW, aspect, graphSnapshot = null, sourceRect = null, options = null) {
       if (!this.extraGraphCards) this.extraGraphCards = [];
-      const caseIdx = this.extraGraphCards.length + 2;
+      const maxExistingCaseIdx = this.extraGraphCards.reduce((max, item) => {
+        const ci = item && Number.isFinite(Number(item.caseIdx)) ? Number(item.caseIdx) : 0;
+        return ci > max ? ci : max;
+      }, 1);
+      const explicitCase = (options && Number.isFinite(Number(options.explicitCaseIdx)) && Number(options.explicitCaseIdx) >= 2)
+        ? Math.round(Number(options.explicitCaseIdx))
+        : 0;
+      const caseIdx = explicitCase || Math.max(this.extraGraphCards.length + 2, maxExistingCaseIdx + 1);
 
       // 🌟 직전 보관 카드의 실제 오른쪽 끝(prevRight + 14px)과 동일한 상단(prevTop)에 칼각 일렬 배치!
       // 단, 페이지 모드(pdfPageBoardData)에서 PDF 페이지를 이동해 다른 문제를 풀고 있을 때 직전 카드가 화면 밖으로 벗어났다면, 현재 화면(sourceRect 또는 기본 위치)에 즉시 배치!

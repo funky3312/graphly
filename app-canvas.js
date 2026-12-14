@@ -1980,6 +1980,10 @@
               const info = this._getPendingArcHandleScreenInfo(pendingArc);
               const hitR = (e && (e.pointerType === 'pen' || e.pointerType === 'touch')) ? 21.0 : 15.0;
               if (info && Math.hypot(pos.x - info.handleScr.x, pos.y - info.handleScr.y) <= hitR) {
+                if (Array.isArray(this.redoStack) && this.redoStack.length > 0) {
+                  this.redoStack = [];
+                  if (typeof this.updateUndoRedoUI === 'function') this.updateUndoRedoUI();
+                }
                 this._isDraggingArcEditHandle = true;
                 this._hoverArcEditHandle = true;
                 this._hoverShapeSnapAnchor = null;
