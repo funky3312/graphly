@@ -56,6 +56,8 @@
     lastResultFileName: '',
     lastResultObjectUrl: '',
     wakeLockSentinel: null,
+    releaseDeckPdfPins: null,
+    lastConvertedMaxSlideIdx: -1,
     activeRippleStartMs: -10000,
     prevStylusWasDrawing: false,
     prevStylusKind: 'pen'
@@ -392,12 +394,34 @@
     return await app._extractGraphlyPackFromInput(file);
   }
 
+  function releaseActiveDeckPdfPins() {
+    if (typeof state.releaseDeckPdfPins === 'function') {
+      try { state.releaseDeckPdfPins(); } catch (_) { }
+    }
+    state.releaseDeckPdfPins = null;
+  }
+
+  async function pinAndMountDeckPdfs(app, slides) {
+    releaseActiveDeckPdfPins();
+    if (!app || !Array.isArray(slides) || slides.length === 0) return;
+    if (typeof app._extractAndQueueEmbeddedPdfFromSlidesSync === 'function') {
+      try { app._extractAndQueueEmbeddedPdfFromSlidesSync(slides); } catch (_) { }
+    }
+    if (typeof app._acquireTransientSlidePdfDocPins === 'function') {
+      try { state.releaseDeckPdfPins = app._acquireTransientSlidePdfDocPins(slides); } catch (_) { }
+    }
+    if (typeof app._mountEmbeddedPdfFromSlidesIfPresent === 'function') {
+      try { await app._mountEmbeddedPdfFromSlidesIfPresent(slides); } catch (_) { }
+    }
+  }
+
   async function handleFileSelected(file) {
     if (!file || state.isConverting) return;
     showError('');
     try {
       const app = await bootSandboxEngine();
       setStatusBadge(false, '불러오는 중');
+      releaseActiveDeckPdfPins();
       const pack = await extractPackFromAnyFile(app, file);
       if (!pack) {
         throw new Error('올바른 Graphly 파일(.graphly)이 아닙니다.');
@@ -415,6 +439,7 @@
         : fallbackTitle;
 
       ensureEmbeddedPdfPropagated(slides);
+      await pinAndMountDeckPdfs(app, slides);
       try {
         app.loadGraphlyPackObject(pack, deckTitle, false);
       } catch (_) { }
@@ -460,6 +485,7 @@
     try {
       const app = await bootSandboxEngine();
       setStatusBadge(false, '불러오는 중');
+      releaseActiveDeckPdfPins();
 
       let unavailableReason = '';
       let capturedViewerPkg = null;
@@ -513,6 +539,7 @@
 
       const slides = pkg.playlistSlides;
       ensureEmbeddedPdfPropagated(slides);
+      await pinAndMountDeckPdfs(app, slides);
       const deckTitle = (typeof pkg.title === 'string' && pkg.title.trim())
         ? pkg.title.trim()
         : `Graphly_${shortId}`;
@@ -602,6 +629,7 @@
     state.loadedPack = pack;
     state.slides = slides;
     state.loadedTitle = title;
+    state.lastConvertedMaxSlideIdx = -1;
 
     const totalCount = slides.length;
     const recordedIndices = [];
@@ -639,6 +667,30 @@
     try {
       els.resultVideoPlayer.pause();
     } catch (_) { }
+
+    if (
+      state.slides.length > 1 &&
+      state.lastConvertedMaxSlideIdx >= 0 &&
+      state.lastConvertedMaxSlideIdx < state.slides.length - 1
+    ) {
+      const nextStartIdx = state.lastConvertedMaxSlideIdx + 1;
+      const { maxDisplayMin } = getSingleRunDurationPolicy();
+      const targetMs = maxDisplayMin * 60 * 1000;
+      let accMs = 0;
+      let endIdx = nextStartIdx;
+      for (let i = nextStartIdx; i < state.slides.length; i++) {
+        const d = getSlideDurationMs(state.slides[i]);
+        if (i > nextStartIdx && (accMs + d) > targetMs) break;
+        accMs += d;
+        endIdx = i;
+      }
+      const nextRangeStr = (endIdx > nextStartIdx)
+        ? `${nextStartIdx + 1}-${endIdx + 1}`
+        : `${nextStartIdx + 1}`;
+      els.inputSlideRange.value = nextRangeStr;
+      selectScopeMode('range', nextRangeStr);
+    }
+
     setStagePanel('loaded');
     updateDeckAndOutputSummary();
     setTimeout(() => {
@@ -652,6 +704,8 @@
   function resetToEmptyPanel() {
     if (state.isConverting) return;
     showError('');
+    releaseActiveDeckPdfPins();
+    state.lastConvertedMaxSlideIdx = -1;
     try {
       els.resultVideoPlayer.pause();
       els.resultVideoPlayer.removeAttribute('src');
@@ -1089,10 +1143,19 @@
         liveGraphCvs.height > 4
       );
       const imgEl = bodyEl.querySelector('.problem-card-img');
+      const hasReadyDomImg = Boolean(
+        imgEl &&
+        imgEl.getAttribute('src') &&
+        imgEl.style.display !== 'none' &&
+        imgEl.complete &&
+        imgEl.naturalWidth > 0
+      );
 
       let baseSource = null;
       if (hasLiveGraph) {
         baseSource = liveGraphCvs;
+      } else if (hasReadyDomImg) {
+        baseSource = imgEl;
       } else if (el.id === 'problemCardWidget' && app.problemCardImage && ((app.problemCardImage.width > 4 && !app.problemCardImage._evicted) || app.problemCardImage.naturalWidth > 4)) {
         baseSource = app.problemCardImage;
       } else if (el.id === 'graphCardWidget' && app.graphCardImage && ((app.graphCardImage.width > 4 && !app.graphCardImage._evicted) || app.graphCardImage.naturalWidth > 4)) {
@@ -1103,8 +1166,6 @@
       } else if (el.classList.contains('extra-graph-card-widget') && Array.isArray(app.extraGraphCards)) {
         const found = app.extraGraphCards.find(c => c && c.el === el && c.sourceCanvas && !c.sourceCanvas._evicted && c.sourceCanvas.width > 4);
         baseSource = (found && found.sourceCanvas) ? found.sourceCanvas : imgEl;
-      } else if (imgEl && imgEl.complete && imgEl.naturalWidth > 0) {
-        baseSource = imgEl;
       }
 
       outCtx.save();
@@ -1561,7 +1622,18 @@
       await app._waitForSlideImagesReady();
     }
 
+    if (app.virtualStylusEl) app.virtualStylusEl.style.display = 'none';
+
     if (hasAudio) {
+      if (expandedSync && expandedSync.archivedPdfBoards && typeof app._ensurePdfBoardCanvasFromDataUrl === 'function') {
+        const archEntries = Object.values(expandedSync.archivedPdfBoards);
+        for (let aIdx = 0; aIdx < archEntries.length; aIdx++) {
+          const ent = archEntries[aIdx];
+          if (ent && (ent.dataUrl || ent.pdfDocUid)) {
+            try { await app._ensurePdfBoardCanvasFromDataUrl(ent); } catch (_) { }
+          }
+        }
+      }
       app._applyAudioTimelineStateAt(0);
       app.updateProblemCardPosition();
       if (typeof app.syncProblemCardRectFromWidget === 'function') app.syncProblemCardRectFromWidget();
@@ -1572,10 +1644,10 @@
       if (typeof app._waitForSlideImagesReady === 'function') {
         await app._waitForSlideImagesReady();
       }
+      if (app.virtualStylusEl) app.virtualStylusEl.style.display = 'none';
       app.audioPlayCurrentMs = 0;
       app._renderAudioReplayAtCurrentTime();
     } else {
-      if (app.virtualStylusEl) app.virtualStylusEl.style.display = 'none';
       app.updateProblemCardPosition();
       app.renderProblemCardCanvas();
       app.renderGraphCardCanvas();
@@ -1614,16 +1686,76 @@
     }
   }
 
+  async function ensureAsyncReplayAssetsReady(app, doc) {
+    let needsReRender = false;
+
+    const pbd = app.pdfPageBoardData;
+    const hasValidPdfCvs = Boolean(pbd && pbd.canvas && pbd.canvas.width > 4 && pbd.canvas.height > 4 && !pbd.canvas._evicted);
+    if (pbd && !hasValidPdfCvs) {
+      if ((pbd.dataUrl || pbd.pdfDocUid) && typeof app._ensurePdfBoardCanvasFromDataUrl === 'function') {
+        try {
+          await app._ensurePdfBoardCanvasFromDataUrl(pbd);
+          needsReRender = true;
+        } catch (_) { }
+      } else if (pbd.img && !pbd.img.complete && typeof pbd.img.decode === 'function') {
+        try {
+          await pbd.img.decode();
+          needsReRender = true;
+        } catch (_) { }
+      }
+    }
+
+    const pWidget = doc.getElementById('problemCardWidget');
+    const pImgEl = doc.getElementById('problemCardImg');
+    if (
+      pWidget &&
+      pWidget.style.display !== 'none' &&
+      pImgEl &&
+      !pImgEl.getAttribute('src') &&
+      app.problemCardData &&
+      app.problemCardData.pdfCropRef &&
+      typeof app._hydrateCurrentWorkspacePdfCropRefs === 'function'
+    ) {
+      try {
+        await app._hydrateCurrentWorkspacePdfCropRefs();
+        needsReRender = true;
+      } catch (_) { }
+    }
+
+    if (Array.isArray(app.inkStrokes)) {
+      for (let i = 0; i < app.inkStrokes.length; i++) {
+        const st = app.inkStrokes[i];
+        const stImg = st && st._stampCache && st._stampCache.img;
+        if (stImg && stImg.src && !stImg.complete && typeof stImg.decode === 'function') {
+          try {
+            await stImg.decode();
+            needsReRender = true;
+          } catch (_) { }
+        }
+      }
+    }
+
+    return needsReRender;
+  }
+
   async function renderFrameToOutputCanvas(outCtx, outW, outH, stageInfo, localMs, globalMs) {
     const app = state.graphApp;
     const doc = state.iframe.contentDocument;
     const { hasAudio, fitScale, drawW, drawH, offsetX, offsetY } = stageInfo;
 
     if (hasAudio) {
+      if (app.virtualStylusEl) app.virtualStylusEl.style.display = 'none';
       app.audioPlayCurrentMs = localMs;
       app._renderAudioReplayAtCurrentTime();
+      if (await ensureAsyncReplayAssetsReady(app, doc)) {
+        if (app.virtualStylusEl) app.virtualStylusEl.style.display = 'none';
+        app._renderAudioReplayAtCurrentTime();
+      }
     } else {
       app.render();
+      if (await ensureAsyncReplayAssetsReady(app, doc)) {
+        app.render();
+      }
     }
     flushPendingPipCardRenders(app, doc);
     await ensureVisibleCardImagesDecoded(doc);
@@ -1661,13 +1793,23 @@
     if (typeof VideoEncoder === 'undefined') {
       throw new Error('현재 브라우저는 MP4 변환(WebCodecs)을 지원하지 않습니다. 최신 Chrome, Edge 또는 Safari에서 실행해 주세요.');
     }
-    const codecCandidates = [
+    const macroblocks = Math.ceil(width / 16) * Math.ceil(height / 16);
+    const level5Candidates = [
+      'avc1.640032',
+      'avc1.640033',
+      'avc1.4d0032',
+      'avc1.420032'
+    ];
+    const level4Candidates = [
       'avc1.640028',
       'avc1.64002a',
       'avc1.4d0028',
       'avc1.420028',
       'avc1.42E01F'
     ];
+    const codecCandidates = (macroblocks > 8192)
+      ? [...level5Candidates, ...level4Candidates]
+      : [...level4Candidates, ...level5Candidates];
     const hwPrefs = ['prefer-hardware', 'no-preference', 'prefer-software'];
     for (const hw of hwPrefs) {
       for (const codec of codecCandidates) {
@@ -1744,6 +1886,31 @@
     setTimeout(() => URL.revokeObjectURL(url), 15000);
   }
 
+  function waitForEncoderQueueDrain(encoder, maxQueueSize) {
+    if (!encoder || encoder.state !== 'configured' || encoder.encodeQueueSize <= maxQueueSize) {
+      return Promise.resolve();
+    }
+    return new Promise(resolve => {
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        try { encoder.removeEventListener('dequeue', onDeq); } catch (_) { }
+        resolve();
+      };
+      const onDeq = () => {
+        if (!encoder || encoder.state !== 'configured' || encoder.encodeQueueSize <= maxQueueSize) {
+          finish();
+        }
+      };
+      const timer = setTimeout(finish, 12);
+      if (typeof encoder.addEventListener === 'function') {
+        encoder.addEventListener('dequeue', onDeq);
+      }
+    });
+  }
+
   async function encodePcmChunkToAudioEncoder(audioEncoder, channels, sampleOffset, frameCount, sampleRate, globalSampleBase) {
     const numChannels = channels.length;
     const planar = new Float32Array(frameCount * numChannels);
@@ -1759,8 +1926,13 @@
       timestamp: timestampUs,
       data: planar
     });
-    audioEncoder.encode(audioData);
-    audioData.close();
+    try {
+      if (audioEncoder && audioEncoder.state === 'configured') {
+        audioEncoder.encode(audioData);
+      }
+    } finally {
+      audioData.close();
+    }
   }
 
   async function startConversion() {
@@ -1802,8 +1974,12 @@
       const { outW, outH } = resolveOutputResolution(firstSz.w, firstSz.h);
       const videoBitrate = (state.qualityMode === '720p') ? 2_600_000 : 4_800_000;
 
+      const selectionHasAudio = orderedSelected.some(idx => slideHasValidAudio(state.slides[idx]));
       const videoCfg = await negotiateVideoConfig(outW, outH, videoBitrate);
       const audioNegotiated = await negotiateAudioConfig();
+      if (selectionHasAudio && !audioNegotiated) {
+        throw new Error('현재 브라우저(구버전 Safari 등)는 오디오 MP4 변환을 지원하지 않습니다. PC 또는 최신 Chrome·Edge 브라우저에서 변환해 주세요.');
+      }
 
       const prevScale = Math.min(800 / outW, 450 / outH, 1);
       els.livePreviewCanvas.width = Math.max(2, Math.round(outW * prevScale));
@@ -1845,7 +2021,7 @@
       if (audioNegotiated) {
         audioEncoder = new AudioEncoder({
           output: (chunk, meta) => muxer.addAudioChunk(chunk, meta),
-          error: (e) => { console.warn('[MP4 Converter] AudioEncoder error:', e); }
+          error: (e) => { encoderFatalErr = e; }
         });
         audioEncoder.configure(audioNegotiated.encoderConfig);
         const AudioCtxCtor = window.AudioContext || window.webkitAudioContext;
@@ -1895,9 +2071,10 @@
           for (let sOff = 0; sOff < channels[0].length; sOff += CHUNK_SAMPLES) {
             if (state.cancelRequested) throw new Error('__USER_CANCELLED__');
             const len = Math.min(CHUNK_SAMPLES, channels[0].length - sOff);
-            while (audioEncoder.encodeQueueSize > 16) {
-              await new Promise(r => setTimeout(r, 4));
+            while (audioEncoder.encodeQueueSize > 16 && !state.cancelRequested && !encoderFatalErr) {
+              await waitForEncoderQueueDrain(audioEncoder, 16);
             }
+            if (encoderFatalErr) throw encoderFatalErr;
             await encodePcmChunkToAudioEncoder(
               audioEncoder,
               channels,
@@ -1930,9 +2107,10 @@
           videoEncoder.encode(vFrame, { keyFrame: isKeyFrame });
           vFrame.close();
 
-          while (videoEncoder.encodeQueueSize > 8) {
-            await new Promise(r => setTimeout(r, 4));
+          while (videoEncoder.encodeQueueSize > 8 && !state.cancelRequested && !encoderFatalErr) {
+            await waitForEncoderQueueDrain(videoEncoder, 8);
           }
+          if (encoderFatalErr) throw encoderFatalErr;
 
           globalFrameIdx++;
 
@@ -1992,6 +2170,7 @@
       state.lastResultBlob = mp4Blob;
       state.lastResultFileName = outFileName;
       state.lastResultObjectUrl = URL.createObjectURL(mp4Blob);
+      state.lastConvertedMaxSlideIdx = orderedSelected[orderedSelected.length - 1];
 
       els.progressFillBar.style.width = '100%';
       els.lblProgressPct.textContent = '100%';
