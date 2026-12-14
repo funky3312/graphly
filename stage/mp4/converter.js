@@ -82,6 +82,7 @@
     inputSlideRange: document.getElementById('inputSlideRange'),
     aspectRatioGroup: document.getElementById('aspectRatioGroup'),
     qualityGroup: document.getElementById('qualityGroup'),
+    durationLimitNotice: document.getElementById('durationLimitNotice'),
     btnStartConvert: document.getElementById('btnStartConvert'),
     lblProgressStep: document.getElementById('lblProgressStep'),
     lblProgressPct: document.getElementById('lblProgressPct'),
@@ -90,6 +91,8 @@
     btnCancelConvert: document.getElementById('btnCancelConvert'),
     livePreviewCanvas: document.getElementById('livePreviewCanvas'),
     lblResultMeta: document.getElementById('lblResultMeta'),
+    doneActionRow: document.getElementById('doneActionRow'),
+    btnConvertOtherPages: document.getElementById('btnConvertOtherPages'),
     btnConvertAnother: document.getElementById('btnConvertAnother'),
     btnDownloadAgain: document.getElementById('btnDownloadAgain'),
     resultVideoPlayer: document.getElementById('resultVideoPlayer'),
@@ -119,9 +122,36 @@
 
   function formatDuration(ms) {
     const totalSec = Math.max(0, Math.round((Number(ms) || 0) / 1000));
-    const m = Math.floor(totalSec / 60);
+    const h = Math.floor(totalSec / 3600);
+    const m = Math.floor((totalSec % 3600) / 60);
     const s = totalSec % 60;
+    if (h > 0) {
+      return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    }
     return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  }
+
+  function formatKoreanDurationSummary(ms) {
+    const totalMin = Math.max(1, Math.round((Number(ms) || 0) / 60000));
+    const h = Math.floor(totalMin / 60);
+    const m = totalMin % 60;
+    if (h > 0 && m > 0) return `${h}시간 ${m}분`;
+    if (h > 0) return `${h}시간`;
+    return `${m}분`;
+  }
+
+  function isMobileOrPadDevice() {
+    const ua = navigator.userAgent || '';
+    return /iPad|iPhone|iPod|Android/i.test(ua) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  }
+
+  function getSingleRunDurationPolicy() {
+    const mobile = isMobileOrPadDevice();
+    return {
+      maxDisplayMin: mobile ? 35 : 60,
+      graceLimitMs: (mobile ? 40 : 65) * 60 * 1000
+    };
   }
 
   function sanitizeFileName(name) {
@@ -140,10 +170,7 @@
 
   function syncMobileFilePickerAccept() {
     if (!els.inputGraphlyFile) return;
-    const ua = navigator.userAgent || '';
-    const isMobileOrPad = /iPad|iPhone|iPod|Android/i.test(ua) ||
-      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-    if (isMobileOrPad) {
+    if (isMobileOrPadDevice()) {
       els.inputGraphlyFile.removeAttribute('accept');
     }
   }
@@ -175,6 +202,11 @@
 <base href="${stageBaseHref}">
 <script>
 (function() {
+  try {
+    if (window !== window.top && window.history && typeof window.history.replaceState === 'function') {
+      window.history.replaceState(null, '', window.location.pathname + '?sa_isolated=1');
+    }
+  } catch (_) {}
   const memLocal = new Map();
   const memSession = new Map();
   memLocal.set('graphly_intro_dismissed_v1', '1');
@@ -243,7 +275,7 @@
             clearTimeout(shellTimeout);
             resolve();
           };
-          iframe.src = './stage-runner.html?v=' + Date.now();
+          iframe.src = './stage-runner.html?sa_isolated=1&v=' + Date.now();
         });
 
         const runnerDoc = iframe.contentDocument;
@@ -271,7 +303,10 @@
         const app = win.graphApp;
 
         app._saveWorkspaceAutoBackup = async () => { };
+        app._flushWorkspaceAutoBackupNow = async () => false;
+        app._scheduleWorkspaceAutoBackup = () => { };
         app._clearWorkspaceAutoBackup = async () => { };
+        app._maybePromptWorkspaceAutoBackupOnBoot = async () => { };
         app._maybeOfferWorkspaceAutoBackupRestore = async () => false;
         app._maybeOfferSharedHomeworkAutoBackupRestore = async () => false;
         app.promptCloudConfirmDialog = async () => true;
@@ -598,6 +633,22 @@
     setStagePanel('loaded');
   }
 
+  function returnToLoadedForOtherPages() {
+    if (state.isConverting) return;
+    showError('');
+    try {
+      els.resultVideoPlayer.pause();
+    } catch (_) { }
+    setStagePanel('loaded');
+    updateDeckAndOutputSummary();
+    setTimeout(() => {
+      if (els.inputSlideRange) {
+        els.inputSlideRange.focus();
+        try { els.inputSlideRange.select(); } catch (_) { }
+      }
+    }, 30);
+  }
+
   function resetToEmptyPanel() {
     if (state.isConverting) return;
     showError('');
@@ -642,6 +693,22 @@
     return { outW: longSide, outH: shortSide };
   }
 
+  function computeSuggestedSafeRangeExample(maxDisplayMin) {
+    const targetMs = maxDisplayMin * 60 * 1000;
+    const totalSlides = state.slides.length;
+    if (totalSlides <= 1) return '1';
+    let accMs = 0;
+    let endPage = 1;
+    for (let i = 0; i < totalSlides; i++) {
+      const d = getSlideDurationMs(state.slides[i]);
+      if (i > 0 && (accMs + d) > targetMs) break;
+      accMs += d;
+      endPage = i + 1;
+    }
+    endPage = Math.min(totalSlides, Math.max(1, endPage));
+    return endPage > 1 ? `1-${endPage}` : '1';
+  }
+
   function updateDeckAndOutputSummary() {
     const orderedSelected = Array.from(state.selectedIndices).sort((a, b) => a - b);
     let totalDurMs = 0;
@@ -656,7 +723,24 @@
       ? `녹화 ${orderedSelected.length}장`
       : `${orderedSelected.length}장`;
     els.lblLoadedMeta.textContent = `${tagLabel} · ${formatDuration(totalDurMs)}`;
-    els.btnStartConvert.disabled = (orderedSelected.length === 0 || state.isConverting);
+
+    const { maxDisplayMin, graceLimitMs } = getSingleRunDurationPolicy();
+    const isOverDurationLimit = orderedSelected.length > 0 && totalDurMs > graceLimitMs;
+
+    if (els.durationLimitNotice) {
+      if (isOverDurationLimit) {
+        const exampleRange = computeSuggestedSafeRangeExample(maxDisplayMin);
+        els.durationLimitNotice.innerHTML =
+          `선택 분량 <strong>${formatKoreanDurationSummary(totalDurMs)}</strong> · 1회 최대 <strong>${maxDisplayMin}분</strong>까지 변환 가능합니다.<br>` +
+          `위 <strong>범위</strong> 칸에서 페이지를 나누어 입력해 주세요. (예: <code>${exampleRange}</code>)`;
+        els.durationLimitNotice.classList.remove('hidden');
+      } else {
+        els.durationLimitNotice.innerHTML = '';
+        els.durationLimitNotice.classList.add('hidden');
+      }
+    }
+
+    els.btnStartConvert.disabled = (orderedSelected.length === 0 || state.isConverting || isOverDurationLimit);
   }
 
   // ============================================================================
@@ -1686,6 +1770,12 @@
       showError('변환할 슬라이드 범위를 확인해 주세요.');
       return;
     }
+    const selectedDurMs = orderedSelected.reduce((acc, idx) => acc + getSlideDurationMs(state.slides[idx]), 0);
+    const { graceLimitMs } = getSingleRunDurationPolicy();
+    if (selectedDurMs > graceLimitMs) {
+      updateDeckAndOutputSummary();
+      return;
+    }
 
     showError('');
     state.isConverting = true;
@@ -1887,7 +1977,14 @@
       const mp4Blob = new Blob([mp4Buffer], { type: 'video/mp4' });
 
       const baseName = sanitizeFileName(els.inputOutputFileName.value || state.loadedTitle);
-      const outFileName = `${baseName}.mp4`;
+      let rangeSuffix = '';
+      if (state.scopeMode === 'range' && state.slides.length > 1) {
+        const rawRange = String(els.inputSlideRange.value || '').trim().replace(/\s+/g, '').replace(/[^0-9,-]/g, '');
+        if (rawRange && !baseName.endsWith(`_${rawRange}p`)) {
+          rangeSuffix = `_${rawRange}p`;
+        }
+      }
+      const outFileName = `${baseName}${rangeSuffix}.mp4`;
 
       if (state.lastResultObjectUrl) {
         try { URL.revokeObjectURL(state.lastResultObjectUrl); } catch (_) { }
@@ -1902,6 +1999,13 @@
       const sizeMb = (mp4Blob.size / (1024 * 1024)).toFixed(1);
       els.lblResultMeta.textContent = `${outW}×${outH} · ${formatDuration(totalDurationMsAll)} · ${sizeMb}MB`;
       els.resultVideoPlayer.src = state.lastResultObjectUrl;
+      const isMultiSlideDeck = state.slides.length > 1;
+      if (els.btnConvertOtherPages) {
+        els.btnConvertOtherPages.classList.toggle('hidden', !isMultiSlideDeck);
+      }
+      if (els.doneActionRow) {
+        els.doneActionRow.classList.toggle('cols-3', isMultiSlideDeck);
+      }
       setStagePanel('done');
 
       outCanvas.width = 1;
@@ -1992,6 +2096,9 @@
     });
 
     els.btnResetSource.addEventListener('click', resetToEmptyPanel);
+    if (els.btnConvertOtherPages) {
+      els.btnConvertOtherPages.addEventListener('click', returnToLoadedForOtherPages);
+    }
     els.btnConvertAnother.addEventListener('click', resetToEmptyPanel);
 
     els.btnScopeRecorded.addEventListener('click', () => {
