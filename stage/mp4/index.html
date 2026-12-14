@@ -4,131 +4,87 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <meta name="robots" content="noindex, nofollow">
-  <title>Graphly to MP4 동영상 변환기 (Stage Test)</title>
+  <title>Graphly MP4 변환</title>
   <link rel="icon" type="image/svg+xml" href="../favicon.svg">
   <link rel="stylesheet" as="style" crossorigin
     href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard-dynamic-subset.min.css" />
   <style>
-    :root {
-      --bg-page: #f1f5f9;
-      --bg-card: #ffffff;
-      --bg-subtle: #f8fafc;
-      --ink-primary: #0f172a;
-      --ink-secondary: #475569;
-      --ink-muted: #64748b;
-      --border-light: #e2e8f0;
-      --border-strong: #cbd5e1;
-      --accent: #0f172a;
-      --accent-blue: #2563eb;
-      --accent-blue-soft: #eff6ff;
-      --success: #059669;
-      --warn-bg: #fffbeb;
-      --warn-border: #fde68a;
-      --warn-text: #92400e;
-      --danger: #dc2626;
-      --radius-lg: 16px;
-      --radius-md: 11px;
-      --radius-sm: 8px;
-      --shadow-card: 0 10px 30px rgba(15, 23, 42, 0.06), 0 1px 3px rgba(15, 23, 42, 0.04);
-    }
-
     * {
       box-sizing: border-box;
       margin: 0;
       padding: 0;
       -webkit-tap-highlight-color: transparent;
+      font-family: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, system-ui, Roboto, sans-serif;
     }
 
     body {
-      font-family: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, system-ui, Roboto, sans-serif;
-      background: var(--bg-page);
-      color: var(--ink-primary);
-      line-height: 1.48;
       min-height: 100vh;
-      padding: 24px 16px 56px;
-    }
-
-    .container {
-      max-width: 920px;
-      margin: 0 auto;
+      min-height: 100dvh;
+      background: #f1f5f9;
+      color: #0f172a;
       display: flex;
-      flex-direction: column;
-      gap: 16px;
+      align-items: center;
+      justify-content: center;
+      padding: 24px 16px;
+      line-height: 1.42;
     }
 
-    /* 상단 헤더 */
-    .top-header {
+    .hidden {
+      display: none !important;
+    }
+
+    .ca-card {
+      width: 100%;
+      max-width: 436px;
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 18px;
+      box-shadow: 0 18px 45px rgba(15, 23, 42, 0.07), 0 1px 3px rgba(15, 23, 42, 0.04);
+      overflow: hidden;
+    }
+
+    .ca-header {
+      padding: 15px 18px;
+      border-bottom: 1px solid #f1f5f9;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
-      flex-wrap: wrap;
-      padding: 4px 2px;
-    }
-
-    .brand-row {
-      display: flex;
-      align-items: center;
       gap: 10px;
     }
 
-    .brand-logo {
-      width: 34px;
-      height: 34px;
-      border-radius: 9px;
-      background: var(--ink-primary);
-      color: #ffffff;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      font-weight: 800;
-      font-size: 17px;
-      letter-spacing: -0.03em;
-      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.16);
-    }
-
-    .brand-title-wrap h1 {
-      font-size: 19px;
-      font-weight: 800;
-      letter-spacing: -0.025em;
-      color: var(--ink-primary);
+    .ca-brand {
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: 9px;
+      font-size: 15.5px;
+      font-weight: 800;
+      color: #0f172a;
+      letter-spacing: -0.02em;
     }
 
-    .stage-badge {
-      font-size: 11px;
-      font-weight: 700;
-      padding: 2px 7px;
-      border-radius: 999px;
-      background: #e0e7ff;
-      color: #3730a3;
-      letter-spacing: 0;
+    .g-logo-svg {
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+      flex-shrink: 0;
     }
 
-    .brand-sub {
-      font-size: 12.5px;
-      color: var(--ink-muted);
-      margin-top: 1px;
-    }
-
-    .engine-status-pill {
+    .ca-status-pill {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
-      padding: 6px 12px;
+      gap: 5px;
+      font-size: 11px;
+      font-weight: 700;
+      color: #64748b;
+      background: #f1f5f9;
+      padding: 3px 9px;
       border-radius: 999px;
-      background: #ffffff;
-      border: 1px solid var(--border-light);
-      font-size: 12px;
-      font-weight: 600;
-      color: var(--ink-secondary);
+      white-space: nowrap;
     }
 
     .status-dot {
-      width: 7px;
-      height: 7px;
+      width: 6px;
+      height: 6px;
       border-radius: 50%;
       background: #f59e0b;
     }
@@ -138,579 +94,438 @@
     }
 
     .status-dot.error {
-      background: var(--danger);
-    }
-
-    /* 단독 실행 권장 안내 배너 */
-    .notice-banner {
-      display: flex;
-      align-items: flex-start;
-      gap: 10px;
-      padding: 12px 15px;
-      border-radius: var(--radius-md);
-      background: var(--warn-bg);
-      border: 1px solid var(--warn-border);
-      color: var(--warn-text);
-      font-size: 13px;
-      font-weight: 500;
-    }
-
-    .notice-banner svg {
-      flex-shrink: 0;
-      margin-top: 2px;
-    }
-
-    .notice-banner strong {
-      font-weight: 700;
-    }
-
-    /* 공통 카드 */
-    .card {
-      background: var(--bg-card);
-      border: 1px solid var(--border-light);
-      border-radius: var(--radius-lg);
-      padding: 20px;
-      box-shadow: var(--shadow-card);
-    }
-
-    .section-label {
-      font-size: 13px;
-      font-weight: 700;
-      color: var(--ink-primary);
-      margin-bottom: 10px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-    }
-
-    .section-hint {
-      font-size: 12px;
-      font-weight: 500;
-      color: var(--ink-muted);
-    }
-
-    /* 소스 입력 영역 (드래그앤드롭 + 공유 링크) */
-    .source-grid {
-      display: grid;
-      grid-template-columns: 1.15fr 1fr;
-      gap: 14px;
-    }
-
-    @media (max-width: 720px) {
-      .source-grid {
-        grid-template-columns: 1fr;
-      }
-    }
-
-    .dropzone {
-      border: 1.8px dashed var(--border-strong);
-      border-radius: var(--radius-md);
-      background: var(--bg-subtle);
-      padding: 22px 16px;
-      text-align: center;
-      cursor: pointer;
-      transition: all 0.16s ease;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      gap: 7px;
-      min-height: 136px;
-    }
-
-    .dropzone:hover,
-    .dropzone.dragover {
-      border-color: var(--accent-blue);
-      background: var(--accent-blue-soft);
-    }
-
-    .dropzone-icon {
-      width: 38px;
-      height: 38px;
-      border-radius: 10px;
-      background: #ffffff;
-      border: 1px solid var(--border-light);
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      color: var(--ink-primary);
-    }
-
-    .dropzone-title {
-      font-size: 14px;
-      font-weight: 700;
-      color: var(--ink-primary);
-    }
-
-    .dropzone-desc {
-      font-size: 12px;
-      color: var(--ink-muted);
-    }
-
-    .link-box {
-      border: 1px solid var(--border-light);
-      border-radius: var(--radius-md);
-      background: var(--bg-subtle);
-      padding: 16px;
-      display: flex;
-      flex-direction: column;
-      justify-content: center;
-      gap: 9px;
-    }
-
-    .link-box-title {
-      font-size: 13.5px;
-      font-weight: 700;
-      color: var(--ink-primary);
-    }
-
-    .link-input-row {
-      display: flex;
-      gap: 6px;
-    }
-
-    .text-input {
-      flex: 1;
-      min-width: 0;
-      height: 38px;
-      padding: 0 12px;
-      border-radius: var(--radius-sm);
-      border: 1px solid var(--border-strong);
-      background: #ffffff;
-      font-family: inherit;
-      font-size: 13px;
-      color: var(--ink-primary);
-      outline: none;
-      transition: border-color 0.15s;
-    }
-
-    .text-input:focus {
-      border-color: var(--ink-primary);
-    }
-
-    .btn {
-      height: 38px;
-      padding: 0 14px;
-      border-radius: var(--radius-sm);
-      border: 1px solid var(--border-strong);
-      background: #ffffff;
-      color: var(--ink-primary);
-      font-family: inherit;
-      font-size: 13px;
-      font-weight: 700;
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 6px;
-      white-space: nowrap;
-      transition: all 0.14s ease;
-    }
-
-    .btn:hover:not(:disabled) {
-      background: #f1f5f9;
-    }
-
-    .btn:disabled {
-      opacity: 0.5;
-      cursor: not-allowed;
-    }
-
-    .btn-primary {
-      background: var(--ink-primary);
-      border-color: var(--ink-primary);
-      color: #ffffff;
-    }
-
-    .btn-primary:hover:not(:disabled) {
-      background: #1e293b;
-    }
-
-    .btn-blue {
-      background: var(--accent-blue);
-      border-color: var(--accent-blue);
-      color: #ffffff;
-      height: 46px;
-      font-size: 15px;
-      border-radius: 11px;
-      box-shadow: 0 6px 18px rgba(37, 99, 235, 0.24);
-    }
-
-    .btn-blue:hover:not(:disabled) {
-      background: #1d4ed8;
-    }
-
-    .btn-danger {
-      background: #fef2f2;
-      border-color: #fecaca;
-      color: var(--danger);
-    }
-
-    .btn-danger:hover:not(:disabled) {
-      background: #fee2e2;
-    }
-
-    /* 로드된 파일 요약 & 옵션 설정 */
-    .loaded-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      flex-wrap: wrap;
-      padding: 12px 14px;
-      background: var(--bg-subtle);
-      border: 1px solid var(--border-light);
-      border-radius: var(--radius-md);
-      margin-bottom: 16px;
-    }
-
-    .loaded-title-group {
-      display: flex;
-      flex-direction: column;
-      gap: 2px;
-      min-width: 0;
-    }
-
-    .loaded-deck-title {
-      font-size: 15px;
-      font-weight: 800;
-      color: var(--ink-primary);
-      word-break: break-all;
-    }
-
-    .loaded-deck-meta {
-      font-size: 12.5px;
-      color: var(--ink-secondary);
-      font-weight: 500;
-    }
-
-    /* 슬라이드 체크 리스트 */
-    .slide-toolbar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      flex-wrap: wrap;
-      margin-bottom: 8px;
-    }
-
-    .slide-quick-btns {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      flex-wrap: wrap;
-    }
-
-    .mini-btn {
-      height: 28px;
-      padding: 0 10px;
-      font-size: 12px;
-      font-weight: 600;
-      border-radius: 6px;
-      border: 1px solid var(--border-strong);
-      background: #ffffff;
-      color: var(--ink-secondary);
-      cursor: pointer;
-    }
-
-    .mini-btn:hover {
-      background: var(--bg-subtle);
-      color: var(--ink-primary);
-    }
-
-    .range-inline-input {
-      width: 145px;
-      height: 28px;
-      padding: 0 9px;
-      font-size: 12px;
-      border-radius: 6px;
-      border: 1px solid var(--border-strong);
-      outline: none;
-    }
-
-    .slide-list-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
-      gap: 8px;
-      max-height: 210px;
-      overflow-y: auto;
-      padding: 4px 2px;
-      margin-bottom: 18px;
-    }
-
-    .slide-chip {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      padding: 9px 11px;
-      border-radius: 9px;
-      border: 1px solid var(--border-light);
-      background: var(--bg-subtle);
-      cursor: pointer;
-      user-select: none;
-      font-size: 12.5px;
-      transition: all 0.12s;
-    }
-
-    .slide-chip.selected {
-      border-color: var(--accent-blue);
-      background: var(--accent-blue-soft);
-    }
-
-    .slide-chip-left {
-      display: flex;
-      align-items: center;
-      gap: 7px;
-      font-weight: 700;
-      color: var(--ink-primary);
-      min-width: 0;
-    }
-
-    .slide-badge {
-      font-size: 11px;
-      font-weight: 700;
-      padding: 2px 6px;
-      border-radius: 999px;
-      white-space: nowrap;
-    }
-
-    .slide-badge.has-audio {
-      background: #dcfce7;
-      color: #166534;
-    }
-
-    .slide-badge.no-audio {
-      background: #e2e8f0;
-      color: #475569;
-    }
-
-    /* 옵션 칩 그룹 */
-    .options-grid {
-      display: grid;
-      grid-template-columns: 1.35fr 1fr;
-      gap: 14px;
-      margin-bottom: 18px;
-    }
-
-    @media (max-width: 720px) {
-      .options-grid {
-        grid-template-columns: 1fr;
-      }
-    }
-
-    .opt-group {
-      display: flex;
-      flex-direction: column;
-      gap: 7px;
-    }
-
-    .chip-row {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
-      gap: 6px;
-    }
-
-    .opt-chip {
-      padding: 10px 11px;
-      border-radius: 9px;
-      border: 1.5px solid var(--border-light);
-      background: var(--bg-subtle);
-      cursor: pointer;
-      text-align: left;
-      font-family: inherit;
-      transition: all 0.13s;
-      display: flex;
-      flex-direction: column;
-      gap: 2px;
-    }
-
-    .opt-chip:hover {
-      border-color: var(--border-strong);
-    }
-
-    .opt-chip.active {
-      border-color: var(--ink-primary);
-      background: #ffffff;
-      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
-    }
-
-    .opt-chip-title {
-      font-size: 13px;
-      font-weight: 700;
-      color: var(--ink-primary);
-    }
-
-    .opt-chip-sub {
-      font-size: 11.2px;
-      color: var(--ink-muted);
-      line-height: 1.32;
-    }
-
-    .action-bar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      flex-wrap: wrap;
-      padding-top: 12px;
-      border-top: 1px solid var(--border-light);
-    }
-
-    .output-spec-summary {
-      font-size: 12.5px;
-      color: var(--ink-secondary);
-      font-weight: 600;
-    }
-
-    /* 진행률 & 실시간 렌더링 프리뷰 */
-    .progress-panel {
-      display: none;
-      flex-direction: column;
-      gap: 14px;
-    }
-
-    .progress-panel.show {
-      display: flex;
-    }
-
-    .progress-top-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-    }
-
-    .progress-status-text {
-      font-size: 14px;
-      font-weight: 700;
-      color: var(--ink-primary);
-    }
-
-    .progress-pct {
-      font-size: 15px;
-      font-weight: 800;
-      color: var(--accent-blue);
-      font-variant-numeric: tabular-nums;
-    }
-
-    .progress-track {
-      width: 100%;
-      height: 10px;
-      border-radius: 999px;
-      background: #e2e8f0;
-      overflow: hidden;
-    }
-
-    .progress-fill {
-      height: 100%;
-      width: 0%;
-      background: linear-gradient(90deg, #2563eb, #3b82f6);
-      border-radius: 999px;
-      transition: width 0.12s linear;
-    }
-
-    .progress-sub-meta {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      font-size: 12px;
-      color: var(--ink-muted);
-      font-variant-numeric: tabular-nums;
-    }
-
-    .live-preview-frame {
-      width: 100%;
-      max-height: 360px;
-      background: #0f172a;
-      border-radius: var(--radius-md);
-      overflow: hidden;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 10px;
-      border: 1px solid var(--border-strong);
-    }
-
-    #livePreviewCanvas {
-      max-width: 100%;
-      max-height: 336px;
-      width: auto;
-      height: auto;
-      border-radius: 6px;
-      background: #1e293b;
-      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
-    }
-
-    /* 완료 결과 카드 */
-    .result-panel {
-      display: none;
-      flex-direction: column;
-      gap: 14px;
-    }
-
-    .result-panel.show {
-      display: flex;
-    }
-
-    .result-banner {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      flex-wrap: wrap;
-      padding: 14px 16px;
-      border-radius: var(--radius-md);
-      background: #ecfdf5;
-      border: 1px solid #a7f3d0;
-      color: #065f46;
-    }
-
-    .result-banner-title {
-      font-size: 14.5px;
-      font-weight: 800;
-    }
-
-    .result-banner-sub {
-      font-size: 12.5px;
-      margin-top: 2px;
-      color: #047857;
-    }
-
-    .result-video-wrap {
-      width: 100%;
-      background: #0f172a;
-      border-radius: var(--radius-md);
-      overflow: hidden;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
-
-    #resultVideoPlayer {
-      width: 100%;
-      max-height: 440px;
-      display: block;
-      background: #000000;
+      background: #dc2626;
     }
 
     .error-alert {
       display: none;
-      padding: 12px 15px;
-      border-radius: var(--radius-md);
+      margin: 12px 18px 0;
+      padding: 10px 12px;
+      border-radius: 10px;
       background: #fef2f2;
       border: 1px solid #fecaca;
       color: #991b1b;
-      font-size: 13px;
+      font-size: 12.5px;
       font-weight: 600;
+      word-break: keep-all;
+    }
+
+    .error-alert.is-info {
+      background: #fffbeb;
+      border-color: #fde68a;
+      color: #92400e;
     }
 
     .error-alert.show {
       display: block;
     }
 
-    /* 오프스크린 렌더링 스테이지 컨테이너 (시각 노출 없이 레이아웃/rAF 100% 정상 구동 보장) */
+    .ca-body {
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    /* ① 넣기 전 */
+    .ca-drop {
+      border: 1.5px dashed #cbd5e1;
+      border-radius: 12px;
+      background: #f8fafc;
+      padding: 34px 16px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 9px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      user-select: none;
+    }
+
+    .ca-drop:hover,
+    .ca-drop.dragover {
+      border-color: #2563eb;
+      background: #eff6ff;
+    }
+
+    .ca-drop-icon {
+      width: 40px;
+      height: 40px;
+      border-radius: 11px;
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #0f172a;
+      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
+    }
+
+    .ca-drop-main {
+      font-size: 14px;
+      font-weight: 700;
+      color: #0f172a;
+    }
+
+    .ca-drop-sub {
+      font-size: 12px;
+      color: #94a3b8;
+      font-weight: 500;
+    }
+
+    .ca-or {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      color: #94a3b8;
+      font-size: 11.5px;
+      font-weight: 600;
+    }
+
+    .ca-or::before,
+    .ca-or::after {
+      content: "";
+      flex: 1;
+      height: 1px;
+      background: #f1f5f9;
+    }
+
+    .ca-link-row {
+      display: flex;
+      gap: 6px;
+    }
+
+    .ca-input {
+      flex: 1;
+      min-width: 0;
+      height: 38px;
+      padding: 0 12px;
+      border-radius: 9px;
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      font-size: 13px;
+      color: #0f172a;
+      outline: none;
+      transition: border-color 0.14s;
+    }
+
+    .ca-input:focus {
+      border-color: #0f172a;
+    }
+
+    .ca-btn-dark {
+      height: 38px;
+      padding: 0 15px;
+      border-radius: 9px;
+      border: none;
+      background: #0f172a;
+      color: #ffffff;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.14s, opacity 0.14s;
+    }
+
+    .ca-btn-dark:hover:not(:disabled) {
+      background: #1e293b;
+    }
+
+    .ca-btn-dark:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+
+    /* ② 로드됨 (옵션) */
+    .ca-file-pill {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 9px 11px;
+      border-radius: 10px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+    }
+
+    .ca-file-info {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .ca-file-name-input {
+      font-size: 13.5px;
+      font-weight: 700;
+      color: #0f172a;
+      background: transparent;
+      border: 1px solid transparent;
+      border-radius: 6px;
+      padding: 2px 5px;
+      margin-left: -5px;
+      min-width: 0;
+      flex: 1;
+      outline: none;
+    }
+
+    .ca-file-name-input:hover,
+    .ca-file-name-input:focus {
+      background: #ffffff;
+      border-color: #cbd5e1;
+    }
+
+    .ca-file-meta {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: #2563eb;
+      background: #eff6ff;
+      padding: 2.5px 8px;
+      border-radius: 999px;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .ca-icon-close {
+      width: 26px;
+      height: 26px;
+      border-radius: 6px;
+      border: none;
+      background: transparent;
+      color: #64748b;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      font-size: 13px;
+    }
+
+    .ca-icon-close:hover {
+      background: #e2e8f0;
+      color: #0f172a;
+    }
+
+    .ca-field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .ca-label {
+      font-size: 12px;
+      font-weight: 700;
+      color: #64748b;
+    }
+
+    .ca-seg {
+      display: grid;
+      gap: 4px;
+      background: #f1f5f9;
+      padding: 3px;
+      border-radius: 10px;
+    }
+
+    .ca-seg.cols-3-range {
+      grid-template-columns: 1.05fr 0.85fr 1.15fr;
+    }
+
+    .ca-seg.cols-3 {
+      grid-template-columns: repeat(3, 1fr);
+    }
+
+    .ca-seg.cols-2 {
+      grid-template-columns: repeat(2, 1fr);
+    }
+
+    .ca-seg-btn {
+      height: 34px;
+      border: none;
+      border-radius: 7px;
+      background: transparent;
+      color: #475569;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.12s;
+      white-space: nowrap;
+      padding: 0 6px;
+    }
+
+    .ca-seg-btn:hover:not(.active):not(:disabled) {
+      color: #0f172a;
+    }
+
+    .ca-seg-btn:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    .ca-seg-btn.active {
+      background: #ffffff;
+      color: #0f172a;
+      font-weight: 700;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.09);
+    }
+
+    .ca-seg-input {
+      height: 34px;
+      width: 100%;
+      border: none;
+      border-radius: 7px;
+      background: transparent;
+      text-align: center;
+      font-size: 12px;
+      font-weight: 600;
+      color: #0f172a;
+      outline: none;
+      padding: 0 6px;
+    }
+
+    .ca-seg-input::placeholder {
+      color: #94a3b8;
+      font-weight: 500;
+    }
+
+    .ca-seg-input:focus,
+    .ca-seg-input.active {
+      background: #ffffff;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.09);
+    }
+
+    .ca-cta {
+      height: 44px;
+      border-radius: 11px;
+      border: none;
+      background: #2563eb;
+      color: #ffffff;
+      font-size: 14.5px;
+      font-weight: 700;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      box-shadow: 0 6px 16px rgba(37, 99, 235, 0.22);
+      transition: background 0.14s, opacity 0.14s;
+      margin-top: 2px;
+    }
+
+    .ca-cta:hover:not(:disabled) {
+      background: #1d4ed8;
+    }
+
+    .ca-cta:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+      box-shadow: none;
+    }
+
+    .ca-micro-note {
+      text-align: center;
+      font-size: 11.5px;
+      color: #94a3b8;
+      margin-top: -4px;
+    }
+
+    /* ③ 변환 중 & ④ 완료 모니터 박스 */
+    .ca-screen-box {
+      width: 100%;
+      height: 224px;
+      border-radius: 11px;
+      background: #0f172a;
+      border: 1px solid #e2e8f0;
+      position: relative;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 8px;
+    }
+
+    #livePreviewCanvas {
+      max-width: 100%;
+      max-height: 100%;
+      width: auto;
+      height: auto;
+      border-radius: 5px;
+      background: #1e293b;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+    }
+
+    .ca-video-box {
+      padding: 0;
+      background: #000000;
+    }
+
+    #resultVideoPlayer {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+      background: #000000;
+    }
+
+    .ca-prog-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 13px;
+      font-weight: 700;
+      color: #0f172a;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .ca-prog-bar {
+      width: 100%;
+      height: 7px;
+      border-radius: 999px;
+      background: #e2e8f0;
+      overflow: hidden;
+    }
+
+    .ca-prog-fill {
+      height: 100%;
+      width: 0%;
+      background: #2563eb;
+      border-radius: 999px;
+      transition: width 0.12s linear;
+    }
+
+    .ca-sub-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .ca-btn-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .ca-btn-outline {
+      height: 40px;
+      border-radius: 10px;
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      color: #334155;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background 0.14s;
+    }
+
+    .ca-btn-outline:hover {
+      background: #f8fafc;
+    }
+
+    /* 오프스크린 렌더링 호스트 */
     #hiddenStageHost {
       position: fixed;
       left: -99999px;
@@ -732,191 +547,138 @@
   </style>
 </head>
 <body>
-  <div class="container">
-    <!-- 헤더 -->
-    <header class="top-header">
-      <div class="brand-row">
-        <div class="brand-logo">G</div>
-        <div class="brand-title-wrap">
-          <h1>Graphly to MP4 변환기 <span class="stage-badge">STAGE TEST</span></h1>
-          <div class="brand-sub">해설 녹화가 포함된 .graphly 파일 또는 공유 링크를 표준 MP4 동영상(H.264 + AAC)으로 추출합니다.</div>
-        </div>
+
+  <div class="ca-card">
+    <!-- 상단 헤더 -->
+    <header class="ca-header">
+      <div class="ca-brand">
+        <svg class="g-logo-svg" viewBox="0 0 128 128" fill="none" aria-hidden="true">
+          <rect width="128" height="128" rx="26" fill="#0F172A"/>
+          <rect x="0.75" y="0.75" width="126.5" height="126.5" rx="25.25" stroke="#94A3B8" stroke-opacity="0.22" stroke-width="2"/>
+          <g transform="translate(64 64) scale(1.08) translate(-64 -64)">
+            <path d="M 22 92 C 36 28, 52 28, 64 64 C 76 100, 92 100, 106 36" fill="none" stroke="#38BDF8" stroke-width="14.5" stroke-linecap="round"/>
+            <circle cx="43" cy="42" r="13" fill="#FBBF24" stroke="#0F172A" stroke-width="5"/>
+            <circle cx="85" cy="86" r="13" fill="#F43F5E" stroke="#0F172A" stroke-width="5"/>
+          </g>
+        </svg>
+        <span>Graphly MP4 변환</span>
       </div>
-      <div class="engine-status-pill" id="engineStatusPill">
+      <div class="ca-status-pill" id="engineStatusPill">
         <span class="status-dot" id="engineStatusDot"></span>
-        <span id="engineStatusText">렌더링 엔진 준비 중...</span>
+        <span id="engineStatusText">준비 중</span>
       </div>
     </header>
 
-    <!-- 단독 실행 권장 안내 -->
-    <div class="notice-banner">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-        stroke-linecap="round" stroke-linejoin="round">
-        <circle cx="12" cy="12" r="10" />
-        <line x1="12" y1="8" x2="12" y2="12" />
-        <line x1="12" y1="16" x2="12.01" y2="16" />
-      </svg>
-      <div>
-        <strong>안정적인 고속 변환을 위해 수업 종료 후 여유 시간에 이 화면을 켜둔 상태로 변환해 주세요.</strong><br>
-        모든 변환은 서버 전송 없이 현재 기기에서 직접 처리되며, 변환 도중 다른 탭이나 앱으로 이동하면 브라우저 정책상 변환이 느려지거나 일시 멈출 수 있습니다.
+    <div id="errorAlertBox" class="error-alert"></div>
+
+    <!-- [1] 넣기 전 -->
+    <div id="panelEmpty" class="ca-body">
+      <div id="fileDropzone" class="ca-drop" role="button" tabindex="0">
+        <input type="file" id="inputGraphlyFile" accept=".graphly,.html,.json" style="display: none;">
+        <div class="ca-drop-icon">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+            stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+            <polyline points="17 8 12 3 7 8" />
+            <line x1="12" y1="3" x2="12" y2="15" />
+          </svg>
+        </div>
+        <div class="ca-drop-main">.graphly 파일 놓기 또는 선택</div>
+        <div class="ca-drop-sub">클릭하여 파일 열기</div>
+      </div>
+
+      <div class="ca-or">또는</div>
+
+      <div class="ca-link-row">
+        <input type="text" id="inputShareUrl" class="ca-input" placeholder="공유 링크 붙여넣기 (graphly.net/?s=...)"
+          autocomplete="off" spellcheck="false">
+        <button type="button" id="btnLoadShareUrl" class="ca-btn-dark">열기</button>
       </div>
     </div>
 
-    <div id="errorAlertBox" class="error-alert"></div>
-
-    <!-- Step 1: 파일 또는 공유 링크 불러오기 -->
-    <section class="card">
-      <div class="section-label">
-        <span>1. 변환할 수업 자료 불러오기</span>
-        <span class="section-hint">.graphly 파일 또는 공유 링크 둘 다 가능</span>
+    <!-- [2] 로드됨 (옵션) -->
+    <div id="panelLoaded" class="ca-body hidden">
+      <div class="ca-file-pill">
+        <div class="ca-file-info">
+          <input type="text" id="inputOutputFileName" class="ca-file-name-input" placeholder="파일명 입력"
+            title="클릭하여 저장할 파일명 수정" autocomplete="off" spellcheck="false">
+          <span id="lblLoadedMeta" class="ca-file-meta">녹화 1장 · 00:00</span>
+        </div>
+        <button type="button" id="btnResetSource" class="ca-icon-close" title="다른 파일 열기">✕</button>
       </div>
-      <div class="source-grid">
-        <div id="fileDropzone" class="dropzone" role="button" tabindex="0">
-          <input type="file" id="inputGraphlyFile" accept=".graphly,.html,.json" style="display: none;">
-          <div class="dropzone-icon">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
-              stroke-linecap="round" stroke-linejoin="round">
-              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-              <polyline points="14 2 14 8 20 8" />
-              <line x1="12" y1="18" x2="12" y2="12" />
-              <polyline points="9 15 12 12 15 15" />
-            </svg>
-          </div>
-          <div class="dropzone-title">.graphly 파일을 여기에 끌어다 놓거나 클릭</div>
-          <div class="dropzone-desc">내 기기에 저장한 Graphly 수업 파일 선택</div>
-        </div>
 
-        <div class="link-box">
-          <div class="link-box-title">또는 Graphly 공유 링크 붙여넣기</div>
-          <div class="section-hint">내보내기에서 복사한 공유 링크(https://graphly.net/?s=...) 입력</div>
-          <div class="link-input-row">
-            <input type="text" id="inputShareUrl" class="text-input" placeholder="https://graphly.net/?s=..."
-              autocomplete="off" spellcheck="false">
-            <button type="button" id="btnLoadShareUrl" class="btn btn-primary">불러오기</button>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- Step 2: 변환 옵션 및 슬라이드 선택 (자료 로드 후 표시) -->
-    <section id="configCard" class="card" style="display: none;">
-      <div class="loaded-header">
-        <div class="loaded-title-group">
-          <div class="loaded-deck-title" id="lblLoadedTitle">수업 노트</div>
-          <div class="loaded-deck-meta" id="lblLoadedMeta">총 1장 · 녹화 슬라이드 1장</div>
-        </div>
-        <div style="display: flex; align-items: center; gap: 6px;">
-          <input type="text" id="inputOutputFileName" class="text-input" style="width: 230px; height: 34px;"
-            placeholder="저장할 파일명">
+      <div class="ca-field">
+        <span class="ca-label">범위</span>
+        <div class="ca-seg cols-3-range" id="scopeGroup">
+          <button type="button" id="btnScopeRecorded" class="ca-seg-btn active" data-scope="recorded">녹화 전체</button>
+          <button type="button" id="btnScopeAll" class="ca-seg-btn" data-scope="all">전체</button>
+          <input type="text" id="inputSlideRange" class="ca-seg-input" placeholder="범위 (예: 1-3)"
+            autocomplete="off" spellcheck="false">
         </div>
       </div>
 
-      <!-- 슬라이드 선택 -->
-      <div class="slide-toolbar">
-        <div class="section-label" style="margin-bottom: 0;">
-          <span>2. 포함할 슬라이드 선택</span>
-        </div>
-        <div class="slide-quick-btns">
-          <button type="button" id="btnSelectRecordedOnly" class="mini-btn">녹화된 슬라이드만</button>
-          <button type="button" id="btnSelectAllSlides" class="mini-btn">전체 선택</button>
-          <input type="text" id="inputSlideRange" class="range-inline-input" placeholder="범위 입력 (예: 1-3, 5)">
-        </div>
-      </div>
-      <div id="slideListGrid" class="slide-list-grid"></div>
-
-      <!-- 비율 및 화질 설정 -->
-      <div class="options-grid">
-        <div class="opt-group">
-          <div class="section-label" style="margin-bottom: 0;">
-            <span>3. 화면 비율</span>
-          </div>
-          <div class="chip-row" id="aspectRatioGroup">
-            <button type="button" class="opt-chip active" data-aspect="auto">
-              <span class="opt-chip-title">표준 비율 자동 맞춤 (추천)</span>
-              <span class="opt-chip-sub">와이드는 16:9, 세로는 9:16으로 칠판 배경을 자연 확장 (검은 여백 없음)</span>
-            </button>
-            <button type="button" class="opt-chip" data-aspect="16:9">
-              <span class="opt-chip-title">16:9 가로 고정</span>
-              <span class="opt-chip-sub">유튜브 일반 강의 · 학원 LMS 표준 가로 비율</span>
-            </button>
-            <button type="button" class="opt-chip" data-aspect="original">
-              <span class="opt-chip-title">원본 비율 유지</span>
-              <span class="opt-chip-sub">여백 확장 없이 녹화 당시 화면 비율 그대로 추출</span>
-            </button>
-          </div>
-        </div>
-
-        <div class="opt-group">
-          <div class="section-label" style="margin-bottom: 0;">
-            <span>4. 화질 (해상도)</span>
-          </div>
-          <div class="chip-row" id="qualityGroup">
-            <button type="button" class="opt-chip active" data-quality="1080p">
-              <span class="opt-chip-title">고화질 FHD (1080p)</span>
-              <span class="opt-chip-sub">1920×1080 기준 · 유튜브 / LMS 업로드 추천</span>
-            </button>
-            <button type="button" class="opt-chip" data-quality="720p">
-              <span class="opt-chip-title">일반 HD (720p)</span>
-              <span class="opt-chip-sub">1280×720 기준 · 카톡 전송 / 빠른 변환</span>
-            </button>
-          </div>
+      <div class="ca-field">
+        <span class="ca-label">비율</span>
+        <div class="ca-seg cols-3" id="aspectRatioGroup">
+          <button type="button" class="ca-seg-btn active" data-aspect="16:9">16:9 가로</button>
+          <button type="button" class="ca-seg-btn" data-aspect="9:16">9:16 세로</button>
+          <button type="button" class="ca-seg-btn" data-aspect="original">원본 비율</button>
         </div>
       </div>
 
-      <div class="action-bar">
-        <div class="output-spec-summary" id="lblOutputSummary">출력 규격: MP4 (H.264 + AAC · 30fps)</div>
-        <button type="button" id="btnStartConvert" class="btn btn-blue">
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
-            stroke-linecap="round" stroke-linejoin="round">
-            <polygon points="5 3 19 12 5 21 5 3" />
-          </svg>
-          <span id="lblStartConvertBtn">MP4 변환 및 다운로드</span>
-        </button>
-      </div>
-    </section>
-
-    <!-- Step 3: 실시간 변환 진행률 패널 -->
-    <section id="progressCard" class="card progress-panel">
-      <div class="progress-top-row">
-        <div class="progress-status-text" id="lblProgressStep">MP4 동영상 인코딩 준비 중...</div>
-        <div style="display: flex; align-items: center; gap: 10px;">
-          <span class="progress-pct" id="lblProgressPct">0%</span>
-          <button type="button" id="btnCancelConvert" class="btn btn-danger" style="height: 32px; padding: 0 11px; font-size: 12px;">취소</button>
+      <div class="ca-field">
+        <span class="ca-label">화질</span>
+        <div class="ca-seg cols-2" id="qualityGroup">
+          <button type="button" class="ca-seg-btn active" data-quality="1080p">1080p 고화질</button>
+          <button type="button" class="ca-seg-btn" data-quality="720p">720p 일반</button>
         </div>
       </div>
-      <div class="progress-track">
-        <div class="progress-fill" id="progressFillBar"></div>
-      </div>
-      <div class="progress-sub-meta">
-        <span id="lblProgressDetail">00:00 / 00:00</span>
-        <span id="lblProgressEta">계산 중...</span>
-      </div>
-      <div class="live-preview-frame">
+
+      <button type="button" id="btnStartConvert" class="ca-cta">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+          stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+          <polyline points="7 10 12 15 17 10" />
+          <line x1="12" y1="15" x2="12" y2="3" />
+        </svg>
+        <span>MP4 다운로드</span>
+      </button>
+      <div class="ca-micro-note">변환이 끝날 때까지 이 창을 켜두세요</div>
+    </div>
+
+    <!-- [3] 변환 중 -->
+    <div id="panelConverting" class="ca-body hidden">
+      <div class="ca-screen-box">
         <canvas id="livePreviewCanvas" width="960" height="540"></canvas>
       </div>
-    </section>
-
-    <!-- Step 4: 변환 완료 & 즉시 재생 확인 -->
-    <section id="resultCard" class="card result-panel">
-      <div class="result-banner">
-        <div>
-          <div class="result-banner-title" id="lblResultTitle">MP4 동영상 변환이 완료되었습니다!</div>
-          <div class="result-banner-sub" id="lblResultMeta">파일이 다운로드 폴더에 저장되었습니다. 아래에서 바로 재생해 확인해 보세요.</div>
-        </div>
-        <button type="button" id="btnDownloadAgain" class="btn btn-primary">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-            stroke-linecap="round" stroke-linejoin="round">
-            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-            <polyline points="7 10 12 15 17 10" />
-            <line x1="12" y1="15" x2="12" y2="3" />
-          </svg>
-          <span>MP4 파일 다시 저장</span>
-        </button>
+      <div class="ca-prog-row">
+        <span id="lblProgressStep">변환 준비 중...</span>
+        <span id="lblProgressPct" style="color:#2563eb;">0%</span>
       </div>
-      <div class="result-video-wrap">
+      <div class="ca-prog-bar">
+        <div id="progressFillBar" class="ca-prog-fill"></div>
+      </div>
+      <div class="ca-sub-row">
+        <span id="lblProgressEta" style="font-size:12px; color:#94a3b8;">변환이 끝날 때까지 이 창을 켜두세요</span>
+        <button type="button" id="btnCancelConvert" class="ca-btn-outline"
+          style="height:30px; padding:0 12px; font-size:12px;">취소</button>
+      </div>
+    </div>
+
+    <!-- [4] 완료 (자동 저장됨) -->
+    <div id="panelDone" class="ca-body hidden">
+      <div class="ca-screen-box ca-video-box">
         <video id="resultVideoPlayer" controls playsinline></video>
       </div>
-    </section>
+      <div class="ca-sub-row">
+        <span style="font-size:13.5px; font-weight:800; color:#059669;">✓ MP4 저장 완료</span>
+        <span id="lblResultMeta" style="font-size:12px; color:#64748b; font-weight:600;"></span>
+      </div>
+      <div class="ca-btn-row">
+        <button type="button" id="btnConvertAnother" class="ca-btn-outline">다른 파일 변환</button>
+        <button type="button" id="btnDownloadAgain" class="ca-btn-dark" style="height:40px; border-radius:10px;">다시 저장</button>
+      </div>
+    </div>
   </div>
 
   <!-- 본체 엔진 무접촉 격리 렌더링 호스트 -->
@@ -924,7 +686,7 @@
     <iframe id="sandboxStageIframe" title="Graphly Render Stage"></iframe>
   </div>
 
-  <script src="./mp4-muxer.min.js?v=2"></script>
-  <script src="./converter.js?v=2"></script>
+  <script src="./mp4-muxer.min.js?v=3"></script>
+  <script src="./converter.js?v=3"></script>
 </body>
 </html>
