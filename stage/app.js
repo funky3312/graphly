@@ -3327,9 +3327,12 @@
       st.tEnd = tNow;
       if (st.isShape && (st.shape || st.cardShape)) {
         st.shapeSnapAt = tNow;
-        if (st.shape && st.shape.endTrack) {
+        if (st.shape) {
           delete st.shape.endTrack;
+          delete st.shape.arcTrack;
         }
+        delete st.arcLineEndAt;
+        delete st.arcEditStartAt;
       } else {
         delete st.shapeSnapAt;
       }
