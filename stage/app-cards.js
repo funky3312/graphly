@@ -2532,6 +2532,7 @@
       }
 
       this._isTempPdfProblemCard = Boolean(options && options.isTempPdfCard);
+      this._retainedPdfAudioProbCard = false;
       const nextPrimaryProbUid = (options && options.cardUid)
         ? options.cardUid
         : (typeof this._nextAudioStrokeId === 'function' ? this._nextAudioStrokeId('problem_uid') : `problem_uid_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`);
@@ -3523,6 +3524,8 @@
       if (this.isAudioRecording && typeof this._archiveCardAssetForAudioRecording === 'function') {
         this._archiveCardAssetForAudioRecording('prob', 'primary');
       }
+      this._isTempPdfProblemCard = false;
+      this._retainedPdfAudioProbCard = false;
       const preserveBoardPan = Boolean(options && options.preserveBoardPan);
       const pCanvas = document.getElementById('problemCardCanvas');
       if (pCanvas) {

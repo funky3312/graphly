@@ -12020,6 +12020,24 @@
           }
         }
       }
+      if (
+        slides === this.lessonPlaylistSlides &&
+        !this.isAudioRecording &&
+        this.audioSyncData &&
+        Array.isArray(this.audioSyncData.audioSegments)
+      ) {
+        const curIdx = Number(this.lessonPlaylistIndex) || 0;
+        for (let k = 0; k < this.audioSyncData.audioSegments.length; k++) {
+          const liveSeg = this.audioSyncData.audioSegments[k];
+          if (!liveSeg) continue;
+          if (!liveSeg.nextSlideUid && typeof liveSeg.nextSlideIdx === 'number' && liveSeg.nextSlideIdx !== curIdx) {
+            const tgt = slides[liveSeg.nextSlideIdx];
+            if (tgt && typeof tgt.slideUid === 'string' && tgt.slideUid) {
+              liveSeg.nextSlideUid = tgt.slideUid;
+            }
+          }
+        }
+      }
     }
 
     _remapPlaylistAudioNextSlideIndices(slides) {
@@ -12081,6 +12099,38 @@
         }
       }
       return slides;
+    }
+
+    _syncLiveAudioSegmentsFromActivePlaylistSlide() {
+      if (
+        this.isAudioRecording ||
+        !this.isLessonPlaylistActive ||
+        !Array.isArray(this.lessonPlaylistSlides) ||
+        !this.audioSyncData ||
+        !Array.isArray(this.audioSyncData.audioSegments)
+      ) {
+        return;
+      }
+      const curSlide = this.lessonPlaylistSlides[this.lessonPlaylistIndex];
+      const slideSegs = curSlide && curSlide.audioSyncData && Array.isArray(curSlide.audioSyncData.audioSegments)
+        ? curSlide.audioSyncData.audioSegments
+        : null;
+      if (!slideSegs) return;
+      for (let k = 0; k < this.audioSyncData.audioSegments.length; k++) {
+        const liveSeg = this.audioSyncData.audioSegments[k];
+        if (!liveSeg) continue;
+        const matched = (liveSeg.segUid && slideSegs.find(sg => sg && sg.segUid === liveSeg.segUid))
+          || slideSegs[k]
+          || null;
+        if (!matched) continue;
+        liveSeg.nextSlideIdx = (matched.nextSlideIdx !== undefined) ? matched.nextSlideIdx : null;
+        liveSeg.nextSlideStartMs = Number(matched.nextSlideStartMs) || 0;
+        if (typeof matched.nextSlideUid === 'string' && matched.nextSlideUid) {
+          liveSeg.nextSlideUid = matched.nextSlideUid;
+        } else {
+          delete liveSeg.nextSlideUid;
+        }
+      }
     }
 
     // 현재 워크스페이스(판서 + 문제 카드 + #1,#2 그래프 카드 + 실시간 그래프)를 100% 직렬화 가능한 JSON 객체로 추출
@@ -12220,6 +12270,7 @@
           ySpan: this._suspendedPdfBoardState.ySpan
         } : null,
         retainedPdfAudioProbCard: Boolean(this._retainedPdfAudioProbCard),
+        isTempPdfProblemCard: Boolean(this._isTempPdfProblemCard),
         graphSessionArchived: Boolean(this._graphSessionArchived),
         editingGraphCardTargetKey: (!this.isGraphCovered && this._editingGraphCardTarget)
           ? (this._editingGraphCardTarget === 'primary'
@@ -12455,7 +12506,13 @@
         if (resolvedPcCropRef && this._cropBlobUrlCache && typeof this._getCropRefCacheKey === 'function') {
           syncCachedCropEntry = this._cropBlobUrlCache.get(this._getCropRefCacheKey(resolvedPcCropRef)) || null;
         }
-        const effectivePcImgSrc = (pc.imgSrc || (pc.problemCardData && pc.problemCardData.imgUrl) || (syncCachedCropEntry && syncCachedCropEntry.blobUrl) || '');
+        const isUsableLiveProbUrl = (u) => Boolean(
+          u && (!String(u).startsWith('blob:') || (typeof this._isLiveCropBlobUrl === 'function' && this._isLiveCropBlobUrl(u)))
+        );
+        const rawPcUrl = isUsableLiveProbUrl(pc.imgSrc)
+          ? pc.imgSrc
+          : ((pc.problemCardData && isUsableLiveProbUrl(pc.problemCardData.imgUrl)) ? pc.problemCardData.imgUrl : '');
+        const effectivePcImgSrc = (rawPcUrl || (syncCachedCropEntry && isUsableLiveProbUrl(syncCachedCropEntry.blobUrl) ? syncCachedCropEntry.blobUrl : '') || '');
         this.problemCardUid = pc.cardUid || (typeof this._nextAudioStrokeId === 'function' ? this._nextAudioStrokeId('problem_uid') : 'problem_main');
         pWidget._cardUid = this.problemCardUid;
         pWidget._replayBoundUid = null;
@@ -12551,7 +12608,12 @@
           if (ep && ep.pdfCropRef && this._cropBlobUrlCache && typeof this._getCropRefCacheKey === 'function') {
             syncExtraCrop = this._cropBlobUrlCache.get(this._getCropRefCacheKey(ep.pdfCropRef)) || null;
           }
-          const effEpUrl = (ep && ep.dataUrl) || (syncExtraCrop && syncExtraCrop.blobUrl) || '';
+          const isUsableExtraUrl = (u) => Boolean(
+            u && (!String(u).startsWith('blob:') || (typeof this._isLiveCropBlobUrl === 'function' && this._isLiveCropBlobUrl(u)))
+          );
+          const effEpUrl = (ep && isUsableExtraUrl(ep.dataUrl) ? ep.dataUrl : '')
+            || (syncExtraCrop && isUsableExtraUrl(syncExtraCrop.blobUrl) ? syncExtraCrop.blobUrl : '')
+            || '';
           this.spawnExtraProblemCard(effEpUrl, ep.pdfPageNum || 1, ep.cardW || 460, null, {
             customX: ep.baseX,
             customY: ep.baseY,
@@ -12758,6 +12820,7 @@
       this._coveredGraphStateBackup = slideData.coveredGraphStateBackup ? JSON.parse(JSON.stringify(slideData.coveredGraphStateBackup)) : null;
       this._savedLayer2BoardPan = slideData.savedLayer2BoardPan ? { ...slideData.savedLayer2BoardPan } : null;
       this._retainedPdfAudioProbCard = Boolean(slideData.retainedPdfAudioProbCard);
+      this._isTempPdfProblemCard = Boolean(slideData.isTempPdfProblemCard);
       this._graphSessionArchived = Boolean(slideData.graphSessionArchived);
       if (!this.isGraphCovered && slideData.editingGraphCardTargetKey) {
         if (slideData.editingGraphCardTargetKey === 'primary') {
@@ -14473,7 +14536,7 @@
       const KNOWN_ROOT_KEYS = new Set([
         'version', 'slideTitle', 'timestamp', 'historyJson',
         'isGraphCovered', 'coveredGraphStateBackup', 'savedLayer2BoardPan',
-        'suspendedPdfBoardState', 'retainedPdfAudioProbCard', 'graphSessionArchived',
+        'suspendedPdfBoardState', 'retainedPdfAudioProbCard', 'isTempPdfProblemCard', 'graphSessionArchived',
         'graphCaseCounter', 'primaryProblemCard', 'extraProblems',
         'primaryGraphCard', 'extraGraphs', 'pdfPageBoardData', 'audioSyncData',
         'viewerSnapshotDataUrl', 'viewerSnapshotWidth', 'viewerSnapshotHeight',
@@ -14825,6 +14888,7 @@
           savedLayer2BoardPan: s.savedLayer2BoardPan || null,
           suspendedPdfBoardState: s.suspendedPdfBoardState || null,
           retainedPdfAudioProbCard: Boolean(s.retainedPdfAudioProbCard),
+          isTempPdfProblemCard: Boolean(s.isTempPdfProblemCard),
           graphSessionArchived: Boolean(s.graphSessionArchived),
           graphCaseCounter: s.graphCaseCounter || 0,
           hasHistoryJson,
@@ -14921,6 +14985,7 @@
         slide.savedLayer2BoardPan = sk.savedLayer2BoardPan ? JSON.parse(JSON.stringify(sk.savedLayer2BoardPan)) : null;
         slide.suspendedPdfBoardState = sk.suspendedPdfBoardState ? JSON.parse(JSON.stringify(sk.suspendedPdfBoardState)) : null;
         slide.retainedPdfAudioProbCard = Boolean(sk.retainedPdfAudioProbCard);
+        slide.isTempPdfProblemCard = Boolean(sk.isTempPdfProblemCard);
         slide.graphSessionArchived = Boolean(sk.graphSessionArchived);
         slide.graphCaseCounter = sk.graphCaseCounter || 0;
 
@@ -17557,7 +17622,12 @@
         !slide.isTempPdfProblemCard
       );
       const hasExtraProb = Boolean(Array.isArray(slide.extraProblems) && slide.extraProblems.length > 0);
-      return Boolean(hasPrimaryProb || hasExtraProb);
+      if (hasPrimaryProb || hasExtraProb) return true;
+      const hObj = this._parseSlideHistoryObjectSafe(slide);
+      if (hObj && Array.isArray(hObj.inkStrokes)) {
+        return hObj.inkStrokes.some(st => Boolean(st && st.isProblemStamp && st.graphStamp && st.graphStamp.pdfCropRef));
+      }
+      return false;
     }
 
     _checkAndBlockMixedLessonModeSlides(slidesArray) {
@@ -20782,13 +20852,38 @@
       const audDur = aud ? (Math.round(Number(aud.durationMs) || 0)) : 0;
       const segs = (aud && Array.isArray(aud.audioSegments)) ? aud.audioSegments : [];
       let segDataSum = 0;
+      const segJumpParts = [];
       for (let i = 0; i < segs.length; i++) {
-        if (segs[i] && typeof segs[i].audioDataUrl === 'string') {
-          segDataSum += segs[i].audioDataUrl.length;
+        const sg = segs[i];
+        if (!sg) continue;
+        if (typeof sg.audioDataUrl === 'string') {
+          segDataSum += sg.audioDataUrl.length;
         }
+        segJumpParts.push(`${sg.nextSlideIdx ?? ''}:${sg.nextSlideUid || ''}:${Math.round(Number(sg.nextSlideStartMs) || 0)}`);
       }
       const primaryLen = (aud && typeof aud.audioDataUrl === 'string') ? aud.audioDataUrl.length : 0;
-      return `${pureSig}::${audDur}::${segs.length}::${segDataSum || primaryLen}::${slide.themeKey || ''}::${slide.boardPaperType || ''}`;
+      const layoutParts = [];
+      const pc = slide.primaryProblemCard;
+      if (pc) {
+        layoutParts.push(`pc:${Math.round(Number(pc.problemCardBaseX) || 0)},${Math.round(Number(pc.problemCardBaseY) || 0)},${pc.width || ''},${pc.minimized ? 1 : 0},${pc.titleText || ''}`);
+      }
+      if (Array.isArray(slide.extraProblems)) {
+        for (let i = 0; i < slide.extraProblems.length; i++) {
+          const ep = slide.extraProblems[i];
+          if (ep) layoutParts.push(`ep:${Math.round(Number(ep.baseX) || 0)},${Math.round(Number(ep.baseY) || 0)},${Math.round(Number(ep.cardW) || 0)},${ep.isMin ? 1 : 0},${ep.titleText || ''}`);
+        }
+      }
+      const gc = slide.primaryGraphCard;
+      if (gc) {
+        layoutParts.push(`gc:${Math.round(Number(gc.graphCardBaseX) || 0)},${Math.round(Number(gc.graphCardBaseY) || 0)},${gc.width || ''},${gc.minimized ? 1 : 0},${gc.titleText || ''}`);
+      }
+      if (Array.isArray(slide.extraGraphs)) {
+        for (let i = 0; i < slide.extraGraphs.length; i++) {
+          const eg = slide.extraGraphs[i];
+          if (eg) layoutParts.push(`eg:${Math.round(Number(eg.baseX) || 0)},${Math.round(Number(eg.baseY) || 0)},${Math.round(Number(eg.cardW) || 0)},${eg.isMin ? 1 : 0},${eg.titleText || ''}`);
+        }
+      }
+      return `${pureSig}::${audDur}::${segs.length}::${segDataSum || primaryLen}::${segJumpParts.join('|')}::${slide.themeKey || ''}::${slide.boardPaperType || ''}::${slide.isMonochromeMode ? 1 : 0}::${slide.slideTitle || ''}::${layoutParts.join(';')}`;
     }
 
     _collectReferencedPdfUidsFromSlides(slides) {
@@ -21027,6 +21122,42 @@
       return pdfUids;
     }
 
+    _stripStalePdfCropBlobUrlsInSlide(slide, opts = null) {
+      if (!slide || typeof slide !== 'object') return slide;
+      const stripAll = Boolean(opts && opts.stripAllBlobOnPdfBacked);
+      const shouldStrip = (u) => {
+        if (typeof u !== 'string' || !u.startsWith('blob:')) return false;
+        if (stripAll) return true;
+        return !(typeof this._isLiveCropBlobUrl === 'function' && this._isLiveCropBlobUrl(u));
+      };
+      const cleanPbd = (pbd) => {
+        if (pbd && typeof pbd === 'object' && pbd.pdfDocUid && shouldStrip(pbd.dataUrl)) {
+          pbd.dataUrl = '';
+        }
+      };
+      cleanPbd(slide.pdfPageBoardData);
+      if (slide.suspendedPdfBoardState && slide.suspendedPdfBoardState.pdfPageBoardData) {
+        cleanPbd(slide.suspendedPdfBoardState.pdfPageBoardData);
+      }
+      if (slide.audioSyncData && slide.audioSyncData.archivedPdfBoards && typeof slide.audioSyncData.archivedPdfBoards === 'object') {
+        Object.values(slide.audioSyncData.archivedPdfBoards).forEach(cleanPbd);
+      }
+      if (typeof this._forEachPdfCropRefInSlide === 'function') {
+        this._forEachPdfCropRefInSlide(slide, (ref, owner, kind) => {
+          if (!ref || !ref.pdfDocUid || !owner || typeof owner !== 'object') return;
+          if (kind === 'primary') {
+            if (shouldStrip(owner.imgSrc)) owner.imgSrc = '';
+            if (owner.problemCardData && typeof owner.problemCardData === 'object' && shouldStrip(owner.problemCardData.imgUrl)) {
+              owner.problemCardData.imgUrl = '';
+            }
+          } else if (shouldStrip(owner.dataUrl)) {
+            owner.dataUrl = '';
+          }
+        });
+      }
+      return slide;
+    }
+
     _prepareCleanSlideCloneForAutoBackup(slide) {
       const cloned = this._fastCloneSlideValue(slide);
       if (!cloned || typeof cloned !== 'object') return cloned;
@@ -21040,87 +21171,108 @@
       delete cloned.viewerGraphHotspots;
       delete cloned.viewerStickerHotspots;
       delete cloned.viewerSmartBounds;
+      this._stripStalePdfCropBlobUrlsInSlide(cloned, { stripAllBlobOnPdfBacked: true });
       return cloned;
     }
 
     async _checkpointFinalizedAudioSlideBackup(segUid) {
       if (!segUid || this._isAutoBackupBypassedContext() || typeof this._idbCacheSet !== 'function') return false;
       if (this._localPreviewOriginalBackup || this._localEditBackupBeforeOriginSolution) return false;
-      const slides = (this.isLessonPlaylistActive && Array.isArray(this.lessonPlaylistSlides))
-        ? this.lessonPlaylistSlides
-        : [];
-      let targetSlide = null;
-      for (let i = 0; i < slides.length; i++) {
-        const sl = slides[i];
-        const segs = sl && sl.audioSyncData && Array.isArray(sl.audioSyncData.audioSegments)
-          ? sl.audioSyncData.audioSegments
-          : null;
-        if (segs && segs.some(sg => Boolean(sg && sg.segUid === segUid))) {
-          targetSlide = sl;
-          break;
+      const runCheckpoint = async () => {
+        if (this._isAutoBackupBypassedContext() || typeof this._idbCacheSet !== 'function') return false;
+        if (this._localPreviewOriginalBackup || this._localEditBackupBeforeOriginSolution) return false;
+        const slides = (this.isLessonPlaylistActive && Array.isArray(this.lessonPlaylistSlides))
+          ? this.lessonPlaylistSlides
+          : [];
+        let targetSlide = null;
+        for (let i = 0; i < slides.length; i++) {
+          const sl = slides[i];
+          const segs = sl && sl.audioSyncData && Array.isArray(sl.audioSyncData.audioSegments)
+            ? sl.audioSyncData.audioSegments
+            : null;
+          if (segs && segs.some(sg => Boolean(sg && sg.segUid === segUid))) {
+            targetSlide = sl;
+            break;
+          }
         }
-      }
-      if (!targetSlide) return false;
+        if (!targetSlide) return false;
 
-      const TTL_MS = this._getAutoBackupTtlMs();
-      const now = Date.now();
-      const expiresAt = now + TTL_MS;
-      const { slotKey, manifestKey } = this._getAutoBackupSlotInfo();
-      this._ensurePlaylistSlideUids(slides, true);
-      const targetUid = this._ensureSlideHasUid(targetSlide);
-      if (!this._autoSavedSlideSigMap) this._autoSavedSlideSigMap = new Map();
+        const TTL_MS = this._getAutoBackupTtlMs();
+        const now = Date.now();
+        const expiresAt = now + TTL_MS;
+        const { slotKey, manifestKey } = this._getAutoBackupSlotInfo();
+        this._ensurePlaylistSlideUids(slides, true);
+        const targetUid = this._ensureSlideHasUid(targetSlide);
+        if (!this._autoSavedSlideSigMap) this._autoSavedSlideSigMap = new Map();
 
-      await this._persistAutoBackupPdfBytesForSlides([targetSlide], expiresAt);
-      const cleanSlide = this._prepareCleanSlideCloneForAutoBackup(targetSlide);
-      const packedSlide = await this._compressJsonStringGzipBase64(JSON.stringify(cleanSlide));
-      const targetIdbKey = this._buildAutoBackupSlideIdbKey(slotKey, targetUid);
-      await this._idbCacheSet(targetIdbKey, packedSlide, expiresAt);
-      this._autoSavedSlideSigMap.set(targetIdbKey, this._computeAutoBackupSlideSig(targetSlide));
-
-      // 아직 백업되지 않은 이전 비녹화 슬라이드가 있으면 가볍게 함께 보장
-      for (let i = 0; i < slides.length; i++) {
-        const sl = slides[i];
-        if (!sl || sl === targetSlide) continue;
-        const uid = this._ensureSlideHasUid(sl);
-        const slIdbKey = this._buildAutoBackupSlideIdbKey(slotKey, uid);
-        if (!this._autoSavedSlideSigMap.has(slIdbKey)) {
-          await this._persistAutoBackupPdfBytesForSlides([sl], expiresAt);
-          const cSl = this._prepareCleanSlideCloneForAutoBackup(sl);
-          const pSl = await this._compressJsonStringGzipBase64(JSON.stringify(cSl));
-          await this._idbCacheSet(slIdbKey, pSl, expiresAt);
-          this._autoSavedSlideSigMap.set(slIdbKey, this._computeAutoBackupSlideSig(sl));
+        await this._persistAutoBackupPdfBytesForSlides([targetSlide], expiresAt);
+        const cleanSlide = this._prepareCleanSlideCloneForAutoBackup(targetSlide);
+        const packedSlide = await this._compressJsonStringGzipBase64(JSON.stringify(cleanSlide));
+        const targetIdbKey = this._buildAutoBackupSlideIdbKey(slotKey, targetUid);
+        const savedTargetOk = await this._idbCacheSet(targetIdbKey, packedSlide, expiresAt);
+        if (savedTargetOk) {
+          this._autoSavedSlideSigMap.set(targetIdbKey, this._computeAutoBackupSlideSig(targetSlide));
         }
-      }
 
-      const allPdfUids = this._collectReferencedPdfUidsFromSlides(slides);
-      const slideUids = slides.map(s => this._ensureSlideHasUid(s));
-      const recCount = slides.filter(s => this._slideHasRecordedAudio(s)).length;
-      const manifest = {
-        version: 2,
-        slotKey,
-        savedAt: now,
-        expiresAt,
-        ownerUid: (this.cloudUser && this.cloudUser.uid) ? String(this.cloudUser.uid) : 'guest',
-        isSharedDerived: Boolean(this._isSharedEditDerivedSession),
-        originShortId: this._originSharedShortId || '',
-        hasOriginSolutionBtn: Boolean(this._hasOriginSolutionBtnEnabled),
-        isLessonPlaylistActive: true,
-        lessonPlaylistIndex: Math.max(0, Math.min(slides.length - 1, Number(this.lessonPlaylistIndex) || 0)),
-        slideUids,
-        pdfDocUids: allPdfUids,
-        recordedSlideCount: recCount,
-        themeKey: this.currentThemeKey || 'white_paper',
-        boardPaperType: this.boardPaperType || 'blank',
-        userPreferredThemeKey: this._userPreferredThemeKey || '',
-        userPreferredBoardPaperType: this._userPreferredBoardPaperType || '',
-        hasImportedThemeCtx: Boolean(this._hasImportedSlideThemeContext),
-        deckTitle: String((this._activeLoadedCloudLibraryMeta && this._activeLoadedCloudLibraryMeta.title) || this._lastShareModalDeckTitle || '').trim()
+        // 미백업 또는 변경된 비녹화 슬라이드도 시그니처 비교로 함께 증분 보장
+        for (let i = 0; i < slides.length; i++) {
+          const sl = slides[i];
+          if (!sl || sl === targetSlide) continue;
+          const uid = this._ensureSlideHasUid(sl);
+          const slIdbKey = this._buildAutoBackupSlideIdbKey(slotKey, uid);
+          const nextSig = this._computeAutoBackupSlideSig(sl);
+          if (this._autoSavedSlideSigMap.get(slIdbKey) !== nextSig) {
+            await this._persistAutoBackupPdfBytesForSlides([sl], expiresAt);
+            const cSl = this._prepareCleanSlideCloneForAutoBackup(sl);
+            const pSl = await this._compressJsonStringGzipBase64(JSON.stringify(cSl));
+            const savedSlOk = await this._idbCacheSet(slIdbKey, pSl, expiresAt);
+            if (savedSlOk) {
+              this._autoSavedSlideSigMap.set(slIdbKey, nextSig);
+            }
+          }
+        }
+
+        const allPdfUids = this._collectReferencedPdfUidsFromSlides(slides);
+        const slideUids = slides.map(s => this._ensureSlideHasUid(s));
+        const recCount = slides.filter(s => this._slideHasRecordedAudio(s)).length;
+        const manifest = {
+          version: 2,
+          slotKey,
+          savedAt: now,
+          expiresAt,
+          ownerUid: (this.cloudUser && this.cloudUser.uid) ? String(this.cloudUser.uid) : 'guest',
+          isSharedDerived: Boolean(this._isSharedEditDerivedSession),
+          originShortId: this._originSharedShortId || '',
+          hasOriginSolutionBtn: Boolean(this._hasOriginSolutionBtnEnabled),
+          isLessonPlaylistActive: true,
+          lessonPlaylistIndex: Math.max(0, Math.min(slides.length - 1, Number(this.lessonPlaylistIndex) || 0)),
+          slideUids,
+          pdfDocUids: allPdfUids,
+          recordedSlideCount: recCount,
+          themeKey: this.currentThemeKey || 'white_paper',
+          boardPaperType: this.boardPaperType || 'blank',
+          userPreferredThemeKey: this._userPreferredThemeKey || '',
+          userPreferredBoardPaperType: this._userPreferredBoardPaperType || '',
+          hasImportedThemeCtx: Boolean(this._hasImportedSlideThemeContext),
+          deckTitle: String((this._activeLoadedCloudLibraryMeta && this._activeLoadedCloudLibraryMeta.title) || this._lastShareModalDeckTitle || '').trim()
+        };
+        await this._idbCacheSet(manifestKey, manifest, expiresAt);
+        if (slotKey === 'ws') {
+          try { localStorage.removeItem('graphly_ws_autosave_discarded_at_v1'); } catch (_) { }
+        }
+        return true;
       };
-      await this._idbCacheSet(manifestKey, manifest, expiresAt);
-      if (slotKey === 'ws') {
-        try { localStorage.removeItem('graphly_ws_autosave_discarded_at_v1'); } catch (_) { }
+
+      const prevChain = this._autoBackupCheckpointPromise || Promise.resolve();
+      const chained = prevChain.catch(() => false).then(runCheckpoint);
+      this._autoBackupCheckpointPromise = chained;
+      try {
+        return await chained;
+      } finally {
+        if (this._autoBackupCheckpointPromise === chained) {
+          this._autoBackupCheckpointPromise = null;
+        }
       }
-      return true;
     }
 
     async _flushWorkspaceAutoBackupNow({ reason = 'idle' } = {}) {
@@ -21142,6 +21294,9 @@
 
       const task = (async () => {
         try {
+          if (this._autoBackupCheckpointPromise) {
+            try { await this._autoBackupCheckpointPromise; } catch (_) { }
+          }
           if (this._autoBackupIdleTimer) {
             clearTimeout(this._autoBackupIdleTimer);
             this._autoBackupIdleTimer = null;
@@ -21508,6 +21663,7 @@
           const slObj = typeof uncomp === 'string' ? JSON.parse(uncomp) : uncomp;
           if (slObj && typeof slObj === 'object') {
             slObj.slideUid = sUid;
+            this._stripStalePdfCropBlobUrlsInSlide(slObj, { stripAllBlobOnPdfBacked: false });
             slides.push(slObj);
             if (typeof manifest.slotKey === 'string' && manifest.slotKey.trim()) {
               this._autoSavedSlideSigMap.set(scopedSlideKey, this._computeAutoBackupSlideSig(slObj));
@@ -21522,38 +21678,59 @@
           return false;
         }
 
-        if (typeof this._extractAndQueueEmbeddedPdfFromSlidesSync === 'function') {
-          this._extractAndQueueEmbeddedPdfFromSlidesSync(slides);
-        }
-        if (typeof this._mountEmbeddedPdfFromSlidesIfPresent === 'function') {
-          await this._mountEmbeddedPdfFromSlidesIfPresent(slides).catch(() => { });
-        }
+        const releaseRestorePins = (typeof this._acquireTransientSlidePdfDocPins === 'function')
+          ? this._acquireTransientSlidePdfDocPins(slides)
+          : () => { };
+        try {
+          if (typeof this._extractAndQueueEmbeddedPdfFromSlidesSync === 'function') {
+            this._extractAndQueueEmbeddedPdfFromSlidesSync(slides);
+          }
+          if (typeof this._mountEmbeddedPdfFromSlidesIfPresent === 'function') {
+            await this._mountEmbeddedPdfFromSlidesIfPresent(slides).catch(() => { });
+          }
 
-        if (manifest.userPreferredThemeKey && this.canvasThemes && this.canvasThemes[manifest.userPreferredThemeKey]) {
-          this._userPreferredThemeKey = manifest.userPreferredThemeKey;
-        }
-        if (manifest.userPreferredBoardPaperType && ['blank', 'grid', 'lined', 'dot'].includes(manifest.userPreferredBoardPaperType)) {
-          this._userPreferredBoardPaperType = manifest.userPreferredBoardPaperType;
-        }
-        if (manifest.hasImportedThemeCtx) {
-          this._enterImportedSlideThemeContext();
-        }
-        if (manifest.themeKey && this.canvasThemes && this.canvasThemes[manifest.themeKey] && typeof this._applyReplayVisualThemeAndPaper === 'function') {
-          this._applyReplayVisualThemeAndPaper(manifest.themeKey, manifest.boardPaperType || 'blank', false);
-        }
+          if (manifest.userPreferredThemeKey && this.canvasThemes && this.canvasThemes[manifest.userPreferredThemeKey]) {
+            this._userPreferredThemeKey = manifest.userPreferredThemeKey;
+          }
+          if (manifest.userPreferredBoardPaperType && ['blank', 'grid', 'lined', 'dot'].includes(manifest.userPreferredBoardPaperType)) {
+            this._userPreferredBoardPaperType = manifest.userPreferredBoardPaperType;
+          }
+          if (manifest.hasImportedThemeCtx) {
+            this._enterImportedSlideThemeContext();
+          }
+          if (manifest.themeKey && this.canvasThemes && this.canvasThemes[manifest.themeKey] && typeof this._applyReplayVisualThemeAndPaper === 'function') {
+            this._applyReplayVisualThemeAndPaper(manifest.themeKey, manifest.boardPaperType || 'blank', false);
+          }
 
-        const safeIdx = Math.max(0, Math.min(slides.length - 1, Number(manifest.lessonPlaylistIndex) || 0));
-        if (slides.length > 1 || manifest.isLessonPlaylistActive) {
-          this.startLessonPlaylist(slides, safeIdx);
-        } else {
-          this._singleSlideAutoBackupUid = slides[0].slideUid || null;
-          this.isLessonPlaylistActive = false;
-          this.syncLessonPlaylistNavBarUI();
-          this.deserializeFullSlideState(slides[0]);
+          const safeIdx = Math.max(0, Math.min(slides.length - 1, Number(manifest.lessonPlaylistIndex) || 0));
+          if (slides.length > 1 || manifest.isLessonPlaylistActive) {
+            this.startLessonPlaylist(slides, safeIdx);
+          } else {
+            this._singleSlideAutoBackupUid = slides[0].slideUid || null;
+            this.isLessonPlaylistActive = false;
+            this.syncLessonPlaylistNavBarUI();
+            this.deserializeFullSlideState(slides[0]);
+          }
+          const hasPageSlides = slides.some(s => this._slideUsesPdfPageBoardMode(s));
+          const hasCropSlides = slides.some(s => this._slideUsesCropProblemCardMode(s));
+          this.setLessonTeachingMode(hasPageSlides ? 'page' : (hasCropSlides ? 'crop' : null));
+
+          const preferredPdf = (typeof this._resolvePreferredRestoredPdfDocUid === 'function')
+            ? this._resolvePreferredRestoredPdfDocUid(slides, safeIdx)
+            : null;
+          if (preferredPdf && preferredPdf.docUid && typeof this._attachRestoredLessonPdfDocByUid === 'function') {
+            await this._attachRestoredLessonPdfDocByUid(preferredPdf.docUid, { fallbackPageNum: preferredPdf.pageNum });
+          } else {
+            const allRefUids = this._collectReferencedPdfUidsFromSlides(slides);
+            if (allRefUids.some(u => typeof u === 'string' && u.startsWith('pdfsub_'))) {
+              this._activeLessonPdfDocUid = null;
+              this._suppressStaleIdbPdfForImportedDeck = true;
+              this.syncLessonPlaylistNavBarUI();
+            }
+          }
+        } finally {
+          releaseRestorePins();
         }
-        const hasPageSlides = slides.some(s => this._slideUsesPdfPageBoardMode(s));
-        const hasCropSlides = slides.some(s => this._slideUsesCropProblemCardMode(s));
-        this.setLessonTeachingMode(hasPageSlides ? 'page' : (hasCropSlides ? 'crop' : null));
 
         if (manifest.deckTitle) {
           this._syncWorkspaceTitleInputs(manifest.deckTitle);
@@ -22168,8 +22345,9 @@
       }
 
       this._cleanupActiveEditOverlaysBeforeSolutionClear();
-      this._ensurePlaylistSlideUids(this.lessonPlaylistSlides, true);
+      this._ensurePlaylistSlideUids(this.lessonPlaylistSlides, false);
       this.saveCurrentSlideIntoPlaylist();
+      this._bindAudioNextSlideUidsBeforePlaylistMutate(this.lessonPlaylistSlides);
 
       const hasAnyToClear = this.lessonPlaylistSlides.some(sl => this._slideHasSolutionOrOpenBlindToClear(sl));
       if (!hasAnyToClear) {
@@ -22307,8 +22485,9 @@
       }
       if (delIdx < 0 || delIdx >= this.lessonPlaylistSlides.length) return;
 
-      this._ensurePlaylistSlideUids(this.lessonPlaylistSlides, true);
+      this._ensurePlaylistSlideUids(this.lessonPlaylistSlides, false);
       this.saveCurrentSlideIntoPlaylist();
+      this._bindAudioNextSlideUidsBeforePlaylistMutate(this.lessonPlaylistSlides);
       const preDeleteFullSnap = (!this.isHistoryProcessing && typeof this._captureFullWorkspaceSnapshot === 'function')
         ? this._captureFullWorkspaceSnapshot({ includePlaylist: true })
         : null;
@@ -22785,6 +22964,9 @@
             e.stopImmediatePropagation();
             if (typeof this.undo === 'function') {
               this.undo();
+              if (!this.isAudioRecording && !this._isAudioReplayActive && !this.isStudentAudioVideoOnlyMode && this.isLessonPlaylistActive && Array.isArray(this.lessonPlaylistSlides) && this.lessonPlaylistSlides.length > 0) {
+                this.saveCurrentSlideIntoPlaylist();
+              }
               this._renderSlideOverviewModalContent();
             }
             return;
@@ -22794,6 +22976,9 @@
             e.stopImmediatePropagation();
             if (typeof this.redo === 'function') {
               this.redo();
+              if (!this.isAudioRecording && !this._isAudioReplayActive && !this.isStudentAudioVideoOnlyMode && this.isLessonPlaylistActive && Array.isArray(this.lessonPlaylistSlides) && this.lessonPlaylistSlides.length > 0) {
+                this.saveCurrentSlideIntoPlaylist();
+              }
               this._renderSlideOverviewModalContent();
             }
             return;
@@ -22876,6 +23061,9 @@
 
     _extractSlideOverviewVisualMeta(slide, idx) {
       const isTinyGif = (u) => !u || u === 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7' || u === '__SAME_AS_PDF_BOARD__';
+      const isUsableAssetUrl = (u) => Boolean(
+        !isTinyGif(u) && (!String(u).startsWith('blob:') || (typeof this._isLiveCropBlobUrl === 'function' && this._isLiveCropBlobUrl(u)))
+      );
       let immediateUrl = '';
       let lazyJob = null;
       let problemCount = 0;
@@ -22885,7 +23073,7 @@
         const ck = this._getCropRefCacheKey(ref);
         if (ck && this._cropBlobUrlCache && this._cropBlobUrlCache.has(ck)) {
           const hit = this._cropBlobUrlCache.get(ck);
-          if (hit && hit.blobUrl) return hit.blobUrl;
+          if (hit && hit.blobUrl && isUsableAssetUrl(hit.blobUrl)) return hit.blobUrl;
         }
         const ovKey = ck ? `crop|${ck}` : '';
         if (ovKey && this._slideOverviewThumbBlobMap instanceof Map && this._slideOverviewThumbBlobMap.has(ovKey)) {
@@ -22897,8 +23085,8 @@
       const pc = slide && slide.primaryProblemCard;
       if (pc) {
         const pcRef = pc.pdfCropRef || (pc.problemCardData && pc.problemCardData.pdfCropRef) || null;
-        const pcSrc = (!isTinyGif(pc.imgSrc) ? pc.imgSrc : '')
-          || (pc.problemCardData && !isTinyGif(pc.problemCardData.imgUrl) ? pc.problemCardData.imgUrl : '')
+        const pcSrc = (isUsableAssetUrl(pc.imgSrc) ? pc.imgSrc : '')
+          || (pc.problemCardData && isUsableAssetUrl(pc.problemCardData.imgUrl) ? pc.problemCardData.imgUrl : '')
           || lookupCropCacheUrl(pcRef);
         if (pcSrc || pcRef) problemCount++;
         if (pcSrc) {
@@ -22917,7 +23105,7 @@
           const ep = slide.extraProblems[i];
           if (!ep) continue;
           const epRef = ep.pdfCropRef || null;
-          const epSrc = (!isTinyGif(ep.dataUrl) ? ep.dataUrl : '') || lookupCropCacheUrl(epRef);
+          const epSrc = (isUsableAssetUrl(ep.dataUrl) ? ep.dataUrl : '') || lookupCropCacheUrl(epRef);
           if (epSrc || epRef) problemCount++;
           if (!immediateUrl && !lazyJob) {
             if (epSrc) {
@@ -22942,7 +23130,7 @@
         if (st.isProblemStamp && st.graphStamp) {
           const gs = st.graphStamp;
           const gsRef = gs.pdfCropRef || null;
-          const gsSrc = (!isTinyGif(gs.dataUrl) ? gs.dataUrl : '') || lookupCropCacheUrl(gsRef);
+          const gsSrc = (isUsableAssetUrl(gs.dataUrl) ? gs.dataUrl : '') || lookupCropCacheUrl(gsRef);
           if (gsSrc || gsRef) problemCount++;
           if (!immediateUrl && !lazyJob) {
             if (gsSrc) {
@@ -22965,13 +23153,13 @@
       if (pbd && !immediateUrl) {
         const docUid = pbd.pdfDocUid || ((this._slideOvMode === 'workspace' && this.pdfDoc && this.pdfDoc._graphlyDocUid) ? this.pdfDoc._graphlyDocUid : '');
         const pageKey = `page|${docUid || 'live'}|${pdfPageNum}`;
-        if (!isTinyGif(pbd.dataUrl)) {
+        if (isUsableAssetUrl(pbd.dataUrl)) {
           immediateUrl = pbd.dataUrl;
-        } else if (pbd.canvas && !pbd.canvas._evicted && !isTinyGif(pbd.canvas._cachedDataUrl)) {
+        } else if (pbd.canvas && !pbd.canvas._evicted && isUsableAssetUrl(pbd.canvas._cachedDataUrl)) {
           immediateUrl = pbd.canvas._cachedDataUrl;
         } else if (typeof this._getPdfPageCanvasFromCache === 'function') {
           const cachedCv = this._getPdfPageCanvasFromCache(pbd.pageNum, '', docUid, pdfPageNum);
-          if (cachedCv && !isTinyGif(cachedCv._cachedDataUrl)) {
+          if (cachedCv && isUsableAssetUrl(cachedCv._cachedDataUrl)) {
             immediateUrl = cachedCv._cachedDataUrl;
           }
         }
@@ -22983,7 +23171,7 @@
         }
       }
 
-      if (!immediateUrl && slide && typeof slide.viewerSnapshotDataUrl === 'string' && !isTinyGif(slide.viewerSnapshotDataUrl)) {
+      if (!immediateUrl && slide && typeof slide.viewerSnapshotDataUrl === 'string' && isUsableAssetUrl(slide.viewerSnapshotDataUrl)) {
         if (slide.viewerSnapshotDataUrl.startsWith('data:image/') || slide.viewerSnapshotDataUrl.startsWith('blob:')) {
           immediateUrl = slide.viewerSnapshotDataUrl;
         }
@@ -23073,7 +23261,9 @@
 
     _mountThumbUrlIntoStage(stageEl, url) {
       if (!stageEl || !url || !stageEl.isConnected) return;
-      stageEl.innerHTML = '';
+      stageEl.querySelectorAll('.slide-ov-placeholder, .slide-ov-thumb-img').forEach((el) => {
+        if (el.parentNode) el.parentNode.removeChild(el);
+      });
       stageEl.classList.remove('is-dark-canvas');
       const img = document.createElement('img');
       img.className = 'slide-ov-thumb-img';
@@ -23081,7 +23271,7 @@
       img.decoding = 'async';
       img.draggable = false;
       img.src = url;
-      stageEl.appendChild(img);
+      stageEl.insertBefore(img, stageEl.firstChild);
     }
 
     async _drainSlideOverviewThumbQueue(token) {
@@ -23910,8 +24100,9 @@
       if (this._isAudioReplayActive || this.isAudioPlaying) {
         this.stopAudioPlayback(false);
       }
-      this._bindAudioNextSlideUidsBeforePlaylistMutate(this.lessonPlaylistSlides);
+      this._ensurePlaylistSlideUids(this.lessonPlaylistSlides, false);
       this.saveCurrentSlideIntoPlaylist();
+      this._bindAudioNextSlideUidsBeforePlaylistMutate(this.lessonPlaylistSlides);
 
       const activeUid = this.lessonPlaylistSlides[this.lessonPlaylistIndex]
         ? this.lessonPlaylistSlides[this.lessonPlaylistIndex].slideUid
@@ -23935,6 +24126,9 @@
           this.lessonPlaylistIndex = nextActiveIdx;
         }
       }
+      this._syncLiveAudioSegmentsFromActivePlaylistSlide();
+      this._loadedSlideRef = this.lessonPlaylistSlides[this.lessonPlaylistIndex] || null;
+      this._loadedSlideFastSig = this._computeLiveWorkspaceFastSignature();
 
       this._injectPostSlideDeleteUndoEntry(
         preMoveSnap,
@@ -23954,13 +24148,16 @@
     _extractProblemCardsFromSlideForMerge(slide) {
       if (!slide || typeof slide !== 'object') return [];
       const isTinyGif = (u) => !u || u === 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+      const isUsableMergeUrl = (u) => Boolean(
+        !isTinyGif(u) && (!String(u).startsWith('blob:') || (typeof this._isLiveCropBlobUrl === 'function' && this._isLiveCropBlobUrl(u)))
+      );
       const extracted = [];
 
       if (slide.primaryProblemCard) {
         const pc = slide.primaryProblemCard;
         const ref = pc.pdfCropRef || (pc.problemCardData && pc.problemCardData.pdfCropRef) || null;
-        const url = (!isTinyGif(pc.imgSrc) ? pc.imgSrc : '')
-          || (pc.problemCardData && !isTinyGif(pc.problemCardData.imgUrl) ? pc.problemCardData.imgUrl : '');
+        const url = (isUsableMergeUrl(pc.imgSrc) ? pc.imgSrc : '')
+          || (pc.problemCardData && isUsableMergeUrl(pc.problemCardData.imgUrl) ? pc.problemCardData.imgUrl : '');
         if (url || ref) {
           extracted.push({
             dataUrl: url || '',
@@ -23978,7 +24175,7 @@
         slide.extraProblems.forEach((ep) => {
           if (!ep) return;
           const ref = ep.pdfCropRef || null;
-          const url = !isTinyGif(ep.dataUrl) ? ep.dataUrl : '';
+          const url = isUsableMergeUrl(ep.dataUrl) ? ep.dataUrl : '';
           if (url || ref) {
             extracted.push({
               dataUrl: url || '',
@@ -24000,7 +24197,7 @@
         if (!st || !st.isProblemStamp || !st.graphStamp) return;
         const gs = st.graphStamp;
         const ref = gs.pdfCropRef || null;
-        const url = !isTinyGif(gs.dataUrl) ? gs.dataUrl : '';
+        const url = isUsableMergeUrl(gs.dataUrl) ? gs.dataUrl : '';
         if (url || ref) {
           extracted.push({
             dataUrl: url || '',
@@ -24053,8 +24250,9 @@
         return false;
       }
 
-      this._bindAudioNextSlideUidsBeforePlaylistMutate(this.lessonPlaylistSlides);
+      this._ensurePlaylistSlideUids(this.lessonPlaylistSlides, false);
       this.saveCurrentSlideIntoPlaylist();
+      this._bindAudioNextSlideUidsBeforePlaylistMutate(this.lessonPlaylistSlides);
 
       for (let i = 0; i < sortedIndices.length; i++) {
         const s = this.lessonPlaylistSlides[sortedIndices[i]];
@@ -24154,6 +24352,8 @@
         });
       });
 
+      delete targetSlide.viewerSnapshotDataUrl;
+      delete targetSlide._viewerHiResRendered;
       this.lessonPlaylistSlides = this.lessonPlaylistSlides.filter((_, idx) => !donorSet.has(idx));
       this._remapPlaylistAudioNextSlideIndices(this.lessonPlaylistSlides);
       if (typeof this._renumberDefaultPlaylistSlideTitles === 'function') {
@@ -24230,8 +24430,9 @@
         return;
       }
 
-      this._ensurePlaylistSlideUids(this.lessonPlaylistSlides, true);
+      this._ensurePlaylistSlideUids(this.lessonPlaylistSlides, false);
       this.saveCurrentSlideIntoPlaylist();
+      this._bindAudioNextSlideUidsBeforePlaylistMutate(this.lessonPlaylistSlides);
       const totalBefore = this.lessonPlaylistSlides.length;
       const validSelected = Array.from(selectedSet)
         .filter(idx => typeof idx === 'number' && idx >= 0 && idx < totalBefore)
@@ -24509,10 +24710,17 @@
           basePage = this.pdfCurrentPage;
         }
         const liveDocUid = (this.pdfDoc && this.pdfDoc._graphlyDocUid) ? String(this.pdfDoc._graphlyDocUid) : '';
+        const liveMatchedDoc = (slideDocUid && slideDocUid.startsWith('pdfdoc_') && typeof this._getLivePdfDocForUid === 'function')
+          ? this._getLivePdfDocForUid(slideDocUid)
+          : null;
+        if (liveMatchedDoc && liveMatchedDoc.numPages) {
+          pdfTotal = liveMatchedDoc.numPages;
+        }
         const hasMatchingLivePdfDoc = Boolean(
-          this.pdfDoc &&
-          !this._suppressStaleIdbPdfForImportedDeck &&
-          (!slideDocUid || liveDocUid === slideDocUid)
+          !this._suppressStaleIdbPdfForImportedDeck && (
+            (this.pdfDoc && (!slideDocUid || liveDocUid === slideDocUid)) ||
+            (slideDocUid && slideDocUid.startsWith('pdfdoc_') && typeof this._hasLivePdfSourceForBoard === 'function' && this._hasLivePdfSourceForBoard({ pdfDocUid: slideDocUid }))
+          )
         );
         nextPdfPageNum = basePage > 0 ? (basePage + 1) : 0;
         const alreadyInPlaylist = Boolean(
@@ -24638,7 +24846,15 @@
     }
 
     _restoreProblemBoardStateWhenGraphExcluded(slide, hObj = null, hasRetainedAudio = false) {
-      if (!slide || typeof slide !== 'object' || slide.isGraphCovered) return;
+      if (!slide || typeof slide !== 'object') return;
+      slide.isTempPdfProblemCard = false;
+      if (slide.isGraphCovered) {
+        if (!hasRetainedAudio && slide.retainedPdfAudioProbCard && slide.pdfPageBoardData) {
+          slide.primaryProblemCard = null;
+          slide.retainedPdfAudioProbCard = false;
+        }
+        return;
+      }
       if (typeof this._slideHasProblemLayer !== 'function' || !this._slideHasProblemLayer(slide)) return;
 
       slide.isGraphCovered = true;
