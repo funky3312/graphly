@@ -16602,6 +16602,9 @@
       this._localPreviewOriginalBackup = null;
       this._activeLessonPdfDocUid = null;
       this._suppressStaleIdbPdfForImportedDeck = true;
+      if (typeof this._clearMp4SessionGuardToken === 'function') {
+        this._clearMp4SessionGuardToken();
+      }
       this._clearWorkspaceAutoBackup().catch(() => { });
       this._setSharedEditDerivedSessionState({ active: false });
       this._enterImportedSlideThemeContext();
@@ -20911,6 +20914,9 @@
           const t = e && e.target;
           if (t && t.closest && t.closest('#gdeskBtnExitConfirm') && !this._isSharedEditDerivedSession) {
             this._wsDiscardedUntilMs = Date.now() + 4000;
+            if (typeof this._clearMp4SessionGuardToken === 'function') {
+              this._clearMp4SessionGuardToken();
+            }
             if (this._autoBackupIdleTimer) {
               clearTimeout(this._autoBackupIdleTimer);
               this._autoBackupIdleTimer = null;
@@ -20940,12 +20946,16 @@
       const flushOnHiddenOrHide = () => {
         if (this._isAutoBackupBypassedContext()) return;
         if (this.isAudioRecording || this._isStartingAudioRecording || this.isAudioPlaying || this._isAudioReplayActive) return;
-        this._flushWorkspaceAutoBackupNow({ reason: 'pagehide' }).catch(() => { });
+        const keepMp4Guard = Boolean(this._getActiveMp4SessionGuardToken() && this.hasUnsavedWorkToProtect());
+        this._flushWorkspaceAutoBackupNow({ reason: 'pagehide', forceSnapshot: keepMp4Guard }).catch(() => { });
       };
       window.addEventListener('pagehide', () => {
         if (!this._isSharedEditDerivedSession && this._wsBeforeUnloadPrompted) {
           this._wsBeforeUnloadPrompted = false;
           this._wsDiscardedOnUnload = true;
+          if (typeof this._clearMp4SessionGuardToken === 'function') {
+            this._clearMp4SessionGuardToken();
+          }
           if (this._autoBackupIdleTimer) {
             clearTimeout(this._autoBackupIdleTimer);
             this._autoBackupIdleTimer = null;
@@ -21514,21 +21524,57 @@
       }
     }
 
-    async _flushWorkspaceAutoBackupNow({ reason = 'idle' } = {}) {
+    _getActiveMp4SessionGuardToken() {
+      try {
+        return (typeof sessionStorage !== 'undefined' && sessionStorage.getItem('graphly_mp4_session_guard_v1')) || '';
+      } catch (_) {
+        return '';
+      }
+    }
+
+    _armMp4SessionGuardToken() {
+      let tok = this._getActiveMp4SessionGuardToken();
+      if (!tok) {
+        tok = 'mp4s_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
+        try {
+          if (typeof sessionStorage !== 'undefined') {
+            sessionStorage.setItem('graphly_mp4_session_guard_v1', tok);
+          }
+        } catch (_) { }
+      }
+      return tok;
+    }
+
+    _clearMp4SessionGuardToken() {
+      try {
+        if (typeof sessionStorage !== 'undefined') {
+          sessionStorage.removeItem('graphly_mp4_session_guard_v1');
+        }
+      } catch (_) { }
+    }
+
+    async _flushWorkspaceAutoBackupNow({ reason = 'idle', forceSnapshot = false } = {}) {
       if (this._isAutoBackupBypassedContext() || typeof this._idbCacheSet !== 'function') return false;
       if (this._isPureSharedViewerSession || this._isSmartNoteViewerOverlayOpen() || this.isStudentAudioVideoOnlyMode) return false;
       if (this._localPreviewOriginalBackup || this._localEditBackupBeforeOriginSolution) return false;
       if (reason === 'idle' && this._isActivelyBusyForAutoBackup()) return false;
       if (this.isAudioPlaying || this._isAudioReplayActive) return false;
       if (this.isAudioRecording && reason !== 'record_stop') return false;
-      if (typeof this.hasUnsavedEditsBeforeFileOpen === 'function' && !this.hasUnsavedEditsBeforeFileOpen()) {
+      const wasCleanWorkspace = (typeof this.hasUnsavedEditsBeforeFileOpen === 'function')
+        ? !this.hasUnsavedEditsBeforeFileOpen()
+        : false;
+      if (!forceSnapshot && wasCleanWorkspace) {
         return false;
       }
       if (reason === 'record_stop') {
         this._maybeTrackFirstBoardCreated('audio_record');
       }
       if (this._autoBackupFlushPromise) {
-        return this._autoBackupFlushPromise;
+        if (forceSnapshot) {
+          try { await this._autoBackupFlushPromise; } catch (_) { }
+        } else {
+          return this._autoBackupFlushPromise;
+        }
       }
 
       const task = (async () => {
@@ -21559,6 +21605,7 @@
           if (!slides.length) return false;
 
           if (!this._autoSavedSlideSigMap) this._autoSavedSlideSigMap = new Map();
+          const bypassSigCache = (reason === 'mp4_handoff' || reason === 'mp4_keepalive');
           const pdfUids = await this._persistAutoBackupPdfBytesForSlides(slides, expiresAt);
           const slideUids = [];
           let recCount = 0;
@@ -21571,7 +21618,7 @@
             if (this._slideHasRecordedAudio(sl)) recCount++;
             const slIdbKey = this._buildAutoBackupSlideIdbKey(slotKey, uid);
             const nextSig = this._computeAutoBackupSlideSig(sl);
-            if (this._autoSavedSlideSigMap.get(slIdbKey) === nextSig) {
+            if (!bypassSigCache && this._autoSavedSlideSigMap.get(slIdbKey) === nextSig) {
               continue;
             }
             const cleanSl = this._prepareCleanSlideCloneForAutoBackup(sl);
@@ -21582,6 +21629,7 @@
             }
           }
 
+          const activeMp4Tok = this._getActiveMp4SessionGuardToken();
           const manifest = {
             version: 2,
             slotKey,
@@ -21601,7 +21649,9 @@
             userPreferredThemeKey: this._userPreferredThemeKey || '',
             userPreferredBoardPaperType: this._userPreferredBoardPaperType || '',
             hasImportedThemeCtx: Boolean(this._hasImportedSlideThemeContext),
-            deckTitle: String((this._activeLoadedCloudLibraryMeta && this._activeLoadedCloudLibraryMeta.title) || this._lastShareModalDeckTitle || '').trim()
+            deckTitle: String((this._activeLoadedCloudLibraryMeta && this._activeLoadedCloudLibraryMeta.title) || this._lastShareModalDeckTitle || '').trim(),
+            sessionOnlyToken: (wasCleanWorkspace && activeMp4Tok) ? activeMp4Tok : '',
+            mp4TabSessionToken: activeMp4Tok || ''
           };
           await this._idbCacheSet(manifestKey, manifest, expiresAt);
           if (slotKey === 'ws') {
@@ -21625,6 +21675,10 @@
     }
 
     async _clearWorkspaceAutoBackup(opts = null) {
+      if (!opts && this._getActiveMp4SessionGuardToken() && typeof this.hasUnsavedWorkToProtect === 'function' && this.hasUnsavedWorkToProtect()) {
+        await this._flushWorkspaceAutoBackupNow({ reason: 'mp4_keepalive', forceSnapshot: true });
+        return;
+      }
       if (this._autoBackupIdleTimer) {
         clearTimeout(this._autoBackupIdleTimer);
         this._autoBackupIdleTimer = null;
@@ -21699,6 +21753,8 @@
           wsDiscardedAt = Number(localStorage.getItem('graphly_ws_autosave_discarded_at_v1')) || 0;
         } catch (_) { }
 
+        const curMp4Tok = this._getActiveMp4SessionGuardToken();
+        const orphanSessionManifestKeys = [];
         let bestManifest = null;
         let bestSavedAt = -1;
         let hasExpired = false;
@@ -21714,14 +21770,25 @@
             hasExpired = true;
             continue;
           }
+          if (m && m.sessionOnlyToken) {
+            if (!curMp4Tok || m.sessionOnlyToken !== curMp4Tok) {
+              orphanSessionManifestKeys.push(ent.key);
+              continue;
+            }
+          }
+          const isSameTabMp4Guard = Boolean(
+            curMp4Tok &&
+            m &&
+            (m.sessionOnlyToken === curMp4Tok || m.mp4TabSessionToken === curMp4Tok)
+          );
           // 일반 홈페이지(graphly.net) 접속 시에는 숙제 백업(hw_* 및 파생 세션)은 뒤에 그대로 보존하고 조회 대상에서 제외
-          // (숙제 백업은 해당 숙제 공유 링크를 클릭했을 때만 이어서 풀기로 복구됨)
-          if (ent.key.startsWith('graphly_autosave_hw_') || (m && m.isSharedDerived)) {
+          // (단, 동일 탭에서 [MP4 변환 ↗] 실행 중 백그라운드 탭 새로고침이 발생한 경우에는 즉시 복구 허용)
+          if ((ent.key.startsWith('graphly_autosave_hw_') || (m && m.isSharedDerived)) && !isSameTabMp4Guard) {
             continue;
           }
           if (!isManifestAcceptable(m)) continue;
           const savedAt = Number(m.savedAt) || Number(ent.updatedAt) || 0;
-          if (wsDiscardedAt > 0 && savedAt <= wsDiscardedAt) {
+          if (!isSameTabMp4Guard && wsDiscardedAt > 0 && savedAt <= wsDiscardedAt) {
             shouldPurgeDiscardedWs = true;
             continue;
           }
@@ -21730,6 +21797,9 @@
             bestManifest = m;
             bestManifest._manifestIdbKey = ent.key;
           }
+        }
+        if (orphanSessionManifestKeys.length > 0) {
+          this._pruneAndSweepAutoBackupStore({ deleteManifestKeys: orphanSessionManifestKeys, nowMs: now }).catch(() => { });
         }
         if (shouldPurgeDiscardedWs) {
           try { localStorage.removeItem('graphly_ws_autosave_discarded_at_v1'); } catch (_) { }
@@ -22037,6 +22107,7 @@
       if (choice === 'restore') {
         await this._restoreWorkspaceFromAutoBackup(manifest);
       } else {
+        this._clearMp4SessionGuardToken();
         await this._clearWorkspaceAutoBackup({
           explicitManifestKey: manifest._manifestIdbKey || '',
           shortId: manifest.isSharedDerived ? (manifest.originShortId || '') : ''
@@ -26022,7 +26093,8 @@
       const lblSummary = document.getElementById('lblSharePromoSummary');
       const wrapToggle = document.getElementById('wrapShareQuickPromoToggle');
       const btnOpen = document.getElementById('btnOpenPromoBannerFromShare');
-      if (!lblSummary && !btnOpen) return;
+      if (wrapToggle) wrapToggle.style.display = 'none';
+      if (!lblSummary) return;
 
       const isLoggedIn = Boolean(this.cloudUser && this.cloudUser.uid);
       const tier = isLoggedIn && typeof this.getUserSubscriptionTier === 'function'

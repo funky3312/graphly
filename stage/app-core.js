@@ -3469,8 +3469,13 @@ class GraphApp {
     this.isTopSlideBarHidden = false;
     this.lessonTeachingMode = null;
     this._activeLoadedCloudLibraryMeta = null;
-    if (!this.isHistoryProcessing && typeof this._clearWorkspaceAutoBackup === 'function') {
-      this._clearWorkspaceAutoBackup().catch(() => { });
+    if (!this.isHistoryProcessing) {
+      if (typeof this._clearMp4SessionGuardToken === 'function') {
+        this._clearMp4SessionGuardToken();
+      }
+      if (typeof this._clearWorkspaceAutoBackup === 'function') {
+        this._clearWorkspaceAutoBackup().catch(() => { });
+      }
     }
     if (typeof this._setSharedEditDerivedSessionState === 'function') {
       this._setSharedEditDerivedSessionState({ active: false });
@@ -8712,6 +8717,8 @@ class GraphApp {
     const lblModalCopyImg = document.getElementById('lblExportModalCopyImg');
     const btnModalSavePng = document.getElementById('btnExportModalSavePng');
     const lblModalSavePng = document.getElementById('lblExportModalSavePng');
+    const btnOpenMp4 = document.getElementById('btnExportOpenMp4Converter');
+    const btnVaultDirect = document.getElementById('btnShareNoticeOpenVault');
     const btnPreviewViewer = document.getElementById('btnPreviewSmartViewer');
 
     this._initSmartNoteViewerEvents();
@@ -8874,43 +8881,43 @@ class GraphApp {
         let quickShareSubMeta = '';
         if (tier === 'premium' || tier === 'pro') {
           const days = (quota && Number(quota.shareExpiryDays) > 0) ? Number(quota.shareExpiryDays) : 7;
-          quickShareSubMeta = `유효기간 ${days}일 · 무제한`;
+          quickShareSubMeta = `${days}일 · 무제한`;
         } else {
           const days = (quota && Number(quota.shareExpiryDays) > 0) ? Number(quota.shareExpiryDays) : 3;
           const limit = (usage && usage.dailyLimit) ? usage.dailyLimit : 5;
           const rem = (usage && typeof usage.remainingCount === 'number') ? usage.remainingCount : limit;
-          quickShareSubMeta = `유효기간 ${days}일 · 오늘 ${rem}/${limit}회`;
+          quickShareSubMeta = `${days}일 · ${rem}/${limit}회`;
         }
         if (lblCopySubMeta) {
           lblCopySubMeta.textContent = quickShareSubMeta;
         }
 
-        if (!lblTierNotice) return;
-        const permTitleText = (tier === 'premium')
-          ? '영구 링크 생성'
-          : '영구 링크 생성 (Premium)';
-        const permLinkIconSvg = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>`;
-
-        lblTierNotice.innerHTML = `
-          <div class="share-vault-perm-top">
-            <div class="share-vault-perm-left">
-              <span class="share-vault-perm-icon">${permLinkIconSvg}</span>
-              <span class="share-vault-perm-title">${permTitleText}</span>
+        const openVaultFromShareModal = () => {
+          const inpTitleEl = document.getElementById('inputShareModalDeckTitle');
+          const carryTitle = (inpTitleEl && inpTitleEl.value.trim()) ? inpTitleEl.value.trim() : (this._lastShareModalDeckTitle || '');
+          if (modal) modal.classList.remove('show');
+          if (typeof this.openCloudHubModal === 'function') {
+            this.openCloudHubModal({ prefillTitle: carryTitle });
+          }
+        };
+        if (btnVaultDirect) {
+          btnVaultDirect.onclick = openVaultFromShareModal;
+        }
+        if (lblTierNotice) {
+          const permTitleText = (tier === 'premium') ? '영구 링크 생성' : '영구 링크 생성 (Premium)';
+          const permLinkIconSvg = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>`;
+          lblTierNotice.innerHTML = `
+            <div class="share-vault-perm-top">
+              <div class="share-vault-perm-left">
+                <span class="share-vault-perm-icon">${permLinkIconSvg}</span>
+                <span class="share-vault-perm-title">${permTitleText}</span>
+              </div>
+              <button type="button" id="btnShareNoticeOpenVault" class="share-tier-vault-link-btn"><span>보관함</span><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="pointer-events:none;flex-shrink:0;"><polyline points="9 18 15 12 9 6"/></svg></button>
             </div>
-            <button type="button" id="btnShareNoticeOpenVault" class="share-tier-vault-link-btn"><span>보관함</span><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="pointer-events:none;flex-shrink:0;"><polyline points="9 18 15 12 9 6"/></svg></button>
-          </div>
-          <div class="share-vault-perm-desc">보관함에서 생성된 링크는 등급과 상관없이 파일 수정 시 자동 반영됩니다</div>
-        `;
-        const btnVault = lblTierNotice.querySelector('#btnShareNoticeOpenVault');
-        if (btnVault) {
-          btnVault.onclick = () => {
-            const inpTitleEl = document.getElementById('inputShareModalDeckTitle');
-            const carryTitle = (inpTitleEl && inpTitleEl.value.trim()) ? inpTitleEl.value.trim() : (this._lastShareModalDeckTitle || '');
-            if (modal) modal.classList.remove('show');
-            if (typeof this.openCloudHubModal === 'function') {
-              this.openCloudHubModal({ prefillTitle: carryTitle });
-            }
-          };
+            <div class="share-vault-perm-desc">보관함에서 생성된 링크는 등급과 상관없이 파일 수정 시 자동 반영됩니다</div>
+          `;
+          const legacyVaultBtn = lblTierNotice.querySelector('#btnShareNoticeOpenVault');
+          if (legacyVaultBtn) legacyVaultBtn.onclick = openVaultFromShareModal;
         }
       };
       this.refreshShareTierNoticeUI = syncShareTierNoticeUI;
@@ -8937,12 +8944,6 @@ class GraphApp {
     let cachedCloudShareSig = '';
     let shareLinkGenerationPromise = null;
 
-    this._invalidateShareModalLinkCache = () => {
-      cachedCloudShareUrl = '';
-      cachedCloudShareSig = '';
-      shareLinkGenerationPromise = null;
-    };
-
     const getShareFilterSig = () => {
       const f = this.exportFilter || {};
       const promoSig = typeof this._getPromoBannerSignature === 'function' ? this._getPromoBannerSignature() : 'nopromo';
@@ -8950,13 +8951,64 @@ class GraphApp {
       return `${this.exportScope}:${rangeSig}|${Boolean(f.includeProblem)}|${Boolean(f.includeGraph)}|${Boolean(f.includeInk)}|${f.includeAudio !== false}|${promoSig}`;
     };
 
+    const resolveBaseMp4ConverterUrl = () => {
+      try {
+        const proto = String((window.location && window.location.protocol) || '');
+        const host = String((window.location && window.location.hostname) || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
+        const isDesktopOrLocal = Boolean(
+          window.__GRAPHLY_DESKTOP__ ||
+          !/^https?:$/i.test(proto) ||
+          !host || host === 'localhost' || host === '127.0.0.1' || host === '0.0.0.0' || host === '::1'
+        );
+        if (isDesktopOrLocal) {
+          return 'https://graphly.net/stage/mp4/';
+        }
+      } catch (_) { }
+      return './mp4/';
+    };
+
+    const syncMp4ConverterHref = () => {
+      if (!btnOpenMp4) return;
+      const baseHref = resolveBaseMp4ConverterUrl();
+      let shortId = '';
+      if (cachedCloudShareUrl && cachedCloudShareSig === getShareFilterSig()) {
+        const m = String(cachedCloudShareUrl).match(/[?&]s=([A-Za-z0-9_-]{5,64})/);
+        if (m && m[1]) shortId = m[1];
+      }
+      btnOpenMp4.setAttribute('href', shortId ? `${baseHref}?s=${encodeURIComponent(shortId)}` : baseHref);
+    };
+    syncMp4ConverterHref();
+
+    if (btnOpenMp4) {
+      btnOpenMp4.addEventListener('click', () => {
+        syncMp4ConverterHref();
+        if (typeof this.hasUnsavedWorkToProtect === 'function' && this.hasUnsavedWorkToProtect()) {
+          if (typeof this._armMp4SessionGuardToken === 'function') {
+            this._armMp4SessionGuardToken();
+          }
+          if (typeof this._flushWorkspaceAutoBackupNow === 'function') {
+            this._flushWorkspaceAutoBackupNow({ reason: 'mp4_handoff', forceSnapshot: true }).catch(() => { });
+          }
+        }
+      });
+    }
+
+    this._invalidateShareModalLinkCache = () => {
+      cachedCloudShareUrl = '';
+      cachedCloudShareSig = '';
+      shareLinkGenerationPromise = null;
+      syncMp4ConverterHref();
+    };
+
     // ⚡ 체크박스·범위 변경 시에는 0.00초 만에 UI만 즉시 갱신 (무거운 스캔·클라우드 업로드·QR 렌더링 전혀 안 함!)
     const syncFilterAndInvalidateCache = () => {
       cachedCloudShareUrl = '';
       cachedCloudShareSig = '';
       shareLinkGenerationPromise = null;
+      syncMp4ConverterHref();
       if (btnCopyShare) {
         btnCopyShare._needsSyncRetryCopy = false;
+        btnCopyShare.classList.remove('is-generating-link');
         if (lblBtnCopyShare && !btnCopyShare._fxResetTimer) {
           lblBtnCopyShare.textContent = '공유 링크 복사';
         }
@@ -8988,6 +9040,7 @@ class GraphApp {
           if (shortId) {
             const cloudUrl = `${baseUrl}?s=${shortId}`;
             cachedCloudShareUrl = cloudUrl;
+            syncMp4ConverterHref();
             if (inputShare) inputShare.value = cloudUrl;
             if (inputStudent) inputStudent.value = cloudUrl;
             return cloudUrl;
@@ -8996,6 +9049,7 @@ class GraphApp {
         cachedCloudShareUrl = '';
         cachedCloudShareSig = '';
         shareLinkGenerationPromise = null;
+        syncMp4ConverterHref();
         return null;
       })();
       shareLinkGenerationPromise = genTask;
@@ -9267,6 +9321,14 @@ class GraphApp {
       }
     };
 
+    const shouldClearAutoBackupAfterFullShare = () => {
+      const f = this.exportFilter || {};
+      const isAllLayers = f.includeProblem !== false && f.includeGraph !== false && f.includeInk !== false && f.includeAudio !== false;
+      const isFullScope = (this.exportScope === 'all') ||
+        !(this.isLessonPlaylistActive && Array.isArray(this.lessonPlaylistSlides) && this.lessonPlaylistSlides.length > 1);
+      return Boolean(isFullScope && isAllLayers);
+    };
+
     if (btnCopyShare) {
       btnCopyShare.onclick = async () => {
         if (!ensureValidExportScopeBeforeAction()) return;
@@ -9279,7 +9341,8 @@ class GraphApp {
           if (typeof this.refreshShareTierNoticeUI === 'function') this.refreshShareTierNoticeUI();
           if (copiedCached) {
             btnCopyShare._needsSyncRetryCopy = false;
-            if (typeof this._clearWorkspaceAutoBackup === 'function') {
+            btnCopyShare.classList.remove('is-generating-link');
+            if (shouldClearAutoBackupAfterFullShare() && typeof this._clearWorkspaceAutoBackup === 'function') {
               this._clearWorkspaceAutoBackup().catch(() => { });
             }
             triggerExportBtnSuccess(btnCopyShare, lblBtnCopyShare, '링크 복사 완료', '공유 링크 복사');
@@ -9288,6 +9351,7 @@ class GraphApp {
             }
           } else {
             btnCopyShare._needsSyncRetryCopy = true;
+            btnCopyShare.classList.add('is-generating-link');
             if (lblBtnCopyShare) lblBtnCopyShare.textContent = '한 번 더 눌러 복사';
           }
           return;
@@ -9298,10 +9362,12 @@ class GraphApp {
           ? this._beginDeferredGestureClipboardWrite()
           : null;
         try {
+          btnCopyShare.classList.add('is-generating-link');
           if (lblBtnCopyShare) lblBtnCopyShare.textContent = '링크 생성 중...';
           const finalUrl = await ensureCloudShareLinkOnDemand();
           if (!finalUrl) {
             btnCopyShare._needsSyncRetryCopy = false;
+            btnCopyShare.classList.remove('is-generating-link');
             if (lblBtnCopyShare) lblBtnCopyShare.textContent = '공유 링크 복사';
             return;
           }
@@ -9311,7 +9377,8 @@ class GraphApp {
           if (typeof this.refreshShareTierNoticeUI === 'function') this.refreshShareTierNoticeUI();
           if (copied) {
             btnCopyShare._needsSyncRetryCopy = false;
-            if (typeof this._clearWorkspaceAutoBackup === 'function') {
+            btnCopyShare.classList.remove('is-generating-link');
+            if (shouldClearAutoBackupAfterFullShare() && typeof this._clearWorkspaceAutoBackup === 'function') {
               this._clearWorkspaceAutoBackup().catch(() => { });
             }
             triggerExportBtnSuccess(btnCopyShare, lblBtnCopyShare, '링크 복사 완료', '공유 링크 복사');
@@ -9325,9 +9392,14 @@ class GraphApp {
               btnCopyShare._fxResetTimer = null;
             }
             btnCopyShare.classList.remove('export-btn-success-fx');
+            btnCopyShare.classList.add('is-generating-link');
             if (lblBtnCopyShare) lblBtnCopyShare.textContent = '한 번 더 눌러 복사';
           }
         } finally {
+          if (lblBtnCopyShare && lblBtnCopyShare.textContent === '링크 생성 중...') {
+            if (btnCopyShare) btnCopyShare.classList.remove('is-generating-link');
+            lblBtnCopyShare.textContent = '공유 링크 복사';
+          }
           if (deferredClip) {
             await deferredClip.abort();
           }
@@ -9342,7 +9414,7 @@ class GraphApp {
         if (cachedCloudShareUrl && cachedCloudShareSig === curSig) {
           const copiedCached = await copyTextToClipboard(cachedCloudShareUrl);
           if (copiedCached) {
-            if (typeof this._clearWorkspaceAutoBackup === 'function') {
+            if (shouldClearAutoBackupAfterFullShare() && typeof this._clearWorkspaceAutoBackup === 'function') {
               this._clearWorkspaceAutoBackup().catch(() => { });
             }
             if (typeof this._trackWebAnalyticsEvent === 'function') {
@@ -9361,7 +9433,7 @@ class GraphApp {
             ? await deferredClip.complete(finalUrl)
             : await copyTextToClipboard(finalUrl);
           if (copied) {
-            if (typeof this._clearWorkspaceAutoBackup === 'function') {
+            if (shouldClearAutoBackupAfterFullShare() && typeof this._clearWorkspaceAutoBackup === 'function') {
               this._clearWorkspaceAutoBackup().catch(() => { });
             }
             if (typeof this._trackWebAnalyticsEvent === 'function') {
@@ -9369,6 +9441,10 @@ class GraphApp {
             }
           }
         } finally {
+          if (lblBtnCopyShare && lblBtnCopyShare.textContent === '링크 생성 중...') {
+            if (btnCopyShare) btnCopyShare.classList.remove('is-generating-link');
+            lblBtnCopyShare.textContent = '공유 링크 복사';
+          }
           if (deferredClip) {
             await deferredClip.abort();
           }
