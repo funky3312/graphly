@@ -227,7 +227,21 @@
         }
 
         const iframe = els.sandboxStageIframe;
-        iframe.srcdoc = htmlText;
+        // Load real same-origin HTTP(S) shell first so window.location.protocol stays 'https:' (not 'about:srcdoc'),
+        // ensuring Firestore REST & Cloud Share readers pass protocol checks seamlessly.
+        await new Promise((resolve, reject) => {
+          const shellTimeout = setTimeout(() => reject(new Error('샌드박스 프레임 로드 시간 초과')), 10000);
+          iframe.onload = () => {
+            clearTimeout(shellTimeout);
+            resolve();
+          };
+          iframe.src = './stage-runner.html?v=' + Date.now();
+        });
+
+        const runnerDoc = iframe.contentDocument;
+        runnerDoc.open();
+        runnerDoc.write(htmlText);
+        runnerDoc.close();
 
         await new Promise((resolve, reject) => {
           const timeoutId = setTimeout(() => reject(new Error('렌더링 엔진 부팅 시간이 초과되었습니다.')), 25000);
@@ -242,8 +256,7 @@
             } catch (_) { }
             setTimeout(checkReady, 60);
           };
-          iframe.onload = () => checkReady();
-          setTimeout(checkReady, 120);
+          setTimeout(checkReady, 80);
         });
 
         const win = iframe.contentWindow;
@@ -379,8 +392,11 @@
   function parseShareShortId(rawInput) {
     const str = String(rawInput || '').trim();
     if (!str) return '';
+    // Support pasted message containing a URL anywhere inside text
+    const urlMatch = str.match(/https?:\/\/[^\s"'<>]+/i);
+    const candidateUrl = urlMatch ? urlMatch[0] : str;
     try {
-      const url = new URL(str);
+      const url = new URL(candidateUrl);
       const s = url.searchParams.get('s') || url.searchParams.get('cloud') || '';
       if (s && /^[A-Za-z0-9_-]{5,64}$/.test(s.trim())) return s.trim();
       const hm = (url.hash || '').match(/cloud=([A-Za-z0-9_-]{5,64})/);
@@ -409,13 +425,22 @@
       els.engineStatusText.textContent = '공유 링크 데이터 다운로드 중...';
 
       let unavailableReason = '';
+      let capturedViewerPkg = null;
       const origShowUnavailable = app.showShareUnavailableModal;
       const origShowLocked = app.showPermanentShareLockedModal;
+      const origShowDailyLimit = app.showShareDailyViewLimitModal;
+      const origOpenViewer = app.openSmartNoteViewer;
       app.showShareUnavailableModal = (reason) => {
         unavailableReason = reason || 'not_found';
       };
       app.showPermanentShareLockedModal = () => {
         unavailableReason = 'locked';
+      };
+      app.showShareDailyViewLimitModal = () => {
+        unavailableReason = 'daily_limit';
+      };
+      app.openSmartNoteViewer = async (loadedPkg) => {
+        capturedViewerPkg = loadedPkg;
       };
 
       app._initialSharedCloudPkg = null;
@@ -425,6 +450,8 @@
       } finally {
         app.showShareUnavailableModal = origShowUnavailable;
         app.showPermanentShareLockedModal = origShowLocked;
+        app.showShareDailyViewLimitModal = origShowDailyLimit;
+        app.openSmartNoteViewer = origOpenViewer;
       }
 
       if (unavailableReason) {
@@ -432,26 +459,20 @@
           expired: '유효기간이 만료된 공유 링크입니다.',
           deleted: '작성자에 의해 삭제된 공유 링크입니다.',
           locked: '일시 잠금된 공유 링크입니다.',
+          daily_limit: '오늘의 일일 열람 한도를 초과한 공유 링크입니다.',
           not_found: '존재하지 않는 공유 링크입니다.'
         };
         throw new Error(msgMap[unavailableReason] || '공유 링크 데이터를 불러오지 못했습니다.');
       }
 
-      let pkg = app._viewerPkg || app._initialSharedCloudPkg;
+      let pkg = capturedViewerPkg || app._viewerPkg || app._initialSharedCloudPkg;
       if (!pkg || !Array.isArray(pkg.playlistSlides) || pkg.playlistSlides.length === 0) {
         throw new Error('공유 링크에서 슬라이드 데이터를 찾을 수 없습니다.');
       }
 
-      els.engineStatusText.textContent = '해설 음성 데이터 확인 중...';
+      els.engineStatusText.textContent = '해설 음성 데이터 다운로드 중...';
       if (typeof app._ensureCloudShareAudioLoaded === 'function') {
         pkg = await app._ensureCloudShareAudioLoaded(pkg);
-      }
-
-      // Close smart viewer overlay inside hidden sandbox so main stage canvas stays clean
-      const overlay = state.iframe.contentDocument.getElementById('smartNoteViewerOverlay');
-      if (overlay) overlay.style.display = 'none';
-      if (typeof app._teardownSmartViewerGpuAndDomResources === 'function') {
-        try { app._teardownSmartViewerGpuAndDomResources(true); } catch (_) { }
       }
 
       const slides = pkg.playlistSlides;
@@ -459,6 +480,10 @@
       const deckTitle = (typeof pkg.title === 'string' && pkg.title.trim())
         ? pkg.title.trim()
         : `Graphly_Share_${shortId}`;
+
+      try {
+        app.loadGraphlyPackObject(pkg, deckTitle, false);
+      } catch (_) { }
 
       applyLoadedDeck(pkg, slides, deckTitle);
       els.engineStatusText.textContent = '공유 링크 로드 완료';
