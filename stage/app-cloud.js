@@ -15433,6 +15433,9 @@
 
         if (incProb && !incGraph) {
           this._restoreProblemBoardStateWhenGraphExcluded(slide, recomposedHistoryObj, Boolean(slide.audioSyncData));
+          if (!incInk && !slide.audioSyncData) {
+            this._realignProblemOnlyBoardCamera(slide, recomposedHistoryObj);
+          }
           if (recomposedHistoryObj && sk.historyWasString) {
             slide.historyJson = JSON.stringify(recomposedHistoryObj);
           }
@@ -25207,6 +25210,77 @@
       }
     }
 
+    _realignProblemOnlyBoardCamera(slide, hObj) {
+      if (!slide || typeof slide !== 'object' || !hObj || typeof hObj !== 'object') return;
+      if (slide.pdfPageBoardData || slide.audioSyncData || slide.isGraphCovered === false) return;
+
+      let minX = Infinity;
+      let minY = Infinity;
+      let found = false;
+
+      if (Array.isArray(hObj.inkStrokes)) {
+        for (let i = 0; i < hObj.inkStrokes.length; i++) {
+          const st = hObj.inkStrokes[i];
+          if (!st || !st.isProblemStamp || st.onPdfBoard || (st.target || 'board') !== 'board') continue;
+          const pts = st.points;
+          if (!Array.isArray(pts) || pts.length < 2 || !pts[0] || !pts[1]) continue;
+          const x0 = pts[0].x, y0 = pts[0].y, x1 = pts[1].x, y1 = pts[1].y;
+          if (Number.isFinite(x0) && Number.isFinite(y0) && Number.isFinite(x1) && Number.isFinite(y1)) {
+            minX = Math.min(minX, x0, x1);
+            minY = Math.min(minY, y0, y1);
+            found = true;
+          }
+        }
+      }
+
+      const pc = slide.primaryProblemCard;
+      const hasPcAsset = Boolean(
+        pc && typeof pc === 'object' &&
+        (pc.imgSrc || pc.pdfCropRef || (pc.problemCardData && (pc.problemCardData.imgUrl || pc.problemCardData.pdfCropRef)))
+      );
+      if (hasPcAsset && !slide.retainedPdfAudioProbCard && pc.display !== 'none') {
+        const parsedL = parseFloat(pc.left);
+        const parsedT = parseFloat(pc.top);
+        const px = (typeof pc.problemCardBaseX === 'number' && Number.isFinite(pc.problemCardBaseX))
+          ? pc.problemCardBaseX
+          : (Number.isFinite(parsedL) ? parsedL : 72);
+        const py = (typeof pc.problemCardBaseY === 'number' && Number.isFinite(pc.problemCardBaseY))
+          ? pc.problemCardBaseY
+          : (Number.isFinite(parsedT) ? parsedT : 18);
+        minX = Math.min(minX, px);
+        minY = Math.min(minY, py);
+        found = true;
+      }
+
+      if (Array.isArray(slide.extraProblems)) {
+        for (let i = 0; i < slide.extraProblems.length; i++) {
+          const ep = slide.extraProblems[i];
+          if (!ep || typeof ep !== 'object') continue;
+          const ex = (typeof ep.baseX === 'number' && Number.isFinite(ep.baseX)) ? ep.baseX : 72;
+          const ey = (typeof ep.baseY === 'number' && Number.isFinite(ep.baseY)) ? ep.baseY : 18;
+          minX = Math.min(minX, ex);
+          minY = Math.min(minY, ey);
+          found = true;
+        }
+      }
+
+      hObj.boardZoom = 1;
+      hObj.boardZoomOffsetX = 0;
+      hObj.boardZoomOffsetY = 0;
+      slide.savedLayer2BoardPan = null;
+
+      if (!found) {
+        hObj.boardPanX = 0;
+        hObj.boardPanY = 0;
+        return;
+      }
+
+      const targetX = minX < 68 ? 68 : (minX > 220 ? 72 : minX);
+      const targetY = (minY < 18 || minY > 160) ? 22 : minY;
+      hObj.boardPanX = Math.round(targetX - minX);
+      hObj.boardPanY = Math.round(targetY - minY);
+    }
+
     _applyExportFilterToSlideData(rawSlide, filterOpts = null) {
       const slide = this._fastCloneSlideValue(rawSlide);
       if (!filterOpts) return slide;
@@ -25346,6 +25420,9 @@
 
       if (incProb && !incGraph) {
         this._restoreProblemBoardStateWhenGraphExcluded(slide, parsedHistoryObj, Boolean(slide.audioSyncData));
+        if (!incInk && !slide.audioSyncData) {
+          this._realignProblemOnlyBoardCamera(slide, parsedHistoryObj);
+        }
         if (parsedHistoryObj) {
           slide.historyJson = parsedHistoryObj;
         }
