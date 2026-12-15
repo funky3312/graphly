@@ -37456,6 +37456,16 @@ body:not(.theme-light) #modalShare .slim-c4-export-card .export-scope-range-box.
   font-size: 11.8px !important;
 }
 
+#modalShare .slim-c4-export-card .export-scope-range-box.active:not(.is-invalid) .export-scope-range-badge {
+  background: #2563eb !important;
+  color: #ffffff !important;
+}
+
+#modalShare .slim-c4-export-card .export-scope-range-box.is-invalid .export-scope-range-badge {
+  background: #ef4444 !important;
+  color: #ffffff !important;
+}
+
 #modalShare .slim-c4-export-card .export-layer-chip {
   min-height: 29px !important;
   height: 29px !important;

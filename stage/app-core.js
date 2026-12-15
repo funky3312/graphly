@@ -8723,12 +8723,85 @@ class GraphApp {
 
     this._initSmartNoteViewerEvents();
 
+    const evaluateStrictShareRange = (rawSpec, totalSlidesCount) => {
+      const maxN = Math.max(1, Math.floor(Number(totalSlidesCount) || 1));
+      const raw = String(rawSpec || '').trim();
+      if (!raw) {
+        return { hasInput: false, pages: [], outOfRange: false, invalidSyntax: false, isIncomplete: false };
+      }
+      if (/^(전체|all|\*)$/i.test(raw)) {
+        const allP = Array.from({ length: maxN }, (_, i) => i + 1);
+        return { hasInput: true, pages: allP, outOfRange: false, invalidSyntax: false, isIncomplete: false };
+      }
+      const hyphenNorm = raw.replace(/[～〜–—−~]/g, '-');
+      let isIncomplete = /[,\-]\s*$/.test(hyphenNorm);
+      const normalized = hyphenNorm
+        .replace(/[，、；;]/g, ',')
+        .replace(/(\d+)\s*-\s*(\d+)/g, '$1-$2')
+        .replace(/(\d+)\s*-\s*(?=,|$)/g, '$1-')
+        .replace(/,+\s*$/, '');
+      if (!normalized) {
+        return { hasInput: true, pages: [], outOfRange: false, invalidSyntax: true, isIncomplete: false };
+      }
+      const tokens = normalized.split(/[,\s]+/).filter(Boolean);
+      const pages = [];
+      const seen = new Set();
+      let outOfRange = false;
+      let invalidSyntax = false;
+
+      for (let i = 0; i < tokens.length; i++) {
+        const tk = tokens[i];
+        if (/^\d+$/.test(tk)) {
+          const p = parseInt(tk, 10);
+          if (p < 1 || p > maxN) {
+            outOfRange = true;
+          } else if (!seen.has(p)) {
+            seen.add(p);
+            pages.push(p);
+          }
+          continue;
+        }
+        const trailing = tk.match(/^(\d+)-$/);
+        if (trailing) {
+          isIncomplete = true;
+          const startP = parseInt(trailing[1], 10);
+          if (startP < 1 || startP > maxN) {
+            outOfRange = true;
+          }
+          continue;
+        }
+        const rm = tk.match(/^(\d+)-(\d+)$/);
+        if (rm) {
+          const a = parseInt(rm[1], 10);
+          const b = parseInt(rm[2], 10);
+          if (a > b) {
+            invalidSyntax = true;
+          } else if (a < 1 || b > maxN) {
+            outOfRange = true;
+          } else {
+            for (let p = a; p <= b; p++) {
+              if (!seen.has(p)) {
+                seen.add(p);
+                pages.push(p);
+              }
+            }
+          }
+          continue;
+        }
+        invalidSyntax = true;
+      }
+      return { hasInput: true, pages, outOfRange, invalidSyntax, isIncomplete };
+    };
+
     const resolveEffectiveSlideCountNow = (allSlidesArr) => {
       const total = Array.isArray(allSlidesArr) ? allSlidesArr.length : 1;
       if (this.exportScope === 'all') return total;
-      if (this.exportScope === 'range' && typeof this.parseExportSlideRangeSpec === 'function') {
-        const { pages } = this.parseExportSlideRangeSpec(this.exportRangeSpec || '', total);
-        return pages.length;
+      if (this.exportScope === 'range') {
+        const strictRes = evaluateStrictShareRange(this.exportRangeSpec || '', total);
+        if (!strictRes.outOfRange && !strictRes.invalidSyntax && !strictRes.isIncomplete && strictRes.pages.length > 0) {
+          return strictRes.pages.length;
+        }
+        return 1;
       }
       return 1;
     };
@@ -8737,13 +8810,17 @@ class GraphApp {
       if (this.exportScope !== 'range') return true;
       const allSlidesNow = this._getActiveSlidesForExport('수업 노트');
       const total = Math.max(1, allSlidesNow.length);
-      const parsed = (typeof this.parseExportSlideRangeSpec === 'function')
-        ? this.parseExportSlideRangeSpec(this.exportRangeSpec || '', total)
-        : { pages: [], hasInput: false };
-      if (!parsed.hasInput || parsed.pages.length === 0) {
-        this.showToast(total <= 1
-          ? '⚠️ 현재 슬라이드가 1장뿐입니다. (범위는 1만 입력 가능)'
-          : `⚠️ 유효한 캔버스 번호(1~${total})를 입력해 주세요. (예: 1-${Math.min(5, total)})`);
+      const strictRes = evaluateStrictShareRange(this.exportRangeSpec || '', total);
+      if (!strictRes.hasInput || strictRes.invalidSyntax || strictRes.isIncomplete || strictRes.outOfRange || strictRes.pages.length === 0) {
+        if (strictRes.outOfRange) {
+          this.showToast(total <= 1
+            ? '⚠️ 현재 슬라이드가 1장뿐입니다. (2장 이상일 때 범위 지정 가능)'
+            : `⚠️ 현재 슬라이드는 총 ${total}장입니다. 1~${total} 범위로 입력해 주세요.`);
+        } else {
+          this.showToast(total <= 1
+            ? '⚠️ 현재 슬라이드가 1장뿐입니다. (유효 번호: 1)'
+            : `⚠️ 유효한 페이지 범위(1~${total})를 입력해 주세요. (예: 1-${Math.min(5, total)})`);
+        }
         if (inpScopeRange && !inpScopeRange.disabled) inpScopeRange.focus();
         return false;
       }
@@ -8791,29 +8868,41 @@ class GraphApp {
       if (btnScopeCur) btnScopeCur.classList.toggle('active', this.exportScope === 'current');
       if (btnScopeAll) btnScopeAll.classList.toggle('active', this.exportScope === 'all');
 
-      const rangeRes = (typeof this.parseExportSlideRangeSpec === 'function')
-        ? this.parseExportSlideRangeSpec(this.exportRangeSpec || '', totalCnt)
-        : { pages: [], hasInput: Boolean((this.exportRangeSpec || '').trim()) };
+      const strictRes = evaluateStrictShareRange(this.exportRangeSpec || '', totalCnt);
       const isRangeFocused = Boolean(inpScopeRange && typeof document !== 'undefined' && document.activeElement === inpScopeRange);
       const isRangeActive = (this.exportScope === 'range' || isRangeFocused);
-      const isRangeInvalid = (rangeRes.hasInput && rangeRes.pages.length === 0);
+      const isRangeInvalid = Boolean(strictRes.hasInput && (strictRes.outOfRange || strictRes.invalidSyntax || (!strictRes.isIncomplete && strictRes.pages.length === 0)));
+      if (inpScopeRange) {
+        inpScopeRange.disabled = false;
+        inpScopeRange.placeholder = totalCnt <= 1
+          ? '범위 (2장 이상)'
+          : `범위 (예: 1-${Math.min(5, totalCnt)})`;
+      }
       if (wrapScopeRange) {
         wrapScopeRange.classList.remove('is-disabled');
         wrapScopeRange.classList.toggle('active', isRangeActive && !isRangeInvalid);
         wrapScopeRange.classList.toggle('is-invalid', isRangeInvalid);
-        wrapScopeRange.title = rangeRes.hasInput
-          ? (isRangeInvalid
-            ? `유효한 번호 입력 (1~${totalCnt})`
-            : `선택됨: ${rangeRes.pages.length}장 (${this.exportRangeSpec.trim()})`)
-          : (totalCnt <= 1 ? '현재 슬라이드 1장 (예: 1)' : `캔버스 범위 지정 (예: 1-${Math.min(5, totalCnt)})`);
-      }
-      if (inpScopeRange) {
-        inpScopeRange.disabled = false;
+        wrapScopeRange.title = strictRes.hasInput
+          ? (strictRes.outOfRange
+            ? (totalCnt <= 1 ? '현재 슬라이드가 1장뿐입니다' : `현재 총 ${totalCnt}장입니다 (1~${totalCnt} 입력)`)
+            : (isRangeInvalid
+              ? `유효한 번호 입력 (1~${totalCnt})`
+              : (strictRes.isIncomplete ? '끝 번호를 입력해 주세요' : `선택됨: ${strictRes.pages.length}장 (${this.exportRangeSpec.trim()})`)))
+          : (totalCnt <= 1 ? '2장 이상일 때 범위 지정 가능' : `캔버스 범위 지정 (예: 1-${Math.min(5, totalCnt)})`);
       }
       if (lblScopeRangeBadge) {
-        if (rangeRes.hasInput) {
+        if (strictRes.hasInput && !strictRes.isIncomplete) {
           lblScopeRangeBadge.style.display = 'inline-block';
-          lblScopeRangeBadge.textContent = isRangeInvalid ? '확인' : `${rangeRes.pages.length}장`;
+          if (strictRes.outOfRange) {
+            lblScopeRangeBadge.textContent = totalCnt <= 1 ? '총 1장' : `최대 ${totalCnt}장`;
+          } else if (isRangeInvalid) {
+            lblScopeRangeBadge.textContent = '확인';
+          } else {
+            lblScopeRangeBadge.textContent = `${strictRes.pages.length}장`;
+          }
+        } else if (strictRes.hasInput && strictRes.outOfRange) {
+          lblScopeRangeBadge.style.display = 'inline-block';
+          lblScopeRangeBadge.textContent = totalCnt <= 1 ? '총 1장' : `최대 ${totalCnt}장`;
         } else {
           lblScopeRangeBadge.style.display = 'none';
           lblScopeRangeBadge.textContent = '';
