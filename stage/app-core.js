@@ -9055,13 +9055,7 @@ class GraphApp {
 
     const syncMp4ConverterHref = () => {
       if (!btnOpenMp4) return;
-      const baseHref = resolveBaseMp4ConverterUrl();
-      let shortId = '';
-      if (cachedCloudShareUrl && cachedCloudShareSig === getShareFilterSig()) {
-        const m = String(cachedCloudShareUrl).match(/[?&]s=([A-Za-z0-9_-]{5,64})/);
-        if (m && m[1]) shortId = m[1];
-      }
-      btnOpenMp4.setAttribute('href', shortId ? `${baseHref}?s=${encodeURIComponent(shortId)}` : baseHref);
+      btnOpenMp4.setAttribute('href', resolveBaseMp4ConverterUrl());
     };
     syncMp4ConverterHref();
 

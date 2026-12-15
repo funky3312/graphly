@@ -38,7 +38,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=STIX+Two+Text:ital,wght@0,400..700;1,400..700&family=Gaegu:wght@700&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261215_349_stage">
+  <link rel="stylesheet" href="style.css?v=20261215_350_stage">
   <script>
     (function () {
       try {
@@ -2556,11 +2556,23 @@
             </svg></span>
           <span class="modal-title-text">내보내기</span>
         </div>
-        <button id="btnCloseShareModal" class="btn-modal-close"><svg width="14" height="14" viewBox="0 0 24 24"
-            fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <line x1="18" y1="6" x2="6" y2="18" />
-            <line x1="6" y1="6" x2="18" y2="18" />
-          </svg></button>
+        <div class="c4-header-actions">
+          <a id="btnExportOpenMp4Converter" href="./mp4/" target="_blank" rel="noopener noreferrer"
+            class="c4-header-mp4-btn" title="별도 MP4 동영상 변환기 열기 (새 창)">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="2.5" y="4.5" width="19" height="15" rx="2.5" />
+              <polygon points="10 9 15.5 12 10 15 10 9" fill="currentColor" stroke="none" />
+            </svg>
+            <span>MP4 변환기</span>
+            <span class="c4-ext-arrow" aria-hidden="true">↗</span>
+          </a>
+          <button id="btnCloseShareModal" class="btn-modal-close"><svg width="14" height="14" viewBox="0 0 24 24"
+              fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="18" y1="6" x2="6" y2="18" />
+              <line x1="6" y1="6" x2="18" y2="18" />
+            </svg></button>
+        </div>
       </div>
 
       <div class="smart-modal-body share-modal-body unified-export-body">
@@ -2636,8 +2648,8 @@
 
         <div class="c4-divider"></div>
 
-        <!-- [2] 3열 파일 추출 (이미지 복사 · PDF 저장 · MP4 변환 ↗) -->
-        <div class="c4-extract-grid-3">
+        <!-- [2] 2열 파일 추출 (이미지 복사 · PDF 저장) -->
+        <div class="c4-extract-grid-2">
           <button type="button" id="btnExportModalCopyImg" class="settings-clean-btn c4-slim-btn">
             <svg class="share-action-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
               stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -2656,16 +2668,6 @@
             </svg>
             <span id="lblExportModalSavePng">PDF 저장</span>
           </button>
-          <a id="btnExportOpenMp4Converter" href="./mp4/" target="_blank" rel="noopener noreferrer"
-            class="settings-clean-btn c4-slim-btn c4-mp4-btn">
-            <svg class="share-action-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-              stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <rect x="2.5" y="4.5" width="19" height="15" rx="2.5" />
-              <polygon points="10 9 15.5 12 10 15 10 9" fill="currentColor" stroke="none" />
-            </svg>
-            <span>MP4 변환</span>
-            <span class="c4-ext-arrow" aria-hidden="true">↗</span>
-          </a>
         </div>
 
         <div class="c4-divider"></div>
@@ -4553,15 +4555,15 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js" defer></script>
-  <script src="engine.js?v=20261215_349_stage"></script>
-  <script src="app-core.js?v=20261215_349_stage"></script>
-  <script src="app-ink.js?v=20261215_349_stage"></script>
-  <script src="app-pdf.js?v=20261215_349_stage"></script>
-  <script src="app-cards.js?v=20261215_349_stage"></script>
-  <script src="app-cloud.js?v=20261215_349_stage"></script>
-  <script src="app-canvas.js?v=20261215_349_stage"></script>
-  <script src="app-toolkit.js?v=20261215_349_stage"></script>
-  <script src="app.js?v=20261215_349_stage"></script>
+  <script src="engine.js?v=20261215_350_stage"></script>
+  <script src="app-core.js?v=20261215_350_stage"></script>
+  <script src="app-ink.js?v=20261215_350_stage"></script>
+  <script src="app-pdf.js?v=20261215_350_stage"></script>
+  <script src="app-cards.js?v=20261215_350_stage"></script>
+  <script src="app-cloud.js?v=20261215_350_stage"></script>
+  <script src="app-canvas.js?v=20261215_350_stage"></script>
+  <script src="app-toolkit.js?v=20261215_350_stage"></script>
+  <script src="app.js?v=20261215_350_stage"></script>
 
   <!-- [📐 수학 시각화 도구 선택 모달 (하위 호환 숨김 유지용 DOM — 좌측 서랍 #panelToolkit으로 일원화됨)] -->
   <div id="modalMathToolkitLauncher" class="n-axis-studio-backdrop math-toolkit-backdrop" style="display: none;">
@@ -5656,7 +5658,7 @@
 
     </div>
   </div>
-  <script src="app-intro.js?v=20261215_349_stage"></script>
+  <script src="app-intro.js?v=20261215_350_stage"></script>
 
   <script>
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {

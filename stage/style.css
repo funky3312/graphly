@@ -37306,7 +37306,7 @@ html:not(.sa-remote-html) body.theme-light #quickPillRemote #pillSecExtra .pill-
 
 /* ============================================================================
    📤 내보내기 모달 (#modalShare) — 시안 4 초슬림 무타이틀 압축형 (Stitch × Graphly)
-   - 기존 모든 기능·ID 100% 보존 + [MP4 변환 ↗] 3열 통합 + 세로 높이 34% 슬림화
+   - 기존 모든 기능·ID 100% 보존 + 헤더 우측 [MP4 변환기 ↗] 독립 유틸리티 분리 + 본문 2열 대칭
    ============================================================================ */
 #modalShare .unified-export-modal-card.slim-c4-export-card {
   max-width: 416px !important;
@@ -37314,7 +37314,55 @@ html:not(.sa-remote-html) body.theme-light #quickPillRemote #pillSecExtra .pill-
 }
 
 #modalShare .slim-c4-export-card .smart-modal-header {
-  padding: 10px 14px !important;
+  padding: 9px 12px 9px 14px !important;
+}
+
+#modalShare .c4-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+#modalShare .c4-header-mp4-btn {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 4px !important;
+  height: 27px !important;
+  min-height: 27px !important;
+  padding: 0 8.5px !important;
+  border-radius: 7px !important;
+  border: 1px solid #cbd5e1 !important;
+  background: #f8fafc !important;
+  color: #334155 !important;
+  font-size: 11.7px !important;
+  font-weight: 650 !important;
+  letter-spacing: -0.01em !important;
+  text-decoration: none !important;
+  white-space: nowrap !important;
+  box-sizing: border-box !important;
+  cursor: pointer !important;
+  touch-action: manipulation !important;
+  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+#modalShare .c4-header-mp4-btn:hover {
+  background: #f1f5f9 !important;
+  border-color: #94a3b8 !important;
+  color: #0f172a !important;
+}
+
+body:not(.theme-light) #modalShare .c4-header-mp4-btn {
+  background: rgba(30, 41, 59, 0.72) !important;
+  border-color: rgba(148, 163, 184, 0.28) !important;
+  color: #cbd5e1 !important;
+}
+
+body:not(.theme-light) #modalShare .c4-header-mp4-btn:hover {
+  background: rgba(51, 65, 85, 0.88) !important;
+  border-color: rgba(203, 213, 225, 0.46) !important;
+  color: #f8fafc !important;
 }
 
 #modalShare .slim-c4-export-card .unified-export-body {
@@ -37512,10 +37560,10 @@ body:not(.theme-light) #modalShare .slim-c4-export-card .export-layer-chip.activ
   color: #eff6ff !important;
 }
 
-/* [2] 3열 파일 추출 & 공통 34px 슬림 버튼 */
-#modalShare .c4-extract-grid-3 {
+/* [2] 2열 파일 추출 & 공통 34px 슬림 버튼 */
+#modalShare .c4-extract-grid-2 {
   display: grid !important;
-  grid-template-columns: repeat(3, 1fr) !important;
+  grid-template-columns: 1fr 1fr !important;
   gap: 6px !important;
 }
 
@@ -37537,12 +37585,6 @@ body:not(.theme-light) #modalShare .slim-c4-export-card .export-layer-chip.activ
   white-space: nowrap !important;
   box-sizing: border-box !important;
   touch-action: manipulation !important;
-}
-
-#modalShare .c4-extract-grid-3 .c4-slim-btn {
-  padding: 0 6px !important;
-  gap: 4.5px !important;
-  font-size: 12.1px !important;
 }
 
 #modalShare .slim-c4-export-card .c4-slim-btn:hover {
@@ -37778,10 +37820,11 @@ body:not(.theme-light) #modalShare #btnShareModalToLibrary.share-primary-cta-btn
   #modalShare .c4-scope-3col {
     grid-template-columns: 0.74fr 0.92fr 1.44fr !important;
   }
-  #modalShare .c4-extract-grid-3 .c4-slim-btn {
-    font-size: 11.5px !important;
-    padding: 0 4px !important;
-    gap: 3.5px !important;
+  #modalShare .c4-header-mp4-btn {
+    height: 26px !important;
+    min-height: 26px !important;
+    padding: 0 7px !important;
+    font-size: 11.2px !important;
   }
   #modalShare .slim-c4-export-card .c4-slim-btn,
   #modalShare #btnCopyShareLink.c4-copy-link-btn .share-hero-main-line {
