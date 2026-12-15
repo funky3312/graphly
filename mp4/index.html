@@ -1,0 +1,732 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Graphly MP4 변환</title>
+  <link rel="icon" type="image/svg+xml" href="../favicon.svg">
+  <link rel="stylesheet" as="style" crossorigin
+    href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard-dynamic-subset.min.css" />
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+      font-family: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, system-ui, Roboto, sans-serif;
+    }
+
+    body {
+      min-height: 100vh;
+      min-height: 100dvh;
+      background: #f1f5f9;
+      color: #0f172a;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px 16px;
+      line-height: 1.42;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    .ca-card {
+      width: 100%;
+      max-width: 436px;
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 18px;
+      box-shadow: 0 18px 45px rgba(15, 23, 42, 0.07), 0 1px 3px rgba(15, 23, 42, 0.04);
+      overflow: hidden;
+    }
+
+    .ca-header {
+      padding: 15px 18px;
+      border-bottom: 1px solid #f1f5f9;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .ca-brand {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      font-size: 15.5px;
+      font-weight: 800;
+      color: #0f172a;
+      letter-spacing: -0.02em;
+    }
+
+    .g-logo-svg {
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+      flex-shrink: 0;
+    }
+
+    .ca-status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11px;
+      font-weight: 700;
+      color: #64748b;
+      background: #f1f5f9;
+      padding: 3px 9px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+
+    .status-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #f59e0b;
+    }
+
+    .status-dot.ready {
+      background: #10b981;
+    }
+
+    .status-dot.error {
+      background: #dc2626;
+    }
+
+    .error-alert {
+      display: none;
+      margin: 12px 18px 0;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: #fef2f2;
+      border: 1px solid #fecaca;
+      color: #991b1b;
+      font-size: 12.5px;
+      font-weight: 600;
+      word-break: keep-all;
+    }
+
+    .error-alert.is-info {
+      background: #fffbeb;
+      border-color: #fde68a;
+      color: #92400e;
+    }
+
+    .error-alert.show {
+      display: block;
+    }
+
+    .ca-body {
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    /* ① 넣기 전 */
+    .ca-drop {
+      border: 1.5px dashed #cbd5e1;
+      border-radius: 12px;
+      background: #f8fafc;
+      padding: 34px 16px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 9px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      user-select: none;
+    }
+
+    .ca-drop:hover,
+    .ca-drop.dragover {
+      border-color: #2563eb;
+      background: #eff6ff;
+    }
+
+    .ca-drop-icon {
+      width: 40px;
+      height: 40px;
+      border-radius: 11px;
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #0f172a;
+      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
+    }
+
+    .ca-drop-main {
+      font-size: 14px;
+      font-weight: 700;
+      color: #0f172a;
+    }
+
+    .ca-drop-sub {
+      font-size: 12px;
+      color: #94a3b8;
+      font-weight: 500;
+    }
+
+    .ca-or {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      color: #94a3b8;
+      font-size: 11.5px;
+      font-weight: 600;
+    }
+
+    .ca-or::before,
+    .ca-or::after {
+      content: "";
+      flex: 1;
+      height: 1px;
+      background: #f1f5f9;
+    }
+
+    .ca-link-row {
+      display: flex;
+      gap: 6px;
+    }
+
+    .ca-input {
+      flex: 1;
+      min-width: 0;
+      height: 38px;
+      padding: 0 12px;
+      border-radius: 9px;
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      font-size: 13px;
+      color: #0f172a;
+      outline: none;
+      transition: border-color 0.14s;
+    }
+
+    .ca-input:focus {
+      border-color: #0f172a;
+    }
+
+    .ca-btn-dark {
+      height: 38px;
+      padding: 0 15px;
+      border-radius: 9px;
+      border: none;
+      background: #0f172a;
+      color: #ffffff;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.14s, opacity 0.14s;
+    }
+
+    .ca-btn-dark:hover:not(:disabled) {
+      background: #1e293b;
+    }
+
+    .ca-btn-dark:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+
+    /* ② 로드됨 (옵션) */
+    .ca-file-pill {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 9px 11px;
+      border-radius: 10px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+    }
+
+    .ca-file-info {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .ca-file-name-input {
+      font-size: 13.5px;
+      font-weight: 700;
+      color: #0f172a;
+      background: transparent;
+      border: 1px solid transparent;
+      border-radius: 6px;
+      padding: 2px 5px;
+      margin-left: -5px;
+      min-width: 0;
+      flex: 1;
+      outline: none;
+    }
+
+    .ca-file-name-input:hover,
+    .ca-file-name-input:focus {
+      background: #ffffff;
+      border-color: #cbd5e1;
+    }
+
+    .ca-file-meta {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: #2563eb;
+      background: #eff6ff;
+      padding: 2.5px 8px;
+      border-radius: 999px;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .ca-icon-close {
+      width: 26px;
+      height: 26px;
+      border-radius: 6px;
+      border: none;
+      background: transparent;
+      color: #64748b;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      font-size: 13px;
+    }
+
+    .ca-icon-close:hover {
+      background: #e2e8f0;
+      color: #0f172a;
+    }
+
+    .ca-field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .ca-label {
+      font-size: 12px;
+      font-weight: 700;
+      color: #64748b;
+    }
+
+    .ca-seg {
+      display: grid;
+      gap: 4px;
+      background: #f1f5f9;
+      padding: 3px;
+      border-radius: 10px;
+    }
+
+    .ca-seg.cols-3-range {
+      grid-template-columns: 1.05fr 0.85fr 1.15fr;
+    }
+
+    .ca-seg.cols-3 {
+      grid-template-columns: repeat(3, 1fr);
+    }
+
+    .ca-seg.cols-2 {
+      grid-template-columns: repeat(2, 1fr);
+    }
+
+    .ca-seg-btn {
+      height: 34px;
+      border: none;
+      border-radius: 7px;
+      background: transparent;
+      color: #475569;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.12s;
+      white-space: nowrap;
+      padding: 0 6px;
+    }
+
+    .ca-seg-btn:hover:not(.active):not(:disabled) {
+      color: #0f172a;
+    }
+
+    .ca-seg-btn:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    .ca-seg-btn.active {
+      background: #ffffff;
+      color: #0f172a;
+      font-weight: 700;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.09);
+    }
+
+    .ca-seg-input {
+      height: 34px;
+      width: 100%;
+      border: none;
+      border-radius: 7px;
+      background: transparent;
+      text-align: center;
+      font-size: 12px;
+      font-weight: 600;
+      color: #0f172a;
+      outline: none;
+      padding: 0 6px;
+    }
+
+    .ca-seg-input::placeholder {
+      color: #94a3b8;
+      font-weight: 500;
+    }
+
+    .ca-seg-input:focus,
+    .ca-seg-input.active {
+      background: #ffffff;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.09);
+    }
+
+    .ca-cta {
+      height: 44px;
+      border-radius: 11px;
+      border: none;
+      background: #2563eb;
+      color: #ffffff;
+      font-size: 14.5px;
+      font-weight: 700;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      box-shadow: 0 6px 16px rgba(37, 99, 235, 0.22);
+      transition: background 0.14s, opacity 0.14s;
+      margin-top: 2px;
+    }
+
+    .ca-cta:hover:not(:disabled) {
+      background: #1d4ed8;
+    }
+
+    .ca-cta:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+      box-shadow: none;
+    }
+
+    .ca-micro-note {
+      text-align: center;
+      font-size: 11.5px;
+      color: #94a3b8;
+      margin-top: -4px;
+    }
+
+    .ca-duration-guard {
+      padding: 9px 11px;
+      border-radius: 10px;
+      background: #fffbeb;
+      border: 1px solid #fde68a;
+      color: #92400e;
+      font-size: 12px;
+      font-weight: 500;
+      line-height: 1.48;
+      letter-spacing: -0.01em;
+    }
+
+    .ca-duration-guard strong {
+      font-weight: 700;
+      color: #78350f;
+    }
+
+    .ca-duration-guard code {
+      font-family: inherit;
+      font-weight: 700;
+      background: rgba(217, 119, 6, 0.12);
+      padding: 1px 5px;
+      border-radius: 4px;
+      color: #78350f;
+    }
+
+    /* ③ 변환 중 & ④ 완료 모니터 박스 */
+    .ca-screen-box {
+      width: 100%;
+      height: 224px;
+      border-radius: 11px;
+      background: #0f172a;
+      border: 1px solid #e2e8f0;
+      position: relative;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 8px;
+    }
+
+    #livePreviewCanvas {
+      max-width: 100%;
+      max-height: 100%;
+      width: auto;
+      height: auto;
+      border-radius: 5px;
+      background: #1e293b;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+    }
+
+    .ca-video-box {
+      padding: 0;
+      background: #000000;
+    }
+
+    #resultVideoPlayer {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+      background: #000000;
+    }
+
+    .ca-prog-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 13px;
+      font-weight: 700;
+      color: #0f172a;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .ca-prog-bar {
+      width: 100%;
+      height: 7px;
+      border-radius: 999px;
+      background: #e2e8f0;
+      overflow: hidden;
+    }
+
+    .ca-prog-fill {
+      height: 100%;
+      width: 0%;
+      background: #2563eb;
+      border-radius: 999px;
+      transition: width 0.12s linear;
+    }
+
+    .ca-sub-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .ca-btn-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .ca-btn-row.cols-3 {
+      grid-template-columns: 1.08fr 1.08fr 0.84fr;
+      gap: 6px;
+    }
+
+    .ca-btn-row.cols-3 > button {
+      font-size: 12.2px;
+      padding: 0 6px;
+      white-space: nowrap;
+    }
+
+    .ca-btn-outline {
+      height: 40px;
+      border-radius: 10px;
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      color: #334155;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background 0.14s;
+    }
+
+    .ca-btn-outline:hover {
+      background: #f8fafc;
+    }
+
+    /* 오프스크린 렌더링 호스트 */
+    #hiddenStageHost {
+      position: fixed;
+      left: -99999px;
+      top: 0;
+      width: 1920px;
+      height: 1080px;
+      overflow: hidden;
+      opacity: 0;
+      pointer-events: none;
+      z-index: -1;
+    }
+
+    #sandboxStageIframe {
+      border: 0;
+      display: block;
+      width: 1440px;
+      height: 900px;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="ca-card">
+    <!-- 상단 헤더 -->
+    <header class="ca-header">
+      <div class="ca-brand">
+        <svg class="g-logo-svg" viewBox="0 0 128 128" fill="none" aria-hidden="true">
+          <rect width="128" height="128" rx="26" fill="#0F172A"/>
+          <rect x="0.75" y="0.75" width="126.5" height="126.5" rx="25.25" stroke="#94A3B8" stroke-opacity="0.22" stroke-width="2"/>
+          <g transform="translate(64 64) scale(1.08) translate(-64 -64)">
+            <path d="M 22 92 C 36 28, 52 28, 64 64 C 76 100, 92 100, 106 36" fill="none" stroke="#38BDF8" stroke-width="14.5" stroke-linecap="round"/>
+            <circle cx="43" cy="42" r="13" fill="#FBBF24" stroke="#0F172A" stroke-width="5"/>
+            <circle cx="85" cy="86" r="13" fill="#F43F5E" stroke="#0F172A" stroke-width="5"/>
+          </g>
+        </svg>
+        <span>Graphly MP4 변환</span>
+      </div>
+      <div class="ca-status-pill" id="engineStatusPill">
+        <span class="status-dot" id="engineStatusDot"></span>
+        <span id="engineStatusText">준비 중</span>
+      </div>
+    </header>
+
+    <div id="errorAlertBox" class="error-alert"></div>
+
+    <!-- [1] 넣기 전 -->
+    <div id="panelEmpty" class="ca-body">
+      <div id="fileDropzone" class="ca-drop" role="button" tabindex="0">
+        <input type="file" id="inputGraphlyFile" accept=".graphly,.html,.json" style="display: none;">
+        <div class="ca-drop-icon">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+            stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+            <polyline points="17 8 12 3 7 8" />
+            <line x1="12" y1="3" x2="12" y2="15" />
+          </svg>
+        </div>
+        <div class="ca-drop-main">.graphly 파일 놓기 또는 선택</div>
+        <div class="ca-drop-sub">클릭하여 파일 열기</div>
+      </div>
+
+      <div class="ca-or">또는</div>
+
+      <div class="ca-link-row">
+        <input type="text" id="inputShareUrl" class="ca-input" placeholder="공유 링크 붙여넣기 (graphly.net/?s=...)"
+          autocomplete="off" spellcheck="false">
+        <button type="button" id="btnLoadShareUrl" class="ca-btn-dark">열기</button>
+      </div>
+    </div>
+
+    <!-- [2] 로드됨 (옵션) -->
+    <div id="panelLoaded" class="ca-body hidden">
+      <div class="ca-file-pill">
+        <div class="ca-file-info">
+          <input type="text" id="inputOutputFileName" class="ca-file-name-input" placeholder="파일명 입력"
+            title="클릭하여 저장할 파일명 수정" autocomplete="off" spellcheck="false">
+          <span id="lblLoadedMeta" class="ca-file-meta">녹화 1장 · 00:00</span>
+        </div>
+        <button type="button" id="btnResetSource" class="ca-icon-close" title="다른 파일 열기">✕</button>
+      </div>
+
+      <div class="ca-field">
+        <span class="ca-label">범위</span>
+        <div class="ca-seg cols-3-range" id="scopeGroup">
+          <button type="button" id="btnScopeRecorded" class="ca-seg-btn active" data-scope="recorded">녹화 전체</button>
+          <button type="button" id="btnScopeAll" class="ca-seg-btn" data-scope="all">전체</button>
+          <input type="text" id="inputSlideRange" class="ca-seg-input" placeholder="범위 (예: 1-3)"
+            autocomplete="off" spellcheck="false">
+        </div>
+      </div>
+
+      <div class="ca-field">
+        <span class="ca-label">비율</span>
+        <div class="ca-seg cols-3" id="aspectRatioGroup">
+          <button type="button" class="ca-seg-btn active" data-aspect="16:9">16:9 가로</button>
+          <button type="button" class="ca-seg-btn" data-aspect="9:16">9:16 세로</button>
+          <button type="button" class="ca-seg-btn" data-aspect="original">원본 비율</button>
+        </div>
+      </div>
+
+      <div class="ca-field">
+        <span class="ca-label">화질</span>
+        <div class="ca-seg cols-2" id="qualityGroup">
+          <button type="button" class="ca-seg-btn active" data-quality="1080p">1080p 고화질</button>
+          <button type="button" class="ca-seg-btn" data-quality="720p">720p 일반</button>
+        </div>
+      </div>
+
+      <div id="durationLimitNotice" class="ca-duration-guard hidden" role="status"></div>
+
+      <button type="button" id="btnStartConvert" class="ca-cta">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+          stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+          <polyline points="7 10 12 15 17 10" />
+          <line x1="12" y1="15" x2="12" y2="3" />
+        </svg>
+        <span>MP4 다운로드</span>
+      </button>
+      <div class="ca-micro-note">변환이 끝날 때까지 이 창을 켜두세요</div>
+    </div>
+
+    <!-- [3] 변환 중 -->
+    <div id="panelConverting" class="ca-body hidden">
+      <div class="ca-screen-box">
+        <canvas id="livePreviewCanvas" width="960" height="540"></canvas>
+      </div>
+      <div class="ca-prog-row">
+        <span id="lblProgressStep">변환 준비 중...</span>
+        <span id="lblProgressPct" style="color:#2563eb;">0%</span>
+      </div>
+      <div class="ca-prog-bar">
+        <div id="progressFillBar" class="ca-prog-fill"></div>
+      </div>
+      <div class="ca-sub-row">
+        <span id="lblProgressEta" style="font-size:12px; color:#94a3b8;">변환이 끝날 때까지 이 창을 켜두세요</span>
+        <button type="button" id="btnCancelConvert" class="ca-btn-outline"
+          style="height:30px; padding:0 12px; font-size:12px;">취소</button>
+      </div>
+    </div>
+
+    <!-- [4] 완료 (자동 저장됨) -->
+    <div id="panelDone" class="ca-body hidden">
+      <div class="ca-screen-box ca-video-box">
+        <video id="resultVideoPlayer" controls playsinline></video>
+      </div>
+      <div class="ca-sub-row">
+        <span style="font-size:13.5px; font-weight:800; color:#059669;">✓ MP4 저장 완료</span>
+        <span id="lblResultMeta" style="font-size:12px; color:#64748b; font-weight:600;"></span>
+      </div>
+      <div class="ca-btn-row" id="doneActionRow">
+        <button type="button" id="btnConvertOtherPages" class="ca-btn-outline hidden">다른 페이지 변환</button>
+        <button type="button" id="btnConvertAnother" class="ca-btn-outline">다른 파일 변환</button>
+        <button type="button" id="btnDownloadAgain" class="ca-btn-dark" style="height:40px; border-radius:10px;">다시 저장</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 본체 엔진 무접촉 격리 렌더링 호스트 -->
+  <div id="hiddenStageHost" aria-hidden="true">
+    <iframe id="sandboxStageIframe" title="Graphly Render Stage"></iframe>
+  </div>
+
+  <script src="./mp4-muxer.min.js?v=6"></script>
+  <script src="./converter.js?v=6"></script>
+</body>
+</html>

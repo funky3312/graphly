@@ -3469,8 +3469,13 @@ class GraphApp {
     this.isTopSlideBarHidden = false;
     this.lessonTeachingMode = null;
     this._activeLoadedCloudLibraryMeta = null;
-    if (!this.isHistoryProcessing && typeof this._clearWorkspaceAutoBackup === 'function') {
-      this._clearWorkspaceAutoBackup().catch(() => { });
+    if (!this.isHistoryProcessing) {
+      if (typeof this._clearMp4SessionGuardToken === 'function') {
+        this._clearMp4SessionGuardToken();
+      }
+      if (typeof this._clearWorkspaceAutoBackup === 'function') {
+        this._clearWorkspaceAutoBackup().catch(() => { });
+      }
     }
     if (typeof this._setSharedEditDerivedSessionState === 'function') {
       this._setSharedEditDerivedSessionState({ active: false });
@@ -8712,16 +8717,91 @@ class GraphApp {
     const lblModalCopyImg = document.getElementById('lblExportModalCopyImg');
     const btnModalSavePng = document.getElementById('btnExportModalSavePng');
     const lblModalSavePng = document.getElementById('lblExportModalSavePng');
+    const btnOpenMp4 = document.getElementById('btnExportOpenMp4Converter');
+    const btnVaultDirect = document.getElementById('btnShareNoticeOpenVault');
     const btnPreviewViewer = document.getElementById('btnPreviewSmartViewer');
 
     this._initSmartNoteViewerEvents();
 
+    const evaluateStrictShareRange = (rawSpec, totalSlidesCount) => {
+      const maxN = Math.max(1, Math.floor(Number(totalSlidesCount) || 1));
+      const raw = String(rawSpec || '').trim();
+      if (!raw) {
+        return { hasInput: false, pages: [], outOfRange: false, invalidSyntax: false, isIncomplete: false };
+      }
+      if (/^(전체|all|\*)$/i.test(raw)) {
+        const allP = Array.from({ length: maxN }, (_, i) => i + 1);
+        return { hasInput: true, pages: allP, outOfRange: false, invalidSyntax: false, isIncomplete: false };
+      }
+      const hyphenNorm = raw.replace(/[～〜–—−~]/g, '-');
+      let isIncomplete = /[,\-]\s*$/.test(hyphenNorm);
+      const normalized = hyphenNorm
+        .replace(/[，、；;]/g, ',')
+        .replace(/(\d+)\s*-\s*(\d+)/g, '$1-$2')
+        .replace(/(\d+)\s*-\s*(?=,|$)/g, '$1-')
+        .replace(/,+\s*$/, '');
+      if (!normalized) {
+        return { hasInput: true, pages: [], outOfRange: false, invalidSyntax: true, isIncomplete: false };
+      }
+      const tokens = normalized.split(/[,\s]+/).filter(Boolean);
+      const pages = [];
+      const seen = new Set();
+      let outOfRange = false;
+      let invalidSyntax = false;
+
+      for (let i = 0; i < tokens.length; i++) {
+        const tk = tokens[i];
+        if (/^\d+$/.test(tk)) {
+          const p = parseInt(tk, 10);
+          if (p < 1 || p > maxN) {
+            outOfRange = true;
+          } else if (!seen.has(p)) {
+            seen.add(p);
+            pages.push(p);
+          }
+          continue;
+        }
+        const trailing = tk.match(/^(\d+)-$/);
+        if (trailing) {
+          isIncomplete = true;
+          const startP = parseInt(trailing[1], 10);
+          if (startP < 1 || startP > maxN) {
+            outOfRange = true;
+          }
+          continue;
+        }
+        const rm = tk.match(/^(\d+)-(\d+)$/);
+        if (rm) {
+          const a = parseInt(rm[1], 10);
+          const b = parseInt(rm[2], 10);
+          if (a > b) {
+            invalidSyntax = true;
+          } else if (a < 1 || b > maxN) {
+            outOfRange = true;
+          } else {
+            for (let p = a; p <= b; p++) {
+              if (!seen.has(p)) {
+                seen.add(p);
+                pages.push(p);
+              }
+            }
+          }
+          continue;
+        }
+        invalidSyntax = true;
+      }
+      return { hasInput: true, pages, outOfRange, invalidSyntax, isIncomplete };
+    };
+
     const resolveEffectiveSlideCountNow = (allSlidesArr) => {
       const total = Array.isArray(allSlidesArr) ? allSlidesArr.length : 1;
       if (this.exportScope === 'all') return total;
-      if (this.exportScope === 'range' && typeof this.parseExportSlideRangeSpec === 'function') {
-        const { pages } = this.parseExportSlideRangeSpec(this.exportRangeSpec || '', total);
-        return pages.length;
+      if (this.exportScope === 'range') {
+        const strictRes = evaluateStrictShareRange(this.exportRangeSpec || '', total);
+        if (!strictRes.outOfRange && !strictRes.invalidSyntax && !strictRes.isIncomplete && strictRes.pages.length > 0) {
+          return strictRes.pages.length;
+        }
+        return 1;
       }
       return 1;
     };
@@ -8730,11 +8810,17 @@ class GraphApp {
       if (this.exportScope !== 'range') return true;
       const allSlidesNow = this._getActiveSlidesForExport('수업 노트');
       const total = Math.max(1, allSlidesNow.length);
-      const parsed = (typeof this.parseExportSlideRangeSpec === 'function')
-        ? this.parseExportSlideRangeSpec(this.exportRangeSpec || '', total)
-        : { pages: [], hasInput: false };
-      if (!parsed.hasInput || parsed.pages.length === 0) {
-        this.showToast(`⚠️ 유효한 캔버스 번호(1~${total})를 입력해 주세요. (예: 5-9)`);
+      const strictRes = evaluateStrictShareRange(this.exportRangeSpec || '', total);
+      if (!strictRes.hasInput || strictRes.invalidSyntax || strictRes.isIncomplete || strictRes.outOfRange || strictRes.pages.length === 0) {
+        if (strictRes.outOfRange) {
+          this.showToast(total <= 1
+            ? '⚠️ 현재 슬라이드가 1장뿐입니다. (2장 이상일 때 범위 지정 가능)'
+            : `⚠️ 현재 슬라이드는 총 ${total}장입니다. 1~${total} 범위로 입력해 주세요.`);
+        } else {
+          this.showToast(total <= 1
+            ? '⚠️ 현재 슬라이드가 1장뿐입니다. (유효 번호: 1)'
+            : `⚠️ 유효한 페이지 범위(1~${total})를 입력해 주세요. (예: 1-${Math.min(5, total)})`);
+        }
         if (inpScopeRange && !inpScopeRange.disabled) inpScopeRange.focus();
         return false;
       }
@@ -8778,38 +8864,45 @@ class GraphApp {
     const syncFilterUI = () => {
       const allSlides = this._getActiveSlidesForExport('수업 노트');
       const totalCnt = allSlides.length;
-      if (totalCnt <= 1 && this.exportScope === 'range') {
-        this.exportScope = 'current';
-      }
       if (lblTotalCount) lblTotalCount.textContent = `(${totalCnt})`;
       if (btnScopeCur) btnScopeCur.classList.toggle('active', this.exportScope === 'current');
       if (btnScopeAll) btnScopeAll.classList.toggle('active', this.exportScope === 'all');
 
-      const rangeRes = (typeof this.parseExportSlideRangeSpec === 'function')
-        ? this.parseExportSlideRangeSpec(this.exportRangeSpec || '', totalCnt)
-        : { pages: [], hasInput: Boolean((this.exportRangeSpec || '').trim()) };
-      const isRangeDisabled = (totalCnt <= 1);
-      const isRangeActive = (!isRangeDisabled && this.exportScope === 'range');
-      const isRangeInvalid = (!isRangeDisabled && rangeRes.hasInput && rangeRes.pages.length === 0);
+      const strictRes = evaluateStrictShareRange(this.exportRangeSpec || '', totalCnt);
+      const isRangeFocused = Boolean(inpScopeRange && typeof document !== 'undefined' && document.activeElement === inpScopeRange);
+      const isRangeActive = (this.exportScope === 'range' || isRangeFocused);
+      const isRangeInvalid = Boolean(strictRes.hasInput && (strictRes.outOfRange || strictRes.invalidSyntax || (!strictRes.isIncomplete && strictRes.pages.length === 0)));
+      if (inpScopeRange) {
+        inpScopeRange.disabled = false;
+        inpScopeRange.placeholder = totalCnt <= 1
+          ? '범위 (2장 이상)'
+          : `범위 (예: 1-${Math.min(5, totalCnt)})`;
+      }
       if (wrapScopeRange) {
-        wrapScopeRange.classList.toggle('is-disabled', isRangeDisabled);
+        wrapScopeRange.classList.remove('is-disabled');
         wrapScopeRange.classList.toggle('active', isRangeActive && !isRangeInvalid);
         wrapScopeRange.classList.toggle('is-invalid', isRangeInvalid);
-        wrapScopeRange.title = isRangeDisabled
-          ? '2장 이상일 때 범위 지정 가능'
-          : (rangeRes.hasInput
-            ? (isRangeInvalid
+        wrapScopeRange.title = strictRes.hasInput
+          ? (strictRes.outOfRange
+            ? (totalCnt <= 1 ? '현재 슬라이드가 1장뿐입니다' : `현재 총 ${totalCnt}장입니다 (1~${totalCnt} 입력)`)
+            : (isRangeInvalid
               ? `유효한 번호 입력 (1~${totalCnt})`
-              : `선택됨: ${rangeRes.pages.length}장 (${this.exportRangeSpec.trim()})`)
-            : `캔버스 범위 지정 (예: 1-${Math.min(5, totalCnt)})`);
-      }
-      if (inpScopeRange) {
-        inpScopeRange.disabled = isRangeDisabled;
+              : (strictRes.isIncomplete ? '끝 번호를 입력해 주세요' : `선택됨: ${strictRes.pages.length}장 (${this.exportRangeSpec.trim()})`)))
+          : (totalCnt <= 1 ? '2장 이상일 때 범위 지정 가능' : `캔버스 범위 지정 (예: 1-${Math.min(5, totalCnt)})`);
       }
       if (lblScopeRangeBadge) {
-        if (!isRangeDisabled && rangeRes.hasInput) {
+        if (strictRes.hasInput && !strictRes.isIncomplete) {
           lblScopeRangeBadge.style.display = 'inline-block';
-          lblScopeRangeBadge.textContent = isRangeInvalid ? '확인' : `${rangeRes.pages.length}장`;
+          if (strictRes.outOfRange) {
+            lblScopeRangeBadge.textContent = totalCnt <= 1 ? '총 1장' : `최대 ${totalCnt}장`;
+          } else if (isRangeInvalid) {
+            lblScopeRangeBadge.textContent = '확인';
+          } else {
+            lblScopeRangeBadge.textContent = `${strictRes.pages.length}장`;
+          }
+        } else if (strictRes.hasInput && strictRes.outOfRange) {
+          lblScopeRangeBadge.style.display = 'inline-block';
+          lblScopeRangeBadge.textContent = totalCnt <= 1 ? '총 1장' : `최대 ${totalCnt}장`;
         } else {
           lblScopeRangeBadge.style.display = 'none';
           lblScopeRangeBadge.textContent = '';
@@ -8874,43 +8967,43 @@ class GraphApp {
         let quickShareSubMeta = '';
         if (tier === 'premium' || tier === 'pro') {
           const days = (quota && Number(quota.shareExpiryDays) > 0) ? Number(quota.shareExpiryDays) : 7;
-          quickShareSubMeta = `유효기간 ${days}일 · 무제한`;
+          quickShareSubMeta = `${days}일 · 무제한`;
         } else {
           const days = (quota && Number(quota.shareExpiryDays) > 0) ? Number(quota.shareExpiryDays) : 3;
           const limit = (usage && usage.dailyLimit) ? usage.dailyLimit : 5;
           const rem = (usage && typeof usage.remainingCount === 'number') ? usage.remainingCount : limit;
-          quickShareSubMeta = `유효기간 ${days}일 · 오늘 ${rem}/${limit}회`;
+          quickShareSubMeta = `${days}일 · ${rem}/${limit}회`;
         }
         if (lblCopySubMeta) {
           lblCopySubMeta.textContent = quickShareSubMeta;
         }
 
-        if (!lblTierNotice) return;
-        const permTitleText = (tier === 'premium')
-          ? '영구 링크 생성'
-          : '영구 링크 생성 (Premium)';
-        const permLinkIconSvg = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>`;
-
-        lblTierNotice.innerHTML = `
-          <div class="share-vault-perm-top">
-            <div class="share-vault-perm-left">
-              <span class="share-vault-perm-icon">${permLinkIconSvg}</span>
-              <span class="share-vault-perm-title">${permTitleText}</span>
+        const openVaultFromShareModal = () => {
+          const inpTitleEl = document.getElementById('inputShareModalDeckTitle');
+          const carryTitle = (inpTitleEl && inpTitleEl.value.trim()) ? inpTitleEl.value.trim() : (this._lastShareModalDeckTitle || '');
+          if (modal) modal.classList.remove('show');
+          if (typeof this.openCloudHubModal === 'function') {
+            this.openCloudHubModal({ prefillTitle: carryTitle });
+          }
+        };
+        if (btnVaultDirect) {
+          btnVaultDirect.onclick = openVaultFromShareModal;
+        }
+        if (lblTierNotice) {
+          const permTitleText = (tier === 'premium') ? '영구 링크 생성' : '영구 링크 생성 (Premium)';
+          const permLinkIconSvg = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>`;
+          lblTierNotice.innerHTML = `
+            <div class="share-vault-perm-top">
+              <div class="share-vault-perm-left">
+                <span class="share-vault-perm-icon">${permLinkIconSvg}</span>
+                <span class="share-vault-perm-title">${permTitleText}</span>
+              </div>
+              <button type="button" id="btnShareNoticeOpenVault" class="share-tier-vault-link-btn"><span>보관함</span><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="pointer-events:none;flex-shrink:0;"><polyline points="9 18 15 12 9 6"/></svg></button>
             </div>
-            <button type="button" id="btnShareNoticeOpenVault" class="share-tier-vault-link-btn"><span>보관함</span><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="pointer-events:none;flex-shrink:0;"><polyline points="9 18 15 12 9 6"/></svg></button>
-          </div>
-          <div class="share-vault-perm-desc">보관함에서 생성된 링크는 등급과 상관없이 파일 수정 시 자동 반영됩니다</div>
-        `;
-        const btnVault = lblTierNotice.querySelector('#btnShareNoticeOpenVault');
-        if (btnVault) {
-          btnVault.onclick = () => {
-            const inpTitleEl = document.getElementById('inputShareModalDeckTitle');
-            const carryTitle = (inpTitleEl && inpTitleEl.value.trim()) ? inpTitleEl.value.trim() : (this._lastShareModalDeckTitle || '');
-            if (modal) modal.classList.remove('show');
-            if (typeof this.openCloudHubModal === 'function') {
-              this.openCloudHubModal({ prefillTitle: carryTitle });
-            }
-          };
+            <div class="share-vault-perm-desc">보관함에서 생성된 링크는 등급과 상관없이 파일 수정 시 자동 반영됩니다</div>
+          `;
+          const legacyVaultBtn = lblTierNotice.querySelector('#btnShareNoticeOpenVault');
+          if (legacyVaultBtn) legacyVaultBtn.onclick = openVaultFromShareModal;
         }
       };
       this.refreshShareTierNoticeUI = syncShareTierNoticeUI;
@@ -8937,12 +9030,6 @@ class GraphApp {
     let cachedCloudShareSig = '';
     let shareLinkGenerationPromise = null;
 
-    this._invalidateShareModalLinkCache = () => {
-      cachedCloudShareUrl = '';
-      cachedCloudShareSig = '';
-      shareLinkGenerationPromise = null;
-    };
-
     const getShareFilterSig = () => {
       const f = this.exportFilter || {};
       const promoSig = typeof this._getPromoBannerSignature === 'function' ? this._getPromoBannerSignature() : 'nopromo';
@@ -8950,13 +9037,49 @@ class GraphApp {
       return `${this.exportScope}:${rangeSig}|${Boolean(f.includeProblem)}|${Boolean(f.includeGraph)}|${Boolean(f.includeInk)}|${f.includeAudio !== false}|${promoSig}`;
     };
 
+    const resolveBaseMp4ConverterUrl = () => {
+      if (typeof this.getPublicShareBaseUrl === 'function') {
+        return `${this.getPublicShareBaseUrl()}mp4/`;
+      }
+      return './mp4/';
+    };
+
+    const syncMp4ConverterHref = () => {
+      if (!btnOpenMp4) return;
+      btnOpenMp4.setAttribute('href', resolveBaseMp4ConverterUrl());
+    };
+    syncMp4ConverterHref();
+
+    if (btnOpenMp4) {
+      btnOpenMp4.addEventListener('click', () => {
+        syncMp4ConverterHref();
+        if (typeof this.hasUnsavedWorkToProtect === 'function' && this.hasUnsavedWorkToProtect()) {
+          if (typeof this._armMp4SessionGuardToken === 'function') {
+            this._armMp4SessionGuardToken();
+          }
+          if (typeof this._flushWorkspaceAutoBackupNow === 'function') {
+            this._flushWorkspaceAutoBackupNow({ reason: 'mp4_handoff', forceSnapshot: true }).catch(() => { });
+          }
+        }
+      });
+    }
+
+    this._invalidateShareModalLinkCache = () => {
+      cachedCloudShareUrl = '';
+      cachedCloudShareSig = '';
+      shareLinkGenerationPromise = null;
+      syncMp4ConverterHref();
+    };
+
     // ⚡ 체크박스·범위 변경 시에는 0.00초 만에 UI만 즉시 갱신 (무거운 스캔·클라우드 업로드·QR 렌더링 전혀 안 함!)
     const syncFilterAndInvalidateCache = () => {
       cachedCloudShareUrl = '';
       cachedCloudShareSig = '';
       shareLinkGenerationPromise = null;
+      syncMp4ConverterHref();
       if (btnCopyShare) {
         btnCopyShare._needsSyncRetryCopy = false;
+        btnCopyShare.classList.remove('is-generating-link');
         if (lblBtnCopyShare && !btnCopyShare._fxResetTimer) {
           lblBtnCopyShare.textContent = '공유 링크 복사';
         }
@@ -8988,6 +9111,7 @@ class GraphApp {
           if (shortId) {
             const cloudUrl = `${baseUrl}?s=${shortId}`;
             cachedCloudShareUrl = cloudUrl;
+            syncMp4ConverterHref();
             if (inputShare) inputShare.value = cloudUrl;
             if (inputStudent) inputStudent.value = cloudUrl;
             return cloudUrl;
@@ -8996,6 +9120,7 @@ class GraphApp {
         cachedCloudShareUrl = '';
         cachedCloudShareSig = '';
         shareLinkGenerationPromise = null;
+        syncMp4ConverterHref();
         return null;
       })();
       shareLinkGenerationPromise = genTask;
@@ -9004,28 +9129,35 @@ class GraphApp {
 
     if (btnScopeCur) {
       btnScopeCur.onclick = () => {
+        if (inpScopeRange && document.activeElement === inpScopeRange) inpScopeRange.blur();
         this.exportScope = 'current';
         syncFilterAndInvalidateCache();
       };
     }
     if (btnScopeAll) {
       btnScopeAll.onclick = () => {
+        if (inpScopeRange && document.activeElement === inpScopeRange) inpScopeRange.blur();
         this.exportScope = 'all';
         syncFilterAndInvalidateCache();
       };
     }
     if (wrapScopeRange && inpScopeRange) {
       wrapScopeRange.addEventListener('click', (e) => {
-        if (inpScopeRange.disabled) return;
         if (e.target !== inpScopeRange) inpScopeRange.focus();
       });
       inpScopeRange.addEventListener('focus', () => {
-        if (inpScopeRange.disabled) return;
         inpScopeRange.setAttribute('name', 'graphly_exprange_' + Date.now());
-        if (String(inpScopeRange.value || '').trim()) {
-          this.exportRangeSpec = inpScopeRange.value;
-          this.exportScope = 'range';
+        this.exportRangeSpec = String(inpScopeRange.value || '');
+        this.exportScope = 'range';
+        syncFilterAndInvalidateCache();
+      });
+      inpScopeRange.addEventListener('blur', () => {
+        if (!String(inpScopeRange.value || '').trim() && this.exportScope === 'range') {
+          const allNow = this._getActiveSlidesForExport('수업 노트');
+          this.exportScope = (allNow && allNow.length > 1) ? 'all' : 'current';
           syncFilterAndInvalidateCache();
+        } else {
+          syncFilterUI();
         }
       });
       inpScopeRange.addEventListener('input', () => {
@@ -9267,6 +9399,14 @@ class GraphApp {
       }
     };
 
+    const shouldClearAutoBackupAfterFullShare = () => {
+      const f = this.exportFilter || {};
+      const isAllLayers = f.includeProblem !== false && f.includeGraph !== false && f.includeInk !== false && f.includeAudio !== false;
+      const isFullScope = (this.exportScope === 'all') ||
+        !(this.isLessonPlaylistActive && Array.isArray(this.lessonPlaylistSlides) && this.lessonPlaylistSlides.length > 1);
+      return Boolean(isFullScope && isAllLayers);
+    };
+
     if (btnCopyShare) {
       btnCopyShare.onclick = async () => {
         if (!ensureValidExportScopeBeforeAction()) return;
@@ -9279,7 +9419,8 @@ class GraphApp {
           if (typeof this.refreshShareTierNoticeUI === 'function') this.refreshShareTierNoticeUI();
           if (copiedCached) {
             btnCopyShare._needsSyncRetryCopy = false;
-            if (typeof this._clearWorkspaceAutoBackup === 'function') {
+            btnCopyShare.classList.remove('is-generating-link');
+            if (shouldClearAutoBackupAfterFullShare() && typeof this._clearWorkspaceAutoBackup === 'function') {
               this._clearWorkspaceAutoBackup().catch(() => { });
             }
             triggerExportBtnSuccess(btnCopyShare, lblBtnCopyShare, '링크 복사 완료', '공유 링크 복사');
@@ -9288,6 +9429,7 @@ class GraphApp {
             }
           } else {
             btnCopyShare._needsSyncRetryCopy = true;
+            btnCopyShare.classList.add('is-generating-link');
             if (lblBtnCopyShare) lblBtnCopyShare.textContent = '한 번 더 눌러 복사';
           }
           return;
@@ -9298,10 +9440,12 @@ class GraphApp {
           ? this._beginDeferredGestureClipboardWrite()
           : null;
         try {
+          btnCopyShare.classList.add('is-generating-link');
           if (lblBtnCopyShare) lblBtnCopyShare.textContent = '링크 생성 중...';
           const finalUrl = await ensureCloudShareLinkOnDemand();
           if (!finalUrl) {
             btnCopyShare._needsSyncRetryCopy = false;
+            btnCopyShare.classList.remove('is-generating-link');
             if (lblBtnCopyShare) lblBtnCopyShare.textContent = '공유 링크 복사';
             return;
           }
@@ -9311,7 +9455,8 @@ class GraphApp {
           if (typeof this.refreshShareTierNoticeUI === 'function') this.refreshShareTierNoticeUI();
           if (copied) {
             btnCopyShare._needsSyncRetryCopy = false;
-            if (typeof this._clearWorkspaceAutoBackup === 'function') {
+            btnCopyShare.classList.remove('is-generating-link');
+            if (shouldClearAutoBackupAfterFullShare() && typeof this._clearWorkspaceAutoBackup === 'function') {
               this._clearWorkspaceAutoBackup().catch(() => { });
             }
             triggerExportBtnSuccess(btnCopyShare, lblBtnCopyShare, '링크 복사 완료', '공유 링크 복사');
@@ -9325,9 +9470,14 @@ class GraphApp {
               btnCopyShare._fxResetTimer = null;
             }
             btnCopyShare.classList.remove('export-btn-success-fx');
+            btnCopyShare.classList.add('is-generating-link');
             if (lblBtnCopyShare) lblBtnCopyShare.textContent = '한 번 더 눌러 복사';
           }
         } finally {
+          if (lblBtnCopyShare && lblBtnCopyShare.textContent === '링크 생성 중...') {
+            if (btnCopyShare) btnCopyShare.classList.remove('is-generating-link');
+            lblBtnCopyShare.textContent = '공유 링크 복사';
+          }
           if (deferredClip) {
             await deferredClip.abort();
           }
@@ -9342,7 +9492,7 @@ class GraphApp {
         if (cachedCloudShareUrl && cachedCloudShareSig === curSig) {
           const copiedCached = await copyTextToClipboard(cachedCloudShareUrl);
           if (copiedCached) {
-            if (typeof this._clearWorkspaceAutoBackup === 'function') {
+            if (shouldClearAutoBackupAfterFullShare() && typeof this._clearWorkspaceAutoBackup === 'function') {
               this._clearWorkspaceAutoBackup().catch(() => { });
             }
             if (typeof this._trackWebAnalyticsEvent === 'function') {
@@ -9361,7 +9511,7 @@ class GraphApp {
             ? await deferredClip.complete(finalUrl)
             : await copyTextToClipboard(finalUrl);
           if (copied) {
-            if (typeof this._clearWorkspaceAutoBackup === 'function') {
+            if (shouldClearAutoBackupAfterFullShare() && typeof this._clearWorkspaceAutoBackup === 'function') {
               this._clearWorkspaceAutoBackup().catch(() => { });
             }
             if (typeof this._trackWebAnalyticsEvent === 'function') {
@@ -9369,6 +9519,10 @@ class GraphApp {
             }
           }
         } finally {
+          if (lblBtnCopyShare && lblBtnCopyShare.textContent === '링크 생성 중...') {
+            if (btnCopyShare) btnCopyShare.classList.remove('is-generating-link');
+            lblBtnCopyShare.textContent = '공유 링크 복사';
+          }
           if (deferredClip) {
             await deferredClip.abort();
           }

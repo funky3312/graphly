@@ -9038,18 +9038,9 @@ class GraphApp {
     };
 
     const resolveBaseMp4ConverterUrl = () => {
-      try {
-        const proto = String((window.location && window.location.protocol) || '');
-        const host = String((window.location && window.location.hostname) || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
-        const isDesktopOrLocal = Boolean(
-          window.__GRAPHLY_DESKTOP__ ||
-          !/^https?:$/i.test(proto) ||
-          !host || host === 'localhost' || host === '127.0.0.1' || host === '0.0.0.0' || host === '::1'
-        );
-        if (isDesktopOrLocal) {
-          return 'https://graphly.net/stage/mp4/';
-        }
-      } catch (_) { }
+      if (typeof this.getPublicShareBaseUrl === 'function') {
+        return `${this.getPublicShareBaseUrl()}mp4/`;
+      }
       return './mp4/';
     };
 

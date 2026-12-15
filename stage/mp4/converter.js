@@ -594,7 +594,11 @@
       const cleaned = String(rangeText || '').trim();
       const maxN = state.slides.length;
       if (cleaned) {
-        const parts = cleaned.split(/[,\s]+/).filter(Boolean);
+        const norm = cleaned
+          .replace(/[～〜–—−~]/g, '-')
+          .replace(/[，、；;]/g, ',')
+          .replace(/(\d+)\s*-\s*(\d+)/g, '$1-$2');
+        const parts = norm.split(/[,\s]+/).filter(Boolean);
         for (const part of parts) {
           const m = part.match(/^(\d+)\s*-\s*(\d+)$/);
           if (m) {

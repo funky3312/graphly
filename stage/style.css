@@ -37803,6 +37803,7 @@ body:not(.theme-light) #modalShare #btnShareModalToLibrary.share-primary-cta-btn
 
 /* 성공 스파클 애니메이션 중에는 일관된 강조 피드백 유지 */
 #modalShare .slim-c4-export-card .settings-clean-btn.export-btn-success-fx,
+#modalShare #btnCopyShareLink.c4-copy-link-btn.export-btn-success-fx,
 #modalShare #btnShareModalToLibrary.share-primary-cta-btn.c4-cloud-save-btn.export-btn-success-fx {
   background: #0f172a !important;
   border-color: #0f172a !important;
@@ -37810,6 +37811,7 @@ body:not(.theme-light) #modalShare #btnShareModalToLibrary.share-primary-cta-btn
 }
 
 body:not(.theme-light) #modalShare .slim-c4-export-card .settings-clean-btn.export-btn-success-fx,
+body:not(.theme-light) #modalShare #btnCopyShareLink.c4-copy-link-btn.export-btn-success-fx,
 body:not(.theme-light) #modalShare #btnShareModalToLibrary.share-primary-cta-btn.c4-cloud-save-btn.export-btn-success-fx {
   background: #f8fafc !important;
   border-color: #f8fafc !important;
