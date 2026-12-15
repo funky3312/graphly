@@ -1,0 +1,113 @@
+{
+  "version": 3,
+  "playbackRate": 4,
+  "defaultOrder": [
+    5,
+    6,
+    7,
+    4,
+    1,
+    3,
+    2
+  ],
+  "slides": [
+    {
+      "num": 1,
+      "label": "1번",
+      "file": "./slides/slide-1.json",
+      "origDurationSec": 210,
+      "compacted1xMs": 105440,
+      "play4xSec": 26.4,
+      "hasLiveGraph": true,
+      "latexCount": 3,
+      "rawKB": 958,
+      "gzipKB": 133,
+      "sourceNum": 1,
+      "play6xSec": 17.6
+    },
+    {
+      "num": 2,
+      "label": "2번",
+      "file": "./slides/slide-2.json",
+      "origDurationSec": 290.6,
+      "compacted1xMs": 143589,
+      "play4xSec": 35.9,
+      "hasLiveGraph": true,
+      "latexCount": 6,
+      "rawKB": 983,
+      "gzipKB": 211,
+      "sourceNum": 2,
+      "play6xSec": 23.9
+    },
+    {
+      "num": 3,
+      "label": "3번",
+      "file": "./slides/slide-3.json",
+      "origDurationSec": 245.1,
+      "compacted1xMs": 134545,
+      "play4xSec": 33.6,
+      "hasLiveGraph": true,
+      "latexCount": 10,
+      "rawKB": 976,
+      "gzipKB": 297,
+      "sourceNum": 3,
+      "play6xSec": 22.4
+    },
+    {
+      "num": 4,
+      "label": "4번",
+      "file": "./slides/slide-4.json",
+      "origDurationSec": 226.3,
+      "compacted1xMs": 107171,
+      "play4xSec": 26.8,
+      "hasLiveGraph": true,
+      "latexCount": 10,
+      "rawKB": 812,
+      "gzipKB": 209,
+      "sourceNum": 6,
+      "play6xSec": 17.9
+    },
+    {
+      "num": 5,
+      "label": "5번",
+      "file": "./slides/slide-5.json",
+      "origDurationSec": 361.2,
+      "compacted1xMs": 170784,
+      "play4xSec": 42.7,
+      "hasLiveGraph": true,
+      "latexCount": 7,
+      "rawKB": 1224,
+      "gzipKB": 250,
+      "sourceNum": 7,
+      "play6xSec": 28.5
+    },
+    {
+      "num": 6,
+      "label": "6번",
+      "file": "./slides/slide-6.json",
+      "origDurationSec": 354.1,
+      "compacted1xMs": 159323,
+      "play4xSec": 39.8,
+      "hasLiveGraph": true,
+      "latexCount": 6,
+      "rawKB": 1331,
+      "gzipKB": 261,
+      "sourceNum": 8,
+      "play6xSec": 26.6
+    },
+    {
+      "num": 7,
+      "label": "7번",
+      "file": "./slides/slide-7.json",
+      "origDurationSec": 388.9,
+      "compacted1xMs": 192280,
+      "play4xSec": 48.1,
+      "hasLiveGraph": true,
+      "latexCount": 17,
+      "rawKB": 1932,
+      "gzipKB": 420,
+      "sourceNum": 9,
+      "play6xSec": 32
+    }
+  ]
+}

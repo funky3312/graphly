@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="ko" class="shared-viewer-booting">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="robots" content="noindex, nofollow">
+  <title>수업노트 샘플 - Graphly(그래플리) 올인원 판서 프로그램</title>
+  <meta name="description" content="필기와 해설 영상이 담긴 수업 노트를 링크 하나로 공유했을 때 열리는 실제 스마트 뷰어 화면입니다. 슬라이드로 필기를 넘겨보고 해설 영상을 재생해 보세요.">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Graphly">
+  <meta property="og:title" content="수업노트 샘플 - Graphly(그래플리)">
+  <meta property="og:description" content="필기와 해설 영상이 담긴 수업 노트를 링크 하나로 공유">
+  <meta property="og:image" content="https://graphly.net/og-image.png?v=20261118_175">
+  <meta name="theme-color" content="#eef2f6">
+  <link rel="icon" type="image/svg+xml" href="../favicon.svg">
+  <link rel="shortcut icon" href="../favicon.ico">
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #141820;
+      font-family: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, system-ui, Roboto, sans-serif;
+    }
+
+    #nsViewerIframe {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      border: 0;
+      display: block;
+      background: #141820;
+    }
+
+    #nsBootVeil {
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      background: #141820;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      color: #cbd5e1;
+      font-size: 13.5px;
+      font-weight: 600;
+      transition: opacity 0.22s ease, visibility 0.22s ease;
+    }
+
+    #nsBootVeil.is-hidden {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+
+    .ns-spinner {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      border: 2.5px solid rgba(255, 255, 255, 0.14);
+      border-top-color: #38bdf8;
+      animation: nsSpin 0.75s linear infinite;
+    }
+
+    @keyframes nsSpin {
+      to { transform: rotate(360deg); }
+    }
+  </style>
+</head>
+<body>
+  <iframe id="nsViewerIframe" title="Graphly 스마트 노트 뷰어 샘플" allow="fullscreen"></iframe>
+  <div id="nsBootVeil">
+    <div class="ns-spinner"></div>
+    <span id="nsBootText">수업노트 불러오는 중...</span>
+  </div>
+  <script src="./note-sample.js?v=20261215_12"></script>
+</body>
+</html>
