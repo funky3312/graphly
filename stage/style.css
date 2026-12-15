@@ -37397,9 +37397,9 @@ body:not(.theme-light) #modalShare .c4-filter-label {
 }
 
 #modalShare .slim-c4-export-card .export-scope-chip.active {
-  background: #0f172a !important;
-  border: 1px solid #0f172a !important;
-  color: #ffffff !important;
+  background: #eff6ff !important;
+  border: 1px solid #93c5fd !important;
+  color: #1d4ed8 !important;
   font-weight: 700 !important;
   box-shadow: none !important;
 }
@@ -37417,20 +37417,39 @@ body:not(.theme-light) #modalShare .slim-c4-export-card .export-scope-chip:hover
 }
 
 body:not(.theme-light) #modalShare .slim-c4-export-card .export-scope-chip.active {
-  background: #f8fafc !important;
-  border-color: #f8fafc !important;
-  color: #0f172a !important;
+  background: rgba(37, 99, 235, 0.24) !important;
+  border-color: rgba(96, 165, 250, 0.68) !important;
+  color: #eff6ff !important;
 }
 
 #modalShare .slim-c4-export-card .export-scope-range-box {
   height: 30px !important;
   border-radius: 7px !important;
   padding: 0 6px 0 8px !important;
+  pointer-events: auto !important;
+  opacity: 1 !important;
+  cursor: text !important;
 }
 
 #modalShare .slim-c4-export-card .export-scope-range-box.active {
-  border: 1.5px solid #2563eb !important;
-  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.14) !important;
+  background: #ffffff !important;
+  border: 1.5px solid #3b82f6 !important;
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.12) !important;
+}
+
+body:not(.theme-light) #modalShare .slim-c4-export-card .export-scope-range-box.active {
+  background: rgba(15, 23, 42, 0.9) !important;
+  border: 1.5px solid #60a5fa !important;
+  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.2) !important;
+}
+
+#modalShare .slim-c4-export-card .export-scope-range-input,
+#modalShare .slim-c4-export-card .c4-title-input {
+  user-select: text !important;
+  -webkit-user-select: text !important;
+  pointer-events: auto !important;
+  touch-action: manipulation !important;
+  cursor: text !important;
 }
 
 #modalShare .slim-c4-export-card .export-scope-range-input {
@@ -37539,38 +37558,13 @@ body:not(.theme-light) #modalShare .slim-c4-export-card .c4-slim-btn:hover {
   pointer-events: none !important;
 }
 
-#modalShare .slim-c4-export-card .c4-mp4-btn {
-  background: #f5f8ff !important;
-  border-color: #bfdbfe !important;
-  color: #1d4ed8 !important;
-  font-weight: 700 !important;
-}
-
-#modalShare .slim-c4-export-card .c4-mp4-btn:hover {
-  background: #eff6ff !important;
-  border-color: #93c5fd !important;
-  color: #1e40af !important;
-}
-
-body:not(.theme-light) #modalShare .slim-c4-export-card .c4-mp4-btn {
-  background: rgba(37, 99, 235, 0.18) !important;
-  border-color: rgba(96, 165, 250, 0.45) !important;
-  color: #93c5fd !important;
-}
-
-body:not(.theme-light) #modalShare .slim-c4-export-card .c4-mp4-btn:hover {
-  background: rgba(37, 99, 235, 0.28) !important;
-  border-color: rgba(147, 197, 253, 0.65) !important;
-  color: #bfdbfe !important;
-}
-
 #modalShare .c4-ext-arrow {
   font-size: 11px;
-  opacity: 0.7;
+  opacity: 0.65;
   margin-left: -1px;
 }
 
-/* [3] 링크 공유 & 보조 직결 버튼 */
+/* [3] 링크 공유 & 보조 직결 버튼 (전 액션 버튼 화이트/슬레이트 톤 통일) */
 #modalShare .c4-share-block {
   display: flex;
   flex-direction: column;
@@ -37587,38 +37581,40 @@ body:not(.theme-light) #modalShare .slim-c4-export-card .c4-mp4-btn:hover {
 #modalShare #btnCopyShareLink.c4-copy-link-btn {
   min-height: 34px !important;
   height: 34px !important;
-  padding: 0 10px !important;
+  padding: 0 9px 0 10px !important;
   border-radius: 8px !important;
   display: flex !important;
   flex-direction: row !important;
   align-items: center !important;
   justify-content: space-between !important;
   gap: 6px !important;
-  background: #0f172a !important;
-  border: 1px solid #0f172a !important;
-  color: #ffffff !important;
+  background: #ffffff !important;
+  border: 1px solid #dbe3ec !important;
+  color: #1e293b !important;
   box-shadow: none !important;
 }
 
 #modalShare #btnCopyShareLink.c4-copy-link-btn:hover {
-  background: #1e293b !important;
-  border-color: #1e293b !important;
-}
-
-body:not(.theme-light) #modalShare #btnCopyShareLink.c4-copy-link-btn {
   background: #f8fafc !important;
-  border-color: #f8fafc !important;
+  border-color: #cbd5e1 !important;
   color: #0f172a !important;
 }
 
+body:not(.theme-light) #modalShare #btnCopyShareLink.c4-copy-link-btn {
+  background: rgba(30, 41, 59, 0.68) !important;
+  border-color: rgba(148, 163, 184, 0.24) !important;
+  color: #f1f5f9 !important;
+}
+
 body:not(.theme-light) #modalShare #btnCopyShareLink.c4-copy-link-btn:hover {
-  background: #ffffff !important;
-  border-color: #ffffff !important;
+  background: rgba(51, 65, 85, 0.85) !important;
+  border-color: rgba(203, 213, 225, 0.42) !important;
+  color: #ffffff !important;
 }
 
 #modalShare #btnCopyShareLink.c4-copy-link-btn .share-hero-main-line {
   font-size: 12.3px !important;
-  font-weight: 700 !important;
+  font-weight: 650 !important;
   gap: 5px !important;
   white-space: nowrap !important;
 }
@@ -37631,12 +37627,17 @@ body:not(.theme-light) #modalShare #btnCopyShareLink.c4-copy-link-btn:hover {
   line-height: 1 !important;
   padding: 3px 5.5px !important;
   border-radius: 5px !important;
-  background: rgba(148, 163, 184, 0.24) !important;
-  color: inherit !important;
-  opacity: 0.92 !important;
+  background: #f1f5f9 !important;
+  color: #64748b !important;
+  opacity: 1 !important;
   font-variant-numeric: tabular-nums;
   white-space: nowrap !important;
   flex-shrink: 0;
+}
+
+body:not(.theme-light) #modalShare #btnCopyShareLink.c4-copy-link-btn .c4-quota-pill {
+  background: rgba(15, 23, 42, 0.6) !important;
+  color: #94a3b8 !important;
 }
 
 #modalShare #btnCopyShareLink.c4-copy-link-btn.export-btn-success-fx,

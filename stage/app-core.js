@@ -8741,7 +8741,9 @@ class GraphApp {
         ? this.parseExportSlideRangeSpec(this.exportRangeSpec || '', total)
         : { pages: [], hasInput: false };
       if (!parsed.hasInput || parsed.pages.length === 0) {
-        this.showToast(`⚠️ 유효한 캔버스 번호(1~${total})를 입력해 주세요. (예: 5-9)`);
+        this.showToast(total <= 1
+          ? '⚠️ 현재 슬라이드가 1장뿐입니다. (범위는 1만 입력 가능)'
+          : `⚠️ 유효한 캔버스 번호(1~${total})를 입력해 주세요. (예: 1-${Math.min(5, total)})`);
         if (inpScopeRange && !inpScopeRange.disabled) inpScopeRange.focus();
         return false;
       }
@@ -8785,9 +8787,6 @@ class GraphApp {
     const syncFilterUI = () => {
       const allSlides = this._getActiveSlidesForExport('수업 노트');
       const totalCnt = allSlides.length;
-      if (totalCnt <= 1 && this.exportScope === 'range') {
-        this.exportScope = 'current';
-      }
       if (lblTotalCount) lblTotalCount.textContent = `(${totalCnt})`;
       if (btnScopeCur) btnScopeCur.classList.toggle('active', this.exportScope === 'current');
       if (btnScopeAll) btnScopeAll.classList.toggle('active', this.exportScope === 'all');
@@ -8795,26 +8794,24 @@ class GraphApp {
       const rangeRes = (typeof this.parseExportSlideRangeSpec === 'function')
         ? this.parseExportSlideRangeSpec(this.exportRangeSpec || '', totalCnt)
         : { pages: [], hasInput: Boolean((this.exportRangeSpec || '').trim()) };
-      const isRangeDisabled = (totalCnt <= 1);
-      const isRangeActive = (!isRangeDisabled && this.exportScope === 'range');
-      const isRangeInvalid = (!isRangeDisabled && rangeRes.hasInput && rangeRes.pages.length === 0);
+      const isRangeFocused = Boolean(inpScopeRange && typeof document !== 'undefined' && document.activeElement === inpScopeRange);
+      const isRangeActive = (this.exportScope === 'range' || isRangeFocused);
+      const isRangeInvalid = (rangeRes.hasInput && rangeRes.pages.length === 0);
       if (wrapScopeRange) {
-        wrapScopeRange.classList.toggle('is-disabled', isRangeDisabled);
+        wrapScopeRange.classList.remove('is-disabled');
         wrapScopeRange.classList.toggle('active', isRangeActive && !isRangeInvalid);
         wrapScopeRange.classList.toggle('is-invalid', isRangeInvalid);
-        wrapScopeRange.title = isRangeDisabled
-          ? '2장 이상일 때 범위 지정 가능'
-          : (rangeRes.hasInput
-            ? (isRangeInvalid
-              ? `유효한 번호 입력 (1~${totalCnt})`
-              : `선택됨: ${rangeRes.pages.length}장 (${this.exportRangeSpec.trim()})`)
-            : `캔버스 범위 지정 (예: 1-${Math.min(5, totalCnt)})`);
+        wrapScopeRange.title = rangeRes.hasInput
+          ? (isRangeInvalid
+            ? `유효한 번호 입력 (1~${totalCnt})`
+            : `선택됨: ${rangeRes.pages.length}장 (${this.exportRangeSpec.trim()})`)
+          : (totalCnt <= 1 ? '현재 슬라이드 1장 (예: 1)' : `캔버스 범위 지정 (예: 1-${Math.min(5, totalCnt)})`);
       }
       if (inpScopeRange) {
-        inpScopeRange.disabled = isRangeDisabled;
+        inpScopeRange.disabled = false;
       }
       if (lblScopeRangeBadge) {
-        if (!isRangeDisabled && rangeRes.hasInput) {
+        if (rangeRes.hasInput) {
           lblScopeRangeBadge.style.display = 'inline-block';
           lblScopeRangeBadge.textContent = isRangeInvalid ? '확인' : `${rangeRes.pages.length}장`;
         } else {
@@ -9058,28 +9055,35 @@ class GraphApp {
 
     if (btnScopeCur) {
       btnScopeCur.onclick = () => {
+        if (inpScopeRange && document.activeElement === inpScopeRange) inpScopeRange.blur();
         this.exportScope = 'current';
         syncFilterAndInvalidateCache();
       };
     }
     if (btnScopeAll) {
       btnScopeAll.onclick = () => {
+        if (inpScopeRange && document.activeElement === inpScopeRange) inpScopeRange.blur();
         this.exportScope = 'all';
         syncFilterAndInvalidateCache();
       };
     }
     if (wrapScopeRange && inpScopeRange) {
       wrapScopeRange.addEventListener('click', (e) => {
-        if (inpScopeRange.disabled) return;
         if (e.target !== inpScopeRange) inpScopeRange.focus();
       });
       inpScopeRange.addEventListener('focus', () => {
-        if (inpScopeRange.disabled) return;
         inpScopeRange.setAttribute('name', 'graphly_exprange_' + Date.now());
-        if (String(inpScopeRange.value || '').trim()) {
-          this.exportRangeSpec = inpScopeRange.value;
-          this.exportScope = 'range';
+        this.exportRangeSpec = String(inpScopeRange.value || '');
+        this.exportScope = 'range';
+        syncFilterAndInvalidateCache();
+      });
+      inpScopeRange.addEventListener('blur', () => {
+        if (!String(inpScopeRange.value || '').trim() && this.exportScope === 'range') {
+          const allNow = this._getActiveSlidesForExport('수업 노트');
+          this.exportScope = (allNow && allNow.length > 1) ? 'all' : 'current';
           syncFilterAndInvalidateCache();
+        } else {
+          syncFilterUI();
         }
       });
       inpScopeRange.addEventListener('input', () => {
