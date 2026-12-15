@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow">
+  <title>1대1첨삭 - Graphly(그래플리) 학생 풀이 위에 바로 첨삭하는 링크 피드백</title>
+  <meta name="description" content="학생은 링크에서 막힌 풀이를 직접 쓰고 음성으로 질문하고, 선생님은 그 위에 빨간펜과 목소리로 첨삭해 다시 링크로 보냅니다. 사진 질문과 긴 타자 설명 대신 링크로 주고받는 1대1 첨삭입니다.">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Graphly">
+  <meta property="og:title" content="1대1첨삭 - Graphly(그래플리)">
+  <meta property="og:description" content="학생 풀이 위에 바로 빨간펜과 음성으로, 링크로 주고받는 1대1 첨삭">
+  <meta property="og:image" content="https://graphly.net/og-image.png?v=20261118_175">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="1대1첨삭 - Graphly(그래플리)">
+  <meta name="twitter:description" content="학생 풀이 위에 바로 빨간펜과 음성으로, 링크로 주고받는 1대1 첨삭">
+  <meta name="twitter:image" content="https://graphly.net/og-image.png?v=20261118_175">
+  <meta name="theme-color" content="#e8edf4">
+  <link rel="icon" type="image/svg+xml" href="../favicon.svg">
+  <link rel="shortcut icon" href="../favicon.ico">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gaegu:wght@700&family=Noto+Serif+KR:wght@500;600;700&display=swap">
+  <link rel="stylesheet" href="./film.css?v=20261216_1">
+</head>
+<body>
+  <header class="film-top">
+    <a class="film-brand" href="https://graphly.net/">Graphly<span class="film-tag">1대1첨삭</span></a>
+    <a class="film-cta" href="https://graphly.net/">그래플리 무료로 시작하기 <span aria-hidden="true">↗</span></a>
+  </header>
+  <main class="film-main">
+    <div class="film-stage" id="filmStage" role="img" aria-label="1대1첨삭 사용 흐름 시연 영상">
+      <canvas id="filmCanvas" width="1920" height="1080"></canvas>
+      <div class="film-veil" id="filmVeil"><div class="film-spinner"></div><span>불러오는 중...</span></div>
+      <button type="button" class="film-replay" id="filmReplay">↻ 다시 보기</button>
+    </div>
+    <div class="film-ctrl">
+      <div class="film-row">
+        <button type="button" class="film-play" id="filmPlay" aria-label="재생"><span class="i-play"></span><span class="i-pause"></span></button>
+        <div class="film-bar" id="filmBar"><div class="film-fill" id="filmFill"></div></div>
+      </div>
+      <div class="film-chapters" id="filmChapters"></div>
+    </div>
+  </main>
+  <noscript>Graphly(그래플리) 1대1첨삭 시연입니다. 학생이 링크에서 풀이와 음성 질문을 보내고, 선생님이 그 위에 빨간펜과 음성으로 첨삭해 링크로 돌려주는 흐름을 확인하려면 JavaScript를 활성화해 주세요.</noscript>
+  <script src="./opening.js?v=20261216_1"></script>
+  <script src="./fb_common.js?v=20261216_1"></script>
+  <script src="./fb_opening.js?v=20261216_1"></script>
+  <script src="./fb_cut1_student.js?v=20261216_1"></script>
+  <script src="./fb_cut2_send.js?v=20261216_1"></script>
+  <script src="./fb_cut3_teacher.js?v=20261216_1"></script>
+  <script src="./fb_cut4_arrive.js?v=20261216_1"></script>
+  <script src="./fb_ending.js?v=20261216_1"></script>
+  <script>
+    (function () {
+      var OP = window.GraphlyFbOpening, C1 = window.GraphlyFbCut1, C2 = window.GraphlyFbCut2, C3 = window.GraphlyFbCut3, C4 = window.GraphlyFbCut4, EN = window.GraphlyFbEnding;
+      var HOLD = 0.7, W = 1920, H = 1080;
+      window.GRAPHLY_FILM = {
+        rate: 0.8,
+        fonts: ['800 24px Pretendard', '700 30px Gaegu', '600 20px "Noto Serif KR"'],
+        cuts: [
+          { name: '오프닝', dur: OP.DURATION + 0.2, render: function (c, t) { OP.renderOpening(c, W, H, Math.min(t, OP.DURATION)); } },
+          { name: '① 학생 풀이', dur: C1.DURATION + HOLD, render: function (c, t) { C1.renderCut1(c, W, H, Math.min(t, C1.DURATION)); } },
+          { name: '② 링크 회신', dur: C2.DURATION + HOLD, render: function (c, t) { C2.renderCut2(c, W, H, Math.min(t, C2.DURATION)); } },
+          { name: '③ 선생님 첨삭', dur: C3.DURATION + HOLD, render: function (c, t) { C3.renderCut3(c, W, H, Math.min(t, C3.DURATION)); } },
+          { name: '④ 첨삭 도착', dur: C4.DURATION + 0.4, render: function (c, t) { C4.renderCut4(c, W, H, Math.min(t, C4.DURATION)); } },
+          { name: '엔딩', dur: EN.DURATION + 1.6, render: function (c, t) { EN.renderEnding(c, W, H, t); } }
+        ]
+      };
+    })();
+  </script>
+  <script src="./film-player.js?v=20261216_1"></script>
+</body>
+</html>

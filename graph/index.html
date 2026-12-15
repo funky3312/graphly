@@ -1,0 +1,536 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>그래프 샘플 - Graphly(그래플리) 올인원 판서 프로그램</title>
+  <meta name="description" content="수식 입력 없이 마우스·터치 드래그만으로 3초 만에 완성하는 Graphly 수학 그래프 라이브 시연 및 직접 체험 샘플입니다.">
+  <link rel="canonical" href="https://graphly.net/graph/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Graphly">
+  <meta property="og:url" content="https://graphly.net/graph/">
+  <meta property="og:title" content="그래프 샘플 - Graphly(그래플리)">
+  <meta property="og:description" content="수식 입력 없이 극점 드래그만으로 3초 만에 완성하는 수학 그래프 라이브 체험">
+  <meta property="og:image" content="https://graphly.net/og-image.png?v=20261118_175">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="그래프 샘플 - Graphly(그래플리)">
+  <meta name="twitter:description" content="수식 입력 없이 극점 드래그만으로 3초 만에 완성하는 수학 그래프 라이브 체험">
+  <meta name="twitter:image" content="https://graphly.net/og-image.png?v=20261118_175">
+  <meta name="theme-color" content="#f1f5f9">
+  <link rel="icon" type="image/svg+xml" href="../favicon.svg">
+  <link rel="shortcut icon" href="../favicon.ico">
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #f1f5f9;
+      font-family: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, system-ui, Roboto, sans-serif;
+      user-select: none;
+    }
+
+    #gsAppIframe {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      border: 0;
+      display: block;
+      background: #ffffff;
+    }
+
+    /* 시연(Watch) 도중 마우스 스침 간섭 방지용 투명 실드 (체험 진입 시 pointer-events: none 해제) */
+    #gsInteractionShield {
+      position: fixed;
+      inset: 0;
+      z-index: 20;
+      background: transparent;
+      pointer-events: auto;
+    }
+    #gsInteractionShield.is-interactive {
+      pointer-events: none;
+    }
+
+    /* 하단 독 바로 위 슬림 상태 배지 (상단 중앙 그래프 변형바 #curveContextBar 가림 0%)
+       4단계(칠판 창모드)에서는 상단 변형바가 없고 하단 필기 툴바가 올라오므로 상단 중앙(.pos-top)으로 자동 전환 */
+    #gsTopStatusHud {
+      position: fixed;
+      bottom: 64px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 60;
+      display: inline-flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+      padding: 7px 18px 6px;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.86);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.22);
+      color: #ffffff;
+      pointer-events: none;
+      max-width: calc(100vw - 24px);
+      transition: background 0.22s ease, border-color 0.22s ease, transform 0.2s ease;
+    }
+
+    #gsTopStatusHud.pos-top {
+      top: 14px;
+      bottom: auto;
+    }
+
+    #gsTopStatusHud.mode-try {
+      background: rgba(15, 118, 110, 0.92);
+      border-color: rgba(94, 234, 212, 0.45);
+      box-shadow: 0 10px 30px rgba(13, 148, 136, 0.28);
+    }
+
+    .gs-hud-main {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      font-size: clamp(13.5px, 1.45vw, 16.5px);
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      white-space: nowrap;
+    }
+
+    .gs-hud-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: #38bdf8;
+      box-shadow: 0 0 10px rgba(56, 189, 248, 0.95);
+      flex-shrink: 0;
+    }
+
+    #gsTopStatusHud.mode-try .gs-hud-dot {
+      background: #5eead4;
+      box-shadow: 0 0 12px rgba(94, 234, 212, 1);
+      animation: gsDotBlink 1.1s ease-in-out infinite;
+    }
+
+    @keyframes gsDotBlink {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      50% { transform: scale(1.32); opacity: 0.75; }
+    }
+
+    .gs-hud-sub {
+      font-size: clamp(10.5px, 1vw, 12px);
+      font-weight: 500;
+      color: rgba(226, 232, 240, 0.9);
+      letter-spacing: -0.01em;
+      white-space: nowrap;
+    }
+
+    /* 극점 핸들 유도 펄스 링 & 말풍선 (체험 구간에서 실제 핸들 좌표 실시간 추적) */
+    #gsHandleGuide {
+      position: fixed;
+      left: 0;
+      top: 0;
+      z-index: 45;
+      pointer-events: none;
+      display: none;
+      transform: translate(-9999px, -9999px);
+    }
+    #gsHandleGuide.is-visible {
+      display: block;
+    }
+
+    .gs-pulse-ring {
+      position: absolute;
+      left: -24px;
+      top: -24px;
+      width: 48px;
+      height: 48px;
+      border-radius: 50%;
+      border: 2.5px solid #0d9488;
+      background: rgba(20, 184, 166, 0.14);
+      animation: gsPulseScale 1.35s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+    }
+
+    .gs-pulse-ring-2 {
+      position: absolute;
+      left: -16px;
+      top: -16px;
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      border: 2px solid rgba(239, 68, 68, 0.75);
+      animation: gsPulseScaleInner 1.35s ease-out infinite;
+    }
+
+    @keyframes gsPulseScale {
+      0% { transform: scale(0.68); opacity: 0.95; }
+      100% { transform: scale(1.55); opacity: 0; }
+    }
+    @keyframes gsPulseScaleInner {
+      0%, 100% { transform: scale(0.92); opacity: 0.85; }
+      50% { transform: scale(1.12); opacity: 1; }
+    }
+
+    .gs-guide-bubble {
+      position: absolute;
+      left: 50%;
+      top: -54px;
+      transform: translateX(-50%);
+      padding: 7px 13px;
+      border-radius: 10px;
+      background: #0f172a;
+      color: #ffffff;
+      font-size: 12.5px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      white-space: nowrap;
+      box-shadow: 0 8px 22px rgba(15, 23, 42, 0.32);
+      border: 1px solid rgba(94, 234, 212, 0.45);
+      animation: gsBubbleFloat 1.5s ease-in-out infinite;
+    }
+    .gs-guide-bubble::after {
+      content: "";
+      position: absolute;
+      left: 50%;
+      bottom: -6px;
+      transform: translateX(-50%) rotate(45deg);
+      width: 10px;
+      height: 10px;
+      background: #0f172a;
+      border-right: 1px solid rgba(94, 234, 212, 0.45);
+      border-bottom: 1px solid rgba(94, 234, 212, 0.45);
+    }
+
+    @keyframes gsBubbleFloat {
+      0%, 100% { transform: translateX(-50%) translateY(0); }
+      50% { transform: translateX(-50%) translateY(-4px); }
+    }
+
+    /* 가상 오토파일럿 포인터 & 클릭 리플 */
+    #gsVirtualCursor {
+      position: fixed;
+      left: 0;
+      top: 0;
+      z-index: 70;
+      pointer-events: none;
+      display: none;
+      will-change: transform;
+      filter: drop-shadow(0 5px 10px rgba(15, 23, 42, 0.34));
+    }
+    #gsVirtualCursor.is-visible {
+      display: block;
+    }
+    #gsVirtualCursor svg {
+      display: block;
+      transition: transform 0.1s ease;
+    }
+    #gsVirtualCursor.is-down svg {
+      transform: scale(0.86);
+    }
+    .gs-cursor-tag {
+      position: absolute;
+      left: 22px;
+      top: 18px;
+      padding: 4px 9px;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.88);
+      color: #f8fafc;
+      font-size: 11px;
+      font-weight: 700;
+      white-space: nowrap;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.22);
+    }
+    .gs-cursor-tag:empty {
+      display: none;
+    }
+
+    .gs-click-ripple {
+      position: fixed;
+      width: 36px;
+      height: 36px;
+      margin-left: -18px;
+      margin-top: -18px;
+      border-radius: 50%;
+      border: 2.5px solid #2563eb;
+      background: rgba(59, 130, 246, 0.22);
+      z-index: 69;
+      pointer-events: none;
+      animation: gsRippleOut 0.48s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+    @keyframes gsRippleOut {
+      0% { transform: scale(0.35); opacity: 1; }
+      100% { transform: scale(1.45); opacity: 0; }
+    }
+
+    /* 하단 4단계 컨트롤 독 */
+    #gsBottomDock {
+      position: fixed;
+      bottom: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 65;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 10px;
+      border-radius: 16px;
+      background: rgba(15, 23, 42, 0.9);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      box-shadow: 0 14px 36px rgba(15, 23, 42, 0.32);
+      max-width: calc(100vw - 16px);
+    }
+
+    .gs-step-tabs {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .gs-step-tabs::-webkit-scrollbar {
+      display: none;
+    }
+
+    .gs-step-tab {
+      appearance: none;
+      border: 1px solid transparent;
+      background: rgba(255, 255, 255, 0.07);
+      color: #cbd5e1;
+      padding: 7px 12px;
+      border-radius: 10px;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+    }
+    .gs-step-tab:hover {
+      background: rgba(255, 255, 255, 0.14);
+      color: #ffffff;
+    }
+    .gs-step-tab.is-active {
+      background: #ffffff;
+      color: #0f172a;
+      font-weight: 800;
+    }
+
+    .gs-dock-sep {
+      width: 1px;
+      height: 20px;
+      background: rgba(255, 255, 255, 0.16);
+      flex-shrink: 0;
+    }
+
+    .gs-dock-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    #gsBtnReplayStep {
+      appearance: none;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      background: rgba(255, 255, 255, 0.08);
+      color: #e2e8f0;
+      height: 33px;
+      padding: 0 10px;
+      border-radius: 10px;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.15s ease;
+    }
+    #gsBtnReplayStep:hover {
+      background: rgba(255, 255, 255, 0.18);
+      color: #ffffff;
+    }
+
+    #gsBtnNextOrSkip {
+      position: relative;
+      overflow: hidden;
+      appearance: none;
+      border: 0;
+      background: #0d9488;
+      color: #ffffff;
+      height: 33px;
+      padding: 0 14px;
+      border-radius: 10px;
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.15s ease, transform 0.12s ease;
+    }
+    #gsBtnNextOrSkip:hover {
+      background: #0f766e;
+    }
+    #gsBtnNextOrSkip .gs-btn-progress {
+      position: absolute;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      width: 0%;
+      background: rgba(255, 255, 255, 0.22);
+      pointer-events: none;
+      transition: none;
+    }
+    #gsBtnNextOrSkip .gs-btn-label {
+      position: relative;
+      z-index: 1;
+    }
+
+    #gsBtnStartGraphly {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 33px;
+      padding: 0 14px;
+      border-radius: 10px;
+      background: #2563eb;
+      color: #ffffff;
+      text-decoration: none;
+      font-size: 12.5px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      white-space: nowrap;
+      box-shadow: 0 4px 12px rgba(37, 99, 235, 0.35);
+      transition: background 0.15s ease;
+    }
+    #gsBtnStartGraphly:hover {
+      background: #1d4ed8;
+    }
+
+    /* 초기 로딩 베일 */
+    #gsBootVeil {
+      position: fixed;
+      inset: 0;
+      z-index: 90;
+      background: #f8fafc;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      color: #334155;
+      font-size: 13.5px;
+      font-weight: 700;
+      transition: opacity 0.24s ease, visibility 0.24s ease;
+    }
+    #gsBootVeil.is-hidden {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+    .gs-spinner {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      border: 2.5px solid rgba(15, 23, 42, 0.12);
+      border-top-color: #2563eb;
+      animation: gsSpin 0.72s linear infinite;
+    }
+    @keyframes gsSpin {
+      to { transform: rotate(360deg); }
+    }
+
+    @media (max-width: 760px) {
+      #gsTopStatusHud {
+        bottom: 102px;
+      }
+      #gsTopStatusHud.pos-top {
+        top: 10px;
+        bottom: auto;
+      }
+      #gsBottomDock {
+        flex-wrap: wrap;
+        justify-content: center;
+        width: calc(100vw - 16px);
+        padding: 7px 8px;
+        gap: 6px;
+      }
+      .gs-dock-sep {
+        display: none;
+      }
+      .gs-step-tabs {
+        width: 100%;
+        justify-content: center;
+      }
+      .gs-step-tab {
+        padding: 6px 9px;
+        font-size: 11.5px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <iframe id="gsAppIframe" title="Graphly 그래프 작도 샘플" allow="fullscreen"></iframe>
+  <div id="gsInteractionShield"></div>
+
+  <div id="gsTopStatusHud">
+    <div class="gs-hud-main">
+      <span class="gs-hud-dot"></span>
+      <span id="gsHudMainText">1/4 · 삼차함수 극점 드래그 (3.5배속 시연 중)</span>
+    </div>
+    <div class="gs-hud-sub" id="gsHudSubText">수식 입력 없이 마우스 드래그만으로 개형과 보조 수선을 완성합니다</div>
+  </div>
+
+  <div id="gsHandleGuide">
+    <div class="gs-pulse-ring"></div>
+    <div class="gs-pulse-ring-2"></div>
+    <div class="gs-guide-bubble" id="gsGuideBubbleText">👆 빨간 극점을 직접 드래그해 보세요!</div>
+  </div>
+
+  <div id="gsVirtualCursor">
+    <svg width="26" height="26" viewBox="0 0 26 26" fill="none">
+      <path d="M4.2 2.8L21.6 11.9C22.5 12.35 22.4 13.68 21.42 13.98L13.9 16.25L10.45 23.15C10.01 24.03 8.72 23.92 8.43 22.98L3.02 4.18C2.77 3.31 3.4 2.38 4.2 2.8Z" fill="#0f172a" stroke="#ffffff" stroke-width="2" stroke-linejoin="round"/>
+    </svg>
+    <div class="gs-cursor-tag" id="gsCursorTag"></div>
+  </div>
+
+  <div id="gsBottomDock">
+    <div class="gs-step-tabs" id="gsStepTabs">
+      <button type="button" class="gs-step-tab is-active" data-step="0">1. 삼차·수선</button>
+      <button type="button" class="gs-step-tab" data-step="1">2. 접선·절댓값</button>
+      <button type="button" class="gs-step-tab" data-step="2">3. 무리·역함수</button>
+      <button type="button" class="gs-step-tab" data-step="3">4. 창모드 비교</button>
+    </div>
+    <div class="gs-dock-sep"></div>
+    <div class="gs-dock-actions">
+      <button type="button" id="gsBtnReplayStep" title="현재 단계 시연 다시보기">↺ 다시보기</button>
+      <button type="button" id="gsBtnNextOrSkip">
+        <span class="gs-btn-progress" id="gsNextProgress"></span>
+        <span class="gs-btn-label" id="gsBtnNextLabel">✋ 바로 체험</span>
+      </button>
+      <a id="gsBtnStartGraphly" href="https://graphly.net/" target="_blank" rel="noopener noreferrer">그래플리 시작 ↗</a>
+    </div>
+  </div>
+
+  <div id="gsBootVeil">
+    <div class="gs-spinner"></div>
+    <span id="gsBootText">그래프 엔진 불러오는 중...</span>
+  </div>
+
+  <noscript>수식 입력 없이 마우스·터치 드래그만으로 3초 만에 완성하는 Graphly(그래플리) 수학 그래프 라이브 시연 및 직접 체험 샘플입니다.</noscript>
+  <script src="./graph-sample.js?v=20261215_2"></script>
+</body>
+</html>
