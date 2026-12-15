@@ -1,13 +1,13 @@
 {
-  "version": "1.2.10",
-  "notes": "상단 타이틀바 펜·터치 창 이동 지원, 스크린 판서 미니리모컨 2×2 개편 및 최신 웹 엔진(v311) 통합 업데이트 (v1.2.10)",
-  "publishedAt": "2026-12-05",
+  "version": "1.2.12",
+  "notes": "스크린 판서 미니리모컨 고정 개선, 최신 웹 엔진(v352) 반영 및 Premium 수식 스탬프 기능 추가",
+  "publishedAt": "2026-12-16",
   "url": "https://graphly.net/downloads/GraphlySetup_Windows_x64.exe",
-  "sha256": "38635eadfc0efd382291faa120c67685beed64e6673c9cf9f8659f31e021fef8",
-  "size": 6059955,
+  "sha256": "3a90edc930d07e5a117fa2b58bb492366b5df92a737871c6e6c92a627ad15754",
+  "size": 13932101,
   "windows": {
     "url": "https://graphly.net/downloads/GraphlySetup_Windows_x64.exe",
-    "sha256": "38635eadfc0efd382291faa120c67685beed64e6673c9cf9f8659f31e021fef8",
-    "size": 6059955
+    "sha256": "3a90edc930d07e5a117fa2b58bb492366b5df92a737871c6e6c92a627ad15754",
+    "size": 13932101
   }
 }
