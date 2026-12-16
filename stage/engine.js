@@ -3338,9 +3338,9 @@ class GraphStateSerializer {
     if (app.usePiecewise) {
       opts.pw = 1;
       const bList = app.piecewiseBoundaries || [];
-      opts.pwb = bList.length > 0 ? Number(bList[0].toFixed(2)) : Number((app.piecewiseBoundary || 0.0).toFixed(2));
+      opts.pwb = bList.length > 0 ? Number(bList[0].toFixed(4)) : Number((app.piecewiseBoundary || 0.0).toFixed(4));
       if (bList.length > 0) {
-        opts.pwbs = bList.map(b => Number(b.toFixed(2)));
+        opts.pwbs = bList.map(b => Number(b.toFixed(4)));
         opts.pwm = app.piecewiseFuncMap ? [...app.piecewiseFuncMap] : [];
       }
       if (Array.isArray(app.piecewiseInclusions) && app.piecewiseInclusions.length > 0) {

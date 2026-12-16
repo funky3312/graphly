@@ -1050,10 +1050,12 @@
     }
 
     // 🌟 [Screen Polyline Distance 최적화: 가파른 삼차·사차함수 및 y=x 전치 곡선도 100% 칼스냅 판정] 🌟
+    const curCamSig = `${this.panX}|${this.panY}|${this.zoomLevel}|${this.xSpan}|${this.ySpan}`;
     if (
       g._screenPts &&
       g._screenPts.length >= 2 &&
-      (!g._screenPtsW || (g._screenPtsW === this.screenWidth && g._screenPtsH === this.screenHeight))
+      (!g._screenPtsW || (g._screenPtsW === this.screenWidth && g._screenPtsH === this.screenHeight)) &&
+      (!g._screenPtsCam || g._screenPtsCam === curCamSig)
     ) {
       let minDist = Infinity;
       const pts = g._screenPts;
@@ -1651,6 +1653,9 @@
       // 경계선 위 필기감 극대화와 ✕ 삭제/경계선 이동 오터치를 100% 원천 차단(Freezing)!
       // 오직 선택(select) 도구이거나 필기 모드가 꺼져 있을 때만 경계선/✕ 조작 허용!
       const canManipulatePw = !this.isGraphCovered && (!this.isInkMode || this.activeInkTool === 'select');
+      if (!canManipulatePw && this._openPwRegionIdx !== null && typeof this._closePwRegionPopover === 'function') {
+        this._closePwRegionPopover();
+      }
       if (canManipulatePw && this.usePiecewise && this.piecewiseBoundaries && this.piecewiseBoundaries.length > 0) {
         // 1) 영역 함수 변경 칩 클릭인지 먼저 확인 (잠금 상태에서도 함수 전환 허용)
         const badgePad = isTouch ? 6 : 2;
@@ -1673,8 +1678,12 @@
           const px = pos.x + canvasRect.left;
           const py = pos.y + canvasRect.top;
           if (px < popRect.left || px > popRect.right || py < popRect.top || py > popRect.bottom) {
-            popover.style.display = 'none';
-            this._openPwRegionIdx = null;
+            if (typeof this._closePwRegionPopover === 'function') {
+              this._closePwRegionPopover();
+            } else {
+              popover.style.display = 'none';
+              this._openPwRegionIdx = null;
+            }
           }
         }
 
@@ -3645,18 +3654,23 @@
             });
 
             if (closestRoot !== null) {
-              newX = closestRoot.x;
+              newX = Number(closestRoot.x.toFixed(4));
               this.snappedPoints.push({
                 x: closestRoot.x,
                 y: closestRoot.y,
                 isContinuity: true,
                 label: '교점 스냅'
               });
+            } else {
+              newX = parseFloat(newX.toFixed(2));
             }
+          } else {
+            newX = parseFloat(newX.toFixed(2));
           }
+        } else {
+          newX = parseFloat(newX.toFixed(2));
         }
 
-        newX = parseFloat(newX.toFixed(2));
         this.piecewiseBoundaries[idx] = newX;
         if (idx === 0) this.pwK = newX;
 
@@ -7629,6 +7643,16 @@
     // 🌟 [2-Layer 아키텍처 & 정사각형 좌표평면 (Square Coordinate Plane)] 🌟
     if (!isExport) {
       this.syncGraphSnapBarUI();
+      if (
+        !this._isRenderingGraphSnapshot &&
+        targetCtx === this.ctx &&
+        !this._isApplyingAudioTimelineState &&
+        this._openPwRegionIdx !== null &&
+        typeof this._closePwRegionPopover === 'function' &&
+        (this.isGraphCovered || this.isCleanView || !this.usePiecewise || (this.isInkMode && this.activeInkTool !== 'select'))
+      ) {
+        this._closePwRegionPopover();
+      }
     }
 
     // 🌟 [칠판 덮개(isGraphCovered) 활성 시 밑의 실시간 그래프 작업실을 100% 덮고 백지 칠판/PDF 페이지만 표출!] 🌟
@@ -12523,19 +12547,25 @@
       } else {
         graphObj._screenPts = [];
       }
+      const camSig = `${this.panX}|${this.panY}|${this.zoomLevel}|${this.xSpan}|${this.ySpan}`;
       try {
         Object.defineProperty(graphObj, '_screenPtsW', { value: this.screenWidth, writable: true, enumerable: false, configurable: true });
         Object.defineProperty(graphObj, '_screenPtsH', { value: this.screenHeight, writable: true, enumerable: false, configurable: true });
+        Object.defineProperty(graphObj, '_screenPtsCam', { value: camSig, writable: true, enumerable: false, configurable: true });
       } catch (e) {
         graphObj._screenPtsW = this.screenWidth;
         graphObj._screenPtsH = this.screenHeight;
+        graphObj._screenPtsCam = camSig;
       }
     };
+    if (isExport && this._isRenderingGraphSnapshot && g && Array.isArray(g._screenPts) && g._screenPts.length > 0) {
+      g._screenPts = [];
+    }
 
     // [유리함수 특수 케이스: 프리징/전치 아닐 때 상하단 화면 끝 관통 2-브랜치 렌더링 (주기·전치 시 traceCurve 샘플러로 통일)]
     if (!isTrans && !this.isPiecewisePeriodic && !hasComplexOuter && g.type === 'rational_basic' && g.handles.length >= 2) {
       if (!isExport) resetGraphScreenPts(g);
-      renderSpecialWithPiecewise((filter) => this.drawRationalCurve(ctx, g, gIdx, filter));
+      renderSpecialWithPiecewise((filter) => this.drawRationalCurve(ctx, g, gIdx, filter, isExport));
       ctx.restore();
       return;
     }
@@ -12543,7 +12573,7 @@
     // [로그함수 특수 케이스: 프리징/전치 아닐 때 수직 점근선 상하단 관통 고밀도 렌더링]
     if (!isTrans && !this.isPiecewisePeriodic && !hasComplexOuter && g.type === 'log_basic' && g.handles.length >= 2) {
       if (!isExport) resetGraphScreenPts(g);
-      renderSpecialWithPiecewise((filter) => this.drawLogCurve(ctx, g, gIdx, filter));
+      renderSpecialWithPiecewise((filter) => this.drawLogCurve(ctx, g, gIdx, filter, isExport));
       ctx.restore();
       return;
     }
@@ -12551,7 +12581,7 @@
     // [탄젠트 특수 케이스: 프리징/전치 아닐 때 주기별 점근선 상하단 관통 고밀도 렌더링]
     if (!isTrans && !this.isPiecewisePeriodic && !hasComplexOuter && g.type === 'tan_1period' && g.handles.length >= 1) {
       if (!isExport) resetGraphScreenPts(g);
-      renderSpecialWithPiecewise((filter) => this.drawTangentCurve(ctx, g, gIdx, filter));
+      renderSpecialWithPiecewise((filter) => this.drawTangentCurve(ctx, g, gIdx, filter, isExport));
       ctx.restore();
       return;
     }
@@ -12559,7 +12589,7 @@
     // [무리함수 특수 케이스: 프리징/전치 아닐 때 시작점 칼고정 고정밀 렌더링]
     if (!isTrans && !this.isPiecewisePeriodic && !hasComplexOuter && g.type === 'sqrt_basic' && g.handles.length >= 2) {
       if (!isExport) resetGraphScreenPts(g);
-      renderSpecialWithPiecewise((filter) => this.drawSqrtCurve(ctx, g, gIdx, filter));
+      renderSpecialWithPiecewise((filter) => this.drawSqrtCurve(ctx, g, gIdx, filter, isExport));
       ctx.restore();
       return;
     }
@@ -12997,8 +13027,124 @@
     ctx.restore();
   }
 
+  // --- [특수함수 4종 공통 단일 가지 트레이서: 구간분할 경계 이분 밀착 · |f(x)| 영점 첨점 밀착 · _screenPts 정밀 캐싱] ---
+  _traceSpecialCurveBranch(ctx, g, gIdx, filterInside, isExport, steps, getXAtStep, evalSignedYFn, oy = 0) {
+    const collectPts = Boolean(!isExport && (filterInside === null || filterInside === true) && g && Array.isArray(g._screenPts));
+    if (collectPts && g._screenPts.length > 0 && g._screenPts[g._screenPts.length - 1] !== null) {
+      g._screenPts.push(null);
+    }
+    const clampScreenY = (sy) => Math.max(-60, Math.min(this.screenHeight + 60, sy));
+    const clampHitY = (sy) => Math.max(-200, Math.min(this.screenHeight + 200, sy));
+    const usePwFilter = (filterInside !== null && gIdx !== null);
+
+    ctx.beginPath();
+    let started = false;
+    let prevActiveX = null;
+    let prevSignedY = null;
+    let prevSampleX = null;
+    let prevSampleInPiece = false;
+
+    const breakSeg = () => {
+      if (started) {
+        ctx.stroke();
+        ctx.beginPath();
+        if (collectPts && g._screenPts.length > 0 && g._screenPts[g._screenPts.length - 1] !== null) {
+          g._screenPts.push(null);
+        }
+      }
+      started = false;
+      prevActiveX = null;
+      prevSignedY = null;
+    };
+
+    const emitPt = (xVal, sY) => {
+      const finalY = (g.isAbsolute ? Math.abs(sY) : sY) + oy;
+      if (!Number.isFinite(finalY)) return;
+      const sp = this.mathToScreen(xVal, finalY);
+      const sy = clampScreenY(sp.y);
+      if (!started) {
+        ctx.moveTo(sp.x, sy);
+        started = true;
+      } else {
+        ctx.lineTo(sp.x, sy);
+      }
+      if (collectPts) {
+        g._screenPts.push({ x: sp.x, y: clampHitY(sp.y) });
+      }
+    };
+
+    const advanceToX = (targetX) => {
+      const sY = evalSignedYFn(targetX);
+      if (!Number.isFinite(sY)) {
+        breakSeg();
+        return;
+      }
+      if (
+        g.isAbsolute &&
+        started &&
+        prevActiveX !== null &&
+        prevSignedY !== null &&
+        ((prevSignedY > 0 && sY < 0) || (prevSignedY < 0 && sY > 0))
+      ) {
+        let ax = prevActiveX, bx = targetX, ay = prevSignedY;
+        for (let z = 0; z < 16; z++) {
+          const mid = 0.5 * (ax + bx);
+          const my = evalSignedYFn(mid);
+          if (!Number.isFinite(my)) break;
+          if (Math.abs(my) < 1e-12) { ax = mid; bx = mid; break; }
+          if ((ay > 0 && my < 0) || (ay < 0 && my > 0)) {
+            bx = mid;
+          } else {
+            ax = mid;
+            ay = my;
+          }
+        }
+        emitPt(0.5 * (ax + bx), 0);
+      }
+      emitPt(targetX, sY);
+      prevActiveX = targetX;
+      prevSignedY = sY;
+    };
+
+    for (let i = 0; i <= steps; i++) {
+      const x = getXAtStep(i);
+      if (usePwFilter) {
+        const inPiece = (this.isInsidePiece(gIdx, x) === filterInside);
+        if (!inPiece) {
+          if (prevSampleInPiece && prevSampleX !== null) {
+            let lo = prevSampleX, hi = x;
+            for (let b = 0; b < 14; b++) {
+              const mid = 0.5 * (lo + hi);
+              if (this.isInsidePiece(gIdx, mid) === filterInside) lo = mid;
+              else hi = mid;
+            }
+            advanceToX(lo);
+          }
+          breakSeg();
+          prevSampleX = x;
+          prevSampleInPiece = false;
+          continue;
+        } else if (!prevSampleInPiece && prevSampleX !== null) {
+          let lo = prevSampleX, hi = x;
+          for (let b = 0; b < 14; b++) {
+            const mid = 0.5 * (lo + hi);
+            if (this.isInsidePiece(gIdx, mid) === filterInside) hi = mid;
+            else lo = mid;
+          }
+          advanceToX(hi);
+        }
+        prevSampleX = x;
+        prevSampleInPiece = true;
+      }
+      advanceToX(x);
+    }
+    if (started) {
+      ctx.stroke();
+    }
+  }
+
   // --- [유리함수 전용 상하단 무한대 관통 2-브랜치 고밀도 렌더러 (Piecewise 완벽 호환)] ---
-  drawRationalCurve(ctx, g, gIdx = null, filterInside = null) {
+  drawRationalCurve(ctx, g, gIdx = null, filterInside = null, isExport = false) {
     const ox = (g.freezeOffset && typeof g.freezeOffset.x === 'number') ? g.freezeOffset.x : 0;
     const oy = (g.freezeOffset && typeof g.freezeOffset.y === 'number') ? g.freezeOffset.y : 0;
     const x0 = g.handles[0].x + ox;
@@ -13007,91 +13153,41 @@
 
     const mLeft = this.screenToMath(0, 0).x;
     const mRight = this.screenToMath(this.screenWidth, 0).x;
-
-    // 캔버스 화면 상하단 밖 60px로 안전 클램핑 (화면 끝까지 100% 관통!)
-    const clampScreenY = (sy) => Math.max(-60, Math.min(this.screenHeight + 60, sy));
+    const evalSignedY = (x) => y0 + k / (x - x0);
 
     // 브랜치 1: x < x0 (좌측 가지)
     if (mLeft < x0) {
       const endX = Math.min(x0 - 1e-4, mRight);
       const startX = mLeft;
-      const steps = 400;
-
-      ctx.beginPath();
-      let started = false;
-      for (let i = 0; i <= steps; i++) {
-        // 점근선 근처에서는 비선형 분포로 초고밀도 샘플링!
-        const t = i / steps;
-        const x = startX + (endX - startX) * Math.pow(t, 0.75);
-
-        // Piecewise 구간 필터 적용
-        if (filterInside !== null && gIdx !== null) {
-          const inPiece = this.isInsidePiece(gIdx, x);
-          if (inPiece !== filterInside) {
-            started = false;
-            continue;
-          }
-        }
-
-        let y = y0 + k / (x - x0);
-        if (g.isAbsolute) y = Math.abs(y);
-        y += oy;
-
-        const s = this.mathToScreen(x, y);
-        const sy = clampScreenY(s.y);
-
-        if (!started) {
-          ctx.moveTo(s.x, sy);
-          started = true;
-        } else {
-          ctx.lineTo(s.x, sy);
-        }
+      if (startX <= endX) {
+        const steps = 400;
+        this._traceSpecialCurveBranch(
+          ctx, g, gIdx, filterInside, isExport, steps,
+          (i) => startX + (endX - startX) * Math.pow(i / steps, 0.75),
+          evalSignedY,
+          oy
+        );
       }
-      ctx.stroke();
     }
 
     // 브랜치 2: x > x0 (우측 가지)
     if (mRight > x0) {
       const startX = Math.max(x0 + 1e-4, mLeft);
       const endX = mRight;
-      const steps = 400;
-
-      ctx.beginPath();
-      let started = false;
-      for (let i = 0; i <= steps; i++) {
-        // 점근선에서 멀어지는 방향으로 비선형 분포 샘플링!
-        const t = i / steps;
-        const x = startX + (endX - startX) * (1 - Math.pow(1 - t, 0.75));
-
-        // Piecewise 구간 필터 적용
-        if (filterInside !== null && gIdx !== null) {
-          const inPiece = this.isInsidePiece(gIdx, x);
-          if (inPiece !== filterInside) {
-            started = false;
-            continue;
-          }
-        }
-
-        let y = y0 + k / (x - x0);
-        if (g.isAbsolute) y = Math.abs(y);
-        y += oy;
-
-        const s = this.mathToScreen(x, y);
-        const sy = clampScreenY(s.y);
-
-        if (!started) {
-          ctx.moveTo(s.x, sy);
-          started = true;
-        } else {
-          ctx.lineTo(s.x, sy);
-        }
+      if (startX <= endX) {
+        const steps = 400;
+        this._traceSpecialCurveBranch(
+          ctx, g, gIdx, filterInside, isExport, steps,
+          (i) => startX + (endX - startX) * (1 - Math.pow(1 - (i / steps), 0.75)),
+          evalSignedY,
+          oy
+        );
       }
-      ctx.stroke();
     }
   }
 
   // --- [로그함수 전용 상하단 무한대 관통 고밀도 렌더러 (Piecewise 완벽 호환)] ---
-  drawLogCurve(ctx, g, gIdx = null, filterInside = null) {
+  drawLogCurve(ctx, g, gIdx = null, filterInside = null, isExport = false) {
     const ox = (g.freezeOffset && typeof g.freezeOffset.x === 'number') ? g.freezeOffset.x : 0;
     const oy = (g.freezeOffset && typeof g.freezeOffset.y === 'number') ? g.freezeOffset.y : 0;
     const x0 = g.handles[0].x + ox;
@@ -13103,7 +13199,6 @@
 
     const mLeft = this.screenToMath(0, 0).x;
     const mRight = this.screenToMath(this.screenWidth, 0).x;
-    const clampScreenY = (sy) => Math.max(-60, Math.min(this.screenHeight + 60, sy));
     const steps = 400;
 
     if (dx > 0) {
@@ -13113,31 +13208,12 @@
       const endX = mRight;
       if (startX >= endX) return;
 
-      ctx.beginPath();
-      let started = false;
-      for (let i = 0; i <= steps; i++) {
-        const t = i / steps;
-        const x = startX + (endX - startX) * (1 - Math.pow(1 - t, 0.75));
-
-        if (filterInside !== null && gIdx !== null) {
-          const inPiece = this.isInsidePiece(gIdx, x);
-          if (inPiece !== filterInside) {
-            started = false;
-            continue;
-          }
-        }
-
-        const u = Math.max(1e-6, (x - x0) / dx);
-        let y = y1 + dy * Math.log2(u);
-        if (g.isAbsolute) y = Math.abs(y);
-        y += oy;
-
-        const s = this.mathToScreen(x, y);
-        const sy = clampScreenY(s.y);
-        if (!started) { ctx.moveTo(s.x, sy); started = true; }
-        else ctx.lineTo(s.x, sy);
-      }
-      ctx.stroke();
+      this._traceSpecialCurveBranch(
+        ctx, g, gIdx, filterInside, isExport, steps,
+        (i) => startX + (endX - startX) * (1 - Math.pow(1 - (i / steps), 0.75)),
+        (x) => y1 + dy * Math.log2(Math.max(1e-6, (x - x0) / dx)),
+        oy
+      );
     } else {
       // 정의역: x < x0
       if (mLeft >= x0) return;
@@ -13145,36 +13221,17 @@
       const endX = Math.min(x0 - 1e-4, mRight);
       if (startX >= endX) return;
 
-      ctx.beginPath();
-      let started = false;
-      for (let i = 0; i <= steps; i++) {
-        const t = i / steps;
-        const x = startX + (endX - startX) * Math.pow(t, 0.75);
-
-        if (filterInside !== null && gIdx !== null) {
-          const inPiece = this.isInsidePiece(gIdx, x);
-          if (inPiece !== filterInside) {
-            started = false;
-            continue;
-          }
-        }
-
-        const u = Math.max(1e-6, (x0 - x) / -dx);
-        let y = y1 + dy * Math.log2(u);
-        if (g.isAbsolute) y = Math.abs(y);
-        y += oy;
-
-        const s = this.mathToScreen(x, y);
-        const sy = clampScreenY(s.y);
-        if (!started) { ctx.moveTo(s.x, sy); started = true; }
-        else ctx.lineTo(s.x, sy);
-      }
-      ctx.stroke();
+      this._traceSpecialCurveBranch(
+        ctx, g, gIdx, filterInside, isExport, steps,
+        (i) => startX + (endX - startX) * Math.pow(i / steps, 0.75),
+        (x) => y1 + dy * Math.log2(Math.max(1e-6, (x0 - x) / -dx)),
+        oy
+      );
     }
   }
 
   // --- [탄젠트함수 전용 주기별 상하단 무한대 관통 고밀도 렌더러 (Piecewise 완벽 호환)] ---
-  drawTangentCurve(ctx, g, gIdx = null, filterInside = null) {
+  drawTangentCurve(ctx, g, gIdx = null, filterInside = null, isExport = false) {
     const ox = (g.freezeOffset && typeof g.freezeOffset.x === 'number') ? g.freezeOffset.x : 0;
     const oy = (g.freezeOffset && typeof g.freezeOffset.y === 'number') ? g.freezeOffset.y : 0;
     const x0 = g.handles[0].x + ox;
@@ -13189,11 +13246,15 @@
 
     const mLeft = this.screenToMath(0, 0).x;
     const mRight = this.screenToMath(this.screenWidth, 0).x;
-    const clampScreenY = (sy) => Math.max(-60, Math.min(this.screenHeight + 60, sy));
 
     const kMin = Math.floor((mLeft - x0 - halfPeriod) / period) - 1;
     const kMax = Math.ceil((mRight - x0 - halfPeriod) / period) + 1;
     const stepsPerBranch = 300;
+    const evalSignedY = (x) => {
+      const cosVal = Math.cos(signedOmega * (x - x0));
+      if (Math.abs(cosVal) < 1e-4) return NaN;
+      return y0 + A * Math.tan(signedOmega * (x - x0));
+    };
 
     for (let k = kMin; k <= kMax; k++) {
       const asyLeft = x0 + halfPeriod + k * period;
@@ -13203,38 +13264,17 @@
       const bEnd = Math.min(mRight, asyRight - 1e-4);
       if (bStart >= bEnd) continue;
 
-      ctx.beginPath();
-      let started = false;
-      for (let i = 0; i <= stepsPerBranch; i++) {
-        const t = i / stepsPerBranch;
-        const x = bStart + (bEnd - bStart) * t;
-
-        if (filterInside !== null && gIdx !== null) {
-          const inPiece = this.isInsidePiece(gIdx, x);
-          if (inPiece !== filterInside) {
-            started = false;
-            continue;
-          }
-        }
-
-        const cosVal = Math.cos(signedOmega * (x - x0));
-        if (Math.abs(cosVal) < 1e-4) continue;
-        let y = y0 + A * Math.tan(signedOmega * (x - x0));
-        if (g.isAbsolute) y = Math.abs(y);
-        y += oy;
-
-        const s = this.mathToScreen(x, y);
-        const sy = clampScreenY(s.y);
-
-        if (!started) { ctx.moveTo(s.x, sy); started = true; }
-        else ctx.lineTo(s.x, sy);
-      }
-      ctx.stroke();
+      this._traceSpecialCurveBranch(
+        ctx, g, gIdx, filterInside, isExport, stepsPerBranch,
+        (i) => bStart + (bEnd - bStart) * (i / stepsPerBranch),
+        evalSignedY,
+        oy
+      );
     }
   }
 
   // --- [무리함수 전용 시작점 칼고정 & 들쭉날쭉 잘림 0% 고정밀 렌더러 (Piecewise 완벽 호환)] ---
-  drawSqrtCurve(ctx, g, gIdx = null, filterInside = null) {
+  drawSqrtCurve(ctx, g, gIdx = null, filterInside = null, isExport = false) {
     const ox = (g.freezeOffset && typeof g.freezeOffset.x === 'number') ? g.freezeOffset.x : 0;
     const oy = (g.freezeOffset && typeof g.freezeOffset.y === 'number') ? g.freezeOffset.y : 0;
     const x0 = g.handles[0].x + ox;
@@ -13247,11 +13287,7 @@
 
     const mLeft = this.screenToMath(0, 0).x;
     const mRight = this.screenToMath(this.screenWidth, 0).x;
-    const clampScreenY = (sy) => Math.max(-60, Math.min(this.screenHeight + 60, sy));
     const steps = 350;
-
-    ctx.beginPath();
-    let started = false;
 
     if (dx > 0) {
       // 1. 우측으로 뻗는 경우 (x >= x0)
@@ -13261,39 +13297,15 @@
       if (startX > endX) return;
 
       const isStartOnScreen = (x0 >= mLeft);
-
-      for (let i = 0; i <= steps; i++) {
-        const t = i / steps;
-        let x;
-        if (isStartOnScreen) {
-          x = x0 + (endX - x0) * Math.pow(t, 1.8);
-        } else {
-          x = startX + (endX - startX) * t;
-        }
-
-        if (filterInside !== null && gIdx !== null) {
-          const inPiece = this.isInsidePiece(gIdx, x);
-          if (inPiece !== filterInside) {
-            started = false;
-            continue;
-          }
-        }
-
-        let y = y0 + dy * Math.sqrt((x - x0) / dx);
-        if (g.isAbsolute) y = Math.abs(y);
-        y += oy;
-
-        const s = this.mathToScreen(x, y);
-        const sy = clampScreenY(s.y);
-
-        if (!started) {
-          ctx.moveTo(s.x, sy);
-          started = true;
-        } else {
-          ctx.lineTo(s.x, sy);
-        }
-      }
-      ctx.stroke();
+      this._traceSpecialCurveBranch(
+        ctx, g, gIdx, filterInside, isExport, steps,
+        (i) => {
+          const t = i / steps;
+          return isStartOnScreen ? (x0 + (endX - x0) * Math.pow(t, 1.8)) : (startX + (endX - startX) * t);
+        },
+        (x) => y0 + dy * Math.sqrt(Math.max(0, (x - x0) / dx)),
+        oy
+      );
     } else {
       // 2. 좌측으로 뻗는 경우 (x <= x0)
       if (mLeft > x0) return;
@@ -13302,39 +13314,15 @@
       if (startX > endX) return;
 
       const isStartOnScreen = (x0 <= mRight);
-
-      for (let i = 0; i <= steps; i++) {
-        const t = i / steps;
-        let x;
-        if (isStartOnScreen) {
-          x = startX + (x0 - startX) * (1 - Math.pow(1 - t, 1.8));
-        } else {
-          x = startX + (endX - startX) * t;
-        }
-
-        if (filterInside !== null && gIdx !== null) {
-          const inPiece = this.isInsidePiece(gIdx, x);
-          if (inPiece !== filterInside) {
-            started = false;
-            continue;
-          }
-        }
-
-        let y = y0 + dy * Math.sqrt((x0 - x) / -dx);
-        if (g.isAbsolute) y = Math.abs(y);
-        y += oy;
-
-        const s = this.mathToScreen(x, y);
-        const sy = clampScreenY(s.y);
-
-        if (!started) {
-          ctx.moveTo(s.x, sy);
-          started = true;
-        } else {
-          ctx.lineTo(s.x, sy);
-        }
-      }
-      ctx.stroke();
+      this._traceSpecialCurveBranch(
+        ctx, g, gIdx, filterInside, isExport, steps,
+        (i) => {
+          const t = i / steps;
+          return isStartOnScreen ? (startX + (x0 - startX) * (1 - Math.pow(1 - t, 1.8))) : (startX + (endX - startX) * t);
+        },
+        (x) => y0 + dy * Math.sqrt(Math.max(0, (x0 - x) / -dx)),
+        oy
+      );
     }
   }
 

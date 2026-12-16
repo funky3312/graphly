@@ -3439,6 +3439,7 @@ class GraphApp {
     if (pwControls) pwControls.style.display = 'none';
     const pwPopover = document.getElementById('pwRegionPopover');
     if (pwPopover) pwPopover.style.display = 'none';
+    this._openPwRegionIdx = null;
 
     // 4. 수선, 텍스트 라벨 및 모든 칠판 필기 초기화
     this.dropLines = [];
@@ -6270,10 +6271,34 @@ class GraphApp {
   }
 
   // --- [✂️ 캔버스 직관적 N-구간 다중 분할 (Canvas Multi-Boundary Piecewise) 엔진] ---
+  _closePwRegionPopover(recordAudio = true) {
+    const popover = document.getElementById('pwRegionPopover');
+    const wasOpen = Boolean((popover && popover.style.display !== 'none') || this._openPwRegionIdx !== null);
+    if (popover) popover.style.display = 'none';
+    this._openPwRegionIdx = null;
+    if (recordAudio && wasOpen && this.isAudioRecording && !this._isApplyingAudioTimelineState && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+      this._recordAudioWorkspaceStateIfNeeded(true);
+    }
+  }
+
   initPiecewiseControls() {
     const chk = document.getElementById('chkPiecewise');
     const btnQuick = document.getElementById('btnQuickPiecewise');
     const btnAdd = document.getElementById('btnPwAddBoundary');
+
+    if (!this._boundPwPopoverDismiss && typeof document !== 'undefined') {
+      this._boundPwPopoverDismiss = (e) => {
+        if (this._openPwRegionIdx === null) {
+          const popEl = document.getElementById('pwRegionPopover');
+          if (!popEl || popEl.style.display === 'none') return;
+        }
+        const t = e && e.target;
+        if (!t || t === this.canvas) return;
+        if (typeof t.closest === 'function' && t.closest('#pwRegionPopover')) return;
+        this._closePwRegionPopover();
+      };
+      document.addEventListener('pointerdown', this._boundPwPopoverDismiss);
+    }
 
     // 퀵 버튼 클릭 시: 꺼져있으면 1개 선으로 시작, 켜져있으면 세로선 추가!
     if (btnQuick) {
@@ -6303,8 +6328,7 @@ class GraphApp {
           this.usePiecewise = false;
           this.isPiecewiseLocked = false;
           if (btnQuick) btnQuick.classList.remove('active');
-          const popover = document.getElementById('pwRegionPopover');
-          if (popover) popover.style.display = 'none';
+          this._closePwRegionPopover();
           this.showToast('✂️ 구간 분할 합성 꺼짐');
           this.render();
         }
@@ -6510,8 +6534,7 @@ class GraphApp {
       this.piecewiseInclusions.splice(delIdx, 1);
     }
 
-    const popover = document.getElementById('pwRegionPopover');
-    if (popover) popover.style.display = 'none';
+    this._closePwRegionPopover(false);
 
     if (this.piecewiseBoundaries.length < 2) {
       this.isPiecewisePeriodic = false;
@@ -6541,14 +6564,13 @@ class GraphApp {
     if (!popover) return;
 
     if (!forceOpen && popover.style.display !== 'none' && this._openPwRegionIdx === regionIdx) {
-      popover.style.display = 'none';
-      this._openPwRegionIdx = null;
-      if (this.isAudioRecording && !this._isApplyingAudioTimelineState) {
-        this._recordAudioWorkspaceStateIfNeeded(true);
-      }
+      this._closePwRegionPopover();
       return;
     }
     this._openPwRegionIdx = regionIdx;
+
+    const curTheme = (this.canvasThemes && this.canvasThemes[this.currentThemeKey]) || (this.canvasThemes && this.canvasThemes.white_paper) || { isLight: true };
+    const isLight = Boolean(curTheme.isLight || this.isMonochromeMode);
 
     popover.innerHTML = '';
     const currentGIdx = (this.piecewiseFuncMap && this.piecewiseFuncMap[regionIdx] !== undefined)
@@ -6560,17 +6582,19 @@ class GraphApp {
     // 🚫 [대표님 기획]: 함수 없음 (비움 / None) 옵션
     const emptyItem = document.createElement('div');
     emptyItem.className = `pw-popover-item ${currentGIdx === -1 ? 'active' : ''}`;
-    emptyItem.style.borderBottom = '1px dashed rgba(255,255,255,0.1)';
+    emptyItem.style.borderBottom = isLight ? '1px dashed rgba(15, 23, 42, 0.14)' : '1px dashed rgba(255, 255, 255, 0.12)';
     emptyItem.style.marginBottom = '2px';
     emptyItem.style.paddingBottom = '4px';
 
     const emptyDot = document.createElement('span');
     emptyDot.className = 'pw-popover-dot';
-    emptyDot.style.backgroundColor = '#747d8c';
+    emptyDot.style.backgroundColor = isLight ? '#64748b' : '#747d8c';
     emptyDot.style.boxShadow = 'none';
 
     const emptyLabel = document.createElement('span');
-    emptyLabel.style.color = currentGIdx === -1 ? '#ff7675' : '#a4b0be';
+    emptyLabel.style.color = currentGIdx === -1
+      ? (isLight ? '#dc2626' : '#ff7675')
+      : (isLight ? '#475569' : '#a4b0be');
     emptyLabel.style.fontWeight = '600';
     emptyLabel.textContent = '비움';
 
@@ -6582,7 +6606,7 @@ class GraphApp {
       this.pushHistoryState();
       if (!this.piecewiseFuncMap) this.piecewiseFuncMap = [];
       this.piecewiseFuncMap[regionIdx] = -1;
-      popover.style.display = 'none';
+      this._closePwRegionPopover(false);
       this.updatePwDescBadge();
       this.renderLayerList();
       this.render();
@@ -6596,7 +6620,7 @@ class GraphApp {
 
       const dot = document.createElement('span');
       dot.className = 'pw-popover-dot';
-      const pwDispCol = this.resolveGraphDisplayColor(g.color);
+      const pwDispCol = this.resolveGraphDisplayColor(g.color, isLight);
       dot.style.backgroundColor = pwDispCol;
       dot.style.color = pwDispCol;
 
@@ -6612,7 +6636,7 @@ class GraphApp {
         if (!this.piecewiseFuncMap) this.piecewiseFuncMap = [];
         this.piecewiseFuncMap[regionIdx] = gIdx;
         if (this.graphs[gIdx]) this.graphs[gIdx].isIndependent = false;
-        popover.style.display = 'none';
+        this._closePwRegionPopover(false);
         this.updatePwDescBadge();
         this.renderLayerList();
         this.render();
@@ -6625,16 +6649,21 @@ class GraphApp {
     // 🔁 [대표님 기획]: 구간 반복 (주기함수) 원클릭 토글 아이템
     const periodicItem = document.createElement('div');
     periodicItem.className = `pw-popover-item ${this.isPiecewisePeriodic ? 'active' : ''}`;
-    periodicItem.style.borderTop = '1px dashed rgba(255,255,255,0.15)';
+    periodicItem.style.borderTop = isLight ? '1px dashed rgba(15, 23, 42, 0.16)' : '1px dashed rgba(255, 255, 255, 0.15)';
     periodicItem.style.marginTop = '4px';
     periodicItem.style.paddingTop = '6px';
 
     const periodicIconWrap = document.createElement('span');
-    periodicIconWrap.style.cssText = `display:inline-flex;align-items:center;justify-content:center;color:${this.isPiecewisePeriodic ? '#00d2d3' : '#a29bfe'};flex-shrink:0;`;
+    const periodicIconCol = this.isPiecewisePeriodic
+      ? (isLight ? '#0284c7' : '#00d2d3')
+      : (isLight ? '#6d28d9' : '#a29bfe');
+    periodicIconWrap.style.cssText = `display:inline-flex;align-items:center;justify-content:center;color:${periodicIconCol};flex-shrink:0;`;
     periodicIconWrap.innerHTML = '<svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>';
 
     const periodicLabel = document.createElement('span');
-    periodicLabel.style.color = this.isPiecewisePeriodic ? '#00d2d3' : '#cbd5e1';
+    periodicLabel.style.color = this.isPiecewisePeriodic
+      ? (isLight ? '#0369a1' : '#00d2d3')
+      : (isLight ? '#1e293b' : '#cbd5e1');
     periodicLabel.style.fontWeight = '700';
     periodicLabel.textContent = this.isPiecewisePeriodic ? '주기 반복 ON' : '주기 반복 OFF';
 
@@ -6643,8 +6672,8 @@ class GraphApp {
 
     periodicItem.onclick = (e) => {
       e.stopPropagation();
+      this._closePwRegionPopover(false);
       this.togglePiecewisePeriodic();
-      popover.style.display = 'none';
     };
     popover.appendChild(periodicItem);
 
@@ -6663,27 +6692,49 @@ class GraphApp {
     const nextState = (forceState !== undefined) ? Boolean(forceState) : !this.isPiecewisePeriodic;
 
     if (nextState) {
-      // 주기를 형성하려면 2개 이상의 경계선이 필요
+      // 주기를 형성하려면 2개 이상의 경계선이 필요 (piecewiseFuncMap 길이 === boundaries.length + 1 불변식 유지)
       if (!this.piecewiseBoundaries || this.piecewiseBoundaries.length < 2) {
         if (!this.piecewiseBoundaries || this.piecewiseBoundaries.length === 0) {
+          const g0 = this.graphs.length > 0 ? 0 : -1;
           this.piecewiseBoundaries = [-1.0, 1.0];
-          this.piecewiseFuncMap = (this.graphs.length === 1) ? [-1, 0, -1] : [-1, 0, 1, -1];
+          this.piecewiseFuncMap = [-1, g0, -1];
           this.piecewiseInclusions = ['left', 'left'];
+          this.pwK = -1.0;
+          if (g0 >= 0 && this.graphs[g0]) this.graphs[g0].isIndependent = false;
         } else if (this.piecewiseBoundaries.length === 1) {
           const b0 = this.piecewiseBoundaries[0];
-          this.piecewiseBoundaries = [b0, b0 + 2.0];
-          if (!this.piecewiseFuncMap || this.piecewiseFuncMap.length < 3) {
-            this.piecewiseFuncMap = (this.graphs.length === 1) ? [-1, 0, -1] : [-1, 0, 1, -1];
+          const gL = (this.piecewiseFuncMap && this.piecewiseFuncMap[0] !== undefined)
+            ? this.piecewiseFuncMap[0]
+            : (this.graphs.length > 0 ? 0 : -1);
+          const gR = (this.piecewiseFuncMap && this.piecewiseFuncMap[1] !== undefined)
+            ? this.piecewiseFuncMap[1]
+            : (this.graphs.length > 1 ? 1 : gL);
+          const prevInc0 = (this.piecewiseInclusions && this.piecewiseInclusions[0])
+            ? this.piecewiseInclusions[0]
+            : 'right';
+
+          if (gL >= 0 && gR >= 0 && gL !== gR) {
+            this.piecewiseBoundaries = [Number((b0 - 1.0).toFixed(4)), b0, Number((b0 + 1.0).toFixed(4))];
+            this.piecewiseFuncMap = [-1, gL, gR, -1];
+            this.piecewiseInclusions = ['left', prevInc0, 'left'];
+            if (this.graphs[gL]) this.graphs[gL].isIndependent = false;
+            if (this.graphs[gR]) this.graphs[gR].isIndependent = false;
+          } else {
+            const gActive = (gR >= 0) ? gR : ((gL >= 0) ? gL : (this.graphs.length > 0 ? 0 : -1));
+            this.piecewiseBoundaries = [b0, Number((b0 + 2.0).toFixed(4))];
+            this.piecewiseFuncMap = [-1, gActive, -1];
+            this.piecewiseInclusions = ['left', 'left'];
+            if (gActive >= 0 && this.graphs[gActive]) this.graphs[gActive].isIndependent = false;
           }
-          if (!this.piecewiseInclusions) this.piecewiseInclusions = ['left', 'left'];
-          while (this.piecewiseInclusions.length < 2) this.piecewiseInclusions.push('left');
+          this.pwK = this.piecewiseBoundaries[0];
         }
-        this.showToast('💡 주기 T=2.0 구성을 위해 2번째 경계선이 자동 배치되었습니다!');
+        this.showToast('💡 주기 T=2.0 구성을 위해 경계선이 자동 배치되었습니다!');
+      } else {
+        const nB = this.piecewiseBoundaries.length;
+        if (!this.piecewiseInclusions) this.piecewiseInclusions = [];
+        while (this.piecewiseInclusions.length < nB) this.piecewiseInclusions.push('left');
       }
 
-      if (this.graphs.length > 0 && this.graphs[0].isIndependent) {
-        this.graphs[0].isIndependent = false;
-      }
       this.usePiecewise = true;
       this.isPiecewisePeriodic = true;
       const b0 = this.piecewiseBoundaries[0];
@@ -6697,6 +6748,7 @@ class GraphApp {
 
     this.syncPeriodicUI();
     this.updatePwDescBadge();
+    this.renderLayerList();
     this.render();
   }
 
@@ -6800,20 +6852,25 @@ class GraphApp {
     }
 
     const n = this.piecewiseBoundaries.length;
+    const isPeriodicView = Boolean(this.isPiecewisePeriodic && n >= 2);
+    const rStart = isPeriodicView ? 1 : 0;
+    const rEnd = isPeriodicView ? (n - 1) : n;
     const parts = [];
-    for (let r = 0; r <= n; r++) {
+    for (let r = rStart; r <= rEnd; r++) {
       const gIdx = (this.piecewiseFuncMap && this.piecewiseFuncMap[r] !== undefined)
         ? this.piecewiseFuncMap[r]
         : (this.graphs.length > 0 ? (r % this.graphs.length) : -1);
       const fName = gIdx === -1 ? '비움' : `f${gIdx + 1}`;
       if (n === 1) {
         parts.push(r === 0 ? `왼쪽 : ${fName}` : `오른쪽 : ${fName}`);
+      } else if (isPeriodicView) {
+        parts.push(`주기구간 ${r} : ${fName}`);
       } else {
         parts.push(`구간 ${r + 1} : ${fName}`);
       }
     }
     let descText = parts.join(' | ');
-    if (this.isPiecewisePeriodic && this.piecewiseBoundaries && this.piecewiseBoundaries.length >= 2) {
+    if (isPeriodicView) {
       const b0 = this.piecewiseBoundaries[0];
       const bLast = this.piecewiseBoundaries[this.piecewiseBoundaries.length - 1];
       const T = Math.round((bLast - b0) * 100) / 100;
@@ -6828,48 +6885,136 @@ class GraphApp {
       this.showToast('⚠️ 두 개 이상의 그래프가 있어야 교점에 스냅할 수 있습니다.');
       return;
     }
-    const roots = this.engine.findIntersections(this.graphs[0], this.graphs[1], { xmin: -15, xmax: 15 }, null);
-    if (!roots || roots.length === 0) {
+    const vLeft = (typeof this.screenToMath === 'function') ? this.screenToMath(0, 0).x : -15;
+    const vRight = (typeof this.screenToMath === 'function') ? this.screenToMath(this.screenWidth || 1440, 0).x : 15;
+    const searchRange = {
+      xmin: Math.min(-15, Math.min(vLeft, vRight) - 2),
+      xmax: Math.max(15, Math.max(vLeft, vRight) + 2)
+    };
+    const pairCache = new Map();
+    const getPairRoots = (iA, iB) => {
+      if (iA < 0 || iB < 0 || iA === iB || !this.graphs[iA] || !this.graphs[iB]) return [];
+      const a = Math.min(iA, iB), b = Math.max(iA, iB);
+      const key = `${a}_${b}`;
+      if (!pairCache.has(key)) {
+        const res = this.engine.findIntersections(this.graphs[a], this.graphs[b], searchRange, null) || [];
+        pairCache.set(key, res.map(r => r.x).filter(x => Number.isFinite(x)).sort((x1, x2) => x1 - x2));
+      }
+      return pairCache.get(key);
+    };
+
+    const rawAllRoots = [];
+    for (let i = 0; i < this.graphs.length; i++) {
+      for (let j = i + 1; j < this.graphs.length; j++) {
+        rawAllRoots.push(...getPairRoots(i, j));
+      }
+    }
+    rawAllRoots.sort((a, b) => a - b);
+    const uniqueRoots = [];
+    for (let i = 0; i < rawAllRoots.length; i++) {
+      if (uniqueRoots.length === 0 || Math.abs(rawAllRoots[i] - uniqueRoots[uniqueRoots.length - 1]) >= 0.05) {
+        uniqueRoots.push(rawAllRoots[i]);
+      }
+    }
+    if (uniqueRoots.length === 0) {
       this.showToast('⚠️ 두 그래프 사이에 교점이 없습니다.');
       return;
     }
+
     if (!this.piecewiseBoundaries || this.piecewiseBoundaries.length === 0) {
       this.addPiecewiseBoundary();
-    }
-    if (!roots || roots.length === 0) {
-      this.showToast('⚠️ 두 그래프 사이에 교점이 없습니다.');
-      return;
+    } else {
+      this.pushHistoryState();
     }
 
-    const sortedRoots = roots.map(r => r.x).sort((a, b) => a - b);
+    const getRegionGraphIdx = (rIdx) => (this.piecewiseFuncMap && this.piecewiseFuncMap[rIdx] !== undefined)
+      ? this.piecewiseFuncMap[rIdx]
+      : (this.graphs.length > 0 ? (rIdx % this.graphs.length) : -1);
 
-    if (this.piecewiseBoundaries.length === 1) {
-      let closest = sortedRoots[0];
+    const n = this.piecewiseBoundaries.length;
+    if (n === 1) {
+      const adjRoots = getPairRoots(getRegionGraphIdx(0), getRegionGraphIdx(1));
+      const candidates = adjRoots.length > 0 ? adjRoots : uniqueRoots;
+      let closest = candidates[0];
       let minD = Math.abs(this.piecewiseBoundaries[0] - closest);
-      sortedRoots.forEach(rx => {
-        const d = Math.abs(this.piecewiseBoundaries[0] - rx);
+      for (let k = 1; k < candidates.length; k++) {
+        const d = Math.abs(this.piecewiseBoundaries[0] - candidates[k]);
         if (d < minD) {
           minD = d;
-          closest = rx;
+          closest = candidates[k];
         }
-      });
-      this.piecewiseBoundaries[0] = parseFloat(closest.toFixed(2));
+      }
+      this.piecewiseBoundaries[0] = Number(closest.toFixed(4));
       this.pwK = this.piecewiseBoundaries[0];
       this.showToast('🎯 교점에 칼밀착!');
     } else {
-      // 다중 경계선 순차 스냅
-      for (let i = 0; i < this.piecewiseBoundaries.length; i++) {
-        const rootCandidate = sortedRoots[i % sortedRoots.length];
-        this.piecewiseBoundaries[i] = parseFloat(rootCandidate.toFixed(2));
+      const m = uniqueRoots.length;
+      if (m >= n) {
+        // 단조 증가 순서(b_0 < b_1 < ... < b_{n-1})를 100% 보존하며 총 이동거리 최소인 서로 다른 n개 교점에 1:1 매칭
+        const INF = 1e12;
+        const dp = Array.from({ length: n }, () => new Array(m).fill(INF));
+        const parent = Array.from({ length: n }, () => new Array(m).fill(-1));
+        for (let j = 0; j < m; j++) {
+          const adj = getPairRoots(getRegionGraphIdx(0), getRegionGraphIdx(1));
+          const bonus = adj.some(rx => Math.abs(rx - uniqueRoots[j]) < 1e-3) ? 0 : 0.001;
+          dp[0][j] = Math.abs(this.piecewiseBoundaries[0] - uniqueRoots[j]) + bonus;
+        }
+        for (let i = 1; i < n; i++) {
+          const adj = getPairRoots(getRegionGraphIdx(i), getRegionGraphIdx(i + 1));
+          let bestPrevCost = INF;
+          let bestPrevIdx = -1;
+          for (let j = i; j < m; j++) {
+            if (dp[i - 1][j - 1] < bestPrevCost) {
+              bestPrevCost = dp[i - 1][j - 1];
+              bestPrevIdx = j - 1;
+            }
+            if (bestPrevIdx !== -1) {
+              const bonus = adj.some(rx => Math.abs(rx - uniqueRoots[j]) < 1e-3) ? 0 : 0.001;
+              dp[i][j] = bestPrevCost + Math.abs(this.piecewiseBoundaries[i] - uniqueRoots[j]) + bonus;
+              parent[i][j] = bestPrevIdx;
+            }
+          }
+        }
+        let bestEndJ = n - 1;
+        for (let j = n; j < m; j++) {
+          if (dp[n - 1][j] < dp[n - 1][bestEndJ]) bestEndJ = j;
+        }
+        let curJ = bestEndJ;
+        for (let i = n - 1; i >= 0; i--) {
+          this.piecewiseBoundaries[i] = Number(uniqueRoots[curJ].toFixed(4));
+          curJ = parent[i][curJ];
+        }
+      } else {
+        // 교점 수가 경계선 수보다 적을 때(m < n): 두 경계선이 같은 좌표에 포개지거나 순서가 뒤집히지 않도록 단조 범위 내 최근접 매칭
+        const usedRootIdx = new Set();
+        for (let step = 0; step < m; step++) {
+          let bestB = -1, bestR = -1, bestDist = Infinity;
+          for (let i = 0; i < n; i++) {
+            const leftLim = (i > 0) ? (this.piecewiseBoundaries[i - 1] + 0.05) : -Infinity;
+            const rightLim = (i < n - 1) ? (this.piecewiseBoundaries[i + 1] - 0.05) : Infinity;
+            for (let r = 0; r < m; r++) {
+              if (usedRootIdx.has(r)) continue;
+              const rx = Number(uniqueRoots[r].toFixed(4));
+              if (rx < leftLim || rx > rightLim) continue;
+              const d = Math.abs(this.piecewiseBoundaries[i] - rx);
+              if (d < bestDist) {
+                bestDist = d;
+                bestB = i;
+                bestR = r;
+              }
+            }
+          }
+          if (bestB !== -1 && bestR !== -1) {
+            this.piecewiseBoundaries[bestB] = Number(uniqueRoots[bestR].toFixed(4));
+            usedRootIdx.add(bestR);
+          }
+        }
       }
-      this.piecewiseBoundaries.sort((a, b) => a - b);
-      this.showToast(`🎯 세로선들을 교점에 칼밀착 정렬했습니다!`);
+      this.pwK = this.piecewiseBoundaries[0];
+      this.showToast('🎯 세로선들을 교점에 칼밀착 정렬했습니다!');
     }
 
-    const popover = document.getElementById('pwRegionPopover');
-    if (popover) popover.style.display = 'none';
-    this._openPwRegionIdx = null;
-
+    this._closePwRegionPopover(false);
     this.syncPeriodicUI();
     this.updatePwDescBadge();
     this.render();
@@ -6970,6 +7115,7 @@ class GraphApp {
     const isLocked = Boolean(this.isPiecewiseLocked);
     const bColor = isLocked ? '#f59e0b' : '#a29bfe';
     const curTheme = this.canvasThemes[this.currentThemeKey] || this.canvasThemes.dark_charcoal;
+    const isLightTheme = Boolean(curTheme.isLight || this.isMonochromeMode);
 
     // 활성 그래프 교점 목록 (자석 스냅 시각 피드백용)
     const roots = (!isCleanOrSnap && this.graphs.length >= 2 && this.engine)
@@ -6984,13 +7130,13 @@ class GraphApp {
     // 🌟 [대표님 피드백 반영]: 경계점 포함/배제 동그라미(●/○) 크기를 기존의 약 2/3 비율(dotR = 6.6px, 외경 ~7.4px)로 단정하게 최적화!
     const dotR = 6.6;
     const isTransparentExport = Boolean(isExport && this.exportTransparent);
-    const openFillBg = (this.isMonochromeMode || curTheme.isLight)
+    const openFillBg = isLightTheme
       ? '#ffffff'
       : (curTheme.bg || '#1e1e2e');
 
     const drawEndpointCircle = (pt, graphObj, isFilled) => {
       if (!pt || !graphObj || pt.x < -30 || pt.x > this.screenWidth + 30 || pt.y < -30 || pt.y > this.screenHeight + 30) return;
-      const strokeColor = this.resolveGraphDisplayColor(graphObj.color || '#2563eb', Boolean(curTheme.isLight || isTransparentExport));
+      const strokeColor = this.resolveGraphDisplayColor(graphObj.color || '#2563eb', Boolean(isLightTheme || isTransparentExport));
       ctx.save();
       ctx.setLineDash([]);
       ctx.shadowBlur = 0;
@@ -7096,9 +7242,9 @@ class GraphApp {
 
         // 패드 외곽 배경
         ctx.setLineDash([]);
-        ctx.fillStyle = curTheme.isLight ? 'rgba(255, 255, 255, 0.96)' : 'rgba(18, 24, 38, 0.94)';
+        ctx.fillStyle = isLightTheme ? 'rgba(255, 255, 255, 0.96)' : 'rgba(18, 24, 38, 0.94)';
         ctx.strokeStyle = isLocked
-          ? (curTheme.isLight ? 'rgba(217, 119, 6, 0.85)' : 'rgba(251, 191, 36, 0.85)')
+          ? (isLightTheme ? 'rgba(217, 119, 6, 0.85)' : 'rgba(251, 191, 36, 0.85)')
           : (isSelected ? '#00d2d3' : (isHit ? 'rgba(254, 202, 87, 0.85)' : 'rgba(162, 155, 254, 0.72)'));
         ctx.lineWidth = (isSelected || isLocked) ? 1.7 : 1.2;
         ctx.shadowColor = isLocked ? 'rgba(245, 158, 11, 0.28)' : (isSelected ? 'rgba(0, 210, 211, 0.3)' : 'rgba(0, 0, 0, 0.18)');
@@ -7113,14 +7259,14 @@ class GraphApp {
           ctx.save();
           ctx.beginPath();
           ctx.roundRect(padX + 1, padY + 1, halfW - 1, halfH - 1, [7, 0, 0, 0]);
-          ctx.fillStyle = curTheme.isLight ? 'rgba(254, 243, 199, 0.9)' : 'rgba(245, 158, 11, 0.22)';
+          ctx.fillStyle = isLightTheme ? 'rgba(254, 243, 199, 0.9)' : 'rgba(245, 158, 11, 0.22)';
           ctx.fill();
           ctx.restore();
         }
 
         // 십자(+) 내부 구분선 (가로줄 + 세로 경계선 일치)
         ctx.shadowBlur = 0;
-        ctx.strokeStyle = curTheme.isLight ? 'rgba(0, 0, 0, 0.11)' : 'rgba(255, 255, 255, 0.13)';
+        ctx.strokeStyle = isLightTheme ? 'rgba(0, 0, 0, 0.11)' : 'rgba(255, 255, 255, 0.13)';
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.moveTo(padX + 3, midY);
@@ -7133,8 +7279,8 @@ class GraphApp {
         const lockCx = sx - halfW / 2; // sx - 10.5
         const lockCy = padY + halfH / 2; // 92
         const lockColor = isLocked
-          ? (curTheme.isLight ? '#d97706' : '#fbbf24')
-          : (curTheme.isLight ? '#64748b' : '#94a3b8');
+          ? (isLightTheme ? '#d97706' : '#fbbf24')
+          : (isLightTheme ? '#64748b' : '#94a3b8');
         ctx.save();
         ctx.strokeStyle = lockColor;
         ctx.fillStyle = lockColor;
@@ -7163,7 +7309,7 @@ class GraphApp {
         const delCy = padY + halfH / 2; // 92
         const xHalf = 3.3;
         ctx.save();
-        ctx.strokeStyle = curTheme.isLight ? '#475569' : '#cbd5e1';
+        ctx.strokeStyle = isLightTheme ? '#475569' : '#cbd5e1';
         ctx.lineWidth = 1.75;
         ctx.lineCap = 'round';
         ctx.beginPath();
@@ -7186,10 +7332,10 @@ class GraphApp {
         if (isLeftInc) {
           ctx.fillStyle = '#a29bfe';
           ctx.fill();
-          ctx.strokeStyle = curTheme.isLight ? '#4c1d95' : '#ffffff';
+          ctx.strokeStyle = isLightTheme ? '#4c1d95' : '#ffffff';
           ctx.stroke();
         } else {
-          ctx.fillStyle = curTheme.isLight ? '#f1f2f6' : '#1e272e';
+          ctx.fillStyle = isLightTheme ? '#f1f2f6' : '#1e272e';
           ctx.fill();
           ctx.strokeStyle = '#a29bfe';
           ctx.stroke();
@@ -7202,10 +7348,10 @@ class GraphApp {
         if (!isLeftInc) {
           ctx.fillStyle = '#a29bfe';
           ctx.fill();
-          ctx.strokeStyle = curTheme.isLight ? '#4c1d95' : '#ffffff';
+          ctx.strokeStyle = isLightTheme ? '#4c1d95' : '#ffffff';
           ctx.stroke();
         } else {
-          ctx.fillStyle = curTheme.isLight ? '#f1f2f6' : '#1e272e';
+          ctx.fillStyle = isLightTheme ? '#f1f2f6' : '#1e272e';
           ctx.fill();
           ctx.strokeStyle = '#a29bfe';
           ctx.stroke();
@@ -7328,7 +7474,9 @@ class GraphApp {
     if (!isCleanOrSnap && n > 0) {
       let prevNarrowCx = -9999;
       let prevNarrowY = 114;
-      for (let rIdx = 0; rIdx <= n; rIdx++) {
+      const chipStartIdx = (this.isPiecewisePeriodic && n >= 2) ? 1 : 0;
+      const chipEndIdx = (this.isPiecewisePeriodic && n >= 2) ? (n - 1) : n;
+      for (let rIdx = chipStartIdx; rIdx <= chipEndIdx; rIdx++) {
         let cx = 0;
         let chipY = 77;
 
@@ -7357,7 +7505,7 @@ class GraphApp {
           ? this.piecewiseFuncMap[rIdx]
           : (this.graphs.length > 0 ? (rIdx % this.graphs.length) : -1);
         const curG = (gIdx >= 0) ? this.graphs[gIdx] : null;
-        const gColor = curG ? this.resolveGraphDisplayColor(curG.color, Boolean(curTheme.isLight)) : (gIdx === -1 ? '#747d8c' : '#a29bfe');
+        const gColor = curG ? this.resolveGraphDisplayColor(curG.color, isLightTheme) : (gIdx === -1 ? '#747d8c' : '#a29bfe');
         const gLabel = curG ? `f${gIdx + 1}` : (gIdx === -1 ? `비움` : `f?`);
 
         ctx.save();
@@ -7368,7 +7516,7 @@ class GraphApp {
         const chipX = cx - chipW / 2;
 
         // 칩 배경 (글래스모피즘 알약)
-        ctx.fillStyle = curTheme.isLight ? 'rgba(255, 255, 255, 0.94)' : 'rgba(22, 30, 46, 0.94)';
+        ctx.fillStyle = isLightTheme ? 'rgba(255, 255, 255, 0.94)' : 'rgba(22, 30, 46, 0.94)';
         ctx.strokeStyle = this.hexToRgba(gColor, 0.7);
         ctx.lineWidth = 1.2;
         ctx.shadowColor = this.hexToRgba(gColor, 0.3);
@@ -7387,7 +7535,7 @@ class GraphApp {
         ctx.fill();
 
         // 함수 이름 텍스트
-        ctx.fillStyle = curTheme.isLight ? '#1e293b' : '#f1f5f9';
+        ctx.fillStyle = isLightTheme ? '#1e293b' : '#f1f5f9';
         ctx.textBaseline = 'middle';
         ctx.textAlign = 'left';
         ctx.fillText(gLabel, chipX + 16, chipY + chipH / 2);

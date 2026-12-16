@@ -8320,23 +8320,27 @@ body.theme-light .qr-target-badge {
 }
 
 /* 5. 구간별 함수 선택 팝오버 (.pw-region-popover) & 캔버스 인라인 에디터 */
-body.theme-light .pw-region-popover {
+body.theme-light .pw-region-popover,
+body.mode-monochrome .pw-region-popover {
   background: #ffffff;
   border: 1.5px solid #cbd5e1;
   box-shadow: 0 10px 25px rgba(15, 23, 42, 0.14);
   backdrop-filter: none !important;
 }
 
-body.theme-light .pw-popover-item {
+body.theme-light .pw-popover-item,
+body.mode-monochrome .pw-popover-item {
   color: #1e293b;
 }
 
-body.theme-light .pw-popover-item:hover {
+body.theme-light .pw-popover-item:hover,
+body.mode-monochrome .pw-popover-item:hover {
   background: #f1f5f9;
   color: #0f172a;
 }
 
-body.theme-light .pw-popover-item.active {
+body.theme-light .pw-popover-item.active,
+body.mode-monochrome .pw-popover-item.active {
   background: rgba(124, 58, 237, 0.12);
   border-color: rgba(124, 58, 237, 0.45);
   color: #6d28d9;
