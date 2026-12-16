@@ -6867,6 +6867,22 @@ class GraphApp {
       this.showToast('⚠️ 두 개 이상의 그래프가 있어야 교점에 스냅할 수 있습니다.');
       return;
     }
+    const isNonGeom = (g) => Boolean(g && !(typeof g.type === 'string' && g.type.startsWith('geom_')));
+    const pwIndices = [];
+    const nonGeomIndices = [];
+    for (let i = 0; i < this.graphs.length; i++) {
+      const g = this.graphs[i];
+      if (!isNonGeom(g)) continue;
+      nonGeomIndices.push(i);
+      if (!g.isIndependent && !g.isTransposedYX) pwIndices.push(i);
+    }
+    const activeIndices = pwIndices.length >= 2 ? pwIndices : nonGeomIndices;
+    if (activeIndices.length < 2) {
+      this.showToast('⚠️ 두 개 이상의 함수 그래프가 있어야 교점에 스냅할 수 있습니다.');
+      return;
+    }
+    const validSet = new Set(activeIndices);
+
     const vLeft = (typeof this.screenToMath === 'function') ? this.screenToMath(0, 0).x : -15;
     const vRight = (typeof this.screenToMath === 'function') ? this.screenToMath(this.screenWidth || 1440, 0).x : 15;
     const searchRange = {
@@ -6875,20 +6891,26 @@ class GraphApp {
     };
     const pairCache = new Map();
     const getPairRoots = (iA, iB) => {
-      if (iA < 0 || iB < 0 || iA === iB || !this.graphs[iA] || !this.graphs[iB]) return [];
+      if (iA === iB || !validSet.has(iA) || !validSet.has(iB)) return [];
       const a = Math.min(iA, iB), b = Math.max(iA, iB);
       const key = `${a}_${b}`;
       if (!pairCache.has(key)) {
         const res = this.engine.findIntersections(this.graphs[a], this.graphs[b], searchRange, null) || [];
-        pairCache.set(key, res.map(r => r.x).filter(x => Number.isFinite(x)).sort((x1, x2) => x1 - x2));
+        const sorted = res.map(r => r.x).filter(x => Number.isFinite(x)).sort((x1, x2) => x1 - x2);
+        const norm = [];
+        for (let k = 0; k < sorted.length; k++) {
+          const rx = Number(sorted[k].toFixed(4));
+          if (norm.length === 0 || rx > norm[norm.length - 1]) norm.push(rx);
+        }
+        pairCache.set(key, norm);
       }
       return pairCache.get(key);
     };
 
     const rawAllRoots = [];
-    for (let i = 0; i < this.graphs.length; i++) {
-      for (let j = i + 1; j < this.graphs.length; j++) {
-        rawAllRoots.push(...getPairRoots(i, j));
+    for (let i = 0; i < activeIndices.length; i++) {
+      for (let j = i + 1; j < activeIndices.length; j++) {
+        rawAllRoots.push(...getPairRoots(activeIndices[i], activeIndices[j]));
       }
     }
     rawAllRoots.sort((a, b) => a - b);
@@ -6899,14 +6921,16 @@ class GraphApp {
       }
     }
     if (uniqueRoots.length === 0) {
-      this.showToast('⚠️ 두 그래프 사이에 교점이 없습니다.');
+      this.showToast('⚠️ 구간 함수 사이에 교점이 없습니다.');
       return;
     }
 
-    if (!this.piecewiseBoundaries || this.piecewiseBoundaries.length === 0) {
+    const wasEmpty = (!this.piecewiseBoundaries || this.piecewiseBoundaries.length === 0);
+    if (wasEmpty) {
       this.addPiecewiseBoundary();
-    } else {
-      this.pushHistoryState();
+      if (pwIndices.length >= 2) {
+        this.piecewiseFuncMap = [pwIndices[0], pwIndices[1]];
+      }
     }
 
     const getRegionGraphIdx = (rIdx) => (this.piecewiseFuncMap && this.piecewiseFuncMap[rIdx] !== undefined)
@@ -6926,71 +6950,106 @@ class GraphApp {
           closest = candidates[k];
         }
       }
-      this.piecewiseBoundaries[0] = Number(closest.toFixed(4));
-      this.pwK = this.piecewiseBoundaries[0];
+      const nextX = Number(closest.toFixed(4));
+      if (!wasEmpty && Math.abs(nextX - Number(this.piecewiseBoundaries[0])) > 1e-6) {
+        this.pushHistoryState();
+      }
+      this.piecewiseBoundaries[0] = nextX;
+      this.pwK = nextX;
       this.showToast('🎯 교점에 칼밀착!');
     } else {
-      const m = uniqueRoots.length;
-      if (m >= n) {
-        // 단조 증가 순서(b_0 < b_1 < ... < b_{n-1})를 100% 보존하며 총 이동거리 최소인 서로 다른 n개 교점에 1:1 매칭
-        const INF = 1e12;
-        const dp = Array.from({ length: n }, () => new Array(m).fill(INF));
-        const parent = Array.from({ length: n }, () => new Array(m).fill(-1));
-        for (let j = 0; j < m; j++) {
-          const adj = getPairRoots(getRegionGraphIdx(0), getRegionGraphIdx(1));
-          const bonus = adj.some(rx => Math.abs(rx - uniqueRoots[j]) < 1e-3) ? 0 : 0.001;
-          dp[0][j] = Math.abs(this.piecewiseBoundaries[0] - uniqueRoots[j]) + bonus;
+      const isPeriodic = Boolean(this.isPiecewisePeriodic && n >= 2);
+      const curB = this.piecewiseBoundaries.map(v => Number(Number(v).toFixed(4)));
+      let minExistingGap = Infinity;
+      for (let i = 1; i < n; i++) {
+        const gap = curB[i] - curB[i - 1];
+        if (gap < minExistingGap) minExistingGap = gap;
+      }
+      const minSep = (Number.isFinite(minExistingGap) && minExistingGap > 0)
+        ? Math.min(0.05, minExistingGap * 0.5)
+        : 0;
+
+      const UNMATCHED_PENALTY = 1e6;
+      const candLists = [];
+      for (let i = 0; i < n; i++) {
+        const isPeriodicEnd = isPeriodic && (i === 0 || i === n - 1);
+        const adj = isPeriodicEnd ? [] : getPairRoots(getRegionGraphIdx(i), getRegionGraphIdx(i + 1));
+        const list = [];
+        let hasCurInAdj = false;
+        for (let k = 0; k < adj.length; k++) {
+          const rx = adj[k];
+          if (rx === curB[i]) hasCurInAdj = true;
+          list.push({ x: rx, isAdj: true, cost: Math.abs(curB[i] - rx) });
         }
-        for (let i = 1; i < n; i++) {
-          const adj = getPairRoots(getRegionGraphIdx(i), getRegionGraphIdx(i + 1));
-          let bestPrevCost = INF;
-          let bestPrevIdx = -1;
-          for (let j = i; j < m; j++) {
-            if (dp[i - 1][j - 1] < bestPrevCost) {
-              bestPrevCost = dp[i - 1][j - 1];
-              bestPrevIdx = j - 1;
+        if (!hasCurInAdj) {
+          list.push({ x: curB[i], isAdj: false, cost: UNMATCHED_PENALTY });
+        }
+        list.sort((c1, c2) => (c1.x - c2.x) || ((c2.isAdj ? 1 : 0) - (c1.isAdj ? 1 : 0)));
+        candLists.push(list);
+      }
+
+      const INF = 1e15;
+      const dp = candLists.map(list => new Array(list.length).fill(INF));
+      const parent = candLists.map(list => new Array(list.length).fill(-1));
+      for (let j = 0; j < candLists[0].length; j++) {
+        dp[0][j] = candLists[0][j].cost;
+      }
+      for (let i = 1; i < n; i++) {
+        const prevList = candLists[i - 1];
+        const currList = candLists[i];
+        let ptr = 0;
+        let bestPrevCost = INF;
+        let bestPrevIdx = -1;
+        for (let j = 0; j < currList.length; j++) {
+          const limitX = currList[j].x - minSep + 1e-9;
+          while (ptr < prevList.length && prevList[ptr].x <= limitX) {
+            if (dp[i - 1][ptr] < bestPrevCost) {
+              bestPrevCost = dp[i - 1][ptr];
+              bestPrevIdx = ptr;
             }
-            if (bestPrevIdx !== -1) {
-              const bonus = adj.some(rx => Math.abs(rx - uniqueRoots[j]) < 1e-3) ? 0 : 0.001;
-              dp[i][j] = bestPrevCost + Math.abs(this.piecewiseBoundaries[i] - uniqueRoots[j]) + bonus;
-              parent[i][j] = bestPrevIdx;
-            }
+            ptr++;
+          }
+          if (bestPrevIdx !== -1) {
+            dp[i][j] = bestPrevCost + currList[j].cost;
+            parent[i][j] = bestPrevIdx;
           }
         }
-        let bestEndJ = n - 1;
-        for (let j = n; j < m; j++) {
-          if (dp[n - 1][j] < dp[n - 1][bestEndJ]) bestEndJ = j;
+      }
+
+      const lastList = candLists[n - 1];
+      let bestEndJ = -1;
+      let bestTotalCost = INF;
+      for (let j = 0; j < lastList.length; j++) {
+        if (dp[n - 1][j] < bestTotalCost) {
+          bestTotalCost = dp[n - 1][j];
+          bestEndJ = j;
         }
-        let curJ = bestEndJ;
-        for (let i = n - 1; i >= 0; i--) {
-          this.piecewiseBoundaries[i] = Number(uniqueRoots[curJ].toFixed(4));
-          curJ = parent[i][curJ];
-        }
-      } else {
-        // 교점 수가 경계선 수보다 적을 때(m < n): 두 경계선이 같은 좌표에 포개지거나 순서가 뒤집히지 않도록 단조 범위 내 최근접 매칭
-        const usedRootIdx = new Set();
-        for (let step = 0; step < m; step++) {
-          let bestB = -1, bestR = -1, bestDist = Infinity;
-          for (let i = 0; i < n; i++) {
-            const leftLim = (i > 0) ? (this.piecewiseBoundaries[i - 1] + 0.05) : -Infinity;
-            const rightLim = (i < n - 1) ? (this.piecewiseBoundaries[i + 1] - 0.05) : Infinity;
-            for (let r = 0; r < m; r++) {
-              if (usedRootIdx.has(r)) continue;
-              const rx = Number(uniqueRoots[r].toFixed(4));
-              if (rx < leftLim || rx > rightLim) continue;
-              const d = Math.abs(this.piecewiseBoundaries[i] - rx);
-              if (d < bestDist) {
-                bestDist = d;
-                bestB = i;
-                bestR = r;
-              }
-            }
-          }
-          if (bestB !== -1 && bestR !== -1) {
-            this.piecewiseBoundaries[bestB] = Number(uniqueRoots[bestR].toFixed(4));
-            usedRootIdx.add(bestR);
-          }
-        }
+      }
+      if (bestEndJ === -1 || !(bestTotalCost < INF)) {
+        this.showToast('⚠️ 인접한 구간 함수 사이에 스냅할 교점이 없습니다.');
+        return;
+      }
+
+      const chosen = new Array(n);
+      let matchedCount = 0;
+      let curJ = bestEndJ;
+      for (let i = n - 1; i >= 0; i--) {
+        const c = candLists[i][curJ];
+        chosen[i] = c.x;
+        if (c.isAdj) matchedCount++;
+        curJ = parent[i][curJ];
+      }
+      if (matchedCount === 0) {
+        this.showToast('⚠️ 인접한 구간 함수 사이에 스냅할 교점이 없습니다.');
+        return;
+      }
+
+      const changed = chosen.some((nx, idx) => Math.abs(nx - Number(this.piecewiseBoundaries[idx])) > 1e-6);
+      if (!wasEmpty && changed) {
+        this.pushHistoryState();
+      }
+      for (let i = 0; i < n; i++) {
+        this.piecewiseBoundaries[i] = chosen[i];
       }
       this.pwK = this.piecewiseBoundaries[0];
       this.showToast('🎯 세로선들을 교점에 칼밀착 정렬했습니다!');

@@ -7090,6 +7090,86 @@
       return this.isProSubscriber();
     }
 
+    _buildCustomGraphSnapshotSig(snapshotRaw) {
+      if (!snapshotRaw) return '';
+      try {
+        const snap = typeof snapshotRaw === 'string' ? JSON.parse(snapshotRaw) : snapshotRaw;
+        if (!snap || typeof snap !== 'object') return String(snapshotRaw);
+        const graphs = Array.isArray(snap.graphs) ? snap.graphs : [];
+        const idToIdx = new Map();
+        graphs.forEach((g, idx) => {
+          if (g && g.id) idToIdx.set(g.id, idx);
+        });
+        const normGraphs = graphs.map(g => {
+          if (!g || typeof g !== 'object') return null;
+          return {
+            type: g.type || '',
+            handles: g.handles || [],
+            color: g.color || '',
+            lineWidth: g.lineWidth,
+            isAbsolute: Boolean(g.isAbsolute),
+            shapeMode: g.shapeMode || 'free',
+            originCenter: Boolean(g.originCenter),
+            isFrozen: Boolean(g.isFrozen),
+            freezeOffset: g.freezeOffset || { x: 0, y: 0 },
+            frozenInvertH: Boolean(g.frozenInvertH),
+            frozenInvertV: Boolean(g.frozenInvertV),
+            frozenAbsolute: Boolean(g.frozenAbsolute),
+            transforms: g.transforms || [],
+            isIndependent: Boolean(g.isIndependent),
+            isTransposedYX: Boolean(g.isTransposedYX),
+            linkedPartnerIdx: (g.linkedInverseId && idToIdx.has(g.linkedInverseId)) ? idToIdx.get(g.linkedInverseId) : -1
+          };
+        });
+        const normDropLines = (Array.isArray(snap.dropLines) ? snap.dropLines : []).map(dl => {
+          if (!dl || typeof dl !== 'object') return null;
+          const b = dl.binding && typeof dl.binding === 'object' ? {
+            ...dl.binding,
+            layerId: undefined,
+            layerIds: undefined,
+            layerIdx: (dl.binding.layerId && idToIdx.has(dl.binding.layerId)) ? idToIdx.get(dl.binding.layerId) : -1,
+            layerIdxs: Array.isArray(dl.binding.layerIds)
+              ? dl.binding.layerIds.map(lid => (idToIdx.has(lid) ? idToIdx.get(lid) : -1))
+              : undefined
+          } : null;
+          return {
+            sourceX: dl.sourceX,
+            sourceY: dl.sourceY,
+            showX: dl.showX !== false,
+            showY: dl.showY !== false,
+            labelX: dl.labelX || '',
+            labelY: dl.labelY || '',
+            color: dl.color || '',
+            binding: b
+          };
+        });
+        const normTextLabels = (Array.isArray(snap.textLabels) ? snap.textLabels : []).map(tl => (
+          tl && typeof tl === 'object'
+            ? { x: tl.x, y: tl.y, text: tl.text || '', color: tl.color || '', fontSize: tl.fontSize }
+            : null
+        ));
+        return JSON.stringify({
+          g: normGraphs,
+          pw: Boolean(snap.usePiecewise),
+          pwb: snap.piecewiseBoundaries || [],
+          pwf: snap.piecewiseFuncMap || [],
+          pwi: snap.piecewiseInclusions || [],
+          pwp: Boolean(snap.isPiecewisePeriodic),
+          pws: snap.periodicStepY || 0,
+          inv: Boolean(snap.showInverseGuide),
+          sx: snap.showXAxis !== false,
+          sy: snap.showYAxis !== false,
+          gn: Boolean(snap.showGridNumbers),
+          ax: typeof snap.axisLabelX === 'string' ? snap.axisLabelX : 'x',
+          ay: typeof snap.axisLabelY === 'string' ? snap.axisLabelY : 'y',
+          dl: normDropLines,
+          tl: normTextLabels
+        });
+      } catch (_) {
+        return typeof snapshotRaw === 'string' ? snapshotRaw : '';
+      }
+    }
+
     _normalizeAndCapCustomGraphPresets(list) {
       if (!Array.isArray(list) || list.length === 0) return [];
       const cfg = this.getSubscriptionQuotaConfig();
@@ -7108,7 +7188,7 @@
 
       sorted.forEach(item => {
         if (byId.has(item.id)) return;
-        const sig = `${item.name || ''}|${item.badge || ''}|${item.svgThumb || ''}`;
+        const sig = `${item.name || ''}|${item.badge || ''}|${item.svgThumb || ''}|${this._buildCustomGraphSnapshotSig(item.snapshot)}`;
         if (seenSig.has(sig)) return;
         seenSig.add(sig);
         byId.set(item.id, item);
@@ -9097,6 +9177,9 @@
         this.promptCloudLoginForLibrary('🔒 내 그래프 등록은 로그인 후 이용할 수 있습니다.');
         return null;
       }
+      if (typeof this._commitActiveGraphInlineEditors === 'function') {
+        this._commitActiveGraphInlineEditors();
+      }
 
       let pipTargetForPreset = null;
       if (this.isGraphCovered) {
@@ -9146,6 +9229,12 @@
           badge = this._buildSmartCustomGraphBadge();
           svgThumb = this._generateCustomGraphSvgThumb();
           rawSnapObj = JSON.parse(this.getPureGraphSnapshot());
+          const centerM = (typeof this.screenToMath === 'function')
+            ? this.screenToMath(cardW / 2, cardH / 2)
+            : { x: 0, y: 0 };
+          rawSnapObj._presetCenterMathX = Number.isFinite(centerM.x) ? Number(centerM.x.toFixed(6)) : 0;
+          rawSnapObj._presetCenterMathY = Number.isFinite(centerM.y) ? Number(centerM.y.toFixed(6)) : 0;
+          rawSnapObj._presetSavedFromPip = true;
         });
       } else {
         cleanName = (customName && String(customName).trim())
@@ -9154,6 +9243,15 @@
         badge = this._buildSmartCustomGraphBadge();
         svgThumb = this._generateCustomGraphSvgThumb();
         rawSnapObj = JSON.parse(this.getPureGraphSnapshot());
+        if (typeof this._resolveFullscreenFocusMathCenter === 'function') {
+          const focusInfo = this._resolveFullscreenFocusMathCenter();
+          if (focusInfo) {
+            rawSnapObj._presetCenterMathX = Number.isFinite(focusInfo.fullCenterMathX) ? Number(focusInfo.fullCenterMathX.toFixed(6)) : 0;
+            rawSnapObj._presetCenterMathY = Number.isFinite(focusInfo.fullCenterMathY) ? Number(focusInfo.fullCenterMathY.toFixed(6)) : 0;
+            rawSnapObj._presetFullUnitScale = Number.isFinite(focusInfo.fullUnitScale) ? Number(focusInfo.fullUnitScale.toFixed(6)) : 0;
+          }
+        }
+        rawSnapObj._presetSavedFromPip = false;
       }
       rawSnapObj.graphInkStrokes = [];
 
@@ -9182,7 +9280,11 @@
         }
       }, 10);
       const savedIdx = this.customGraphPresets.findIndex(it => it && it.id === newItem.id);
-      const assignedCode = 71 + (savedIdx >= 0 ? savedIdx : Math.max(0, this.customGraphPresets.length - 1));
+      if (savedIdx === -1) {
+        this.showToast('ℹ️ 이미 동일한 구성의 내 그래프 프리셋이 등록되어 있습니다.');
+        return this.customGraphPresets[this.customGraphPresets.length - 1] || null;
+      }
+      const assignedCode = 71 + savedIdx;
       this.showToast(`⭐ [${assignedCode}] ${newItem.name} 프리셋이 등록되었습니다!`);
       return newItem;
     }
@@ -9215,6 +9317,9 @@
         return false;
       }
 
+      if (typeof this._commitActiveGraphInlineEditors === 'function') {
+        this._commitActiveGraphInlineEditors();
+      }
       if (this.isGraphCovered) {
         return this.loadCustomPresetToPipCardInBoardMode(item);
       }
@@ -9228,6 +9333,43 @@
 
       this.pushHistoryState();
       this.applyPureGraphSnapshot(item.snapshot);
+      this.targetZoom = this.zoomLevel;
+      this._isZoomAnimating = false;
+      try {
+        const snapMeta = typeof item.snapshot === 'string' ? JSON.parse(item.snapshot) : item.snapshot;
+        if (snapMeta && typeof snapMeta === 'object') {
+          if (typeof this._syncCanvasMetricsIfStale === 'function') this._syncCanvasMetricsIfStale();
+          const sw = Math.max(160, this.screenWidth || window.innerWidth || 1440);
+          const sh = Math.max(120, this.screenHeight || window.innerHeight || 900);
+          const curZoom = Math.max(0.15, Math.min(3.5, Number(this.zoomLevel) || 1.0));
+          if (snapMeta._presetSavedFromPip) {
+            const hasTrig = Array.isArray(this.graphs) && this.graphs.some(g => g && ["sin_1period", "cos_1period", "tan_1period"].includes(g.type));
+            if (this.pdfPageBoardData) {
+              this.xSpan = 11.5;
+              this.ySpan = this.pdfPageBoardData.baseYSpan || 8.4;
+            } else if (hasTrig) {
+              this.xSpan = 20.0;
+              this.ySpan = 5.5;
+            } else {
+              this.xSpan = 8.5;
+              this.ySpan = 6.0;
+            }
+            const fullUnitScale = (sh / 2) / Math.max(0.05, this.ySpan / curZoom);
+            const fullScaleX = this.lockAspect ? fullUnitScale : ((sw / 2) / Math.max(0.05, this.xSpan / curZoom));
+            const cxMath = (typeof snapMeta._presetCenterMathX === 'number' && Number.isFinite(snapMeta._presetCenterMathX)) ? snapMeta._presetCenterMathX : 0;
+            const cyMath = (typeof snapMeta._presetCenterMathY === 'number' && Number.isFinite(snapMeta._presetCenterMathY)) ? snapMeta._presetCenterMathY : 0;
+            this.panX = -cxMath * fullScaleX;
+            this.panY = cyMath * fullUnitScale;
+          } else if (typeof snapMeta._presetFullUnitScale === 'number' && snapMeta._presetFullUnitScale > 1e-4) {
+            const curFullUnitScale = (sh / 2) / Math.max(0.05, (Number(this.ySpan) || 6.0) / curZoom);
+            const ratio = curFullUnitScale / snapMeta._presetFullUnitScale;
+            if (Number.isFinite(ratio) && Math.abs(ratio - 1.0) > 1e-3) {
+              this.panX = (this.panX || 0) * ratio;
+              this.panY = (this.panY || 0) * ratio;
+            }
+          }
+        }
+      } catch (_) { }
       if (this.graphColorMode === 'fixed' && this.fixedGraphColor && Array.isArray(this.graphs)) {
         this.graphs.forEach(g => { if (g) g.color = this.fixedGraphColor; });
         this.syncControls();

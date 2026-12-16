@@ -5571,7 +5571,25 @@
           }
         }
       });
-      if (isBoard && !this._isCapturingExportSnapshots && !this._isApplyingAudioTimelineState) {
+      if (isBoard && !this._isRenderingGraphSnapshot && !this._isCapturingExportSnapshots && !this._isApplyingAudioTimelineState) {
+        this._commitActiveGraphInlineEditors();
+        if (this.isDropLineMode) {
+          this.isDropLineMode = false;
+          this.dropLineHoverCandidate = null;
+          this._isAimingDropLine = false;
+          this._preDropLineInkTool = null;
+          const btnDl = document.getElementById('btnQuickDropLine');
+          if (btnDl) btnDl.classList.remove('active');
+          const cEl = this.canvas && this.canvas.parentElement;
+          if (cEl) cEl.classList.remove('drop-line-active');
+        }
+        if (this.isTextToolMode) {
+          this.isTextToolMode = false;
+          const btnTxt = document.getElementById('btnQuickText');
+          if (btnTxt) btnTxt.classList.remove('active');
+          const cEl = this.canvas && this.canvas.parentElement;
+          if (cEl) cEl.classList.remove('text-tool-active');
+        }
         const pwPopover = document.getElementById('pwRegionPopover');
         if (pwPopover) pwPopover.style.display = 'none';
         this._openPwRegionIdx = null;
@@ -5617,6 +5635,29 @@
 
     enterBoardMode() {
       this._commitActiveGraphInlineEditors();
+      if (this.isDropLineMode) {
+        const restoreDlTool = this._preDropLineInkTool;
+        this._preDropLineInkTool = null;
+        this.isDropLineMode = false;
+        this.dropLineHoverCandidate = null;
+        this._isAimingDropLine = false;
+        const btnDl = document.getElementById('btnQuickDropLine');
+        if (btnDl) btnDl.classList.remove('active');
+        const cEl = this.canvas && this.canvas.parentElement;
+        if (cEl) cEl.classList.remove('drop-line-active');
+        if (restoreDlTool && restoreDlTool !== 'select' && this.isInkMode && this.activeInkTool === 'select') {
+          this.setActiveInkTool(restoreDlTool);
+        }
+      } else {
+        this._preDropLineInkTool = null;
+      }
+      if (this.isTextToolMode) {
+        this.isTextToolMode = false;
+        const btnTxt = document.getElementById('btnQuickText');
+        if (btnTxt) btnTxt.classList.remove('active');
+        const cEl = this.canvas && this.canvas.parentElement;
+        if (cEl) cEl.classList.remove('text-tool-active');
+      }
       this._editingGraphCardTarget = null;
       this.isCurveSelected = false;
       this.selectedHandleIdx = null;
@@ -9912,11 +9953,32 @@
       partner.frozenAbsolute = Boolean(src.frozenAbsolute);
     }
 
-    _applyGraphSymmetry(g, axis, graphsList = this.graphs, _skipPartner = false) {
+    _applyGraphSymmetry(g, axis, graphsList = this.graphs, _skipPartner = false, dropLinesList = this.dropLines) {
       if (!g || !Array.isArray(g.handles)) return '';
       const internalAxis = (g.isTransposedYX && (axis === 'x' || axis === 'y'))
         ? (axis === 'x' ? 'y' : 'x')
         : axis;
+      const flipWorldX = (axis === 'y' || axis === 'origin');
+      const flipWorldY = (axis === 'x' || axis === 'origin');
+      const flipBaseX = (internalAxis === 'y' || internalAxis === 'origin');
+      const prevHandles = flipBaseX ? [...g.handles] : null;
+      const prevCircleCenter = (g.type === 'geom_circle' && g.handles[0] && this.engine && typeof this.engine.getHandleWorldPos === 'function')
+        ? this.engine.getHandleWorldPos(g, g.handles[0])
+        : null;
+      if (Array.isArray(dropLinesList) && g.id && flipBaseX && this.engine && typeof this.engine.worldXToBaseX === 'function') {
+        dropLinesList.forEach(dl => {
+          const b = dl && dl.binding;
+          if (!b || b.isIntersection || b.layerId !== g.id) return;
+          if (b.type === 'curve' && typeof b.anchorBaseX !== 'number') {
+            const legacyWorldParam = g.isTransposedYX
+              ? dl.sourceY
+              : (typeof b.anchorX === 'number' ? b.anchorX : dl.sourceX);
+            if (typeof legacyWorldParam === 'number' && !isNaN(legacyWorldParam)) {
+              b.anchorBaseX = this.engine.worldXToBaseX(g, legacyWorldParam);
+            }
+          }
+        });
+      }
       if (internalAxis === 'x' || internalAxis === 'origin') {
         const hasFold = Boolean(g.isAbsolute || (Array.isArray(g.transforms) && g.transforms.length > 0));
         if (hasFold) {
@@ -9955,11 +10017,49 @@
           });
         }
       }
+      if (Array.isArray(dropLinesList) && g.id) {
+        let touchedDl = false;
+        dropLinesList.forEach(dl => {
+          if (!dl || !dl.binding) return;
+          const b = dl.binding;
+          if (b.isIntersection || b.layerId !== g.id) return;
+          touchedDl = true;
+          if (b.type === 'geom_circle_pt' && g.type === 'geom_circle') {
+            let ang = (typeof b.anchorAngle === 'number')
+              ? b.anchorAngle
+              : (prevCircleCenter ? Math.atan2(dl.sourceY - prevCircleCenter.y, dl.sourceX - prevCircleCenter.x) : null);
+            if (typeof ang === 'number' && !isNaN(ang)) {
+              if (flipWorldX) ang = Math.PI - ang;
+              if (flipWorldY) ang = -ang;
+              b.anchorAngle = ang;
+            }
+          }
+          if (flipWorldX && typeof dl.sourceX === 'number') dl.sourceX = -dl.sourceX;
+          if (flipWorldY && typeof dl.sourceY === 'number') dl.sourceY = -dl.sourceY;
+          if (flipBaseX) {
+            if (b.type === 'candidate' && typeof b.handleIndex === 'number' && b.handleIndex >= 0) {
+              if (g.type === '4th_symmetric') {
+                if (b.handleIndex === 0) b.handleIndex = 2;
+                else if (b.handleIndex === 2) b.handleIndex = 0;
+              } else if (prevHandles && prevHandles[b.handleIndex]) {
+                const mappedIdx = g.handles.indexOf(prevHandles[b.handleIndex]);
+                if (mappedIdx >= 0) b.handleIndex = mappedIdx;
+              }
+            } else if (b.type === 'curve') {
+              if (typeof b.anchorBaseX === 'number') b.anchorBaseX = -b.anchorBaseX;
+              if (typeof b.anchorX === 'number') b.anchorX = -b.anchorX;
+            }
+          }
+        });
+        if (touchedDl) {
+          try { dropLinesList._lastTrackSig = ''; } catch (_) { }
+        }
+      }
       if (!_skipPartner && g.linkedInverseId && Array.isArray(graphsList)) {
         const partner = graphsList.find(other => other && other.id === g.linkedInverseId && other !== g);
         if (partner) {
           const partnerAxis = axis === 'x' ? 'y' : (axis === 'y' ? 'x' : 'origin');
-          this._applyGraphSymmetry(partner, partnerAxis, graphsList, true);
+          this._applyGraphSymmetry(partner, partnerAxis, graphsList, true, dropLinesList);
         }
       }
       if (axis === 'x') return '↕️ x축 대칭 완료!';
@@ -9968,7 +10068,7 @@
     }
 
     _applyGraphToggleAbsolute(g, graphsList = this.graphs) {
-      if (!g) return '';
+      if (!g || (typeof g.type === 'string' && g.type.startsWith('geom_'))) return '';
       let msg = '';
       // Case 1: 방금 절댓값을 씌웠고 아직 이동하지 않은 상태(isAbsPristine === true) -> 이전 단계로 해제
       if (g.isAbsolute && g.isAbsPristine) {
@@ -10296,10 +10396,16 @@
           if (symBtn) symBtn.classList.remove('open');
         } else {
           const activeG = snap.graphs[snap.activeGraphIdx];
+          const isActiveGeom = Boolean(activeG && typeof activeG.type === 'string' && activeG.type.startsWith('geom_'));
           const absBtn = hdrTools.querySelector('[data-pip-act="abs"]');
           if (absBtn) {
-            const isPristine = Boolean(activeG && activeG.isAbsolute && activeG.isAbsPristine);
-            const isFoldedMoved = Boolean(activeG && activeG.isAbsolute && !activeG.isAbsPristine);
+            if (isActiveGeom) {
+              absBtn.style.setProperty('display', 'none', 'important');
+            } else {
+              absBtn.style.removeProperty('display');
+            }
+            const isPristine = !isActiveGeom && Boolean(activeG && activeG.isAbsolute && activeG.isAbsPristine);
+            const isFoldedMoved = !isActiveGeom && Boolean(activeG && activeG.isAbsolute && !activeG.isAbsPristine);
             absBtn.classList.toggle('active', isPristine);
             absBtn.classList.toggle('abs-folded', isFoldedMoved);
           }
@@ -10649,7 +10755,7 @@
       const activeG = Array.isArray(snapObj.graphs) ? snapObj.graphs[snapObj.activeGraphIdx] : null;
       const cardShowX = (snapObj.showXAxis !== undefined) ? Boolean(snapObj.showXAxis) : (this.showXAxis !== false);
       const cardShowY = (snapObj.showYAxis !== undefined) ? Boolean(snapObj.showYAxis) : (this.showYAxis !== false);
-      const uiSig = `${Boolean(snapObj.isPipLocked)}|${Boolean(snapObj.isCurveSelected)}|${Boolean(snapObj.isPipDropLineMode)}|${Boolean(snapObj.isPipSymPopoverOpen)}|${Boolean(widget.classList.contains('card-ink-active'))}|${Boolean(cardShowX)}|${Boolean(cardShowY)}|${activeG ? `${activeG.id}:${Boolean(activeG.isAbsolute)}:${Boolean(activeG.isAbsPristine)}:${Boolean(activeG.linkedInverseId)}:${Boolean(activeG.isTransposedYX)}` : ''}`;
+      const uiSig = `${Boolean(snapObj.isPipLocked)}|${Boolean(snapObj.isCurveSelected)}|${Boolean(snapObj.isPipDropLineMode)}|${Boolean(snapObj.isPipSymPopoverOpen)}|${Boolean(widget.classList.contains('card-ink-active'))}|${Boolean(cardShowX)}|${Boolean(cardShowY)}|${activeG ? `${activeG.id}:${activeG.type || ''}:${Boolean(activeG.isAbsolute)}:${Boolean(activeG.isAbsPristine)}:${Boolean(activeG.linkedInverseId)}:${Boolean(activeG.isTransposedYX)}` : ''}`;
       if (widget._lastPipLockUiSig !== uiSig) {
         widget._lastPipLockUiSig = uiSig;
         this.syncPipCardLockUI(cardRef);
@@ -12744,8 +12850,27 @@
         const liveSnap = this._getMutablePipCardSnapshot(cardRef);
         if (!liveSnap) return null;
 
-        // 1-A. 합성함수 스튜디오 도면 카드(isNAxisStudioCard): 원본 무필기 도면 이미지 추출
+        // 1-A. 합성함수 스튜디오 도면 카드(isNAxisStudioCard): 원본 무필기 인쇄용 순백(#ffffff) 도면 이미지 추출
         if (liveSnap.isNAxisStudioCard) {
+          if (
+            liveSnap.nAxisStudioState &&
+            liveSnap.nAxisStudioState.slotG &&
+            liveSnap.nAxisStudioState.slotF &&
+            typeof this.renderNAxisBoardCardDiagram === 'function'
+          ) {
+            const cleanExported = this.renderNAxisBoardCardDiagram(liveSnap.nAxisStudioState, {
+              forceLightPrint: true,
+              skipDataUrl: true
+            });
+            if (cleanExported && cleanExported.offCanvas && cleanExported.offCanvas.width > 4) {
+              return {
+                canvas: cleanExported.offCanvas,
+                width: cleanExported.offCanvas.width,
+                height: cleanExported.offCanvas.height,
+                dpi
+              };
+            }
+          }
           const srcCanvas = isPrimary ? this.graphCardImage : (cardRef && cardRef.sourceCanvas);
           if (
             srcCanvas &&
@@ -13915,8 +14040,19 @@
           (targetCard === 'primary' && this._hasPrimaryGraphCard && this.graphCardData) ||
           (targetCard && targetCard !== 'primary' && Array.isArray(this.extraGraphCards) && this.extraGraphCards.includes(targetCard))
         );
+        const isPiecewisePreset = Boolean(
+          parsed.usePiecewise &&
+          Array.isArray(parsed.piecewiseBoundaries) &&
+          parsed.piecewiseBoundaries.length > 0
+        );
+        if (isPiecewisePreset && isValidExistingTarget) {
+          this._pipTargetCard = 'new';
+          if (typeof document !== 'undefined') {
+            document.querySelectorAll('.btn-card-add-func.active').forEach(b => b.classList.remove('active'));
+          }
+        }
 
-        if (isValidExistingTarget) {
+        if (isValidExistingTarget && !isPiecewisePreset) {
           const snap = this._getMutablePipCardSnapshot(targetCard);
           if (snap && Array.isArray(snap.graphs)) {
             if (snap.graphs.length >= 12) {
@@ -13931,6 +14067,7 @@
             const addedGraphIds = new Set();
             (presetClone.graphs || []).forEach(cloned => {
               if (cloned && snap.graphs.length < 12) {
+                if (snap.usePiecewise) cloned.isIndependent = true;
                 snap.graphs.push(cloned);
                 if (cloned.id) addedGraphIds.add(cloned.id);
               }
@@ -13958,6 +14095,9 @@
             snap.activeGraphIdx = snap.graphs.length - 1;
             snap.showXAxis = presetShowX;
             snap.showYAxis = presetShowY;
+            if (presetClone.showInverseGuide) {
+              snap.showInverseGuide = true;
+            }
             snap.isPipLocked = false;
             snap.isCurveSelected = true;
             snap.selectedHandleIdx = null;
@@ -13999,8 +14139,20 @@
         const isTrig = parsed.graphs.some(g => g && ["sin_1period", "cos_1period", "tan_1period"].includes(g.type));
         parsed.xSpan = isTrig ? 14.0 : 6.2;
         parsed.ySpan = isTrig ? 5.0 : 5.1;
-        parsed.panX = 0;
-        parsed.panY = 0;
+        const cardZoom = Math.max(0.15, Math.min(3.5, Number(parsed.zoomLevel) || 1.0));
+        parsed.zoomLevel = cardZoom;
+        const cardUnitScale = (cardH / 2) / Math.max(0.05, parsed.ySpan / cardZoom);
+        const cardScaleX = this.lockAspect ? cardUnitScale : ((cardW / 2) / Math.max(0.05, parsed.xSpan / cardZoom));
+        if (
+          typeof parsed._presetCenterMathX === 'number' && Number.isFinite(parsed._presetCenterMathX) &&
+          typeof parsed._presetCenterMathY === 'number' && Number.isFinite(parsed._presetCenterMathY)
+        ) {
+          parsed.panX = -parsed._presetCenterMathX * cardScaleX;
+          parsed.panY = parsed._presetCenterMathY * cardUnitScale;
+        } else {
+          parsed.panX = 0;
+          parsed.panY = 0;
+        }
         parsed.isPipLocked = false;
         parsed.isCurveSelected = true;
         parsed.selectedHandleIdx = null;
@@ -14433,7 +14585,7 @@
 
             if (act === 'flipX' || act === 'flipY' || act === 'flipOrigin') {
               const axis = act === 'flipX' ? 'x' : (act === 'flipY' ? 'y' : 'origin');
-              const msg = this._applyGraphSymmetry(g, axis, snap.graphs);
+              const msg = this._applyGraphSymmetry(g, axis, snap.graphs, false, snap.dropLines);
               widget._lastPipLockUiSig = '';
               this._savePipCardSnapshot(cardRef, snap);
               this.renderPipGraphCard(cardRef);
@@ -14460,6 +14612,7 @@
               }
             } else if (act === 'abs') {
               const msg = this._applyGraphToggleAbsolute(g, snap.graphs);
+              if (!msg) return;
               widget._lastPipLockUiSig = '';
               this._savePipCardSnapshot(cardRef, snap);
               this.renderPipGraphCard(cardRef);
@@ -14507,6 +14660,7 @@
       let curveFeatsSnapshot = null;
       let pwGroupInitBoundaries = null;
       let pwGroupInitGraphs = null;
+      let dragHandleFoldSigns = null;
       let panInit = { x: 0, y: 0 };
       let movedDuringInteraction = false;
 
@@ -14750,6 +14904,10 @@
           snap.isCurveSelected = true;
           snap.draggedHandleIdx = hitHandleIdx;
           snap.selectedHandleIdx = hitHandleIdx;
+          const hitGraph = Array.isArray(snap.graphs) ? snap.graphs[snap.activeGraphIdx] : null;
+          dragHandleFoldSigns = (hitGraph && Array.isArray(hitGraph.handles) && this.engine)
+            ? this.engine.captureHandleFoldSigns(hitGraph, hitGraph.handles[hitHandleIdx])
+            : null;
           try { liveCanvas.setPointerCapture(e.pointerId); } catch (_) { }
           activeMode = 'handle';
           this._isInteractingWithPipCard = true;
@@ -14943,17 +15101,8 @@
             const worldParam = g.isTransposedYX ? m.y : m.x;
             const worldVal = g.isTransposedYX ? m.x : m.y;
             const baseParam = this.engine.worldXToBaseX(g, worldParam);
-            const fzOy = (g.freezeOffset && typeof g.freezeOffset.y === 'number') ? g.freezeOffset.y : 0;
-            let baseVal = worldVal - fzOy;
-            if (g.frozenInvertV) baseVal = -baseVal;
-            if (g.transforms && g.transforms.length > 0) {
-              for (let ti = g.transforms.length - 1; ti >= 0; ti--) {
-                const t = g.transforms[ti];
-                if (!t) continue;
-                if (t.invertV) baseVal = -baseVal;
-                if (t.offset && typeof t.offset.y === 'number') baseVal -= t.offset.y;
-              }
-            }
+            const draggedH = Array.isArray(g.handles) ? g.handles[this.draggedHandleIdx] : null;
+            const baseVal = this.engine.worldYToBaseYForHandle(g, draggedH, worldVal, dragHandleFoldSigns);
             this.dragActiveHandle(this.draggedHandleIdx, baseParam, baseVal, e.altKey);
             if (g.isAbsolute && g.isAbsPristine && movedDuringInteraction) {
               g.isAbsPristine = false;
@@ -14968,6 +15117,10 @@
           this._withPipCardGraphState(snap, pos.cardW, pos.cardH, () => {
             const g = this.activeGraph;
             if (!g || !curveInitHandles) return;
+            if (this.isShapeCenterLocked(g)) {
+              if (movedDuringInteraction) this.showCenterLockHint();
+              return;
+            }
             snap._isDraggingCurve = true;
             const m = this.screenToMath(pos.x, pos.y);
             let deltaX = m.x - curveStartMath.x;
@@ -15221,6 +15374,7 @@
         curveFeatsSnapshot = null;
         pwGroupInitBoundaries = null;
         pwGroupInitGraphs = null;
+        dragHandleFoldSigns = null;
         if (widget._pipRenderRafId) {
           cancelAnimationFrame(widget._pipRenderRafId);
           widget._pipRenderRafId = null;
