@@ -6200,7 +6200,9 @@ button,
 #cloudMoveDropdownMenu button,
 #modalSlideOverview button,
 .slide-grid-popover button,
-#modalProPricing .pricing-modal-card button {
+#modalProPricing .pricing-modal-card button,
+#modalNAxisStudio button,
+#modalNAxisSetupNotice button {
   touch-action: manipulation !important;
 }
 
@@ -21998,6 +22000,19 @@ body.theme-light #modalNAxisStudio .n-axis-speed-btn.active {
   color: #0f172a;
   font-weight: 700;
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+}
+
+#modalNAxisStudio #nAxisStudioCanvas {
+  touch-action: none;
+}
+
+#modalNAxisStudio .n-axis-control-quadrant,
+#modalNAxisStudio .n-axis-chips-wrap {
+  touch-action: pan-y;
+}
+
+#modalNAxisStudio #sliderNAxisX {
+  touch-action: pan-x;
 }
 
 /* 칠판에 삽입된 합성함수 3-그래프 판서 카드 및 문제 카드: 조작할 개형이 없는 정적 카드는 잠금 버튼 숨김(상시 이동·3초 자동 스텔스) */

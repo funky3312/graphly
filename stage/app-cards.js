@@ -12850,8 +12850,27 @@
         const liveSnap = this._getMutablePipCardSnapshot(cardRef);
         if (!liveSnap) return null;
 
-        // 1-A. 합성함수 스튜디오 도면 카드(isNAxisStudioCard): 원본 무필기 도면 이미지 추출
+        // 1-A. 합성함수 스튜디오 도면 카드(isNAxisStudioCard): 원본 무필기 인쇄용 순백(#ffffff) 도면 이미지 추출
         if (liveSnap.isNAxisStudioCard) {
+          if (
+            liveSnap.nAxisStudioState &&
+            liveSnap.nAxisStudioState.slotG &&
+            liveSnap.nAxisStudioState.slotF &&
+            typeof this.renderNAxisBoardCardDiagram === 'function'
+          ) {
+            const cleanExported = this.renderNAxisBoardCardDiagram(liveSnap.nAxisStudioState, {
+              forceLightPrint: true,
+              skipDataUrl: true
+            });
+            if (cleanExported && cleanExported.offCanvas && cleanExported.offCanvas.width > 4) {
+              return {
+                canvas: cleanExported.offCanvas,
+                width: cleanExported.offCanvas.width,
+                height: cleanExported.offCanvas.height,
+                dpi
+              };
+            }
+          }
           const srcCanvas = isPrimary ? this.graphCardImage : (cardRef && cardRef.sourceCanvas);
           if (
             srcCanvas &&
@@ -14021,8 +14040,19 @@
           (targetCard === 'primary' && this._hasPrimaryGraphCard && this.graphCardData) ||
           (targetCard && targetCard !== 'primary' && Array.isArray(this.extraGraphCards) && this.extraGraphCards.includes(targetCard))
         );
+        const isPiecewisePreset = Boolean(
+          parsed.usePiecewise &&
+          Array.isArray(parsed.piecewiseBoundaries) &&
+          parsed.piecewiseBoundaries.length > 0
+        );
+        if (isPiecewisePreset && isValidExistingTarget) {
+          this._pipTargetCard = 'new';
+          if (typeof document !== 'undefined') {
+            document.querySelectorAll('.btn-card-add-func.active').forEach(b => b.classList.remove('active'));
+          }
+        }
 
-        if (isValidExistingTarget) {
+        if (isValidExistingTarget && !isPiecewisePreset) {
           const snap = this._getMutablePipCardSnapshot(targetCard);
           if (snap && Array.isArray(snap.graphs)) {
             if (snap.graphs.length >= 12) {
@@ -14037,6 +14067,7 @@
             const addedGraphIds = new Set();
             (presetClone.graphs || []).forEach(cloned => {
               if (cloned && snap.graphs.length < 12) {
+                if (snap.usePiecewise) cloned.isIndependent = true;
                 snap.graphs.push(cloned);
                 if (cloned.id) addedGraphIds.add(cloned.id);
               }
@@ -14064,6 +14095,9 @@
             snap.activeGraphIdx = snap.graphs.length - 1;
             snap.showXAxis = presetShowX;
             snap.showYAxis = presetShowY;
+            if (presetClone.showInverseGuide) {
+              snap.showInverseGuide = true;
+            }
             snap.isPipLocked = false;
             snap.isCurveSelected = true;
             snap.selectedHandleIdx = null;
@@ -14105,8 +14139,20 @@
         const isTrig = parsed.graphs.some(g => g && ["sin_1period", "cos_1period", "tan_1period"].includes(g.type));
         parsed.xSpan = isTrig ? 14.0 : 6.2;
         parsed.ySpan = isTrig ? 5.0 : 5.1;
-        parsed.panX = 0;
-        parsed.panY = 0;
+        const cardZoom = Math.max(0.15, Math.min(3.5, Number(parsed.zoomLevel) || 1.0));
+        parsed.zoomLevel = cardZoom;
+        const cardUnitScale = (cardH / 2) / Math.max(0.05, parsed.ySpan / cardZoom);
+        const cardScaleX = this.lockAspect ? cardUnitScale : ((cardW / 2) / Math.max(0.05, parsed.xSpan / cardZoom));
+        if (
+          typeof parsed._presetCenterMathX === 'number' && Number.isFinite(parsed._presetCenterMathX) &&
+          typeof parsed._presetCenterMathY === 'number' && Number.isFinite(parsed._presetCenterMathY)
+        ) {
+          parsed.panX = -parsed._presetCenterMathX * cardScaleX;
+          parsed.panY = parsed._presetCenterMathY * cardUnitScale;
+        } else {
+          parsed.panX = 0;
+          parsed.panY = 0;
+        }
         parsed.isPipLocked = false;
         parsed.isCurveSelected = true;
         parsed.selectedHandleIdx = null;

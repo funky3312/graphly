@@ -95,34 +95,106 @@
     return true;
   }
 
+  function buildRemappedPiecewiseBundle(srcGraphs, rawBoundaries, rawFuncMap, rawInclusions, isPeriodic, stepY) {
+    const allGraphs = Array.isArray(srcGraphs) ? srcGraphs : [];
+    const pwGraphs = [];
+    const origToPwIdx = new Map();
+    allGraphs.forEach((g, origIdx) => {
+      if (g && !g.isIndependent && isValidFunctionGraph(g)) {
+        origToPwIdx.set(origIdx, pwGraphs.length);
+        pwGraphs.push(g);
+      }
+    });
+    if (pwGraphs.length === 0) return null;
+    const boundaries = Array.isArray(rawBoundaries) ? [...rawBoundaries] : [];
+    const srcMap = Array.isArray(rawFuncMap) ? rawFuncMap : [];
+    const nOrig = allGraphs.length;
+    const regionCount = boundaries.length + 1;
+    const remappedFuncMap = [];
+    for (let r = 0; r < regionCount; r++) {
+      const rawIdx = (srcMap[r] !== undefined) ? srcMap[r] : (nOrig > 0 ? (r % nOrig) : -1);
+      if (typeof rawIdx !== 'number' || rawIdx < 0) {
+        remappedFuncMap.push(-1);
+      } else if (origToPwIdx.has(rawIdx)) {
+        remappedFuncMap.push(origToPwIdx.get(rawIdx));
+      } else {
+        remappedFuncMap.push(-1);
+      }
+    }
+    const clonedPw = deepCloneJson(pwGraphs);
+    if (typeof GraphMathEngine !== 'undefined' && typeof GraphMathEngine.ensureCompiledFunctions === 'function') {
+      GraphMathEngine.ensureCompiledFunctions(clonedPw);
+    }
+    return {
+      graphs: clonedPw,
+      boundaries,
+      funcMap: remappedFuncMap,
+      inclusions: Array.isArray(rawInclusions) ? deepCloneJson(rawInclusions) : [],
+      isPeriodic: Boolean(isPeriodic),
+      stepY: typeof stepY === 'number' ? stepY : 0
+    };
+  }
+
   function evaluatePiecewiseBundleAt(bundle, mx) {
     if (!bundle || !Array.isArray(bundle.graphs) || bundle.graphs.length === 0) return NaN;
     const graphs = bundle.graphs;
     const boundaries = Array.isArray(bundle.boundaries) ? bundle.boundaries : [];
     const funcMap = Array.isArray(bundle.funcMap) ? bundle.funcMap : [];
+    const inclusions = Array.isArray(bundle.inclusions) ? bundle.inclusions : [];
     let evalX = mx;
     let yOffset = 0;
+    let regionIdx = 0;
 
     if (bundle.isPeriodic && boundaries.length >= 2) {
       const b0 = boundaries[0];
       const bLast = boundaries[boundaries.length - 1];
       const T = bLast - b0;
       if (T > 1e-4) {
-        const curCycleK = Math.floor((mx - b0) / T);
-        let xBase = mx - curCycleK * T;
-        if (xBase >= bLast - 1e-6) xBase = b0;
-        if (xBase < b0) xBase = b0;
-        evalX = xBase;
-        yOffset = curCycleK * (bundle.stepY || 0);
+        const stepY = typeof bundle.stepY === 'number' ? bundle.stepY : 0;
+        const seamK = Math.round((mx - b0) / T);
+        if (Math.abs(mx - (b0 + seamK * T)) <= 1e-7) {
+          if (inclusions[0] === 'left') {
+            evalX = bLast;
+            regionIdx = boundaries.length - 1;
+            yOffset = (seamK - 1) * stepY;
+          } else {
+            evalX = b0;
+            regionIdx = 1;
+            yOffset = seamK * stepY;
+          }
+        } else {
+          const curCycleK = Math.floor((mx - b0) / T);
+          evalX = mx - curCycleK * T;
+          yOffset = curCycleK * stepY;
+          regionIdx = 1;
+          for (let i = 1; i < boundaries.length - 1; i++) {
+            const inc = inclusions[i] === 'left' ? 'left' : 'right';
+            const pass = (inc === 'left') ? (evalX > boundaries[i]) : (evalX >= boundaries[i]);
+            if (pass) regionIdx = i + 1;
+            else break;
+          }
+        }
+      } else {
+        for (let i = 0; i < boundaries.length; i++) {
+          const inc = inclusions[i] === 'left' ? 'left' : 'right';
+          const pass = (inc === 'left') ? (evalX > boundaries[i]) : (evalX >= boundaries[i]);
+          if (pass) regionIdx = i + 1;
+          else break;
+        }
+      }
+    } else {
+      for (let i = 0; i < boundaries.length; i++) {
+        const inc = inclusions[i] === 'left' ? 'left' : 'right';
+        const pass = (inc === 'left') ? (evalX > boundaries[i]) : (evalX >= boundaries[i]);
+        if (pass) regionIdx = i + 1;
+        else break;
       }
     }
 
-    let regionIdx = 0;
-    for (let i = 0; i < boundaries.length; i++) {
-      if (evalX >= boundaries[i]) regionIdx = i + 1;
-      else break;
-    }
-    const gIdx = (funcMap[regionIdx] !== undefined) ? funcMap[regionIdx] : Math.min(regionIdx, graphs.length - 1);
+    const gIdx = (funcMap[regionIdx] !== undefined)
+      ? funcMap[regionIdx]
+      : (graphs.length > 0 ? (regionIdx % graphs.length) : -1);
+    if (typeof gIdx !== 'number' || gIdx < 0 || gIdx >= graphs.length) return NaN;
     const targetG = graphs[gIdx];
     if (!targetG || !isValidFunctionGraph(targetG)) return NaN;
     const rawY = GraphMathEngine.evaluatePipeline(targetG, evalX);
@@ -557,20 +629,16 @@
 
       // 1) 구간분할 카드인 경우: 비독립 조각들을 묶은 구간함수 1개를 대표 함수로 채택 (단일 카드 전개 시에는 독립 그래프도 함께 수집)
       if (clonedSnap.usePiecewise) {
-        const pwGraphs = clonedSnap.graphs.filter(g => g && !g.isIndependent && isValidFunctionGraph(g));
         const indepGraphs = clonedSnap.graphs.filter(g => g && g.isIndependent && isValidFunctionGraph(g));
-        if (pwGraphs.length > 0) {
-          const bundle = {
-            graphs: deepCloneJson(pwGraphs),
-            boundaries: Array.isArray(clonedSnap.piecewiseBoundaries) ? [...clonedSnap.piecewiseBoundaries] : [],
-            funcMap: Array.isArray(clonedSnap.piecewiseFuncMap) ? [...clonedSnap.piecewiseFuncMap] : [],
-            inclusions: Array.isArray(clonedSnap.piecewiseInclusions) ? deepCloneJson(clonedSnap.piecewiseInclusions) : [],
-            isPeriodic: Boolean(clonedSnap.isPiecewisePeriodic),
-            stepY: typeof clonedSnap.periodicStepY === 'number' ? clonedSnap.periodicStepY : 0
-          };
-          if (typeof GraphMathEngine !== 'undefined' && typeof GraphMathEngine.ensureCompiledFunctions === 'function') {
-            GraphMathEngine.ensureCompiledFunctions(bundle.graphs);
-          }
+        const bundle = buildRemappedPiecewiseBundle(
+          clonedSnap.graphs,
+          clonedSnap.piecewiseBoundaries,
+          clonedSnap.piecewiseFuncMap,
+          clonedSnap.piecewiseInclusions,
+          clonedSnap.isPiecewisePeriodic,
+          clonedSnap.periodicStepY
+        );
+        if (bundle && bundle.graphs.length > 0) {
           const dom = refineVisibleDomain(
             rawXMin, rawXMax, rawYMin, rawYMax,
             (x) => evaluatePiecewiseBundleAt(bundle, x),
@@ -582,7 +650,7 @@
             id: `canvas_pw_${prefixLabel}`,
             kind: 'canvas_piecewise',
             label: `${pwLabelPrefix} 구간함수`,
-            badgeColor: pwGraphs[0].color || '#2563eb',
+            badgeColor: bundle.graphs[0].color || '#2563eb',
             graph: null,
             piecewiseBundle: bundle,
             viewXMin: dom.viewXMin,
@@ -716,20 +784,15 @@
       const rawYMin = typeof this.screenToMath === 'function' ? this.screenToMath(0, sh).y : -4;
 
       if (this.usePiecewise) {
-        const pwGraphs = this.graphs.filter(g => g && !g.isIndependent && isValidFunctionGraph(g));
-        if (pwGraphs.length > 0) {
-          const clonedPw = deepCloneJson(pwGraphs);
-          if (typeof GraphMathEngine !== 'undefined' && typeof GraphMathEngine.ensureCompiledFunctions === 'function') {
-            GraphMathEngine.ensureCompiledFunctions(clonedPw);
-          }
-          const bundle = {
-            graphs: clonedPw,
-            boundaries: Array.isArray(this.piecewiseBoundaries) ? [...this.piecewiseBoundaries] : [],
-            funcMap: Array.isArray(this.piecewiseFuncMap) ? [...this.piecewiseFuncMap] : [],
-            inclusions: Array.isArray(this.piecewiseInclusions) ? deepCloneJson(this.piecewiseInclusions) : [],
-            isPeriodic: Boolean(this.isPiecewisePeriodic),
-            stepY: typeof this.periodicStepY === 'number' ? this.periodicStepY : 0
-          };
+        const bundle = buildRemappedPiecewiseBundle(
+          this.graphs,
+          this.piecewiseBoundaries,
+          this.piecewiseFuncMap,
+          this.piecewiseInclusions,
+          this.isPiecewisePeriodic,
+          this.periodicStepY
+        );
+        if (bundle && bundle.graphs.length > 0) {
           const dom = refineVisibleDomain(
             rawXMin, rawXMax, rawYMin, rawYMax,
             (x) => evaluatePiecewiseBundleAt(bundle, x),
@@ -740,7 +803,7 @@
             id: 'canvas_full_pw',
             kind: 'canvas_piecewise',
             label: '#1 구간함수',
-            badgeColor: clonedPw[0].color || '#2563eb',
+            badgeColor: bundle.graphs[0].color || '#2563eb',
             graph: null,
             piecewiseBundle: bundle,
             viewXMin: dom.viewXMin,
@@ -1028,7 +1091,7 @@
       if (slot.absOut || slot.invertOut) return false;
       if (Math.abs((slot.outScale ?? 1.0) - 1.0) > 1e-4 || Math.abs(slot.outShift ?? 0.0) > 1e-4) return false;
       if (g.isFrozen || g.frozenAbsolute || (Array.isArray(g.transforms) && g.transforms.length > 0)) return false;
-      if (g.isAbsolute && g.type !== '1st_linear') return false;
+      if (g.isAbsolute && (g.type !== '1st_linear' || g.frozenInvertH || g.frozenInvertV)) return false;
       return true;
     }
 
@@ -1047,15 +1110,27 @@
 
       if (canUseNativeHandles(slotF) && slotF.graph) {
         const g = slotF.graph;
-        g.handles.forEach(h => {
-          if (!h || h.hidden) return;
-          if (h.type === 'max' || h.type === 'min' || h.type === 'vertex' || h.type === 'inflection') {
-            const wp = GraphMathEngine.getHandleWorldPos(g, h);
-            if (isFinite(wp.x)) {
-              addFeat(wp.x, h.name || '특징점', h.type);
+        if (g.type === '1st_linear') {
+          if (g.isAbsolute && g.handles.length >= 2) {
+            const dx = g.handles[1].x - g.handles[0].x;
+            const dy = g.handles[1].y - g.handles[0].y;
+            if (Math.abs(dx) >= 1e-4 && Math.abs(dy / dx) >= 1e-4) {
+              const ox = (g.freezeOffset && typeof g.freezeOffset.x === 'number') ? g.freezeOffset.x : 0;
+              const vx = g.handles[0].x - (g.handles[0].y / (dy / dx)) + ox;
+              addFeat(vx, '꺾인점', 'vertex');
             }
           }
-        });
+        } else {
+          g.handles.forEach(h => {
+            if (!h || h.hidden) return;
+            if (h.type === 'max' || h.type === 'min' || h.type === 'vertex' || h.type === 'inflection') {
+              const wp = GraphMathEngine.getHandleWorldPos(g, h);
+              if (isFinite(wp.x)) {
+                addFeat(wp.x, h.name || '특징점', h.type);
+              }
+            }
+          });
+        }
       }
 
       if (slotF.kind === 'canvas_piecewise' && slotF.piecewiseBundle && Array.isArray(slotF.piecewiseBundle.boundaries)) {
@@ -1278,66 +1353,100 @@
 
       if (canUseNativeHandles(slot)) {
         const g = slot.graph;
-        if (g.type === '1st_linear' && g.isAbsolute && g.handles.length >= 2) {
-          const ox = (g.freezeOffset && typeof g.freezeOffset.x === 'number') ? g.freezeOffset.x : 0;
-          const oy = (g.freezeOffset && typeof g.freezeOffset.y === 'number') ? g.freezeOffset.y : 0;
-          const vx = g.handles[0].x + ox;
-          const vy = Math.abs(g.handles[0].y) + oy;
-          const p0 = project(vx, vy);
-          if (isInsideQuad(p0.sx, p0.sy)) {
-            list.push({ slotRole: role, mode: 'vline_vertex', idx: 0, u: vx, v: vy, sx: p0.sx, sy: p0.sy, name: '꺾인점' });
+        if (g.type === '1st_linear' && g.isAbsolute) {
+          if (g.handles.length >= 2) {
+            const dx = g.handles[1].x - g.handles[0].x;
+            const dy = g.handles[1].y - g.handles[0].y;
+            if (Math.abs(dx) >= 1e-4 && Math.abs(dy / dx) >= 1e-4) {
+              const m = dy / dx;
+              const ox = (g.freezeOffset && typeof g.freezeOffset.x === 'number') ? g.freezeOffset.x : 0;
+              const oy = (g.freezeOffset && typeof g.freezeOffset.y === 'number') ? g.freezeOffset.y : 0;
+              const vx = g.handles[0].x - (g.handles[0].y / m) + ox;
+              const vy = oy;
+              let armU = g.handles[1].x + ox;
+              if (Math.abs(armU - vx) < 0.25) {
+                const armDelta = (uMax - vx >= vx - uMin)
+                  ? Math.min(1.5, Math.max(0.5, (uMax - vx) * 0.45))
+                  : -Math.min(1.5, Math.max(0.5, (vx - uMin) * 0.45));
+                armU = vx + armDelta;
+              }
+              const armV = Math.abs(m * (armU - vx)) + vy;
+              const p0 = project(vx, vy);
+              if (isInsideQuad(p0.sx, p0.sy)) {
+                list.push({
+                  slotRole: role,
+                  mode: 'vline_vertex',
+                  idx: 0,
+                  u: vx,
+                  v: vy,
+                  armU,
+                  sx: p0.sx,
+                  sy: p0.sy,
+                  name: '꺾인점'
+                });
+              }
+              const p1 = project(armU, armV);
+              if (isInsideQuad(p1.sx, p1.sy)) {
+                list.push({
+                  slotRole: role,
+                  mode: 'vline_arm',
+                  idx: 1,
+                  u: armU,
+                  v: armV,
+                  vertexU: vx,
+                  vertexV: vy,
+                  sx: p1.sx,
+                  sy: p1.sy,
+                  name: '기울기'
+                });
+              }
+              if (list.length > 0) return list;
+            }
           }
-          const armU = g.handles[1].x + ox;
-          const armV = Math.abs(g.handles[1].y) + oy;
-          const p1 = project(armU, armV);
-          if (isInsideQuad(p1.sx, p1.sy)) {
-            list.push({ slotRole: role, mode: 'vline_arm', idx: 1, u: armU, v: armV, sx: p1.sx, sy: p1.sy, name: '기울기' });
+        } else {
+          g.handles.forEach((h, idx) => {
+            if (!h || h.hidden) return;
+            const wp = GraphMathEngine.getHandleWorldPos(g, h);
+            const sc = project(wp.x, wp.y);
+            if (isInsideQuad(sc.sx, sc.sy)) {
+              list.push({
+                slotRole: role,
+                mode: 'native',
+                idx,
+                u: wp.x,
+                v: wp.y,
+                sx: sc.sx,
+                sy: sc.sy,
+                name: h.name || '조절점'
+              });
+            }
+          });
+
+          if (g.type === 'cos_1period' && g.handles.length >= 2 && !list.some(item => item.idx === 1)) {
+            const wp0 = GraphMathEngine.getHandleWorldPos(g, g.handles[0]);
+            const ox = (g.freezeOffset && typeof g.freezeOffset.x === 'number') ? g.freezeOffset.x : 0;
+            const oy = (g.freezeOffset && typeof g.freezeOffset.y === 'number') ? g.freezeOffset.y : 0;
+            const peakU = wp0.x;
+            const peakV = g.handles[1].y + oy;
+            const scPeak = project(peakU, peakV);
+            if (isInsideQuad(scPeak.sx, scPeak.sy)) {
+              list.push({
+                slotRole: role,
+                mode: 'cos_peak',
+                idx: 1,
+                u: peakU,
+                v: peakV,
+                sx: scPeak.sx,
+                sy: scPeak.sy,
+                name: '진폭 조절',
+                extraOx: ox,
+                extraOy: oy
+              });
+            }
           }
-          return list;
+
+          if (list.length > 0) return list;
         }
-
-        g.handles.forEach((h, idx) => {
-          if (!h || h.hidden) return;
-          const wp = GraphMathEngine.getHandleWorldPos(g, h);
-          const sc = project(wp.x, wp.y);
-          if (isInsideQuad(sc.sx, sc.sy)) {
-            list.push({
-              slotRole: role,
-              mode: 'native',
-              idx,
-              u: wp.x,
-              v: wp.y,
-              sx: sc.sx,
-              sy: sc.sy,
-              name: h.name || '조절점'
-            });
-          }
-        });
-
-        if (g.type === 'cos_1period' && g.handles.length >= 2 && !list.some(item => item.idx === 1)) {
-          const wp0 = GraphMathEngine.getHandleWorldPos(g, g.handles[0]);
-          const ox = (g.freezeOffset && typeof g.freezeOffset.x === 'number') ? g.freezeOffset.x : 0;
-          const oy = (g.freezeOffset && typeof g.freezeOffset.y === 'number') ? g.freezeOffset.y : 0;
-          const peakU = wp0.x;
-          const peakV = g.handles[1].y + oy;
-          const scPeak = project(peakU, peakV);
-          if (isInsideQuad(scPeak.sx, scPeak.sy)) {
-            list.push({
-              slotRole: role,
-              mode: 'cos_peak',
-              idx: 1,
-              u: peakU,
-              v: peakV,
-              sx: scPeak.sx,
-              sy: scPeak.sy,
-              name: '진폭 조절',
-              extraOx: ox,
-              extraOy: oy
-            });
-          }
-        }
-
-        if (list.length > 0) return list;
       }
 
       const M = 240;
@@ -1482,22 +1591,33 @@
         slot.graph.handles[1].y = targetV - oy;
       } else if (dragState.mode === 'vline_vertex' && slot.graph) {
         const g = slot.graph;
-        const dxArm = g.handles[1].x - g.handles[0].x;
-        const dyArm = g.handles[1].y - g.handles[0].y;
+        const dxRaw = g.handles[1].x - g.handles[0].x;
+        const dyRaw = g.handles[1].y - g.handles[0].y;
+        const absSlope = (Math.abs(dxRaw) >= 1e-4) ? Math.max(0.05, Math.abs(dyRaw / dxRaw)) : 1.0;
+        const armDiff = (typeof dragState.armU === 'number' && typeof dragState.u === 'number')
+          ? (dragState.armU - dragState.u)
+          : (dxRaw >= 0 ? 1 : -1);
+        const armSign = armDiff < 0 ? -1 : 1;
+        const armStep = Math.max(0.5, Math.abs(armDiff));
         g.handles[0].x = 0;
         g.handles[0].y = 0;
-        g.handles[1].x = dxArm;
-        g.handles[1].y = dyArm;
+        g.handles[1].x = armSign * armStep;
+        g.handles[1].y = absSlope * armStep;
         g.freezeOffset = { x: targetU, y: targetV };
       } else if (dragState.mode === 'vline_arm' && slot.graph) {
         const g = slot.graph;
         const ox = (g.freezeOffset && typeof g.freezeOffset.x === 'number') ? g.freezeOffset.x : 0;
         const oy = (g.freezeOffset && typeof g.freezeOffset.y === 'number') ? g.freezeOffset.y : 0;
-        let dx = targetU - ox;
+        const vU = (typeof dragState.vertexU === 'number') ? dragState.vertexU : ox;
+        const vV = (typeof dragState.vertexV === 'number') ? dragState.vertexV : oy;
+        let dx = targetU - vU;
         if (Math.abs(dx) < 0.25) dx = dx >= 0 ? 0.25 : -0.25;
-        const dy = Math.max(0.2, targetV - oy);
+        const dy = Math.max(0.15, targetV - vV);
+        g.handles[0].x = 0;
+        g.handles[0].y = 0;
         g.handles[1].x = dx;
         g.handles[1].y = dy;
+        g.freezeOffset = { x: vU, y: vV };
       } else if (dragState.mode === 'env_max' || dragState.mode === 'env_min') {
         const rMin = dragState.rawMin;
         const rMax = dragState.rawMax;
@@ -2115,8 +2235,27 @@
       }
     }
 
-    // --- [캔버스 삽입 전용]: 깨끗한 3개 그래프(겉함수 · 90° 속함수 · 합성함수) + 좌표축 판서용 다이어그램 렌더링 ---
-    const renderCompositeThreeGraphBoardCardDataUrl = () => {
+    // --- [캔버스 삽입 & Ctrl+C 클립보드 추출 공용]: 깨끗한 3개 그래프(겉함수 · 90° 속함수 · 합성함수) + 좌표축 판서용 다이어그램 렌더링 ---
+    const renderCompositeThreeGraphBoardCardDataUrl = (stateOverride = null, opts = null) => {
+      const forceLightPrint = Boolean(opts && opts.forceLightPrint);
+      const skipDataUrl = Boolean(opts && opts.skipDataUrl);
+      const hasOverride = Boolean(stateOverride && typeof stateOverride === 'object' && stateOverride.slotG && stateOverride.slotF);
+
+      const useSlotG = hasOverride ? rehydrateSlot(deepCloneJson(stateOverride.slotG)) : slotG;
+      const useSlotF = hasOverride ? rehydrateSlot(deepCloneJson(stateOverride.slotF)) : slotF;
+      const lxMin = (hasOverride && typeof stateOverride.xMin === 'number' && typeof stateOverride.xMax === 'number' && stateOverride.xMax > stateOverride.xMin) ? stateOverride.xMin : xMin;
+      const lxMax = (hasOverride && typeof stateOverride.xMin === 'number' && typeof stateOverride.xMax === 'number' && stateOverride.xMax > stateOverride.xMin) ? stateOverride.xMax : xMax;
+      const ltMin = (hasOverride && typeof stateOverride.tMin === 'number' && typeof stateOverride.tMax === 'number' && stateOverride.tMax > stateOverride.tMin) ? stateOverride.tMin : tMin;
+      const ltMax = (hasOverride && typeof stateOverride.tMin === 'number' && typeof stateOverride.tMax === 'number' && stateOverride.tMax > stateOverride.tMin) ? stateOverride.tMax : tMax;
+      const lyMin = (hasOverride && typeof stateOverride.yMin === 'number' && typeof stateOverride.yMax === 'number' && stateOverride.yMax > stateOverride.yMin) ? stateOverride.yMin : yMin;
+      const lyMax = (hasOverride && typeof stateOverride.yMin === 'number' && typeof stateOverride.yMax === 'number' && stateOverride.yMax > stateOverride.yMin) ? stateOverride.yMax : yMax;
+      const lEvalG = (x) => evalSlot(useSlotG, x);
+      const lEvalF = (t) => isFinite(t) ? evalSlot(useSlotF, t) : NaN;
+      const lEvalComp = (x) => {
+        const t = lEvalG(x);
+        return isFinite(t) ? lEvalF(t) : NaN;
+      };
+
       const cardW = 1040;
       const cardH = 740;
       const cMidX = 520;
@@ -2129,10 +2268,10 @@
       const octx = offCv.getContext('2d');
 
       const curTheme = (this.canvasThemes && this.canvasThemes[this.currentThemeKey]) || null;
-      const isLight = curTheme ? (curTheme.isLight !== false) : document.body.classList.contains('theme-light');
+      const isLight = forceLightPrint ? true : (curTheme ? (curTheme.isLight !== false) : document.body.classList.contains('theme-light'));
       const isMono = Boolean(this.isMonochromeMode);
 
-      const bgCol = isMono ? '#ffffff' : ((curTheme && curTheme.bg) ? curTheme.bg : (isLight ? '#ffffff' : '#0f1e19'));
+      const bgCol = (forceLightPrint || isMono) ? '#ffffff' : ((curTheme && curTheme.bg) ? curTheme.bg : (isLight ? '#ffffff' : '#0f1e19'));
       const dividerCol = isMono ? 'rgba(15, 23, 42, 0.14)' : (isLight ? 'rgba(148, 163, 184, 0.30)' : 'rgba(148, 163, 184, 0.18)');
       const axisCol = isMono ? '#0f172a' : (isLight ? '#1e293b' : 'rgba(248, 250, 252, 0.85)');
       const outerCol = isMono ? '#0f172a' : (isLight ? '#c74440' : '#f07167');
@@ -2144,10 +2283,10 @@
       const padBot = 50;
 
       // 1:1 정밀 축 정렬 매핑 함수 (직선 도구로 수직·수평선 판서 시 오차 0.000px)
-      const cMapT = (t) => padX + ((t - tMin) / Math.max(1e-6, tMax - tMin)) * (cMidX - padX * 2);
-      const cMapY = (y) => padTop + ((yMax - y) / Math.max(1e-6, yMax - yMin)) * (cMidY - padTop - padBot);
-      const cMapLeftX = (x) => cMidY + padTop + ((x - xMin) / Math.max(1e-6, xMax - xMin)) * ((cardH - cMidY) - padTop - padBot);
-      const cMapRightX = (x) => cMidX + padX + ((x - xMin) / Math.max(1e-6, xMax - xMin)) * ((cardW - cMidX) - padX * 2);
+      const cMapT = (t) => padX + ((t - ltMin) / Math.max(1e-6, ltMax - ltMin)) * (cMidX - padX * 2);
+      const cMapY = (y) => padTop + ((lyMax - y) / Math.max(1e-6, lyMax - lyMin)) * (cMidY - padTop - padBot);
+      const cMapLeftX = (x) => cMidY + padTop + ((x - lxMin) / Math.max(1e-6, lxMax - lxMin)) * ((cardH - cMidY) - padTop - padBot);
+      const cMapRightX = (x) => cMidX + padX + ((x - lxMin) / Math.max(1e-6, lxMax - lxMin)) * ((cardW - cMidX) - padX * 2);
 
       const tOriginX = Math.max(padX - 8, Math.min(cMidX - padX + 8, cMapT(0)));
       const yOriginY = Math.max(padTop - 8, Math.min(cMidY - padBot + 8, cMapY(0)));
@@ -2187,21 +2326,21 @@
       octx.lineWidth = 1.75;
       octx.beginPath();
       if (showX) {
-        octx.moveTo(cMapT(tMin) - 10, yOriginY);
-        octx.lineTo(cMapT(tMax) + 14, yOriginY);
+        octx.moveTo(cMapT(ltMin) - 10, yOriginY);
+        octx.lineTo(cMapT(ltMax) + 14, yOriginY);
       }
       if (showY) {
-        octx.moveTo(tOriginX, cMapY(yMin) + 10);
-        octx.lineTo(tOriginX, cMapY(yMax) - 10);
+        octx.moveTo(tOriginX, cMapY(lyMin) + 10);
+        octx.lineTo(tOriginX, cMapY(lyMax) - 10);
       }
       octx.stroke();
-      if (showX) drawArrowHeadOnCtx(octx, cMapT(tMax) + 16, yOriginY, 1, 0, 8.5, axisCol);
-      if (showY) drawArrowHeadOnCtx(octx, tOriginX, cMapY(yMax) - 12, 0, -1, 8.5, axisCol);
+      if (showX) drawArrowHeadOnCtx(octx, cMapT(ltMax) + 16, yOriginY, 1, 0, 8.5, axisCol);
+      if (showY) drawArrowHeadOnCtx(octx, tOriginX, cMapY(lyMax) - 12, 0, -1, 8.5, axisCol);
 
       const ptsF = [];
       for (let i = 0; i <= sampleSteps; i++) {
-        const t = tMin + (i / sampleSteps) * (tMax - tMin);
-        const y = evalF(t);
+        const t = ltMin + (i / sampleSteps) * (ltMax - ltMin);
+        const y = lEvalF(t);
         ptsF.push(isFinite(y) ? { sx: cMapT(t), sy: cMapY(y) } : null);
       }
       octx.strokeStyle = outerCol;
@@ -2213,9 +2352,9 @@
 
       octx.fillStyle = axisCol;
       octx.font = 'italic 600 16px "STIX Two Text", "Times New Roman", serif';
-      if (showX) octx.fillText('t', cMapT(tMax) + 8, yOriginY + 19);
-      if (showY) octx.fillText('y', tOriginX + 9, Math.max(44, cMapY(yMax) - 4));
-      if (showX && showY && tMin <= 0 && tMax >= 0 && yMin <= 0 && yMax >= 0) {
+      if (showX) octx.fillText('t', cMapT(ltMax) + 8, yOriginY + 19);
+      if (showY) octx.fillText('y', tOriginX + 9, Math.max(44, cMapY(lyMax) - 4));
+      if (showX && showY && ltMin <= 0 && ltMax >= 0 && lyMin <= 0 && lyMax >= 0) {
         octx.font = 'italic 500 14px "STIX Two Text", "Times New Roman", serif';
         octx.fillText('O', tOriginX - 16, yOriginY + 17);
       }
@@ -2235,21 +2374,21 @@
       octx.lineWidth = 1.75;
       octx.beginPath();
       if (showY) {
-        octx.moveTo(cMapT(tMin) - 10, gOriginY);
-        octx.lineTo(cMapT(tMax) + 14, gOriginY);
+        octx.moveTo(cMapT(ltMin) - 10, gOriginY);
+        octx.lineTo(cMapT(ltMax) + 14, gOriginY);
       }
       if (showX) {
-        octx.moveTo(tOriginX, cMapLeftX(xMin) - 10);
-        octx.lineTo(tOriginX, cMapLeftX(xMax) + 12);
+        octx.moveTo(tOriginX, cMapLeftX(lxMin) - 10);
+        octx.lineTo(tOriginX, cMapLeftX(lxMax) + 12);
       }
       octx.stroke();
-      if (showY) drawArrowHeadOnCtx(octx, cMapT(tMax) + 16, gOriginY, 1, 0, 8.5, axisCol);
-      if (showX) drawArrowHeadOnCtx(octx, tOriginX, cMapLeftX(xMax) + 14, 0, 1, 8.5, axisCol);
+      if (showY) drawArrowHeadOnCtx(octx, cMapT(ltMax) + 16, gOriginY, 1, 0, 8.5, axisCol);
+      if (showX) drawArrowHeadOnCtx(octx, tOriginX, cMapLeftX(lxMax) + 14, 0, 1, 8.5, axisCol);
 
       const ptsG = [];
       for (let i = 0; i <= sampleSteps; i++) {
-        const x = xMin + (i / sampleSteps) * (xMax - xMin);
-        const t = evalG(x);
+        const x = lxMin + (i / sampleSteps) * (lxMax - lxMin);
+        const t = lEvalG(x);
         ptsG.push(isFinite(t) ? { sx: cMapT(t), sy: cMapLeftX(x) } : null);
       }
       octx.strokeStyle = innerCol;
@@ -2261,9 +2400,9 @@
 
       octx.fillStyle = axisCol;
       octx.font = 'italic 600 16px "STIX Two Text", "Times New Roman", serif';
-      if (showY) octx.fillText('t', cMapT(tMax) + 8, gOriginY + 19);
-      if (showX) octx.fillText('x', tOriginX + 10, Math.min(cardH - 12, cMapLeftX(xMax) + 18));
-      if (showX && showY && tMin <= 0 && tMax >= 0 && xMin <= 0 && xMax >= 0) {
+      if (showY) octx.fillText('t', cMapT(ltMax) + 8, gOriginY + 19);
+      if (showX) octx.fillText('x', tOriginX + 10, Math.min(cardH - 12, cMapLeftX(lxMax) + 18));
+      if (showX && showY && ltMin <= 0 && ltMax >= 0 && lxMin <= 0 && lxMax >= 0) {
         octx.font = 'italic 500 14px "STIX Two Text", "Times New Roman", serif';
         octx.fillText('O', tOriginX - 16, gOriginY + 17);
       }
@@ -2283,21 +2422,21 @@
       octx.lineWidth = 1.75;
       octx.beginPath();
       if (showX) {
-        octx.moveTo(cMapRightX(xMin) - 10, yOriginY);
-        octx.lineTo(cMapRightX(xMax) + 14, yOriginY);
+        octx.moveTo(cMapRightX(lxMin) - 10, yOriginY);
+        octx.lineTo(cMapRightX(lxMax) + 14, yOriginY);
       }
       if (showY) {
-        octx.moveTo(rOriginX, cMapY(yMin) + 10);
-        octx.lineTo(rOriginX, cMapY(yMax) - 10);
+        octx.moveTo(rOriginX, cMapY(lyMin) + 10);
+        octx.lineTo(rOriginX, cMapY(lyMax) - 10);
       }
       octx.stroke();
-      if (showX) drawArrowHeadOnCtx(octx, cMapRightX(xMax) + 16, yOriginY, 1, 0, 8.5, axisCol);
-      if (showY) drawArrowHeadOnCtx(octx, rOriginX, cMapY(yMax) - 12, 0, -1, 8.5, axisCol);
+      if (showX) drawArrowHeadOnCtx(octx, cMapRightX(lxMax) + 16, yOriginY, 1, 0, 8.5, axisCol);
+      if (showY) drawArrowHeadOnCtx(octx, rOriginX, cMapY(lyMax) - 12, 0, -1, 8.5, axisCol);
 
       const ptsComp = [];
       for (let i = 0; i <= 1200; i++) {
-        const x = xMin + (i / 1200) * (xMax - xMin);
-        const y = evalComp(x);
+        const x = lxMin + (i / 1200) * (lxMax - lxMin);
+        const y = lEvalComp(x);
         ptsComp.push(isFinite(y) ? { sx: cMapRightX(x), sy: cMapY(y) } : null);
       }
       octx.strokeStyle = compCol;
@@ -2309,9 +2448,9 @@
 
       octx.fillStyle = axisCol;
       octx.font = 'italic 600 16px "STIX Two Text", "Times New Roman", serif';
-      if (showX) octx.fillText('x', cMapRightX(xMax) + 8, yOriginY + 19);
-      if (showY) octx.fillText('y', rOriginX + 9, Math.max(44, cMapY(yMax) - 4));
-      if (showX && showY && xMin <= 0 && xMax >= 0 && yMin <= 0 && yMax >= 0) {
+      if (showX) octx.fillText('x', cMapRightX(lxMax) + 8, yOriginY + 19);
+      if (showY) octx.fillText('y', rOriginX + 9, Math.max(44, cMapY(lyMax) - 4));
+      if (showX && showY && lxMin <= 0 && lxMax >= 0 && lyMin <= 0 && lyMax >= 0) {
         octx.font = 'italic 500 14px "STIX Two Text", "Times New Roman", serif';
         octx.fillText('O', rOriginX - 16, yOriginY + 17);
       }
@@ -2320,14 +2459,18 @@
       octx.fillText('y = f(g(x))', cMidX + 20, 26);
 
       octx.restore();
-      return {
-        dataUrl: (typeof this.encodeCanvasSmartWebP === 'function')
+      const outDataUrl = skipDataUrl
+        ? ''
+        : ((typeof this.encodeCanvasSmartWebP === 'function')
           ? this.encodeCanvasSmartWebP(offCv, 0.88, true)
-          : offCv.toDataURL('image/png'),
+          : offCv.toDataURL('image/png'));
+      return {
+        dataUrl: outDataUrl,
         offCanvas: offCv,
         aspect: cardH / cardW
       };
     };
+    this.renderNAxisBoardCardDiagram = (st, opts) => renderCompositeThreeGraphBoardCardDataUrl(st, opts);
 
     const ICON_STUDIO_PLAY = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 4 20 12 6 20 6 4" /></svg><span>자동 재생</span>`;
     const ICON_STUDIO_PAUSE = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="4" height="16" rx="1" /><rect x="14" y="4" width="4" height="16" rx="1" /></svg><span>정지</span>`;
