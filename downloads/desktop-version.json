@@ -1,13 +1,13 @@
 {
-  "version": "1.2.13",
-  "notes": "스크린 판서 미니리모컨 개편(상단 지우개·되돌리기 추가·하단 비우기 분리) 및 최신 웹 엔진(v353) 반영",
+  "version": "1.2.14",
+  "notes": "빠른 캡처(리모컨 버튼·F8) 즉시 전환 속도 개선 및 스크린 판서 리모컨 개편 반영",
   "publishedAt": "2026-12-16",
   "url": "https://graphly.net/downloads/GraphlySetup_Windows_x64.exe",
-  "sha256": "0db9b4b1bad5e0f7d2070c65ef14112d265a1937d9cab80ddc3d171f4482c0e7",
-  "size": 13934615,
+  "sha256": "631da64ba2034270283b545b86b0c713b2bbaeb83a49aa7bd3e28481abd60a51",
+  "size": 13934230,
   "windows": {
     "url": "https://graphly.net/downloads/GraphlySetup_Windows_x64.exe",
-    "sha256": "0db9b4b1bad5e0f7d2070c65ef14112d265a1937d9cab80ddc3d171f4482c0e7",
-    "size": 13934615
+    "sha256": "631da64ba2034270283b545b86b0c713b2bbaeb83a49aa7bd3e28481abd60a51",
+    "size": 13934230
   }
 }
