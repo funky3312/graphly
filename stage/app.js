@@ -16052,10 +16052,18 @@
           return true;
         }
         case 'graph_toggle_dropline': {
+          if (this.isGraphCovered) {
+            if (this.isDropLineMode) this.toggleDropLineMode(false);
+            return false;
+          }
           this.toggleDropLineMode();
           return true;
         }
         case 'graph_toggle_text': {
+          if (this.isGraphCovered) {
+            if (this.isTextToolMode) this.toggleTextToolMode(false);
+            return false;
+          }
           this.toggleTextToolMode();
           return true;
         }

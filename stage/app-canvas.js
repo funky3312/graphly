@@ -1479,7 +1479,7 @@
       }
 
       // 🌟 [🔤 캔버스 자유 수식 텍스트 라벨: 클릭, 더블클릭 수정, ✕ 삭제, 드래그 이동 최우선 처리] 🌟
-      if (!this.isGraphCovered && !isMouseNonPrimary && this.activeInkTool !== 'eraser' && this.activeInkTool !== 'lasso' && this.activeInkTool !== 'sticker' && this.activeInkTool !== 'laser' && !isFingerOrPalmTouch) {
+      if (!this.isGraphCovered && !isMouseNonPrimary && (!this.isInkMode || this.activeInkTool === 'select' || this.isTextToolMode) && !isFingerOrPalmTouch) {
         const hitText = this.hitTestTextLabel(pos);
         if (hitText) {
           if (e.preventDefault) e.preventDefault();
@@ -1489,7 +1489,8 @@
             return;
           }
           const now = Date.now();
-          if (now - this.lastTextClickTime < 340 && this.selectedTextLabelId === hitText.id) {
+          const dblTapWindow = isTouch ? 420 : 340;
+          if (now - this.lastTextClickTime < dblTapWindow && this.selectedTextLabelId === hitText.id) {
             this.startEditingTextLabel(hitText.id, hitText.screenPos);
             return;
           }
@@ -1503,10 +1504,12 @@
             if (lblText) lblText.textContent = `${selItem.fontSize}`;
           }
 
-          // 드래그 이동 시작
+          // 드래그 이동 시작 (미세 떨림 더블탭 취소 방지를 위해 이동 임계값 적용)
           this._preDragState = this.getHistorySnapshot();
           this.isDraggingTextLabel = true;
           this.draggedTextLabelId = hitText.id;
+          this._textDragStartScreen = { x: pos.x, y: pos.y, threshold: isTouch ? 6 : 3 };
+          this._textDragMoved = false;
           const m = this.screenToMath(pos.x, pos.y);
           const item = this.textLabels.find(t => t.id === hitText.id);
           if (item) {
@@ -2600,7 +2603,15 @@
       }
 
 
-      // [🔤 캔버스 자유 수식 텍스트 라벨: 인라인 편집 중 바깥 클릭 시 커밋]
+      // [🔤 캔버스 자유 수식 텍스트 & 수선 라벨: 인라인 편집 중 바깥 클릭 시 커밋]
+      if (this.activeEditingLabel) {
+        const inputRect = this.dropLineInputEl ? this.dropLineInputEl.getBoundingClientRect() : null;
+        const eX = e.touches ? e.touches[0].clientX : e.clientX;
+        const eY = e.touches ? e.touches[0].clientY : e.clientY;
+        if (!inputRect || eX < inputRect.left || eX > inputRect.right || eY < inputRect.top || eY > inputRect.bottom) {
+          this.commitEditingDropLineLabel();
+        }
+      }
       if (this.activeEditingTextId) {
         const inputRect = this.canvasTextInputEl ? this.canvasTextInputEl.getBoundingClientRect() : null;
         const eX = e.touches ? e.touches[0].clientX : e.clientX;
@@ -2611,14 +2622,17 @@
       }
 
       // [🔤 캔버스 자유 수식 텍스트 라벨: 클릭, 더블클릭 수정, ✕ 삭제, 드래그 이동]
-      const hitText = this.hitTestTextLabel(pos);
+      const hitText = (!this.isGraphCovered && !isMouseNonPrimary && (!this.isInkMode || this.activeInkTool === 'select' || this.isTextToolMode))
+        ? this.hitTestTextLabel(pos)
+        : null;
       if (hitText) {
         if (hitText.isClose) {
           this.removeTextLabel(hitText.id);
           return;
         }
         const now = Date.now();
-        if (now - this.lastTextClickTime < 340 && this.selectedTextLabelId === hitText.id) {
+        const dblTapWindow = isTouch ? 420 : 340;
+        if (now - this.lastTextClickTime < dblTapWindow && this.selectedTextLabelId === hitText.id) {
           // 더블클릭 -> 인라인 텍스트 편집 진입!
           if (e.preventDefault) e.preventDefault();
           this.startEditingTextLabel(hitText.id, hitText.screenPos);
@@ -2635,8 +2649,11 @@
         }
 
         // 드래그 이동 시작
+        this._preDragState = this.getHistorySnapshot();
         this.isDraggingTextLabel = true;
         this.draggedTextLabelId = hitText.id;
+        this._textDragStartScreen = { x: pos.x, y: pos.y, threshold: isTouch ? 6 : 3 };
+        this._textDragMoved = false;
         const m = this.screenToMath(pos.x, pos.y);
         const item = this.textLabels.find(t => t.id === hitText.id);
         if (item) {
@@ -2975,6 +2992,13 @@
 
       // 🌟 [🔤 캔버스 자유 수식 텍스트 라벨 실시간 드래그 이동 최우선 패스트패스]
       if (this.isDraggingTextLabel && this.draggedTextLabelId) {
+        if (!this._textDragMoved && this._textDragStartScreen) {
+          const dragDist = Math.hypot(pos.x - this._textDragStartScreen.x, pos.y - this._textDragStartScreen.y);
+          if (dragDist < (this._textDragStartScreen.threshold || 3)) {
+            return;
+          }
+          this._textDragMoved = true;
+        }
         this.lastTextClickTime = 0;
         this.canvas.style.cursor = 'move';
         const m = this.screenToMath(pos.x, pos.y);
@@ -3597,6 +3621,13 @@
 
       // [🔤 캔버스 자유 수식 텍스트 라벨 실시간 드래그 이동]
       if (this.isDraggingTextLabel && this.draggedTextLabelId) {
+        if (!this._textDragMoved && this._textDragStartScreen) {
+          const dragDist = Math.hypot(pos.x - this._textDragStartScreen.x, pos.y - this._textDragStartScreen.y);
+          if (dragDist < (this._textDragStartScreen.threshold || 3)) {
+            return;
+          }
+          this._textDragMoved = true;
+        }
         this.lastTextClickTime = 0;
         this.canvas.style.cursor = 'move';
         const m = this.screenToMath(pos.x, pos.y);
@@ -5488,6 +5519,8 @@
       this.stageDragStart = null;
       this.isDraggingTextLabel = false;
       this.draggedTextLabelId = null;
+      this._textDragStartScreen = null;
+      this._textDragMoved = false;
       this.downInfo = null;
       this.curveFeatsSnapshot = null;
       if (!wasPanningAny || wasDraggingHandle || wasDraggingCurve || wasDraggingPwBoundary) {
@@ -5677,6 +5710,25 @@
           e.preventDefault();
         }
         if (e.pointerType === 'touch') {
+          if (
+            (this.activeEditingLabel || this.activeEditingTextId) &&
+            !this.isTextEditingJustStarted &&
+            !(this._lastPenActiveTime && (Date.now() - this._lastPenActiveTime < 450)) &&
+            (!this.activePointers || this.activePointers.size <= 1)
+          ) {
+            if (this.activeEditingLabel) {
+              const dlRect = this.dropLineInputEl ? this.dropLineInputEl.getBoundingClientRect() : null;
+              if (!dlRect || e.clientX < dlRect.left || e.clientX > dlRect.right || e.clientY < dlRect.top || e.clientY > dlRect.bottom) {
+                this.commitEditingDropLineLabel();
+              }
+            }
+            if (this.activeEditingTextId) {
+              const txtRect = this.canvasTextInputEl ? this.canvasTextInputEl.getBoundingClientRect() : null;
+              if (!txtRect || e.clientX < txtRect.left || e.clientX > txtRect.right || e.clientY < txtRect.top || e.clientY > txtRect.bottom) {
+                this.commitEditingTextLabel();
+              }
+            }
+          }
           if (this._shouldIgnoreCanvasTouchPointer(e)) {
             if (
               !this.isStudentAudioVideoOnlyMode &&
@@ -6609,6 +6661,8 @@
         this.exitScreenAnnotateMode();
         return;
       }
+
+      if (isInput) return;
 
       // ✂️ [구간 분할선 선택 중 키보드 좌우 화살표(←, →) 미세조정 우선]
       if (this.usePiecewise && this.selectedPwBoundaryIdx !== null && this.piecewiseBoundaries) {
@@ -9330,12 +9384,16 @@
   // ========================================================
 
   toggleDropLineMode(forceState) {
-    if (this.showXAxis === false && this.showYAxis === false && forceState !== false) {
+    const wasDropLineMode = Boolean(this.isDropLineMode);
+    const nextDropLineMode = forceState !== undefined ? Boolean(forceState) : !wasDropLineMode;
+    if (this.isGraphCovered && !this._isRenderingGraphSnapshot && nextDropLineMode) {
+      return;
+    }
+    if (this.showXAxis === false && this.showYAxis === false && nextDropLineMode) {
       this.showToast('💡 보조 수선을 사용하려면 설정에서 x축 또는 y축을 켜주세요.');
       return;
     }
-    const wasDropLineMode = Boolean(this.isDropLineMode);
-    this.isDropLineMode = forceState !== undefined ? Boolean(forceState) : !wasDropLineMode;
+    this.isDropLineMode = nextDropLineMode;
     const btn = document.getElementById('btnQuickDropLine');
     if (btn) btn.classList.toggle('active', this.isDropLineMode);
     const container = this.canvas.parentElement;
@@ -10886,13 +10944,19 @@
       }
     }
     this.activeEditingLabel = null;
-    if (input) input.style.display = 'none';
+    if (input) {
+      if (typeof input.blur === 'function' && document.activeElement === input) input.blur();
+      input.style.display = 'none';
+    }
     this.render();
   }
 
   cancelEditingDropLineLabel() {
     this.activeEditingLabel = null;
-    if (this.dropLineInputEl) this.dropLineInputEl.style.display = 'none';
+    if (this.dropLineInputEl) {
+      if (typeof this.dropLineInputEl.blur === 'function' && document.activeElement === this.dropLineInputEl) this.dropLineInputEl.blur();
+      this.dropLineInputEl.style.display = 'none';
+    }
     this.render();
   }
 
@@ -11275,7 +11339,11 @@
   // ========================================================
 
   toggleTextToolMode(forceState) {
-    this.isTextToolMode = forceState !== undefined ? forceState : !this.isTextToolMode;
+    const nextTextMode = forceState !== undefined ? Boolean(forceState) : !this.isTextToolMode;
+    if (this.isGraphCovered && !this._isRenderingGraphSnapshot && nextTextMode) {
+      return;
+    }
+    this.isTextToolMode = nextTextMode;
     if (this.isTextToolMode && this.isPenDashed) {
       this.isPenDashed = false;
       if (typeof this.syncPenDashUI === 'function') this.syncPenDashUI();
@@ -11401,11 +11469,15 @@
     input.style.left = `${screenPos.x}px`;
     input.style.top = `${screenPos.y}px`;
     input.style.display = 'block';
+    input.focus();
+    input.select();
 
-    // 브라우저의 마우스 클릭 이벤트 사이클이 완전히 종료된 후 안정적으로 포커스 부여
+    // 브라우저의 마우스 클릭 이벤트 사이클이 완전히 종료된 후에도 포커스 유지 보강
     setTimeout(() => {
-      input.focus();
-      input.select();
+      if (this.activeEditingTextId === id && input.style.display !== 'none') {
+        input.focus();
+        input.select();
+      }
     }, 25);
   }
 
@@ -11429,7 +11501,10 @@
     }
 
     this.activeEditingTextId = null;
-    if (input) input.style.display = 'none';
+    if (input) {
+      if (typeof input.blur === 'function' && document.activeElement === input) input.blur();
+      input.style.display = 'none';
+    }
     this.render();
   }
 
@@ -11442,7 +11517,10 @@
       this.textLabels = this.textLabels.filter(t => t.id !== id);
     }
     this.activeEditingTextId = null;
-    if (this.canvasTextInputEl) this.canvasTextInputEl.style.display = 'none';
+    if (this.canvasTextInputEl) {
+      if (typeof this.canvasTextInputEl.blur === 'function' && document.activeElement === this.canvasTextInputEl) this.canvasTextInputEl.blur();
+      this.canvasTextInputEl.style.display = 'none';
+    }
     this.render();
   }
 
@@ -11451,9 +11529,9 @@
     if (!this.renderedTextLabels || this.renderedTextLabels.length === 0) return null;
     for (let i = this.renderedTextLabels.length - 1; i >= 0; i--) {
       const entry = this.renderedTextLabels[i];
-      // 1. 우상단 ✕ 삭제 버튼 히트테스트
+      // 1. 우상단 ✕ 삭제 버튼 히트테스트 (실제 화면에 호버 배지가 노출 중일 때만 판정)
       const cb = entry.closeBox;
-      if (cb) {
+      if (cb && this.hoverTextLabelId === entry.id) {
         const d = Math.hypot(screenPos.x - cb.x, screenPos.y - cb.y);
         if (d <= cb.r + 4) {
           return { id: entry.id, isClose: true };
@@ -11536,8 +11614,8 @@
         r: 7
       };
 
-      // 편집 화면 호버 하이라이트 (스샷/내보내기 시 100% 생략)
-      if (!isExport && !this.isCleanView && this.hoverTextLabelId === item.id) {
+      // 편집 화면 호버 하이라이트 (스샷/내보내기/PiP 스냅샷 렌더링 시 100% 생략)
+      if (!isExport && !this._isRenderingGraphSnapshot && !this.isCleanView && this.hoverTextLabelId === item.id) {
         ctx.save();
         ctx.strokeStyle = 'rgba(162, 155, 254, 0.7)';
         ctx.lineWidth = 1;

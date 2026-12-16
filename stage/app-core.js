@@ -4433,26 +4433,8 @@ class GraphApp {
     bindTransformPanelBtn(btnFoldAgain, () => this.foldAgain());
 
     // [대표님 기획]: 명확하고 엄밀한 수학적 x축 대칭(y -> -y) 및 y축 대칭(x -> -x)
-    bindTransformPanelBtn(document.getElementById('btnInvertV'), () => {
-      if (!this.activeGraph) return;
-      this.pushHistoryState();
-      this.engine.reflectXAxis(this.activeGraph.handles, this.activeGraph.type);
-      this.showToast('↕️ x축 대칭 완료!');
-      this.render();
-      if (this.isAudioRecording && !this._isApplyingAudioTimelineState && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
-        this._recordAudioWorkspaceStateIfNeeded(true);
-      }
-    });
-    bindTransformPanelBtn(document.getElementById('btnInvertH'), () => {
-      if (!this.activeGraph) return;
-      this.pushHistoryState();
-      this.engine.reflectYAxis(this.activeGraph.handles, this.activeGraph.type);
-      this.showToast('↔️ y축 대칭 완료!');
-      this.render();
-      if (this.isAudioRecording && !this._isApplyingAudioTimelineState && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
-        this._recordAudioWorkspaceStateIfNeeded(true);
-      }
-    });
+    bindTransformPanelBtn(document.getElementById('btnInvertV'), () => this.reflectXAxis());
+    bindTransformPanelBtn(document.getElementById('btnInvertH'), () => this.reflectYAxis());
 
     const btnInv = document.getElementById('btnCloneInverse');
     bindTransformPanelBtn(btnInv, () => this.cloneInverseGraph());
