@@ -1804,6 +1804,9 @@
         }
         ensurePreDragState();
         this.draggedHandleIdx = prioHandleIdx;
+        this._dragHandleFoldSigns = (this.activeGraph && Array.isArray(this.activeGraph.handles))
+          ? this.engine.captureHandleFoldSigns(this.activeGraph, this.activeGraph.handles[prioHandleIdx])
+          : null;
         this.selectedHandleIdx = prioHandleIdx;
         this.downInfo = { x: pos.x, y: pos.y, hitHandleIdx: prioHandleIdx, hitCurveIdx: this.activeGraphIdx, hitVfCorner: false };
         if (this.isInkMode && this.activeInkTool === 'lasso' && this.canvas && this.canvas.classList) {
@@ -2694,6 +2697,9 @@
         // 활성 그래프의 핸들 드래그 (형태 변형)
         ensurePreDragState();
         this.draggedHandleIdx = hitHandleIdx;
+        this._dragHandleFoldSigns = (this.activeGraph && Array.isArray(this.activeGraph.handles))
+          ? this.engine.captureHandleFoldSigns(this.activeGraph, this.activeGraph.handles[hitHandleIdx])
+          : null;
         this.isCurveSelected = true; // [대표님 규칙]: 핸들 조작 중에도 그래프 조작 상태 완벽 유지!
         this.canvas.style.cursor = 'pointer';
       } else if (hitCurveIdx !== null) {
@@ -3697,17 +3703,8 @@
         const worldParam = (gAct && gAct.isTransposedYX) ? m.y : m.x;
         const worldVal = (gAct && gAct.isTransposedYX) ? m.x : m.y;
         const baseParam = this.engine.worldXToBaseX(gAct, worldParam);
-        const fzOy = (gAct && gAct.freezeOffset && typeof gAct.freezeOffset.y === 'number') ? gAct.freezeOffset.y : 0;
-        let baseVal = worldVal - fzOy;
-        if (gAct && gAct.frozenInvertV) baseVal = -baseVal;
-        if (gAct && gAct.transforms && gAct.transforms.length > 0) {
-          for (let ti = gAct.transforms.length - 1; ti >= 0; ti--) {
-            const t = gAct.transforms[ti];
-            if (!t) continue;
-            if (t.invertV) baseVal = -baseVal;
-            if (t.offset && typeof t.offset.y === 'number') baseVal -= t.offset.y;
-          }
-        }
+        const draggedH = (gAct && Array.isArray(gAct.handles)) ? gAct.handles[this.draggedHandleIdx] : null;
+        const baseVal = this.engine.worldYToBaseYForHandle(gAct, draggedH, worldVal, this._dragHandleFoldSigns);
         this.dragActiveHandle(this.draggedHandleIdx, baseParam, baseVal, e.altKey);
         if (this.activeGraph && this.activeGraph.isAbsolute && this.activeGraph.isAbsPristine) {
           this.activeGraph.isAbsPristine = false;
@@ -5396,6 +5393,7 @@
       this.activePwDragIdx = null;
       this.draggingPwBoundary = null;
       this.draggedHandleIdx = null;
+      this._dragHandleFoldSigns = null;
       this.isDraggingCurve = false;
       this._curveDragEligible = false;
       this.snapActiveX = false;
@@ -11818,6 +11816,7 @@
       return;
     }
     const g = this.activeGraph;
+    if (typeof g.type === 'string' && g.type.startsWith('geom_')) return;
     this.pushHistoryState();
     const msg = this._applyGraphToggleAbsolute(g);
     this.syncControls();
@@ -12080,9 +12079,11 @@
       name.textContent = `f${this.activeGraphIdx + 1}`;
     }
 
-    const isAbsActive = Boolean(g.isAbsolute && g.isAbsPristine);
+    const isGeom = typeof g.type === 'string' && g.type.startsWith('geom_');
+    const isAbsActive = !isGeom && Boolean(g.isAbsolute && g.isAbsPristine);
     const btnAbsMenu = document.getElementById('ctxBtnAbsMenu');
     if (btnAbsMenu) {
+      btnAbsMenu.style.display = isGeom ? 'none' : '';
       btnAbsMenu.classList.toggle('active', isAbsActive);
     }
     const btnAbs = document.getElementById('ctxBtnToggleAbs');
@@ -13181,8 +13182,9 @@
     let dx = g.handles.length >= 2 ? (g.handles[1].x + ox) - x0 : 0.785;
     if (Math.abs(dx) < 1e-4) dx = dx >= 0 ? 1e-4 : -1e-4;
     const A = g.handles.length >= 2 ? g.handles[1].y - y0 : 1.5;
-    const omega = Math.PI / (4.0 * Math.abs(dx));
-    const period = Math.PI / omega;
+    const absOmega = Math.PI / (4.0 * Math.abs(dx));
+    const signedOmega = Math.PI / (4.0 * dx);
+    const period = Math.PI / absOmega;
     const halfPeriod = period / 2.0;
 
     const mLeft = this.screenToMath(0, 0).x;
@@ -13215,9 +13217,9 @@
           }
         }
 
-        const cosVal = Math.cos(omega * (x - x0));
+        const cosVal = Math.cos(signedOmega * (x - x0));
         if (Math.abs(cosVal) < 1e-4) continue;
-        let y = y0 + A * Math.tan(omega * (x - x0));
+        let y = y0 + A * Math.tan(signedOmega * (x - x0));
         if (g.isAbsolute) y = Math.abs(y);
         y += oy;
 

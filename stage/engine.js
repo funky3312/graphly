@@ -309,6 +309,80 @@ class GraphMathEngine {
     return wy;
   }
 
+  // 핸들 드래그 시작 시점의 절댓값 단계별 접힘 전 부호(+1/-1) 캡처 (|f(x)| 및 다단 절댓값 극점 드래그 반전 방지)
+  static captureHandleFoldSigns(g, h) {
+    if (!g || !h) return { applyAbs: false };
+    const isGeom = typeof g.type === 'string' && g.type.startsWith('geom_');
+    const isVertLine = g.type === '1st_linear' && Array.isArray(g.handles) && g.handles.length >= 2 &&
+      Math.abs(g.handles[1].x - g.handles[0].x) < 1e-4;
+    if (isGeom || isVertLine || h.type === 'center' || h.type === 'asymptote') {
+      return { applyAbs: false };
+    }
+    let wy = GraphMathEngine.evaluate(g.type, g.handles, h.x);
+    if (typeof wy !== 'number' || isNaN(wy) || !isFinite(wy)) {
+      wy = (typeof h.y === 'number') ? h.y : 0;
+    }
+    const signs = { applyAbs: true, base: 1, transforms: [], frozen: 1 };
+    if (g.isAbsolute) {
+      signs.base = wy < 0 ? -1 : 1;
+      wy = Math.abs(wy);
+    }
+    if (g.transforms && g.transforms.length > 0) {
+      for (let ti = 0; ti < g.transforms.length; ti++) {
+        const t = g.transforms[ti];
+        if (!t) {
+          signs.transforms.push(1);
+          continue;
+        }
+        if (t.offset && typeof t.offset.y === 'number') wy += t.offset.y;
+        if (t.invertV) wy = -wy;
+        if (t.abs) {
+          signs.transforms.push(wy < 0 ? -1 : 1);
+          wy = Math.abs(wy);
+        } else {
+          signs.transforms.push(1);
+        }
+      }
+    }
+    if (g.frozenInvertV) wy = -wy;
+    const oy = (g.freezeOffset && typeof g.freezeOffset.y === 'number') ? g.freezeOffset.y : 0;
+    wy += oy;
+    if (g.frozenAbsolute) {
+      signs.frozen = wy < 0 ? -1 : 1;
+    }
+    return signs;
+  }
+
+  // 월드 Y좌표 -> 핸들 기준 원함수 Y좌표 역산 (캡처된 단계별 접힘 부호 반영)
+  static worldYToBaseYForHandle(g, h, worldVal, foldSigns = null) {
+    if (!g || typeof worldVal !== 'number' || isNaN(worldVal) || !isFinite(worldVal)) return worldVal;
+    const signs = foldSigns || (h ? GraphMathEngine.captureHandleFoldSigns(g, h) : { applyAbs: false });
+    const applyAbs = Boolean(signs && signs.applyAbs);
+    let cur = worldVal;
+    if (applyAbs && g.frozenAbsolute && signs.frozen < 0) {
+      cur = -Math.max(0, cur);
+    }
+    const fzOy = (g.freezeOffset && typeof g.freezeOffset.y === 'number') ? g.freezeOffset.y : 0;
+    cur -= fzOy;
+    if (g.frozenInvertV) cur = -cur;
+    if (g.transforms && g.transforms.length > 0) {
+      for (let ti = g.transforms.length - 1; ti >= 0; ti--) {
+        const t = g.transforms[ti];
+        if (!t) continue;
+        if (applyAbs && t.abs) {
+          const st = (Array.isArray(signs.transforms) && signs.transforms[ti] < 0) ? -1 : 1;
+          if (st < 0) cur = -Math.max(0, cur);
+        }
+        if (t.invertV) cur = -cur;
+        if (t.offset && typeof t.offset.y === 'number') cur -= t.offset.y;
+      }
+    }
+    if (applyAbs && g.isAbsolute && signs.base < 0) {
+      cur = -Math.max(0, cur);
+    }
+    return cur;
+  }
+
   // 핸들(극점·중심·점근선·도형 꼭짓점)의 월드 (x, y) 좌표 통합 산출 (다단변환·대칭·절댓값·y=x 전치 완벽 호환)
   static getHandleWorldPos(g, h) {
     if (!g || !h) return { x: 0, y: 0 };

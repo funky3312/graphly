@@ -9968,7 +9968,7 @@
     }
 
     _applyGraphToggleAbsolute(g, graphsList = this.graphs) {
-      if (!g) return '';
+      if (!g || (typeof g.type === 'string' && g.type.startsWith('geom_'))) return '';
       let msg = '';
       // Case 1: 방금 절댓값을 씌웠고 아직 이동하지 않은 상태(isAbsPristine === true) -> 이전 단계로 해제
       if (g.isAbsolute && g.isAbsPristine) {
@@ -10296,10 +10296,16 @@
           if (symBtn) symBtn.classList.remove('open');
         } else {
           const activeG = snap.graphs[snap.activeGraphIdx];
+          const isActiveGeom = Boolean(activeG && typeof activeG.type === 'string' && activeG.type.startsWith('geom_'));
           const absBtn = hdrTools.querySelector('[data-pip-act="abs"]');
           if (absBtn) {
-            const isPristine = Boolean(activeG && activeG.isAbsolute && activeG.isAbsPristine);
-            const isFoldedMoved = Boolean(activeG && activeG.isAbsolute && !activeG.isAbsPristine);
+            if (isActiveGeom) {
+              absBtn.style.setProperty('display', 'none', 'important');
+            } else {
+              absBtn.style.removeProperty('display');
+            }
+            const isPristine = !isActiveGeom && Boolean(activeG && activeG.isAbsolute && activeG.isAbsPristine);
+            const isFoldedMoved = !isActiveGeom && Boolean(activeG && activeG.isAbsolute && !activeG.isAbsPristine);
             absBtn.classList.toggle('active', isPristine);
             absBtn.classList.toggle('abs-folded', isFoldedMoved);
           }
@@ -10649,7 +10655,7 @@
       const activeG = Array.isArray(snapObj.graphs) ? snapObj.graphs[snapObj.activeGraphIdx] : null;
       const cardShowX = (snapObj.showXAxis !== undefined) ? Boolean(snapObj.showXAxis) : (this.showXAxis !== false);
       const cardShowY = (snapObj.showYAxis !== undefined) ? Boolean(snapObj.showYAxis) : (this.showYAxis !== false);
-      const uiSig = `${Boolean(snapObj.isPipLocked)}|${Boolean(snapObj.isCurveSelected)}|${Boolean(snapObj.isPipDropLineMode)}|${Boolean(snapObj.isPipSymPopoverOpen)}|${Boolean(widget.classList.contains('card-ink-active'))}|${Boolean(cardShowX)}|${Boolean(cardShowY)}|${activeG ? `${activeG.id}:${Boolean(activeG.isAbsolute)}:${Boolean(activeG.isAbsPristine)}:${Boolean(activeG.linkedInverseId)}:${Boolean(activeG.isTransposedYX)}` : ''}`;
+      const uiSig = `${Boolean(snapObj.isPipLocked)}|${Boolean(snapObj.isCurveSelected)}|${Boolean(snapObj.isPipDropLineMode)}|${Boolean(snapObj.isPipSymPopoverOpen)}|${Boolean(widget.classList.contains('card-ink-active'))}|${Boolean(cardShowX)}|${Boolean(cardShowY)}|${activeG ? `${activeG.id}:${activeG.type || ''}:${Boolean(activeG.isAbsolute)}:${Boolean(activeG.isAbsPristine)}:${Boolean(activeG.linkedInverseId)}:${Boolean(activeG.isTransposedYX)}` : ''}`;
       if (widget._lastPipLockUiSig !== uiSig) {
         widget._lastPipLockUiSig = uiSig;
         this.syncPipCardLockUI(cardRef);
@@ -14460,6 +14466,7 @@
               }
             } else if (act === 'abs') {
               const msg = this._applyGraphToggleAbsolute(g, snap.graphs);
+              if (!msg) return;
               widget._lastPipLockUiSig = '';
               this._savePipCardSnapshot(cardRef, snap);
               this.renderPipGraphCard(cardRef);
@@ -14507,6 +14514,7 @@
       let curveFeatsSnapshot = null;
       let pwGroupInitBoundaries = null;
       let pwGroupInitGraphs = null;
+      let dragHandleFoldSigns = null;
       let panInit = { x: 0, y: 0 };
       let movedDuringInteraction = false;
 
@@ -14750,6 +14758,10 @@
           snap.isCurveSelected = true;
           snap.draggedHandleIdx = hitHandleIdx;
           snap.selectedHandleIdx = hitHandleIdx;
+          const hitGraph = Array.isArray(snap.graphs) ? snap.graphs[snap.activeGraphIdx] : null;
+          dragHandleFoldSigns = (hitGraph && Array.isArray(hitGraph.handles) && this.engine)
+            ? this.engine.captureHandleFoldSigns(hitGraph, hitGraph.handles[hitHandleIdx])
+            : null;
           try { liveCanvas.setPointerCapture(e.pointerId); } catch (_) { }
           activeMode = 'handle';
           this._isInteractingWithPipCard = true;
@@ -14943,17 +14955,8 @@
             const worldParam = g.isTransposedYX ? m.y : m.x;
             const worldVal = g.isTransposedYX ? m.x : m.y;
             const baseParam = this.engine.worldXToBaseX(g, worldParam);
-            const fzOy = (g.freezeOffset && typeof g.freezeOffset.y === 'number') ? g.freezeOffset.y : 0;
-            let baseVal = worldVal - fzOy;
-            if (g.frozenInvertV) baseVal = -baseVal;
-            if (g.transforms && g.transforms.length > 0) {
-              for (let ti = g.transforms.length - 1; ti >= 0; ti--) {
-                const t = g.transforms[ti];
-                if (!t) continue;
-                if (t.invertV) baseVal = -baseVal;
-                if (t.offset && typeof t.offset.y === 'number') baseVal -= t.offset.y;
-              }
-            }
+            const draggedH = Array.isArray(g.handles) ? g.handles[this.draggedHandleIdx] : null;
+            const baseVal = this.engine.worldYToBaseYForHandle(g, draggedH, worldVal, dragHandleFoldSigns);
             this.dragActiveHandle(this.draggedHandleIdx, baseParam, baseVal, e.altKey);
             if (g.isAbsolute && g.isAbsPristine && movedDuringInteraction) {
               g.isAbsPristine = false;
@@ -14968,6 +14971,10 @@
           this._withPipCardGraphState(snap, pos.cardW, pos.cardH, () => {
             const g = this.activeGraph;
             if (!g || !curveInitHandles) return;
+            if (this.isShapeCenterLocked(g)) {
+              if (movedDuringInteraction) this.showCenterLockHint();
+              return;
+            }
             snap._isDraggingCurve = true;
             const m = this.screenToMath(pos.x, pos.y);
             let deltaX = m.x - curveStartMath.x;
@@ -15221,6 +15228,7 @@
         curveFeatsSnapshot = null;
         pwGroupInitBoundaries = null;
         pwGroupInitGraphs = null;
+        dragHandleFoldSigns = null;
         if (widget._pipRenderRafId) {
           cancelAnimationFrame(widget._pipRenderRafId);
           widget._pipRenderRafId = null;

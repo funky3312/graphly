@@ -3216,12 +3216,35 @@ class GraphApp {
         return;
       }
       const btnClosePrimary = document.getElementById('btnGraphCardClose');
-      if (this._hasPrimaryGraphCard && btnClosePrimary) {
+      const hadPrimary = Boolean(this._hasPrimaryGraphCard && btnClosePrimary);
+      const hadExtraCards = Boolean(Array.isArray(this.extraGraphCards) && this.extraGraphCards.length > 0);
+      if (!hadPrimary) {
+        this._pushWorkspaceUndoSnapshot('↺ 비운 그래프 창이 모두 복원되었습니다', '↻ 그래프 창 비우기 다시 실행됨');
+      } else {
         btnClosePrimary.click();
       }
-      if (Array.isArray(this.extraGraphCards)) {
-        this.extraGraphCards.forEach(c => { if (c && c.el) c.el.remove(); });
+      if (hadExtraCards) {
+        this.extraGraphCards.forEach(c => {
+          if (!c) return;
+          if (this.isAudioRecording && typeof this._archiveCardAssetForAudioRecording === 'function') {
+            this._archiveCardAssetForAudioRecording('graph', c);
+          }
+          if (typeof this.clearPipGraphCardStealthTimer === 'function') {
+            this.clearPipGraphCardStealthTimer(c);
+          }
+          if (c.el) {
+            if (typeof this._hibernateDetachedCardCanvases === 'function') {
+              this._hibernateDetachedCardCanvases(c.el);
+            }
+            if (this._activePeekCardEl === c.el) this._activePeekCardEl = null;
+            c.el.remove();
+          }
+          if (this._editingGraphCardTarget === c) this._editingGraphCardTarget = null;
+        });
         this.extraGraphCards = [];
+        if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+          this._recordAudioWorkspaceStateIfNeeded(true);
+        }
       }
       document.querySelectorAll('.btn-card-add-func.active').forEach(b => b.classList.remove('active'));
       if (!this.isDrawerCollapsed && this.activeDrawerPanel === 'panelPresets') {
@@ -3727,6 +3750,11 @@ class GraphApp {
       if (chkAbs) chkAbs.checked = false;
       const btnFoldAgain = document.getElementById('btnFoldAgain');
       if (btnFoldAgain) btnFoldAgain.style.display = 'none';
+      const btnToggleAbsEmpty = document.getElementById('btnToggleAbs');
+      if (btnToggleAbsEmpty) {
+        btnToggleAbsEmpty.style.display = '';
+        btnToggleAbsEmpty.classList.remove('active');
+      }
       this.syncShapePanel();
       this.syncCurveContextBar();
       return;
@@ -3769,7 +3797,9 @@ class GraphApp {
     // 📈 |f(x)| 절댓값 버튼 활성 상태 동기화 (대표님 규칙: 그래프 움직임 시 active 해제)
     const btnToggleAbs = document.getElementById('btnToggleAbs');
     if (btnToggleAbs) {
-      const isAbsActive = g ? Boolean(g.isAbsolute && g.isAbsPristine) : false;
+      const isGeom = Boolean(g && typeof g.type === 'string' && g.type.startsWith('geom_'));
+      const isAbsActive = (!isGeom && g) ? Boolean(g.isAbsolute && g.isAbsPristine) : false;
+      btnToggleAbs.style.display = isGeom ? 'none' : '';
       btnToggleAbs.classList.toggle('active', isAbsActive);
       btnToggleAbs.style.background = '';
       btnToggleAbs.style.borderColor = '';
