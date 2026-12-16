@@ -1930,7 +1930,7 @@
             bodyHtml += `
               <div class="guide-notice-download-wrap">
                 <div class="guide-notice-dl-btn-row">
-                  <a href="downloads/GraphlySetup_Windows_x64.exe?v=1.2.14" download="GraphlySetup_Windows_x64.exe"
+                  <a href="downloads/GraphlySetup_Windows_x64.exe?v=1.2.15" download="GraphlySetup_Windows_x64.exe"
                     class="guide-notice-download-btn js-notice-win-dl">
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
                       stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -5904,21 +5904,19 @@
       );
       this._isApplyingUserPrefs = true;
       try {
-        if (!preserveSlideCanvasState) {
-          if (this._hasImportedSlideThemeContext) {
-            if (prefs.themeKey && this.canvasThemes && this.canvasThemes[prefs.themeKey]) {
-              this._userPreferredThemeKey = prefs.themeKey;
-            }
-            if (prefs.boardPaperType && ['blank', 'grid', 'lined', 'dot'].includes(prefs.boardPaperType)) {
-              this._userPreferredBoardPaperType = prefs.boardPaperType;
-            }
-          } else {
-            if (prefs.themeKey && this.canvasThemes && this.canvasThemes[prefs.themeKey]) {
-              this.setCanvasTheme(prefs.themeKey, !silent);
-            }
-            if (prefs.boardPaperType && ['blank', 'grid', 'lined', 'dot'].includes(prefs.boardPaperType)) {
-              this.setBoardPaperType(prefs.boardPaperType, !silent);
-            }
+        if (preserveSlideCanvasState || this._hasImportedSlideThemeContext) {
+          if (prefs.themeKey && this.canvasThemes && this.canvasThemes[prefs.themeKey]) {
+            this._userPreferredThemeKey = prefs.themeKey;
+          }
+          if (prefs.boardPaperType && ['blank', 'grid', 'lined', 'dot'].includes(prefs.boardPaperType)) {
+            this._userPreferredBoardPaperType = prefs.boardPaperType;
+          }
+        } else {
+          if (prefs.themeKey && this.canvasThemes && this.canvasThemes[prefs.themeKey]) {
+            this.setCanvasTheme(prefs.themeKey, !silent);
+          }
+          if (prefs.boardPaperType && ['blank', 'grid', 'lined', 'dot'].includes(prefs.boardPaperType)) {
+            this.setBoardPaperType(prefs.boardPaperType, !silent);
           }
         }
         if (prefs.inkDockPosition && ['left', 'bottom', 'right'].includes(prefs.inkDockPosition)) {
@@ -6222,7 +6220,7 @@
       const keys = Object.keys(curPrefs);
       for (let i = 0; i < keys.length; i++) {
         const k = keys[i];
-        if (k === 'updatedAt' || k === '_dirtySync') continue;
+        if (k === 'updatedAt' || k === '_dirtySync' || k === '_unhydratedBasePrefs') continue;
         if (JSON.stringify(curPrefs[k]) !== JSON.stringify(base[k])) {
           patch[k] = curPrefs[k];
           hasChanges = true;
@@ -6339,6 +6337,40 @@
       });
     }
 
+    _buildLocalPrefsPayloadForSave(prefs, storageKey, isLoggedIn) {
+      if (!isLoggedIn) return prefs;
+      const curUid = (this.cloudUser && this.cloudUser.uid) ? this.cloudUser.uid : '';
+      if (!curUid || this._hydratedRemotePrefsUid === curUid) {
+        return { ...prefs, _dirtySync: true };
+      }
+      let unhydratedBase = null;
+      try {
+        const prevRaw = localStorage.getItem(storageKey);
+        if (prevRaw) {
+          const prevParsed = JSON.parse(prevRaw);
+          if (prevParsed && typeof prevParsed === 'object') {
+            if (prevParsed._unhydratedBasePrefs && typeof prevParsed._unhydratedBasePrefs === 'object') {
+              unhydratedBase = prevParsed._unhydratedBasePrefs;
+            } else if (!prevParsed._dirtySync) {
+              const cleanPrev = { ...prevParsed };
+              delete cleanPrev._unhydratedBasePrefs;
+              delete cleanPrev._dirtySync;
+              unhydratedBase = cleanPrev;
+            }
+          }
+        }
+      } catch (_) { }
+      if (!unhydratedBase && this._preHydrationBaselinePrefs && typeof this._preHydrationBaselinePrefs === 'object') {
+        const cleanBase = { ...this._preHydrationBaselinePrefs };
+        delete cleanBase._unhydratedBasePrefs;
+        delete cleanBase._dirtySync;
+        unhydratedBase = cleanBase;
+      }
+      return unhydratedBase
+        ? { ...prefs, _dirtySync: true, _unhydratedBasePrefs: unhydratedBase }
+        : { ...prefs, _dirtySync: true };
+    }
+
     flushSaveUserPreferencesNow() {
       if (
         !this._userPrefsBootReady ||
@@ -6358,9 +6390,10 @@
       this._prefsLocalEditSeq = (this._prefsLocalEditSeq || 0) + 1;
       const editSeq = this._prefsLocalEditSeq;
       try {
+        const storageKey = this._getUserPrefsStorageKey();
         localStorage.setItem(
-          this._getUserPrefsStorageKey(),
-          JSON.stringify(isLoggedIn ? { ...prefs, _dirtySync: true } : prefs)
+          storageKey,
+          JSON.stringify(this._buildLocalPrefsPayloadForSave(prefs, storageKey, isLoggedIn))
         );
       } catch (_) { }
 
@@ -6384,6 +6417,7 @@
         })
         .then((ok) => {
           if (ok && this.cloudUser && this.cloudUser.uid === curUid && (this._prefsLocalEditSeq || 0) === editSeq) {
+            this._preHydrationBaselinePrefs = prefs;
             try {
               localStorage.setItem(this._getUserPrefsStorageKey(curUid), JSON.stringify(prefs));
             } catch (_) { }
@@ -6413,9 +6447,10 @@
       const isLoggedIn = Boolean(this.cloudUser && this.cloudUser.uid);
       this._prefsLocalEditSeq = (this._prefsLocalEditSeq || 0) + 1;
       try {
+        const storageKey = this._getUserPrefsStorageKey();
         localStorage.setItem(
-          this._getUserPrefsStorageKey(),
-          JSON.stringify(isLoggedIn ? { ...prefs, _dirtySync: true } : prefs)
+          storageKey,
+          JSON.stringify(this._buildLocalPrefsPayloadForSave(prefs, storageKey, isLoggedIn))
         );
       } catch (_) { }
 
@@ -6622,8 +6657,15 @@
               cachedLocalPrefsBeforeSync._dirtySync &&
               (Number(cachedLocalPrefsBeforeSync.updatedAt) || 0) > (Number(resolvedRemotePrefs.updatedAt) || 0)
             );
+            const unuploadedBase = (
+              hasUnuploadedLocal &&
+              cachedLocalPrefsBeforeSync._unhydratedBasePrefs &&
+              typeof cachedLocalPrefsBeforeSync._unhydratedBasePrefs === 'object'
+            )
+              ? cachedLocalPrefsBeforeSync._unhydratedBasePrefs
+              : resolvedRemotePrefs;
             const unuploadedDiff = hasUnuploadedLocal
-              ? this._diffUserPreferencesAgainstBaseline(resolvedRemotePrefs, cachedLocalPrefsBeforeSync)
+              ? this._diffUserPreferencesAgainstBaseline(unuploadedBase, cachedLocalPrefsBeforeSync)
               : { hasChanges: false, patch: {} };
 
             const hadPendingLocalEdit = (this._pendingPrefsWriteUid === curUid);
@@ -6642,14 +6684,20 @@
             this._lastPersonalDataSyncAt = Date.now();
             this._pendingPrefsWriteUid = null;
             const curCollected = this._collectCurrentUserPreferences();
-            const syncedSnapshot = (preserveLiveCanvas && !hasMergedLocalChanges)
+            const syncedSnapshot = preserveLiveCanvas
               ? {
                 ...curCollected,
                 themeKey: finalPrefs.themeKey || curCollected.themeKey,
                 boardPaperType: finalPrefs.boardPaperType || curCollected.boardPaperType,
+                savedPenColor: finalPrefs.savedPenColor || curCollected.savedPenColor,
                 showXAxis: typeof finalPrefs.showXAxis === 'boolean' ? finalPrefs.showXAxis : curCollected.showXAxis,
                 showYAxis: typeof finalPrefs.showYAxis === 'boolean' ? finalPrefs.showYAxis : curCollected.showYAxis,
-                showGuidesV2: typeof finalPrefs.showGuidesV2 === 'boolean' ? finalPrefs.showGuidesV2 : curCollected.showGuidesV2
+                showGuides: typeof finalPrefs.showGuides === 'boolean'
+                  ? finalPrefs.showGuides
+                  : (typeof finalPrefs.showGuidesV2 === 'boolean' ? finalPrefs.showGuidesV2 : curCollected.showGuides),
+                showGuidesV2: typeof finalPrefs.showGuidesV2 === 'boolean' ? finalPrefs.showGuidesV2 : curCollected.showGuidesV2,
+                showGridNumbers: typeof finalPrefs.showGridNumbers === 'boolean' ? finalPrefs.showGridNumbers : curCollected.showGridNumbers,
+                showAsymptotes: typeof finalPrefs.showAsymptotes === 'boolean' ? finalPrefs.showAsymptotes : curCollected.showAsymptotes
               }
               : curCollected;
             this._preHydrationBaselinePrefs = syncedSnapshot;
@@ -10226,6 +10274,79 @@
     }
 
     _clearCachedPdfOriginForAccountSwitch() {
+      this._pendingPdfIdbSavePayload = null;
+      if (this._deferredIdbSaveTimer) {
+        clearTimeout(this._deferredIdbSaveTimer);
+        this._deferredIdbSaveTimer = null;
+      }
+      if (this.isPdfModalOpen && typeof this.closePdfModal === 'function') {
+        try { this.closePdfModal(); } catch (_) { }
+      }
+      if (this._deferredIdbSaveTimer) {
+        clearTimeout(this._deferredIdbSaveTimer);
+        this._deferredIdbSaveTimer = null;
+      }
+      if (this._pdfPageObserver) {
+        try { this._pdfPageObserver.disconnect(); } catch (_) { }
+        this._pdfPageObserver = null;
+      }
+      const prevPdfDoc = this.pdfDoc;
+      this.pdfDoc = null;
+      this._cachedPdfBytes = null;
+      this._activeLessonPdfDocUid = null;
+      this.pdfTotalPages = 0;
+      this.pdfCurrentPage = 1;
+      this.pdfFileName = '';
+      this.savedPdfScrollTop = 0;
+      this.savedPdfScrollLeft = 0;
+      this._pdfPageCanvasCache = {};
+      this._pdfPageCanvasCacheOrder = [];
+      if (this._pdfViewMetaByDocUid instanceof Map) {
+        this._pdfViewMetaByDocUid.clear();
+      }
+      if (typeof this._invalidatePdfBoardHiResTile === 'function') {
+        try { this._invalidatePdfBoardHiResTile(true); } catch (_) { }
+      }
+      const keepPdfUids = (typeof this._collectProtectedPdfDocUids === 'function')
+        ? this._collectProtectedPdfDocUids()
+        : new Set();
+      if (prevPdfDoc && !(prevPdfDoc._graphlyDocUid && keepPdfUids.has(prevPdfDoc._graphlyDocUid))) {
+        if (typeof prevPdfDoc.destroy === 'function') {
+          try { prevPdfDoc.destroy(); } catch (_) { }
+        }
+      }
+      if (this._pdfBytesByDocUid instanceof Map) {
+        for (const uid of Array.from(this._pdfBytesByDocUid.keys())) {
+          if (!keepPdfUids.has(uid)) this._pdfBytesByDocUid.delete(uid);
+        }
+      }
+      if (this._embeddedPdfDocs instanceof Map) {
+        for (const [uid, doc] of Array.from(this._embeddedPdfDocs.entries())) {
+          if (keepPdfUids.has(uid)) continue;
+          this._embeddedPdfDocs.delete(uid);
+          if (doc && doc !== prevPdfDoc && typeof doc.destroy === 'function') {
+            try { doc.destroy(); } catch (_) { }
+          }
+        }
+      }
+      if (this._embeddedPdfDocPromises instanceof Map) {
+        for (const uid of Array.from(this._embeddedPdfDocPromises.keys())) {
+          if (!keepPdfUids.has(uid)) this._embeddedPdfDocPromises.delete(uid);
+        }
+      }
+      if (typeof document !== 'undefined') {
+        const pdfCont = document.getElementById('pdfPagesContainer');
+        if (pdfCont) pdfCont.innerHTML = '';
+        const pdfTitle = document.getElementById('pdfFileName');
+        if (pdfTitle) {
+          pdfTitle.textContent = '';
+          pdfTitle.title = '';
+        }
+        const lblPdfTotal = document.getElementById('lblPdfTotalPages');
+        if (lblPdfTotal) lblPdfTotal.textContent = '0';
+        const inpPdf = document.getElementById('inputPdfFile');
+        if (inpPdf) inpPdf.value = '';
+      }
       try {
         localStorage.removeItem('graphly_last_pdf_view_state_v1');
       } catch (_) { }
@@ -10539,6 +10660,7 @@
         this._viewerPkg = this._initialSharedCloudPkg = this._initialSharedData = null;
         this._stripShareUrlParamsOnly();
 
+        this._pendingPdfIdbSavePayload = null;
         if (this._deferredIdbSaveTimer) {
           clearTimeout(this._deferredIdbSaveTimer);
           this._deferredIdbSaveTimer = null;
@@ -10548,6 +10670,10 @@
           this._lastPdfIdbSavePromise = null;
         }
         if (this.isPdfModalOpen && typeof this.closePdfModal === 'function') this.closePdfModal();
+        if (this._deferredIdbSaveTimer) {
+          clearTimeout(this._deferredIdbSaveTimer);
+          this._deferredIdbSaveTimer = null;
+        }
         if (this._pdfPageObserver) {
           this._pdfPageObserver.disconnect();
           this._pdfPageObserver = null;
@@ -10556,6 +10682,7 @@
           try { this.pdfDoc.destroy(); } catch (_) { }
         }
         this.pdfDoc = this._cachedPdfBytes = null;
+        this._activeLessonPdfDocUid = null;
         this.pdfTotalPages = 0;
         this.pdfCurrentPage = 1;
         this.pdfFileName = '';
@@ -10587,6 +10714,36 @@
         }
         this.undoStack = [];
         this.redoStack = [];
+        if (this._pdfViewMetaByDocUid instanceof Map) {
+          this._pdfViewMetaByDocUid.clear();
+        }
+        if (this._embeddedPdfDocs instanceof Map) {
+          for (const doc of this._embeddedPdfDocs.values()) {
+            if (doc && typeof doc.destroy === 'function') {
+              try { doc.destroy(); } catch (_) { }
+            }
+          }
+          this._embeddedPdfDocs.clear();
+        }
+        if (this._embeddedPdfDocPromises instanceof Map) {
+          this._embeddedPdfDocPromises.clear();
+        }
+        if (this._pdfBytesByDocUid instanceof Map) {
+          this._pdfBytesByDocUid.clear();
+        }
+        if (this._cropBlobUrlCache instanceof Map) {
+          const urlsToRevoke = new Set();
+          for (const entry of this._cropBlobUrlCache.values()) {
+            if (entry && typeof entry.blobUrl === 'string' && entry.blobUrl.startsWith('blob:')) {
+              urlsToRevoke.add(entry.blobUrl);
+            }
+          }
+          this._cropBlobUrlCache.clear();
+          urlsToRevoke.forEach((u) => {
+            if (this._liveCropBlobUrlSet instanceof Set) this._liveCropBlobUrlSet.delete(u);
+            try { URL.revokeObjectURL(u); } catch (_) { }
+          });
+        }
         if (typeof this.updateUndoRedoUI === 'function') this.updateUndoRedoUI();
         if (typeof this.syncAudioRecordUI === 'function') this.syncAudioRecordUI();
       }
@@ -23390,6 +23547,8 @@
 
       window.addEventListener('keydown', (e) => {
         if (!this.isSlideOverviewModalOpen()) return;
+        const mTossTop = document.getElementById('modalTossPaymentResult');
+        if (document.getElementById('modalCloudDupResolve') || document.getElementById('modalAutoBackupRestore') || (mTossTop && mTossTop.classList.contains('show'))) return;
         const activeTag = (document.activeElement && document.activeElement.tagName) || '';
         const isInput = activeTag === 'INPUT' || activeTag === 'TEXTAREA' || Boolean(document.activeElement && document.activeElement.isContentEditable);
         if (isInput) return;
@@ -35613,7 +35772,13 @@
 
         if (isProblemOnly) {
           // 흰색 해설 필기가 제거되므로 어두운 칠판 배경이 남지 않도록 깔끔한 라이트 기본 배경으로 정합화
-          slide.themeKey = 'white_paper';
+          const prefLight = (
+            this._userPreferredThemeKey &&
+            this.canvasThemes &&
+            this.canvasThemes[this._userPreferredThemeKey] &&
+            this.canvasThemes[this._userPreferredThemeKey].isLight
+          ) ? this._userPreferredThemeKey : 'white_paper';
+          slide.themeKey = prefLight;
           slide.boardPaperType = 'blank';
           slide.isMonochromeMode = false;
           // 전체 그래프 모드였던 슬라이드라도 문제가 존재하면 칠판 모드로 열어 문제 카드가 숨겨지지 않게 보장
@@ -35965,13 +36130,21 @@
           this._restoreSavedViewerTouchInkState(false);
 
           if (chosenImportMode === 'problem_only') {
-            this._hasImportedSlideThemeContext = false;
             const prefLight = (
               this._userPreferredThemeKey &&
               this.canvasThemes &&
               this.canvasThemes[this._userPreferredThemeKey] &&
               this.canvasThemes[this._userPreferredThemeKey].isLight
             ) ? this._userPreferredThemeKey : 'white_paper';
+            const needPreserveUserThemeOrPaper = Boolean(
+              (this._userPreferredThemeKey && this._userPreferredThemeKey !== prefLight) ||
+              (this._userPreferredBoardPaperType && this._userPreferredBoardPaperType !== 'blank')
+            );
+            if (needPreserveUserThemeOrPaper) {
+              this._enterImportedSlideThemeContext();
+            } else {
+              this._hasImportedSlideThemeContext = false;
+            }
             if (typeof this._applyReplayVisualThemeAndPaper === 'function') {
               this._applyReplayVisualThemeAndPaper(prefLight, 'blank', false);
             }

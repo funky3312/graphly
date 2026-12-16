@@ -6318,7 +6318,7 @@
       }
 
       // 🛡️ [최상위 모달 열림 시 키보드 완전 격리 & ESC 역순 1겹 순차 닫기]:
-      if (typeof document !== 'undefined' && document.getElementById('modalCloudDupResolve')) {
+      if (typeof document !== 'undefined' && (document.getElementById('modalCloudDupResolve') || document.getElementById('modalAutoBackupRestore'))) {
         return;
       }
       const hasTopSmartModal = Boolean(
@@ -6330,6 +6330,14 @@
           if (isInput) {
             if (activeEl && typeof activeEl.blur === 'function') {
               try { activeEl.blur(); } catch (_) { }
+            }
+            return;
+          }
+          const mTossRes = document.getElementById('modalTossPaymentResult');
+          if (mTossRes && mTossRes.classList.contains('show')) {
+            e.preventDefault();
+            if (mTossRes.querySelector('#btnConfirmTossPaymentResultModal')) {
+              mTossRes.classList.remove('show');
             }
             return;
           }
@@ -6409,10 +6417,12 @@
       // 최상위 안내/결제 모달이 떠 있지 않은 상태에서 PDF 뷰어가 열려 있을 때는
       // 뒤쪽 숨겨진 메인 칠판의 단축키(펜·도형·올가미·칠판 Undo·극점 이동 등)가 절대 오작동하지 않도록 PDF 전용 핸들러로 100% 격리합니다!
       if (this.isPdfModalOpen) {
+        const mTossTop = document.getElementById('modalTossPaymentResult');
         const mLoginNoticeTop = document.getElementById('modalPricingLoginNotice');
         const mProTop = document.getElementById('modalProPricing');
         const mGuideTop = document.getElementById('modalGuideNotice');
         const hasOverlayAbovePdf = Boolean(
+          (mTossTop && mTossTop.classList.contains('show')) ||
           (mLoginNoticeTop && mLoginNoticeTop.classList.contains('show')) ||
           (mProTop && mProTop.classList.contains('show')) ||
           (mGuideTop && mGuideTop.classList.contains('show'))
@@ -6430,6 +6440,7 @@
           return;
         }
       }
+      if (typeof this._hasBlockingTopModalOpen === 'function' && this._hasBlockingTopModalOpen()) return;
 
       // 스페이스바 누름 감지 (필기 모드 중 팬 이동 지원 & 포커스된 버튼/슬라이더 자동 클릭·크기 축소 원천 차단)
       if ((e.code === 'Space' || e.key === ' ' || e.key === 'Spacebar') && !isInput && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -6863,7 +6874,7 @@
           activeEl.tagName === 'SELECT' ||
           activeEl.isContentEditable
         );
-        if (!isTextInput) {
+        if (!isTextInput && (this.isSpacePressed || !(typeof this._hasBlockingTopModalOpen === 'function' && this._hasBlockingTopModalOpen()))) {
           e.preventDefault();
           if (activeEl && activeEl !== document.body && typeof activeEl.blur === 'function') {
             try { activeEl.blur(); } catch (err) { }
