@@ -23547,6 +23547,8 @@
 
       window.addEventListener('keydown', (e) => {
         if (!this.isSlideOverviewModalOpen()) return;
+        const mTossTop = document.getElementById('modalTossPaymentResult');
+        if (document.getElementById('modalCloudDupResolve') || document.getElementById('modalAutoBackupRestore') || (mTossTop && mTossTop.classList.contains('show'))) return;
         const activeTag = (document.activeElement && document.activeElement.tagName) || '';
         const isInput = activeTag === 'INPUT' || activeTag === 'TEXTAREA' || Boolean(document.activeElement && document.activeElement.isContentEditable);
         if (isInput) return;

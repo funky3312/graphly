@@ -5426,10 +5426,12 @@ class GraphApp {
 
   _hasBlockingTopModalOpen() {
     if (typeof document === 'undefined') return false;
+    if (this.isPdfModalOpen) return true;
     if (this.isShortcutSettingsModalOpen && this.isShortcutSettingsModalOpen()) return true;
     if (typeof this.isSaveInkClipModalOpen === 'function' && this.isSaveInkClipModalOpen()) return true;
     if (this.isNAxisStudioOpen || this.isMathToolkitOpen || this._activeToolkitModalId) return true;
-    if (document.getElementById('modalCloudDupResolve')) return true;
+    if (document.getElementById('modalCloudDupResolve') || document.getElementById('modalAutoBackupRestore')) return true;
+    if (document.getElementById('modalPermanentShareLocked') || document.getElementById('modalShareDailyViewLimit') || document.getElementById('modalShareUnavailable')) return true;
     if (document.querySelector('.smart-modal-backdrop.show') || document.querySelector('.pricing-login-notice-backdrop.show')) return true;
     const introEl = document.getElementById('graphlyIntroModal');
     if (introEl && !introEl.classList.contains('is-hidden') && introEl.style.display !== 'none') return true;
@@ -6235,8 +6237,8 @@ class GraphApp {
     // 단축키: ESC 서랍 닫기
     // (G, \, 1~5 등 일반 기능 단축키는 개인 맞춤 단축키 엔진 handleCustomShortcutKeyDown에서 통합 처리)
     window.addEventListener('keydown', (e) => {
-      if (this.isShortcutSettingsModalOpen && this.isShortcutSettingsModalOpen()) return;
-      if (this.isNAxisStudioOpen || this.isMathToolkitOpen || this._activeToolkitModalId) return;
+      if (typeof this._hasBlockingTopModalOpen === 'function' && this._hasBlockingTopModalOpen()) return;
+      if (typeof this._isSmartNoteViewerOverlayOpen === 'function' && this._isSmartNoteViewerOverlayOpen()) return;
       const tag = e.target && e.target.tagName ? e.target.tagName : '';
       if (tag === 'INPUT' || tag === 'TEXTAREA' || (e.target && e.target.isContentEditable)) return;
 
