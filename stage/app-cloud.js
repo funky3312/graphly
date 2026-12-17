@@ -496,6 +496,7 @@
       if (typeof window === 'undefined' || typeof document === 'undefined') return;
       const targets = [
         document.getElementById('modalCloudHub'),
+        document.getElementById('modalPlaylistBuilder'),
         document.getElementById('modalShare')
       ];
       const vv = window.visualViewport;
@@ -573,7 +574,7 @@
       }
       document.addEventListener('focusin', (e) => {
         const t = e && e.target;
-        if (t && t.closest && (t.closest('#modalCloudHub') || t.closest('#modalShare'))) {
+        if (t && t.closest && (t.closest('#modalCloudHub') || t.closest('#modalPlaylistBuilder') || t.closest('#modalShare'))) {
           scheduleSync();
         }
       }, { passive: true });
@@ -1393,6 +1394,8 @@
           if (mPro && mPro.classList.contains('show')) return;
           const mLoginNotice = document.getElementById('modalPricingLoginNotice');
           if (mLoginNotice && mLoginNotice.classList.contains('show')) return;
+          const mPlBuilder = document.getElementById('modalPlaylistBuilder');
+          if (mPlBuilder && mPlBuilder.classList.contains('show')) return;
           const sharePop = document.getElementById('cloudShareOptionPopover');
           if (sharePop && sharePop.style.display !== 'none') return;
           if (moveMenuEl && moveMenuEl.style.display !== 'none') return;
@@ -1577,7 +1580,7 @@
           }
           this._clearCloudLibrarySearchInput();
           const cur = String(this._activeCloudFolder || '').trim();
-          if (!cur || cur === '__ALL_RECENT__' || cur === '__UNCATEGORIZED__' || cur === '__TRASH__') {
+          if (!cur || cur === '__ALL_RECENT__' || cur === '__PLAYLISTS__' || cur === '__UNCATEGORIZED__' || cur === '__TRASH__') {
             this._activeCloudFolder = '';
           } else if (cur.includes('/')) {
             this._activeCloudFolder = cur.split('/').slice(0, -1).join('/');
@@ -1594,7 +1597,7 @@
         btnAddRootFolder.onclick = () => {
           const cur = String(this._activeCloudFolder || '').trim();
           if (cur === '__TRASH__') return;
-          const targetParent = (!cur || cur === '__ALL_RECENT__' || cur === '__UNCATEGORIZED__') ? '' : cur;
+          const targetParent = (!cur || cur === '__ALL_RECENT__' || cur === '__PLAYLISTS__' || cur === '__UNCATEGORIZED__') ? '' : cur;
           this.openNewCloudFolderInput(targetParent);
         };
       }
@@ -1620,6 +1623,14 @@
             await this.uploadLocalGraphlyFilesToCloud(files);
           }
           inpUploadLocalFiles.value = '';
+        };
+      }
+
+      const btnOpenPlBuilder = document.getElementById('btnCloudOpenPlaylistBuilder');
+      if (btnOpenPlBuilder) {
+        btnOpenPlBuilder.onclick = () => {
+          if (String(this._activeCloudFolder || '').trim() === '__TRASH__') return;
+          this.openPlaylistBuilderModalFromExplorer();
         };
       }
 
@@ -2706,6 +2717,7 @@
     _isCloudLibraryItemManifestOnly(item) {
       return Boolean(
         item && (
+          item.isRefPlaylist ||
           item._isVaultLayered ||
           (item.vaultKeys && item.vaultKeys.skeletonKey) ||
           (item._isChunked && Number(item._chunkCount) > 0 && item._chunkDocPrefix)
@@ -2756,6 +2768,24 @@
           }
         }
 
+        if (remoteM.isRefPlaylist) {
+          item.isRefPlaylist = true;
+          item.byteSize = 0;
+          item.rawByteSize = 0;
+          const remUpd = Number(remoteM.updatedAt || remoteM.vaultUpdatedAt) || 0;
+          const locUpd = Number(item.updatedAt || item.vaultUpdatedAt) || 0;
+          if (!keep.playlistRefs && Array.isArray(remoteM.playlistRefs) && (remUpd >= locUpd || !Array.isArray(item.playlistRefs))) {
+            item.playlistRefs = remoteM.playlistRefs;
+            if (Number(remoteM.slideCount) > 0) item.slideCount = Number(remoteM.slideCount);
+            if (typeof remoteM.summary === 'string' && remoteM.summary) item.summary = remoteM.summary;
+          }
+          if (remoteM.playlistShareVaultKeys && typeof remoteM.playlistShareVaultKeys === 'object') {
+            item.playlistShareVaultKeys = {
+              ...(item.playlistShareVaultKeys || {}),
+              ...remoteM.playlistShareVaultKeys
+            };
+          }
+        }
         if (remoteM.vaultKeys && remoteM.vaultKeys.skeletonKey) {
           item.vaultKeys = { ...remoteM.vaultKeys };
         }
@@ -2930,7 +2960,7 @@
           const it = this.myLibraryCache[i];
           if (!it || !this._isOwnedByCurrentCloudUser(it) || !this._isCloudItemTrashed(it)) continue;
           items.push(it);
-          const sz = Number(it.byteSize) || Number(it.rawByteSize) || 0;
+          const sz = it.isRefPlaylist ? 0 : (Number(it.byteSize) || Number(it.rawByteSize) || 0);
           bytes += Math.max(0, sz);
         }
       }
@@ -3106,7 +3136,11 @@
           });
           await Promise.all(shareCleanupTasks);
         }
-        if (item.vaultKeys && typeof this._deleteCloudVaultLayersFromServer === 'function') {
+        if (item.playlistShareVaultKeys && typeof item.playlistShareVaultKeys === 'object') {
+          const plVaultKeys = Array.from(new Set(Object.values(item.playlistShareVaultKeys).filter(Boolean)));
+          await Promise.all(plVaultKeys.map(vk => this._deleteCloudVaultSingleLayerFromServerSafe(vk)));
+        }
+        if (!item.isRefPlaylist && item.vaultKeys && typeof this._deleteCloudVaultLayersFromServer === 'function') {
           await this._deleteCloudVaultLayersFromServer(item).catch(() => { });
         }
         await this._cleanupCloudItemChunks(item);
@@ -3196,7 +3230,7 @@
           it.originalFolder !== undefined ? it.originalFolder : (it.folder || '')
         ).trim().replace(/^\/+|\/+$/g, '');
         let canonFolder = '';
-        if (origFolder && origFolder !== '__TRASH__' && origFolder !== '__ALL_RECENT__' && origFolder !== '__UNCATEGORIZED__') {
+        if (origFolder && origFolder !== '__TRASH__' && origFolder !== '__ALL_RECENT__' && origFolder !== '__PLAYLISTS__' && origFolder !== '__UNCATEGORIZED__') {
           const reg = this._ensureCloudFolderPathRegistered(origFolder, false);
           canonFolder = reg || origFolder;
           foldersChanged = true;
@@ -3765,7 +3799,7 @@
       }
       const cleanSeg = String(folderName || '').replace(/\//g, ' ').trim().slice(0, 28);
       if (!cleanSeg) return '';
-      if (/^__(?:TRASH|ALL_RECENT|UNCATEGORIZED)__$/i.test(cleanSeg)) {
+      if (/^__(?:TRASH|ALL_RECENT|PLAYLISTS|UNCATEGORIZED)__$/i.test(cleanSeg)) {
         this.showToast('⚠️ 사용할 수 없는 예약 폴더 이름입니다.', { important: true });
         return '';
       }
@@ -3790,7 +3824,7 @@
         this._collapsedCloudFolders.delete(cleanParent);
       }
       // 선택해 둔 파일이나 하단 [파일명 + 저장] 바가 사라지지 않도록 강제 체크 선택을 수행하지 않음
-      if (!(options && options.keepActiveView) && (this._activeCloudFolder === '__ALL_RECENT__' || this._activeCloudFolder === '__UNCATEGORIZED__' || this._activeCloudFolder === '__TRASH__')) {
+      if (!(options && options.keepActiveView) && (this._activeCloudFolder === '__ALL_RECENT__' || this._activeCloudFolder === '__PLAYLISTS__' || this._activeCloudFolder === '__UNCATEGORIZED__' || this._activeCloudFolder === '__TRASH__')) {
         this._activeCloudFolder = cleanParent || '';
       }
       this.syncExportCloudFolderSelect();
@@ -3805,7 +3839,7 @@
       const cleanOld = String(oldPath || '').trim();
       const cleanSeg = String(newSegmentName || '').replace(/\//g, ' ').trim().slice(0, 28);
       this._renamingCloudFolderPath = null;
-      if (!cleanOld || !cleanSeg || /^__(?:TRASH|ALL_RECENT|UNCATEGORIZED)__$/i.test(cleanSeg)) {
+      if (!cleanOld || !cleanSeg || /^__(?:TRASH|ALL_RECENT|PLAYLISTS|UNCATEGORIZED)__$/i.test(cleanSeg)) {
         this.renderMyLibraryList();
         return;
       }
@@ -3928,6 +3962,13 @@
         }
       }
 
+      if (Boolean(sourceItem.isRefPlaylist) !== Boolean(dupTarget.isRefPlaylist)) {
+        this.showToast('⚠️ 일반 노트와 플레이리스트는 서로 덮어쓸 수 없습니다.');
+        return { ok: false };
+      }
+      if (sourceItem.isRefPlaylist && dupTarget.isRefPlaylist) {
+        return await this._overwriteRefPlaylistWithAnotherRefPlaylist(sourceItem, dupTarget, finalTitle, finalFolder, keepSourceItem);
+      }
       return await this._runWithBatchPinnedPdfSafe(async () => {
         const resolvedSrc = await this._resolveChunkedItem(sourceItem);
         if (resolvedSrc && resolvedSrc._vaultLayerLoadFailed) {
@@ -4029,7 +4070,9 @@
       const curFolder = String(item.folder || '').trim();
       const dupItem = this._findDuplicateCloudItem(cleanTitle, curFolder, item.id);
       let finalTitle = cleanTitle;
-      if (dupItem) {
+      if (dupItem && Boolean(dupItem.isRefPlaylist) !== Boolean(item.isRefPlaylist)) {
+        finalTitle = this._getNextAvailableCloudTitle(cleanTitle, curFolder, item.id);
+      } else if (dupItem) {
         const nextTitle = this._getNextAvailableCloudTitle(cleanTitle, curFolder, item.id);
         const res = await this.promptCloudDuplicateResolution(cleanTitle, curFolder, nextTitle, 0);
         if (!res || res.action === 'cancel') {
@@ -4449,7 +4492,7 @@
 
       let searchQuery = '';
       const activeCurFolder = String(this._activeCloudFolder || '').trim();
-      const popupNewFolderParent = (!activeCurFolder || activeCurFolder === '__ALL_RECENT__' || activeCurFolder === '__UNCATEGORIZED__')
+      const popupNewFolderParent = (!activeCurFolder || activeCurFolder === '__ALL_RECENT__' || activeCurFolder === '__PLAYLISTS__' || activeCurFolder === '__UNCATEGORIZED__')
         ? ''
         : activeCurFolder;
       const popupParentLabel = popupNewFolderParent
@@ -4895,6 +4938,11 @@
           plan.action = 'rename';
           plan.finalTitle = nextTitle;
           simMap.set(simKey(plan.destFolder, nextTitle), { title: nextTitle, folder: plan.destFolder });
+        } else if (conflictTarget && Boolean(conflictTarget.isRefPlaylist) !== Boolean(plan.item.isRefPlaylist)) {
+          const nextTitle = computeNextSimTitle(plan.item.title, plan.destFolder);
+          plan.action = 'rename';
+          plan.finalTitle = nextTitle;
+          simMap.set(simKey(plan.destFolder, nextTitle), { title: nextTitle, folder: plan.destFolder, isRefPlaylist: Boolean(plan.item.isRefPlaylist) });
         } else if (conflictTarget) {
           const remainingConflicts = countRemainingConflictsAfter(i);
           const nextTitle = computeNextSimTitle(plan.item.title, plan.destFolder);
@@ -4951,6 +4999,15 @@
             if (owRes.item && owRes.item.id) lastFlashedId = owRes.item.id;
             continue;
           }
+        }
+
+        if (srcItem.isRefPlaylist) {
+          const copiedPl = await this._duplicateRefPlaylistItemToFolder(srcItem, plan.finalTitle, plan.destFolder);
+          if (!copiedPl) break;
+          copiedCnt++;
+          lastCreatedTitle = copiedPl.title || plan.finalTitle;
+          lastFlashedId = copiedPl.id;
+          continue;
         }
 
         const stepStatus = await this._runWithBatchPinnedPdfSafe(async () => {
@@ -5162,7 +5219,12 @@
         const plan = fileMovePlans[i];
         const k = simKey(plan.destFolder, plan.item.title);
         const conflictTarget = simMap.get(k) || null;
-        if (conflictTarget) {
+        if (conflictTarget && Boolean(conflictTarget.isRefPlaylist) !== Boolean(plan.item.isRefPlaylist)) {
+          const nextTitle = computeNextSimTitle(plan.item.title, plan.destFolder);
+          plan.action = 'rename';
+          plan.finalTitle = nextTitle;
+          simMap.set(simKey(plan.destFolder, nextTitle), plan.item);
+        } else if (conflictTarget) {
           const remainingConflicts = countRemainingConflictsAfter(i);
           const nextTitle = computeNextSimTitle(plan.item.title, plan.destFolder);
           let chosenAction = batchAction;
@@ -5337,9 +5399,22 @@
 
       const previewDeleteIdSet = collectTargetFileIds();
       const previewFilesCount = previewDeleteIdSet.size;
+      const referencingPlaylists = this._findActivePlaylistsReferencingItemIds(previewDeleteIdSet);
 
       // (A) 일반 폴더 뷰: 7일 휴지통 소프트 이동 (영구 QR · 볼트 100% 보존 + 즉시 [실행 취소] 지원)
       if (!isTrashMode) {
+        if (!skipConfirm && referencingPlaylists.length > 0 && folderPaths.length === 0) {
+          const plNames = referencingPlaylists.slice(0, 2).map(p => `"${this._escapeHtmlStr(p.title || '플레이리스트')}"`).join(', ');
+          const extraCnt = referencingPlaylists.length > 2 ? ` 외 ${referencingPlaylists.length - 2}개` : '';
+          const okTrashRef = await this.promptCloudConfirmDialog({
+            title: '플레이리스트에서 참조 중인 노트입니다',
+            descHtml: `선택한 노트는 현재 <strong>${referencingPlaylists.length}개의 플레이리스트</strong>(${plNames}${extraCnt})에 연결되어 있습니다.<br>휴지통으로 이동하시겠습니까?<br><span style="display:inline-block;margin-top:5px;font-size:12px;color:#64748b;">7일 이내 복원 시 그대로 유지되며, 영구 삭제 시 해당 플레이리스트에서 이 노트만 건너뛰고 나머지는 정상 열람됩니다.</span>`,
+            confirmLabel: '휴지통으로 이동',
+            cancelLabel: '취소',
+            isDanger: false
+          });
+          if (!okTrashRef) return;
+        }
         if (!skipConfirm && folderPaths.length > 0 && previewFilesCount > 0) {
           const okTrashFolder = await this.promptCloudConfirmDialog({
             title: '폴더와 내부 파일을 휴지통으로 이동할까요?',
@@ -5393,7 +5468,7 @@
             });
           }
           const curActive = String(this._activeCloudFolder || '').trim();
-          if (curActive && curActive !== '__ALL_RECENT__' && curActive !== '__UNCATEGORIZED__' && curActive !== '__TRASH__' && isDeletedFolderPath(curActive)) {
+          if (curActive && curActive !== '__ALL_RECENT__' && curActive !== '__PLAYLISTS__' && curActive !== '__UNCATEGORIZED__' && curActive !== '__TRASH__' && isDeletedFolderPath(curActive)) {
             this._activeCloudFolder = resolveSurvivingParent(curActive);
           }
         }
@@ -5422,9 +5497,12 @@
         const shareWarnHtml = hasLinkedShare
           ? '<br><span style="display:inline-flex;align-items:center;gap:4px;margin-top:6px;color:#dc2626;font-weight:700;"><svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;" aria-hidden="true"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg><span>연결된 공유 링크와 QR 코드도 함께 비활성화되어 더 이상 열람할 수 없습니다.</span></span>'
           : '';
+        const refPlWarnHtml = referencingPlaylists.length > 0
+          ? `<br><span style="display:inline-block;margin-top:6px;color:#b45309;font-weight:700;">현재 ${referencingPlaylists.length}개의 플레이리스트에서 참조 중인 원본이 포함되어 있습니다. (영구 삭제 시 플레이리스트에서 해당 항목만 제외됩니다)</span>`
+          : '';
         const okDelete = await this.promptCloudConfirmDialog({
           title: '선택한 파일을 영구 삭제하시겠습니까?',
-          descHtml: `휴지통에서 선택한 파일 <strong>${previewFilesCount}개</strong>를 영구 삭제합니다.<br>영구 삭제된 파일은 복구할 수 없습니다.${shareWarnHtml}`,
+          descHtml: `휴지통에서 선택한 파일 <strong>${previewFilesCount}개</strong>를 영구 삭제합니다.<br>영구 삭제된 파일은 복구할 수 없습니다.${shareWarnHtml}${refPlWarnHtml}`,
           confirmLabel: '영구 삭제',
           cancelLabel: '취소',
           isDanger: true
@@ -11063,7 +11141,7 @@
         if (this.isMathToolkitOpen && typeof this.closeMathToolkitHub === 'function') this.closeMathToolkitHub();
         this._returnToShareModalAfterCloudSave = false;
         this._pendingExportCloudFilter = null;
-        ['modalCloudHub', 'modalShare', 'modalPromoBannerSettings', 'modalProPricing', 'modalShortcutSettings', 'modalCloudLogoutConfirm'].forEach((id) => {
+        ['modalCloudHub', 'modalPlaylistBuilder', 'modalShare', 'modalPromoBannerSettings', 'modalProPricing', 'modalShortcutSettings', 'modalCloudLogoutConfirm'].forEach((id) => {
           const m = document.getElementById(id);
           if (m) m.classList.remove('show');
         });
@@ -14275,7 +14353,7 @@
     }
 
     async _capturePreOverwriteRollbackSnapshot(overwriteTarget) {
-      if (!overwriteTarget || !overwriteTarget.id || !this.cloudUser || !this.cloudUser.uid) return null;
+      if (!overwriteTarget || !overwriteTarget.id || overwriteTarget.isRefPlaylist || !this.cloudUser || !this.cloudUser.uid) return null;
       if (typeof this._idbCacheSet !== 'function' || typeof this._idbCacheGet !== 'function') return null;
       try {
         await this._ensureCloudRollbackIndexHydrated();
@@ -14622,7 +14700,7 @@
       let total = 0;
       for (let i = 0; i < this.myLibraryCache.length; i++) {
         const it = this.myLibraryCache[i];
-        if (!it || !this._isOwnedByCurrentCloudUser(it)) continue;
+        if (!it || !this._isOwnedByCurrentCloudUser(it) || it.isRefPlaylist) continue;
         const sz = Number(it.byteSize) || Number(it.rawByteSize) || 0;
         total += Math.max(0, sz);
       }
@@ -15744,7 +15822,7 @@
           }
         }
 
-        if (parsed && !parsed._isChunked && !parsed._isVaultPointer && !parsed._isVaultLayered && !skipLocalCache && docId && pInfo.cacheStr) {
+        if (parsed && !parsed._isChunked && !parsed._isVaultPointer && !parsed._isVaultLayered && !parsed.isRefPlaylist && !skipLocalCache && docId && pInfo.cacheStr) {
           await this._idbCacheSet('graphly_full_doc_' + docId, pInfo.cacheStr, parsed.expiresAt || 0).catch(() => { });
         }
         const resolved = (collectionName === 'user_library' || collectionName === 'shared_workspaces')
@@ -15774,6 +15852,16 @@
     // 분할 저장된 대용량 수업 세트, 6-채널 볼트(cloud_share_vault) 원본, 또는 주소표(Vault Pointer)를 병렬 재조립하여 반환
     async _resolveChunkedItem(item, sourceCollection = '', skipLocalCache = false) {
       if (!item) return item;
+
+      // 1-A) 참조형 플레이리스트 외부 공유 포인터 (_isRefPlaylistPointer): 볼트 주소표(playlistVaultKey) + 2단계 슬라이딩 프리페치 조립
+      if (item._isVaultPointer && item._isRefPlaylistPointer && item.playlistVaultKey && typeof this._resolveRefPlaylistSharePointerPackage === 'function') {
+        return await this._resolveRefPlaylistSharePointerPackage(item, skipLocalCache);
+      }
+
+      // 1-B) 참조형 플레이리스트 내 보관함 항목 (isRefPlaylist): 칠판 열기 · .graphly 다운로드 시 참조 원본 전체 병합 복원
+      if (sourceCollection !== 'shared_workspaces' && item.isRefPlaylist && typeof this._resolveRefPlaylistLibraryItemFull === 'function') {
+        return await this._resolveRefPlaylistLibraryItemFull(item, skipLocalCache);
+      }
 
       // 1) 외부 공유 주소표(Vault Pointer): 주소표에 허가된 난수 볼트 키(vaultRefs)만 병렬 조회하여 즉석 조립
       if (item._isVaultPointer && item.vaultRefs && typeof this._resolveVaultPointerSharePackage === 'function') {
@@ -17482,7 +17570,10 @@
           if (!pInfo.ok || !pInfo.utf8Text) continue;
           const parsed = JSON.parse(pInfo.utf8Text);
           if (!parsed || parsed._isChunkPart) continue;
-          if (!parsed.byteSize) {
+          if (parsed.isRefPlaylist) {
+            parsed.byteSize = 0;
+            parsed.rawByteSize = 0;
+          } else if (!parsed.byteSize) {
             parsed.byteSize = pInfo.byteLength || pInfo.utf8Text.length;
           }
           if (parsed.id && pInfo.cacheStr && ((Array.isArray(parsed.playlistSlides) && parsed.playlistSlides.length > 0) || parsed.slideData)) {
@@ -17656,7 +17747,7 @@
         const typedCloudTitle = (inpTitle && inpTitle.value.trim()) ? inpTitle.value.trim() : '';
         const hasExplicitTitle = Boolean(customTitle || typedCloudTitle);
         const rawTags = customTags || ((inpTags && inpTags.value.trim()) ? inpTags.value.trim() : (isDeck ? '#통째수업 #풀세트' : '#수학그래프'));
-        const isAllRecentSaveTab = (this._activeCloudFolder === '__ALL_RECENT__');
+        const isAllRecentSaveTab = (this._activeCloudFolder === '__ALL_RECENT__' || this._activeCloudFolder === '__PLAYLISTS__');
         const rawActiveFolder = (this._activeCloudFolder === '__UNCATEGORIZED__' || this._activeCloudFolder === '__TRASH__' || isAllRecentSaveTab)
           ? ''
           : String(this._activeCloudFolder || '').trim();
@@ -17689,7 +17780,10 @@
           const rawTitle = customTitle || typedCloudTitle;
           finalTitle = rawTitle;
           overwriteTargetItem = this._findDuplicateCloudItem(rawTitle, folderName);
-          if (overwriteTargetItem) {
+          if (overwriteTargetItem && overwriteTargetItem.isRefPlaylist) {
+            finalTitle = this._getNextAvailableCloudTitle(rawTitle, folderName);
+            overwriteTargetItem = null;
+          } else if (overwriteTargetItem) {
             const nextTitle = this._getNextAvailableCloudTitle(rawTitle, folderName);
             const res = await this.promptCloudDuplicateResolution(rawTitle, folderName, nextTitle, 0);
             if (!res || res.action === 'cancel') {
@@ -18476,14 +18570,21 @@
           this._prepareDirectWorkspaceOpenBeforeLoad();
         }
 
-        this._activeLoadedCloudLibraryMeta = {
-          id: String(resolved.id || item.id || ''),
-          title: String(resolved.title || item.title || '').trim(),
-          folder: String(resolved.folder !== undefined ? resolved.folder : (item.folder || '')).trim(),
-          tags: String(resolved.tags || item.tags || '').trim()
-        };
-        if (!openInViewer) {
-          this._syncWorkspaceTitleInputs(this._activeLoadedCloudLibraryMeta.title);
+        if (item.isRefPlaylist || resolved.isRefPlaylist) {
+          this._activeLoadedCloudLibraryMeta = null;
+          if (!openInViewer) {
+            this._syncWorkspaceTitleInputs('');
+          }
+        } else {
+          this._activeLoadedCloudLibraryMeta = {
+            id: String(resolved.id || item.id || ''),
+            title: String(resolved.title || item.title || '').trim(),
+            folder: String(resolved.folder !== undefined ? resolved.folder : (item.folder || '')).trim(),
+            tags: String(resolved.tags || item.tags || '').trim()
+          };
+          if (!openInViewer) {
+            this._syncWorkspaceTitleInputs(this._activeLoadedCloudLibraryMeta.title);
+          }
         }
 
         if (slides.length > 1 || resolved.isPlaylist) {
@@ -18818,7 +18919,7 @@
       const rawDest = (targetFolder !== null && targetFolder !== undefined)
         ? String(targetFolder).trim()
         : String(this._activeCloudFolder || '').trim();
-      const destFolder = (rawDest === '__ALL_RECENT__' || rawDest === '__UNCATEGORIZED__' || rawDest === '__TRASH__') ? '' : rawDest;
+      const destFolder = (rawDest === '__ALL_RECENT__' || rawDest === '__PLAYLISTS__' || rawDest === '__UNCATEGORIZED__' || rawDest === '__TRASH__') ? '' : rawDest;
 
       const maxSlides = typeof this.getMaxLessonSlidesLimit === 'function' ? this.getMaxLessonSlidesLimit() : 100;
       const parsedCandidates = [];
@@ -18906,6 +19007,11 @@
         let finalTitle = cand.rawTitle;
         const normCandLower = String(cand.rawTitle || '').trim().toLowerCase();
         let overwriteTarget = this._findDuplicateCloudItem(cand.rawTitle, destFolder);
+        if (overwriteTarget && overwriteTarget.isRefPlaylist) {
+          overwriteTarget = null;
+          finalTitle = getBatchNextTitle(cand.rawTitle);
+          reservedLowerTitles.add(finalTitle.toLowerCase());
+        }
         const dupPendingIdx = pendingEntries.findIndex(e => String(e.itemObj.title || '').trim().toLowerCase() === normCandLower);
 
         if (overwriteTarget || dupPendingIdx >= 0) {
@@ -19295,8 +19401,8 @@
           filtered.forEach(remoteIt => {
             if (!remoteIt || !remoteIt.id) return;
             const prev = prevMap.get(remoteIt.id);
-            if (prev && (remoteIt._isChunked || remoteIt._isVaultLayered) && !remoteIt.playlistSlides && !remoteIt.slideData) {
-              const keepPrevSlides = (!remoteIt._isVaultLayered) &&
+            if (prev && (remoteIt._isChunked || remoteIt._isVaultLayered || remoteIt.isRefPlaylist) && !remoteIt.playlistSlides && !remoteIt.slideData) {
+              const keepPrevSlides = (!remoteIt._isVaultLayered && !remoteIt.isRefPlaylist) &&
                 !(Number(remoteIt.vaultUpdatedAt || 0) > Number(prev.vaultUpdatedAt || 0));
               const mergedShareLinks = (prev._shareLinksMap || remoteIt._shareLinksMap)
                 ? this._mergeShareLinksMaps(prev._shareLinksMap, remoteIt._shareLinksMap)
@@ -19305,11 +19411,17 @@
               const mergedEntry = {
                 ...prev,
                 ...remoteIt,
-                byteSize: remoteIt.byteSize || prev.byteSize || 0,
-                rawByteSize: remoteIt.rawByteSize || prev.rawByteSize || 0,
+                byteSize: remoteIt.isRefPlaylist ? 0 : (remoteIt.byteSize || prev.byteSize || 0),
+                rawByteSize: remoteIt.isRefPlaylist ? 0 : (remoteIt.rawByteSize || prev.rawByteSize || 0),
                 playlistSlides: keepPrevSlides ? (prev.playlistSlides || null) : null,
                 slideData: keepPrevSlides ? (prev.slideData || null) : null
               };
+              if (remoteIt.isRefPlaylist && (prev.playlistShareVaultKeys || remoteIt.playlistShareVaultKeys)) {
+                mergedEntry.playlistShareVaultKeys = {
+                  ...(prev.playlistShareVaultKeys || {}),
+                  ...(remoteIt.playlistShareVaultKeys || {})
+                };
+              }
               if (mergedLinkedShareId) {
                 mergedEntry.linkedShareId = mergedLinkedShareId;
               } else {
@@ -20275,6 +20387,22 @@
           return syncedShareUrl;
         }
 
+        if (cacheTarget && cacheTarget.isRefPlaylist) {
+          return await this._issueOrSyncRefPlaylistShareLink({
+            cacheTarget,
+            item,
+            effFilter,
+            filterSig,
+            wantCopy,
+            wantQr,
+            triggerBtnEl,
+            deferredClip,
+            base,
+            stageToastPrefix,
+            preUsage
+          });
+        }
+
         const maxSlides = typeof this.getMaxLessonSlidesLimit === 'function' ? this.getMaxLessonSlidesLimit() : 100;
         let hasVaultKeys = Boolean(cacheTarget._isVaultLayered && cacheTarget.vaultKeys && cacheTarget.vaultKeys.skeletonKey);
         let fallbackResolvedSlides = null;
@@ -20805,7 +20933,8 @@
         const shCnt = typeof this._countActiveCloudItemShares === 'function' ? this._countActiveCloudItemShares(it) : 0;
         const ts = typeof this._getCloudItemEffectiveTimestamp === 'function' ? this._getCloudItemEffectiveTimestamp(it) : 0;
         const rbCnt = typeof this._getCloudItemRollbackEntries === 'function' ? this._getCloudItemRollbackEntries(it.id).length : 0;
-        return `${it.id}\t${it.title || ''}\t${it.folder || ''}\t${Number(it.byteSize) || 0}\t${ts}\t${shCnt}\t${it.linkedShareId || ''}\t${Number(it.deletedAt) || 0}\t${it.originalFolder || ''}\t${rbCnt}`;
+        const plRefCnt = (it && it.isRefPlaylist && Array.isArray(it.playlistRefs)) ? it.playlistRefs.length : 0;
+        return `${it.id}\t${it.title || ''}\t${it.folder || ''}\t${Number(it.byteSize) || 0}\t${ts}\t${shCnt}\t${it.linkedShareId || ''}\t${Number(it.deletedAt) || 0}\t${it.originalFolder || ''}\t${rbCnt}\t${it.isRefPlaylist ? 1 : 0}\t${plRefCnt}\t${Number(it.slideCount) || 0}`;
       }).join('\n');
       const activeFolder = String(this._activeCloudFolder || '');
       const q = String(this._cloudLibrarySearchQuery || '').trim();
@@ -21003,21 +21132,26 @@
       if (this._activeCloudFolder === '__UNCATEGORIZED__') {
         this._activeCloudFolder = '';
       }
-      if (this._activeCloudFolder && this._activeCloudFolder !== '__ALL_RECENT__' && this._activeCloudFolder !== '__TRASH__') {
+      if (this._activeCloudFolder && this._activeCloudFolder !== '__ALL_RECENT__' && this._activeCloudFolder !== '__PLAYLISTS__' && this._activeCloudFolder !== '__TRASH__') {
         const matchedActive = canonicalFolderByLow.get(String(this._activeCloudFolder).toLowerCase());
         this._activeCloudFolder = matchedActive || '';
       }
       const activeFolder = this._activeCloudFolder || '';
       const isAllRecentMode = (activeFolder === '__ALL_RECENT__');
+      const isPlaylistsMode = (activeFolder === '__PLAYLISTS__');
       const isTrashMode = (activeFolder === '__TRASH__');
-      const saveTargetFolder = (isAllRecentMode || isTrashMode) ? '' : activeFolder;
+      const saveTargetFolder = (isAllRecentMode || isPlaylistsMode || isTrashMode) ? '' : activeFolder;
       const btnAddRootFolderEl = document.getElementById('btnCloudAddRootFolder');
       const btnUploadLocalEl = document.getElementById('btnCloudUploadLocalFiles');
+      const btnOpenPlBuilderEl = document.getElementById('btnCloudOpenPlaylistBuilder');
       if (btnAddRootFolderEl) {
         btnAddRootFolderEl.style.display = isTrashMode ? 'none' : '';
       }
       if (btnUploadLocalEl) {
         btnUploadLocalEl.style.display = isTrashMode ? 'none' : '';
+      }
+      if (btnOpenPlBuilderEl) {
+        btnOpenPlBuilderEl.style.display = isTrashMode ? 'none' : '';
       }
       if (isTrashMode && newFolderRow) {
         newFolderRow.style.display = 'none';
@@ -21091,6 +21225,17 @@
           recCrumb.className = 'win-crumb-item active';
           recCrumb.innerHTML = `${this._getCloudVaultIconSvg('allFiles')}<span>전체 파일 보기</span>`;
           crumbBar.appendChild(recCrumb);
+        } else if (isPlaylistsMode) {
+          const sep = document.createElement('span');
+          sep.className = 'win-crumb-sep';
+          sep.textContent = '›';
+          crumbBar.appendChild(sep);
+
+          const plCrumb = document.createElement('button');
+          plCrumb.type = 'button';
+          plCrumb.className = 'win-crumb-item active';
+          plCrumb.innerHTML = `${this._getPlaylistStackIconSvg(14)}<span>플레이리스트 모아보기</span>`;
+          crumbBar.appendChild(plCrumb);
         } else if (isTrashMode) {
           const sep = document.createElement('span');
           sep.className = 'win-crumb-sep';
@@ -21268,6 +21413,27 @@
         };
         chipBar.appendChild(allRecentNode);
 
+        const activePlaylistsCount = this.myLibraryCache.filter(it => it && it.isRefPlaylist && !this._isCloudItemTrashed(it)).length;
+        const playlistsNode = document.createElement('div');
+        playlistsNode.className = 'cloud-tree-node' + (isPlaylistsMode ? ' active' : '');
+        const plCountBadgeHtml = activePlaylistsCount > 0
+          ? `<span class="cloud-tree-trash-badge">${activePlaylistsCount}</span>`
+          : '';
+        playlistsNode.innerHTML = `
+        <div class="cloud-tree-node-left">
+          <span class="cloud-tree-icon">${this._getPlaylistStackIconSvg(14)}</span>
+          <span class="cloud-tree-name">플레이리스트</span>
+          ${plCountBadgeHtml}
+        </div>
+      `;
+        playlistsNode.onclick = () => {
+          this._clearCloudLibrarySearchInput();
+          this._activeCloudFolder = '__PLAYLISTS__';
+          this._selectedCloudExplorerKeys.clear();
+          this.renderMyLibraryList();
+        };
+        chipBar.appendChild(playlistsNode);
+
         const trashNode = document.createElement('div');
         trashNode.className = 'cloud-tree-node cloud-tree-trash-node' + (isTrashMode ? ' active' : '');
         const trashBadgeHtml = trashSummary.count > 0
@@ -21350,7 +21516,7 @@
       });
 
       // 4. 우측 메인 탐색기 영역: (1) 하위 폴더 행 + (2) 파일 행
-      const visibleFolders = isTrashMode
+      const visibleFolders = (isTrashMode || isPlaylistsMode)
         ? []
         : (q
           ? allFolderPaths.filter(f => matchLibSearch(`${f} ${this._cleanCloudFolderPathLabel(f)}`))
@@ -21374,27 +21540,37 @@
           return matchLibSearch(hay);
         }
         if (isTrashed) return false;
+        if (isPlaylistsMode && !item.isRefPlaylist) return false;
         const itemFolder = String(item.folder || '').trim();
         if (q) {
           const cleanFolder = itemFolder ? this._cleanCloudFolderPathLabel(itemFolder) : '';
           const hay = `${item.title || ''} ${item.tags || ''} ${itemFolder} ${cleanFolder} ${item.summary || ''}`;
           return matchLibSearch(hay);
         }
-        if (isAllRecentMode) return true;
+        if (isAllRecentMode || isPlaylistsMode) return true;
         return itemFolder.toLowerCase() === activeFolderLow;
       });
       if (filteredItems.length > 1) {
-        if (isNameSort) {
-          filteredItems.sort((a, b) => (
-            this._compareCloudStringsNatural(a && a.title, b && b.title) ||
-            (isTrashMode
-              ? ((Number(b && b.deletedAt) || 0) - (Number(a && a.deletedAt) || 0))
-              : (this._getCloudItemEffectiveTimestamp(b) - this._getCloudItemEffectiveTimestamp(a)))
-          ));
-        } else if (isTrashMode) {
-          filteredItems.sort((a, b) => (Number(b && b.deletedAt) || 0) - (Number(a && a.deletedAt) || 0));
+        if (isTrashMode) {
+          if (isNameSort) {
+            filteredItems.sort((a, b) => (
+              this._compareCloudStringsNatural(a && a.title, b && b.title) ||
+              ((Number(b && b.deletedAt) || 0) - (Number(a && a.deletedAt) || 0))
+            ));
+          } else {
+            filteredItems.sort((a, b) => (Number(b && b.deletedAt) || 0) - (Number(a && a.deletedAt) || 0));
+          }
         } else {
-          filteredItems.sort((a, b) => this._getCloudItemEffectiveTimestamp(b) - this._getCloudItemEffectiveTimestamp(a));
+          // 폴더 내 플레이리스트 상단 고정 정렬 (하위 폴더 ➔ 플레이리스트 ➔ 일반 노트)
+          filteredItems.sort((a, b) => {
+            const plDiff = (b && b.isRefPlaylist ? 1 : 0) - (a && a.isRefPlaylist ? 1 : 0);
+            if (plDiff !== 0) return plDiff;
+            if (isNameSort) {
+              return this._compareCloudStringsNatural(a && a.title, b && b.title) ||
+                (this._getCloudItemEffectiveTimestamp(b) - this._getCloudItemEffectiveTimestamp(a));
+            }
+            return this._getCloudItemEffectiveTimestamp(b) - this._getCloudItemEffectiveTimestamp(a);
+          });
         }
       }
 
@@ -21688,7 +21864,9 @@
         emptyDiv.className = 'cloud-empty-msg';
         emptyDiv.innerHTML = isTrashMode
           ? (q ? '휴지통 내 검색 결과가 없습니다.' : '휴지통이 비어 있습니다.')
-          : (q ? `검색 결과가 없습니다.` : `이 폴더가 비어 있습니다.`);
+          : (isPlaylistsMode
+            ? (q ? '플레이리스트 검색 결과가 없습니다.' : '만든 플레이리스트가 없습니다. 상단 [+ 플레이리스트] 버튼으로 만들어 보세요.')
+            : (q ? `검색 결과가 없습니다.` : `이 폴더가 비어 있습니다.`));
         listEl.appendChild(emptyDiv);
         listEl.scrollTop = 0;
         this._syncCloudExplorerSelectionButtons();
@@ -21723,7 +21901,7 @@
         );
         const safeItemTitle = this._escapeHtmlStr(item.title || '제목 없음');
         const safeItemTitleVal = this._escapeHtmlStr(item.title || '');
-        const folderBadgeHtml = (isTrashMode || ((isAllRecentMode || q) && curFolder))
+        const folderBadgeHtml = (isTrashMode || ((isAllRecentMode || isPlaylistsMode || q) && curFolder))
           ? `<span class="cloud-item-folder-badge" title="${isTrashMode ? '원래 위치' : '소속 폴더'}">${this._getCloudVaultIconSvg('folderMini')}<span>${safeCurFolderBadge}</span></span>`
           : '';
 
@@ -21773,9 +21951,16 @@
           return;
         }
 
-        const itemSizeHtml = (Number(item.byteSize) > 0 && typeof this.formatBytesHuman === 'function')
-          ? `<span class="win-row-byte-size">${this.formatBytesHuman(item.byteSize)}</span>`
+        const isRefPlItem = Boolean(item.isRefPlaylist);
+        const refPlSummary = isRefPlItem ? this._getRefPlaylistCountsSummary(item) : null;
+        const playlistBadgeHtml = isRefPlItem
+          ? `<span class="cloud-playlist-row-badge" title="참조형 플레이리스트 (원본 수정 자동 반영)">${this._getPlaylistStackIconSvg(11)}<span>플레이리스트</span></span>`
           : '';
+        const itemSizeHtml = isRefPlItem
+          ? `<span class="cloud-playlist-row-meta" title="연결된 노트 ${refPlSummary.fileCount}개 · 총 ${refPlSummary.pageCount}페이지">${refPlSummary.fileCount}개 · ${refPlSummary.pageCount}p</span>`
+          : ((Number(item.byteSize) > 0 && typeof this.formatBytesHuman === 'function')
+            ? `<span class="win-row-byte-size">${this.formatBytesHuman(item.byteSize)}</span>`
+            : '');
         const shareBtnTitle = hasActiveShare ? '공유 링크 켜짐 · 클릭하여 복사/QR' : '공유 링크 · QR 뽑기';
         const safeItemHoverTitle = this._escapeHtmlStr(this._formatCloudItemSavedAtTooltip(item));
 
@@ -21789,6 +21974,7 @@
           <div class="win-row-name-col">
             <span class="win-row-icon is-trashed-file-icon">${this._getCloudVaultIconSvg('trash')}</span>
             ${folderBadgeHtml}
+            ${playlistBadgeHtml}
             <span class="win-row-title" title="${safeItemHoverTitle}">${safeItemTitle}</span>
           </div>
           <div class="win-row-act-col">
@@ -21798,9 +21984,12 @@
           </div>
         `;
         } else {
-          const rollbackEntries = this._getCloudItemRollbackEntries(item.id);
+          const rollbackEntries = isRefPlItem ? [] : this._getCloudItemRollbackEntries(item.id);
           const rollbackBtnHtml = rollbackEntries.length > 0
             ? `<button type="button" class="btn-cloud-rollback-item" title="이전 덮어쓰기 버전 복원 (${rollbackEntries.length}개 보관 중)">${this._getCloudVaultIconSvg('historyRollback')}<span>이전 버전</span></button>`
+            : '';
+          const editPlaylistBtnHtml = isRefPlItem
+            ? `<button type="button" class="btn-cloud-edit-playlist" title="플레이리스트 노트 추가·제거·순서 편집"><span>목록 편집</span></button>`
             : '';
           row.innerHTML = `
           <label class="win-row-chk-wrap">
@@ -21809,11 +21998,13 @@
           <div class="win-row-name-col">
             <button type="button" class="btn-cloud-share-item${hasActiveShare ? ' is-link-active' : ''}${isPopoverOpenOnItem ? ' is-popover-open' : ''}" title="${shareBtnTitle}" aria-label="${shareBtnTitle}">${this._getCloudVaultIconSvg('shareLink')}</button>
             ${folderBadgeHtml}
+            ${playlistBadgeHtml}
             <span class="win-row-title" title="${safeItemHoverTitle}">${safeItemTitle}</span>
           </div>
           <div class="win-row-act-col">
             ${rollbackBtnHtml}
             ${itemSizeHtml}
+            ${editPlaylistBtnHtml}
             <button type="button" class="btn-cloud-edit-item" title="이름 변경">${this._getCloudVaultIconSvg('renamePencil')}</button>
           </div>
         `;
@@ -21886,6 +22077,17 @@
               this.closeCloudItemSharePopover();
             }
             this.openCloudItemRollbackModal(item);
+          };
+        }
+
+        const btnEditPl = row.querySelector('.btn-cloud-edit-playlist');
+        if (btnEditPl) {
+          btnEditPl.onclick = (e) => {
+            e.stopPropagation();
+            if (typeof this.closeCloudItemSharePopover === 'function') {
+              this.closeCloudItemSharePopover();
+            }
+            this.openPlaylistBuilderModalForEdit(item);
           };
         }
 
@@ -28737,7 +28939,7 @@
       this.playAudioSync(0, 'video');
     }
 
-    advanceToNextVideoFromEndingOverlay(fromAutoTimer = false) {
+    async advanceToNextVideoFromEndingOverlay(fromAutoTimer = false) {
       this._clearAudioEndingCountdown(true);
       const { nextIdx, hasNextVideo } = this._getStudentEndingSlideContext();
       if (!hasNextVideo) {
@@ -28745,6 +28947,10 @@
           this.showToast('다음 영상이 없습니다.');
         }
         return;
+      }
+      if (this._viewerPkg && (this._viewerPkg._isRefPlaylistPointer || this._viewerPkg._hasPerSlideRefAudio)) {
+        this._pendingViewerAudioSlideIdx = nextIdx;
+        await this._ensureRefPlaylistAudioAndVisualLoaded(this._viewerPkg, nextIdx);
       }
       this.hideAudioLectureEndingOverlay();
       this._replayViewerZoom = 1.0;
@@ -29587,6 +29793,9 @@
     // 🌟 [공유 링크의 음성 강의 데이터를 학생이 실제로 '▶️ 영상 보기' 또는 '✏️ 편집하기'를 눌렀을 때만 온디맨드 로드!]
     async _ensureCloudShareAudioLoaded(pkg) {
       if (!pkg || !Array.isArray(pkg.playlistSlides)) return pkg;
+      if (pkg._isRefPlaylistPointer || pkg._hasPerSlideRefAudio) {
+        return await this._ensureRefPlaylistAudioAndVisualLoaded(pkg);
+      }
       const vaultAudioKey = String(
         pkg._vaultAudioKey ||
         (pkg.vaultRefs && pkg.vaultRefs.audioKey) ||
@@ -30145,6 +30354,7 @@
         if (
           pkg &&
           !pkg._isLocalPreview &&
+          !pkg._isRefPlaylistPointer &&
           typeof navigator !== 'undefined' && navigator.onLine !== false &&
           typeof window !== 'undefined' && window.location && /^https?:$/i.test(window.location.protocol)
         ) {
@@ -30317,8 +30527,8 @@
         // 이미지 속 그래프(#1, #2)를 누르면 즉시 그래프 조작으로 이동하고, [✏️ 편집하기]를 누르면 전체 칠판 편집으로 전환!
         await this.openSmartNoteViewer(pkg);
 
-        // 뷰어 오픈 완료 직후 유휴 타이밍에 IndexedDB 캐싱 수행 (첫 화면 표출 지연 0ms 달성)
-        if (shouldBackgroundCacheSharePkg && pkg && Array.isArray(pkg.playlistSlides) && pkg.playlistSlides.length > 0) {
+        // 뷰어 오픈 완료 직후 유휴 타이밍에 IndexedDB 캐싱 수행 (첫 화면 표출 지연 0ms 달성 · 참조형 플레이리스트는 항목별 볼트 레이어 IDB 캐시 재사용)
+        if (shouldBackgroundCacheSharePkg && pkg && !pkg._isRefPlaylistPointer && Array.isArray(pkg.playlistSlides) && pkg.playlistSlides.length > 0) {
           const cacheExp = pkg.expiresAt || 0;
           setTimeout(async () => {
             try {
@@ -30424,7 +30634,13 @@
               this._refreshSmartViewerAutoHideIfVisible(3000);
             } else {
               this._clearSmartViewerAutoHide(false);
-              this.openSlideOverviewModal('viewer');
+              if (this._viewerPkg && this._viewerPkg._isRefPlaylistPointer) {
+                this._ensureAllPlaylistRefVisualLayersHydrated(this._viewerPkg).then(() => {
+                  this.openSlideOverviewModal('viewer');
+                });
+              } else {
+                this.openSlideOverviewModal('viewer');
+              }
             }
             return;
           }
@@ -30473,6 +30689,9 @@
       if (btnDownload) {
         btnDownload.onclick = async () => {
           if (this._viewerPkg && Array.isArray(this._viewerPkg.playlistSlides) && this._viewerPkg.playlistSlides.length >= 1) {
+            if (this._viewerPkg._isRefPlaylistPointer) {
+              await this._ensureAllPlaylistRefVisualLayersHydrated(this._viewerPkg);
+            }
             await this.downloadViewerSlidesAsSinglePdf(this._viewerPkg);
             return;
           }
@@ -30503,6 +30722,7 @@
             : null;
           const hasAud = Boolean(curSlide && curSlide.audioSyncData && (Number(curSlide.audioSyncData.durationMs) > 0 || curSlide.audioSyncData._isLazyAudioStub));
           if (!hasAud) return;
+          this._pendingViewerAudioSlideIdx = this._viewerSlideIdx;
           await this._withSmartViewerAutoHideHold(() => this.enterAudioLectureFromViewer(this._viewerSlideIdx));
         };
       }
@@ -30583,6 +30803,7 @@
         const targetIdx = Number.isFinite(rawIdx) && rawIdx >= 0
           ? rawIdx
           : Math.max(0, this._getViewerFirstVideoSlideIndex(this._viewerPkg, this._viewerSlideIdx || 0));
+        this._pendingViewerAudioSlideIdx = targetIdx;
         this.enterAudioLectureFromViewer(targetIdx);
       };
 
@@ -34694,6 +34915,10 @@
 
     async _ensureSlideViewerSnapshot(slide, options = null) {
       if (!slide) return false;
+      if (slide._needsRefVisualHydration && this._viewerPkg) {
+        const hydOk = await this._ensurePlaylistSlideVisualHydrated(this._viewerPkg, slide);
+        if (!hydOk) return false;
+      }
       const forceRebake = Boolean(options && options.forceRebake);
       const isPrewarm = Boolean(options && options.isPrewarm);
       const skipDecodeWait = Boolean(isPrewarm || (options && options.skipDecodeWait));
@@ -35532,6 +35757,13 @@
       this._viewerSlideIdx = idx;
       this._isViewerCarouselGliding = false;
       const slide = this._viewerPkg.playlistSlides[idx];
+      if (this._viewerPkg._isRefPlaylistPointer) {
+        if (slide && slide._needsRefVisualHydration) {
+          await this._ensurePlaylistSlideVisualHydrated(this._viewerPkg, slide);
+          if (this._viewerSwitchSeq !== switchSeq) return;
+        }
+        this._prefetchAdjacentPlaylistRefEntries(this._viewerPkg, idx);
+      }
       const total = this._viewerPkg.playlistSlides.length;
       const keepEvictRadius = this._isViewerTouchTabletOrMobile() ? 1 : 3;
       if (total > keepEvictRadius * 2 + 1) {
@@ -37311,6 +37543,9 @@
 
     async exitSmartNoteViewerToEditMode() {
       const closingPkg = this._viewerPkg;
+      if (closingPkg && closingPkg._isRefPlaylistPointer) {
+        await this._ensureAllPlaylistRefVisualLayersHydrated(closingPkg);
+      }
       const isLocalPreview = Boolean(
         closingPkg && (
           closingPkg._isLocalPreview ||
@@ -38015,6 +38250,1969 @@
         targetW = maxW;
       }
       return Math.round(targetW);
+    }
+
+    // ============================================================================
+    // 📑 [참조형 플레이리스트: 3단 조립·편집 모달 · 무티켓 볼트 공유 · 2단계 슬라이딩 프리페치 뷰어]
+    // - 본문 슬라이드 복제 없이 원본 볼트 키(vaultRefs)만 연결해 추가 클라우드 용량 0B 달성
+    // - 공유 옵션별 playlistRefs 목록을 cloud_share_vault/vlt_sk_* 에 보관하여 [목록 편집] 시
+    //   기존 공유 링크·영구 QR 주소 변경 및 재티켓(403) 없이 전 기기 즉시 반영
+    // ============================================================================
+    _getPlaylistStackIconSvg(size = 14) {
+      const s = Math.max(10, Number(size) || 14);
+      return `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>`;
+    }
+
+    _setNonEnumProp(obj, key, val) {
+      if (!obj || typeof obj !== 'object') return;
+      try {
+        Object.defineProperty(obj, key, {
+          value: val,
+          writable: true,
+          configurable: true,
+          enumerable: false
+        });
+      } catch (_) {
+        obj[key] = val;
+      }
+    }
+
+    _getRefPlaylistCountsSummary(item) {
+      const refs = (item && Array.isArray(item.playlistRefs)) ? item.playlistRefs : [];
+      const cacheMap = new Map();
+      if (Array.isArray(this.myLibraryCache)) {
+        this.myLibraryCache.forEach(it => {
+          if (it && it.id) cacheMap.set(String(it.id), it);
+        });
+      }
+      let pageCount = 0;
+      let validCount = 0;
+      refs.forEach(r => {
+        if (!r) return;
+        validCount++;
+        const liveIt = r.originLibraryId ? cacheMap.get(String(r.originLibraryId)) : null;
+        const sc = (liveIt && !liveIt.isRefPlaylist && Number(liveIt.slideCount) > 0)
+          ? Number(liveIt.slideCount)
+          : Math.max(1, Number(r.slideCount) || 1);
+        pageCount += sc;
+      });
+      if (!validCount && Number(item && item.slideCount) > 0) {
+        pageCount = Number(item.slideCount);
+      }
+      return {
+        fileCount: validCount,
+        pageCount: Math.max(0, pageCount)
+      };
+    }
+
+    _findActivePlaylistsReferencingItemIds(targetIdSet) {
+      if (!targetIdSet || !targetIdSet.size || !Array.isArray(this.myLibraryCache)) return [];
+      const strIds = new Set(Array.from(targetIdSet).map(x => String(x)));
+      return this.myLibraryCache.filter(it => {
+        if (!it || !it.isRefPlaylist || !this._isOwnedByCurrentCloudUser(it) || this._isCloudItemTrashed(it)) return false;
+        if (strIds.has(String(it.id))) return false;
+        const refs = Array.isArray(it.playlistRefs) ? it.playlistRefs : [];
+        return refs.some(r => r && r.originLibraryId && strIds.has(String(r.originLibraryId)));
+      });
+    }
+
+    async _deleteCloudVaultSingleLayerFromServerSafe(vaultKey) {
+      if (!vaultKey || typeof this._deleteCloudVaultSingleLayer !== 'function') return;
+      try {
+        await this._deleteCloudVaultSingleLayer(String(vaultKey), 0);
+      } catch (_) { }
+    }
+
+    _itemLikelyHasAudio(item) {
+      if (!item) return false;
+      if (item.vaultLayerMeta && item.vaultLayerMeta.au) {
+        return item.vaultLayerMeta.au.exists !== false;
+      }
+      if (item._hasLazyAudio || (Number(item._audioChunkCount) > 0)) return true;
+      if (typeof item.summary === 'string' && /음성|녹음|🎙/.test(item.summary)) return true;
+      return false;
+    }
+
+    _initPlaylistBuilderModalEvents() {
+      if (this._playlistBuilderEventsBound || typeof document === 'undefined') return;
+      this._playlistBuilderEventsBound = true;
+
+      const modal = document.getElementById('modalPlaylistBuilder');
+      const btnClose = document.getElementById('btnClosePlaylistBuilder');
+      const inpSearch = document.getElementById('inputPlaylistPickerSearch');
+      const btnClearSearch = document.getElementById('btnClearPlaylistPickerSearch');
+      const btnSort = document.getElementById('btnPlaylistPickerSort');
+      const btnAddAll = document.getElementById('btnPlaylistAddWholeFolder');
+      const btnClearDraft = document.getElementById('btnClearPlaylistDraft');
+      const btnSave = document.getElementById('btnSavePlaylistBuilder');
+      const inpTitle = document.getElementById('inputPlaylistBuilderTitle');
+
+      if (btnClose) {
+        btnClose.onclick = () => this.closePlaylistBuilderModal();
+      }
+      if (modal) {
+        modal.addEventListener('mousedown', (e) => {
+          if (e.target === modal) this._plBackdropMouseDownOnSelf = true;
+          else this._plBackdropMouseDownOnSelf = false;
+        });
+        modal.addEventListener('click', (e) => {
+          if (e.target === modal && this._plBackdropMouseDownOnSelf) {
+            this.closePlaylistBuilderModal();
+          }
+          this._plBackdropMouseDownOnSelf = false;
+        });
+      }
+
+      window.addEventListener('keydown', (e) => {
+        if (e.defaultPrevented || e.isComposing) return;
+        const m = document.getElementById('modalPlaylistBuilder');
+        if (!m || !m.classList.contains('show')) return;
+        if (document.getElementById('modalCloudDupResolve')) return;
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          this.closePlaylistBuilderModal();
+        }
+      }, true);
+
+      if (inpSearch) {
+        inpSearch.addEventListener('input', () => {
+          if (!this._plBuilderState) return;
+          this._plBuilderState.searchQuery = inpSearch.value || '';
+          this._renderPlaylistBuilderPickerPane();
+          this._renderPlaylistBuilderFolderTree();
+        });
+      }
+      if (btnClearSearch) {
+        btnClearSearch.onclick = () => {
+          if (!this._plBuilderState) return;
+          this._plBuilderState.searchQuery = '';
+          if (inpSearch) inpSearch.value = '';
+          this._renderPlaylistBuilderFolderTree();
+          this._renderPlaylistBuilderPickerPane();
+        };
+      }
+      if (btnSort) {
+        btnSort.onclick = () => {
+          if (!this._plBuilderState) return;
+          this._plBuilderState.sortMode = (this._plBuilderState.sortMode === 'name') ? 'recent' : 'name';
+          this._renderPlaylistBuilderPickerPane();
+        };
+      }
+      if (btnAddAll) {
+        btnAddAll.onclick = () => this._handlePlaylistBuilderAddWholeVisibleList();
+      }
+      if (btnClearDraft) {
+        btnClearDraft.onclick = () => {
+          if (!this._plBuilderState) return;
+          this._plBuilderState.draftEntries = [];
+          this._renderPlaylistBuilderPickerPane();
+          this._renderPlaylistBuilderStatusPane();
+        };
+      }
+      if (btnSave) {
+        btnSave.onclick = () => this.savePlaylistFromBuilderModal();
+      }
+      if (inpTitle) {
+        inpTitle.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' && !e.isComposing) {
+            e.preventDefault();
+            this.savePlaylistFromBuilderModal();
+          }
+        });
+      }
+    }
+
+    openPlaylistBuilderModalFromExplorer() {
+      if (!this.cloudUser || !this.cloudUser.uid) {
+        this.promptCloudLoginForLibrary('🔒 플레이리스트는 로그인 후 이용할 수 있습니다.');
+        return;
+      }
+      if (typeof this.closeCloudItemSharePopover === 'function') {
+        this.closeCloudItemSharePopover();
+      }
+      const curActive = String(this._activeCloudFolder || '').trim();
+      const isVirtual = (curActive === '__ALL_RECENT__' || curActive === '__PLAYLISTS__' || curActive === '__TRASH__' || curActive === '__UNCATEGORIZED__');
+      const initFolder = isVirtual ? '' : curActive;
+
+      // 보관함에서 일반 노트들을 미리 체크(☑)해 둔 상태라면 우측 초안에 자동 프리셋 (100페이지 상한 내)
+      const maxSlides = typeof this.getMaxLessonSlidesLimit === 'function' ? this.getMaxLessonSlidesLimit() : 100;
+      const preDraftEntries = [];
+      let accumPages = 0;
+      if (this._selectedCloudExplorerKeys && this._selectedCloudExplorerKeys.size > 0) {
+        const orderedKeys = typeof this._getOrderedSelectedCloudKeys === 'function'
+          ? this._getOrderedSelectedCloudKeys()
+          : Array.from(this._selectedCloudExplorerKeys);
+        orderedKeys.forEach(k => {
+          if (!k.startsWith('file:')) return;
+          const fId = k.slice(5);
+          const it = (this.myLibraryCache || []).find(x => x && x.id === fId);
+          if (!it || it.isRefPlaylist || this._isCloudItemTrashed(it) || !this._isOwnedByCurrentCloudUser(it)) return;
+          const sc = Math.max(1, Number(it.slideCount) || 1);
+          if (accumPages + sc > maxSlides) return;
+          accumPages += sc;
+          preDraftEntries.push({
+            originLibraryId: String(it.id),
+            title: String(it.title || '수업 노트'),
+            folder: String(it.folder || ''),
+            slideCount: sc,
+            hasAudio: this._itemLikelyHasAudio(it),
+            fallbackRef: null
+          });
+        });
+      }
+
+      this._openPlaylistBuilderModalInternal({
+        editingItem: null,
+        initialPickerFolder: initFolder || '__ALL_RECENT__',
+        targetSaveFolder: initFolder,
+        initialTitle: '',
+        draftEntries: preDraftEntries
+      });
+    }
+
+    openPlaylistBuilderModalForEdit(playlistItem) {
+      if (!playlistItem || !playlistItem.isRefPlaylist) return;
+      if (!this.cloudUser || !this.cloudUser.uid) {
+        this.promptCloudLoginForLibrary('🔒 플레이리스트 편집은 로그인 후 이용할 수 있습니다.');
+        return;
+      }
+      const cacheMap = new Map();
+      (this.myLibraryCache || []).forEach(it => {
+        if (it && it.id) cacheMap.set(String(it.id), it);
+      });
+      const rawRefs = Array.isArray(playlistItem.playlistRefs) ? playlistItem.playlistRefs : [];
+      const draftEntries = rawRefs.filter(Boolean).map(ref => {
+        const liveIt = ref.originLibraryId ? cacheMap.get(String(ref.originLibraryId)) : null;
+        if (liveIt && !liveIt.isRefPlaylist) {
+          const isTrashed = this._isCloudItemTrashed(liveIt);
+          return {
+            originLibraryId: String(liveIt.id),
+            title: String(liveIt.title || ref.title || '수업 노트'),
+            folder: String(isTrashed ? (liveIt.originalFolder || liveIt.folder || '') : (liveIt.folder || '')),
+            slideCount: Math.max(1, Number(liveIt.slideCount) || Number(ref.slideCount) || 1),
+            hasAudio: this._itemLikelyHasAudio(liveIt) || Boolean(ref.hasAudio),
+            missingState: isTrashed ? 'trashed' : '',
+            fallbackRef: ref
+          };
+        }
+        return {
+          originLibraryId: String(ref.originLibraryId || ''),
+          title: String(ref.title || '삭제된 원본 노트'),
+          folder: String(ref.folder || ''),
+          slideCount: Math.max(1, Number(ref.slideCount) || 1),
+          hasAudio: Boolean(ref.hasAudio),
+          missingState: 'deleted',
+          fallbackRef: ref
+        };
+      });
+
+      const editFolder = String(playlistItem.folder || '').trim();
+      this._openPlaylistBuilderModalInternal({
+        editingItem: playlistItem,
+        initialPickerFolder: editFolder || '__ALL_RECENT__',
+        targetSaveFolder: editFolder,
+        initialTitle: String(playlistItem.title || ''),
+        draftEntries
+      });
+    }
+
+    _openPlaylistBuilderModalInternal(cfg) {
+      this._initPlaylistBuilderModalEvents();
+      this._plBuilderState = {
+        editingItemId: (cfg.editingItem && cfg.editingItem.id) ? String(cfg.editingItem.id) : null,
+        activeFolder: cfg.initialPickerFolder || '__ALL_RECENT__',
+        searchQuery: '',
+        sortMode: (this._cloudExplorerSortMode === 'name') ? 'name' : 'recent',
+        draftEntries: Array.isArray(cfg.draftEntries) ? cfg.draftEntries : [],
+        dragSrcIdx: null
+      };
+
+      const lblTitle = document.getElementById('lblPlaylistBuilderModalTitle');
+      if (lblTitle) {
+        lblTitle.textContent = this._plBuilderState.editingItemId ? '플레이리스트 목록 편집' : '플레이리스트 만들기';
+      }
+      const inpSearch = document.getElementById('inputPlaylistPickerSearch');
+      if (inpSearch) inpSearch.value = '';
+      const inpTitle = document.getElementById('inputPlaylistBuilderTitle');
+      if (inpTitle) inpTitle.value = cfg.initialTitle || '';
+
+      this._populatePlaylistTargetFolderSelect(cfg.targetSaveFolder || '');
+      this._renderPlaylistBuilderFolderTree();
+      this._renderPlaylistBuilderPickerPane();
+      this._renderPlaylistBuilderStatusPane();
+
+      const modal = document.getElementById('modalPlaylistBuilder');
+      if (modal) {
+        modal.classList.add('show');
+      }
+    }
+
+    closePlaylistBuilderModal() {
+      const modal = document.getElementById('modalPlaylistBuilder');
+      if (modal) {
+        modal.classList.remove('show', 'is-vv-kb-open', 'is-vv-kb-tight');
+        modal.style.removeProperty('--vv-modal-top');
+        modal.style.removeProperty('--vv-modal-height');
+      }
+      this._plBuilderState = null;
+    }
+
+    _populatePlaylistTargetFolderSelect(selectedFolder = '') {
+      const sel = document.getElementById('selectPlaylistTargetFolder');
+      if (!sel) return;
+      const folders = this.getCloudFoldersList();
+      const optsHtml = [`<option value="">내 클라우드 (최상위)</option>`].concat(
+        folders.map(fp => {
+          const safeVal = this._escapeHtmlStr(fp);
+          const safeLbl = this._escapeHtmlStr(this._cleanCloudFolderPathLabel(fp).replace(/\//g, ' / '));
+          return `<option value="${safeVal}">${safeLbl}</option>`;
+        })
+      );
+      sel.innerHTML = optsHtml.join('');
+      const normSel = String(selectedFolder || '').trim().toLowerCase();
+      const matched = folders.find(f => f.toLowerCase() === normSel) || '';
+      sel.value = matched;
+    }
+
+    _getEligibleSourceNotesForPlaylist() {
+      if (!Array.isArray(this.myLibraryCache)) return [];
+      return this.myLibraryCache.filter(it => (
+        it &&
+        it.id &&
+        !it.isRefPlaylist &&
+        this._isOwnedByCurrentCloudUser(it) &&
+        !this._isCloudItemTrashed(it)
+      ));
+    }
+
+    _renderPlaylistBuilderFolderTree() {
+      const treeEl = document.getElementById('playlistBuilderFolderTree');
+      if (!treeEl || !this._plBuilderState) return;
+      const st = this._plBuilderState;
+      const eligible = this._getEligibleSourceNotesForPlaylist();
+      const allFolders = this.getCloudFoldersList();
+      const hasSearch = Boolean(String(st.searchQuery || '').trim());
+
+      treeEl.innerHTML = '';
+
+      const appendFolderBtn = (pathVal, labelText, depth, countVal, iconType) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        const isAct = !hasSearch && (st.activeFolder === pathVal);
+        btn.className = 'pl-folder-btn' + (isAct ? ' active' : '');
+        if (depth > 0) {
+          btn.style.paddingLeft = `${9 + Math.min(4, depth) * 13}px`;
+        }
+        const iconSvg = iconType === 'all'
+          ? this._getCloudVaultIconSvg('allFiles')
+          : (iconType === 'root' ? this._getCloudVaultIconSvg('cloudRoot') : this._getCloudVaultIconSvg('folderClosed'));
+        btn.innerHTML = `
+          <span class="pl-folder-left">
+            ${iconSvg}
+            <span class="pl-folder-name" title="${this._escapeHtmlStr(labelText)}">${this._escapeHtmlStr(labelText)}</span>
+          </span>
+          <span class="pl-folder-cnt">${countVal}</span>
+        `;
+        btn.onclick = () => {
+          st.activeFolder = pathVal;
+          st.searchQuery = '';
+          const inpSearch = document.getElementById('inputPlaylistPickerSearch');
+          if (inpSearch) inpSearch.value = '';
+          this._renderPlaylistBuilderFolderTree();
+          this._renderPlaylistBuilderPickerPane();
+        };
+        treeEl.appendChild(btn);
+      };
+
+      appendFolderBtn('__ALL_RECENT__', '전체 노트 (최근순)', 0, eligible.length, 'all');
+      const rootOnlyCnt = eligible.filter(it => !String(it.folder || '').trim()).length;
+      appendFolderBtn('', '내 클라우드', 0, rootOnlyCnt, 'root');
+
+      if (allFolders.length > 0) {
+        const div = document.createElement('div');
+        div.className = 'pl-folder-divider';
+        treeEl.appendChild(div);
+
+        const getChildren = (parentPath) => {
+          const pLow = String(parentPath || '').toLowerCase();
+          return allFolders.filter(p => {
+            if (!parentPath) return !p.includes('/');
+            return p.toLowerCase().startsWith(pLow + '/') && !p.slice(parentPath.length + 1).includes('/');
+          });
+        };
+
+        const walkTree = (parentPath, depth) => {
+          const children = getChildren(parentPath);
+          children.forEach(fp => {
+            const fpLow = fp.toLowerCase();
+            const branchCnt = eligible.filter(it => {
+              const fLow = String(it.folder || '').trim().toLowerCase();
+              return fLow === fpLow || fLow.startsWith(fpLow + '/');
+            }).length;
+            const segLabel = this._cleanCloudFolderDisplayLabel(fp.split('/').pop());
+            appendFolderBtn(fp, segLabel, depth, branchCnt, 'folder');
+            walkTree(fp, depth + 1);
+          });
+        };
+        walkTree('', 0);
+      }
+    }
+
+    _getFilteredPlaylistPickerNotes() {
+      const st = this._plBuilderState;
+      if (!st) return [];
+      const eligible = this._getEligibleSourceNotesForPlaylist();
+      const q = String(st.searchQuery || '').trim();
+      let list = eligible.filter(it => {
+        const itFolder = String(it.folder || '').trim();
+        if (q) {
+          const cleanF = itFolder ? this._cleanCloudFolderPathLabel(itFolder) : '';
+          const hay = `${it.title || ''} ${it.tags || ''} ${itFolder} ${cleanF} ${it.summary || ''}`;
+          if (typeof this.matchesSmartKoreanSearch === 'function') {
+            return this.matchesSmartKoreanSearch(hay, q);
+          }
+          return hay.toLowerCase().includes(q.toLowerCase());
+        }
+        if (st.activeFolder === '__ALL_RECENT__') return true;
+        if (!st.activeFolder) return itFolder === '';
+        const targetLow = st.activeFolder.toLowerCase();
+        const fLow = itFolder.toLowerCase();
+        return fLow === targetLow || fLow.startsWith(targetLow + '/');
+      });
+
+      if (st.sortMode === 'name') {
+        list.sort((a, b) => (
+          this._compareCloudStringsNatural(a && a.title, b && b.title) ||
+          (this._getCloudItemEffectiveTimestamp(b) - this._getCloudItemEffectiveTimestamp(a))
+        ));
+      } else {
+        list.sort((a, b) => this._getCloudItemEffectiveTimestamp(b) - this._getCloudItemEffectiveTimestamp(a));
+      }
+      return list;
+    }
+
+    _getPlaylistDraftTotalPages() {
+      if (!this._plBuilderState || !Array.isArray(this._plBuilderState.draftEntries)) return 0;
+      return this._plBuilderState.draftEntries.reduce((acc, ent) => {
+        if (!ent || ent.missingState === 'deleted') return acc;
+        return acc + Math.max(1, Number(ent.slideCount) || 1);
+      }, 0);
+    }
+
+    _toggleSourceNoteInPlaylistDraft(noteItem) {
+      if (!this._plBuilderState || !noteItem || !noteItem.id) return;
+      const draft = this._plBuilderState.draftEntries;
+      const targetId = String(noteItem.id);
+      const existIdx = draft.findIndex(e => e && String(e.originLibraryId) === targetId);
+      if (existIdx >= 0) {
+        draft.splice(existIdx, 1);
+      } else {
+        const maxSlides = typeof this.getMaxLessonSlidesLimit === 'function' ? this.getMaxLessonSlidesLimit() : 100;
+        const sc = Math.max(1, Number(noteItem.slideCount) || 1);
+        if (this._getPlaylistDraftTotalPages() + sc > maxSlides) {
+          this.showToast(`⚠️ 한 플레이리스트에는 최대 ${maxSlides}페이지까지만 담을 수 있습니다.`);
+          return;
+        }
+        draft.push({
+          originLibraryId: targetId,
+          title: String(noteItem.title || '수업 노트'),
+          folder: String(noteItem.folder || ''),
+          slideCount: sc,
+          hasAudio: this._itemLikelyHasAudio(noteItem),
+          missingState: '',
+          fallbackRef: null
+        });
+      }
+      this._renderPlaylistBuilderPickerPane();
+      this._renderPlaylistBuilderStatusPane();
+    }
+
+    _handlePlaylistBuilderAddWholeVisibleList() {
+      if (!this._plBuilderState) return;
+      const visible = this._getFilteredPlaylistPickerNotes();
+      if (!visible.length) {
+        this.showToast('담을 수 있는 노트가 없습니다.');
+        return;
+      }
+      const maxSlides = typeof this.getMaxLessonSlidesLimit === 'function' ? this.getMaxLessonSlidesLimit() : 100;
+      const draft = this._plBuilderState.draftEntries;
+      let added = 0;
+      let hitCap = false;
+      for (let i = 0; i < visible.length; i++) {
+        const it = visible[i];
+        if (draft.some(e => e && String(e.originLibraryId) === String(it.id))) continue;
+        const sc = Math.max(1, Number(it.slideCount) || 1);
+        if (this._getPlaylistDraftTotalPages() + sc > maxSlides) {
+          hitCap = true;
+          break;
+        }
+        draft.push({
+          originLibraryId: String(it.id),
+          title: String(it.title || '수업 노트'),
+          folder: String(it.folder || ''),
+          slideCount: sc,
+          hasAudio: this._itemLikelyHasAudio(it),
+          missingState: '',
+          fallbackRef: null
+        });
+        added++;
+      }
+      this._renderPlaylistBuilderPickerPane();
+      this._renderPlaylistBuilderStatusPane();
+      if (hitCap) {
+        this.showToast(`⚠️ ${maxSlides}페이지 상한에 도달하여 ${added}개 노트까지만 담았습니다.`);
+      } else if (added > 0) {
+        this.showToast(`${added}개 노트를 플레이리스트에 담았습니다.`);
+      } else {
+        this.showToast('현재 목록의 노트가 이미 모두 담겨 있습니다.');
+      }
+    }
+
+    _renderPlaylistBuilderPickerPane() {
+      const listEl = document.getElementById('playlistPickerFileList');
+      const lblCtx = document.getElementById('lblPlaylistPickerContext');
+      const lblSort = document.getElementById('lblPlaylistPickerSort');
+      const btnClearSearch = document.getElementById('btnClearPlaylistPickerSearch');
+      if (!listEl || !this._plBuilderState) return;
+
+      const st = this._plBuilderState;
+      const q = String(st.searchQuery || '').trim();
+      if (btnClearSearch) btnClearSearch.style.display = q ? 'inline-flex' : 'none';
+      if (lblSort) lblSort.textContent = (st.sortMode === 'name') ? '이름순' : '최신순';
+
+      const notes = this._getFilteredPlaylistPickerNotes();
+      if (lblCtx) {
+        if (q) {
+          lblCtx.textContent = `통합 검색 "${q}" · ${notes.length}개 노트`;
+        } else if (st.activeFolder === '__ALL_RECENT__') {
+          lblCtx.textContent = `전체 노트 · ${notes.length}개`;
+        } else if (!st.activeFolder) {
+          lblCtx.textContent = `내 클라우드 (최상위) · ${notes.length}개`;
+        } else {
+          lblCtx.textContent = `${this._cleanCloudFolderPathLabel(st.activeFolder).replace(/\//g, ' / ')} · ${notes.length}개`;
+        }
+      }
+
+      listEl.innerHTML = '';
+      if (!notes.length) {
+        listEl.innerHTML = `<div class="playlist-empty-msg">${q ? '검색 조건에 맞는 노트가 없습니다.' : '이 폴더에 담을 수 있는 일반 노트가 없습니다.'}</div>`;
+        return;
+      }
+
+      const orderMap = new Map();
+      st.draftEntries.forEach((ent, idx) => {
+        if (ent && ent.originLibraryId) orderMap.set(String(ent.originLibraryId), idx);
+      });
+      const showFolderCrumb = Boolean(q || st.activeFolder === '__ALL_RECENT__');
+
+      notes.forEach(note => {
+        const orderIdx = orderMap.has(String(note.id)) ? orderMap.get(String(note.id)) : -1;
+        const isAdded = orderIdx >= 0;
+        const sc = Math.max(1, Number(note.slideCount) || 1);
+        const hasAud = this._itemLikelyHasAudio(note);
+        const noteFolder = String(note.folder || '').trim();
+        const showSubFolder = showFolderCrumb || (st.activeFolder && noteFolder.toLowerCase() !== st.activeFolder.toLowerCase());
+        const crumbHtml = (showSubFolder && noteFolder)
+          ? `<span class="pl-picker-crumb">${this._escapeHtmlStr(this._cleanCloudFolderPathLabel(noteFolder).replace(/\//g, ' / '))}</span>`
+          : '';
+        const audHtml = hasAud
+          ? `<span class="pl-meta-pill" title="음성 해설 포함"><svg width="10.5" height="10.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg><span>음성</span></span>`
+          : '';
+
+        const row = document.createElement('div');
+        row.className = 'pl-picker-row' + (isAdded ? ' is-added' : '');
+        row.innerHTML = `
+          <div class="pl-picker-left">
+            <span class="pl-order-slot">${isAdded ? `✓ #${orderIdx + 1}` : '+'}</span>
+            <div class="pl-picker-title-col">
+              <span class="pl-picker-title" title="${this._escapeHtmlStr(note.title || '')}">${this._escapeHtmlStr(note.title || '제목 없음')}</span>
+              ${crumbHtml}
+            </div>
+          </div>
+          <div class="pl-picker-right">
+            ${audHtml}
+            <span class="pl-meta-pill">${sc}p</span>
+            <span class="pl-add-chip">${isAdded ? '빼기' : '+ 담기'}</span>
+          </div>
+        `;
+        row.onclick = () => this._toggleSourceNoteInPlaylistDraft(note);
+        listEl.appendChild(row);
+      });
+    }
+
+    _renderPlaylistBuilderStatusPane() {
+      const cardsEl = document.getElementById('playlistDraftCardsList');
+      const lblCnt = document.getElementById('lblPlaylistStatusCount');
+      const lblPages = document.getElementById('lblPlaylistStatusPages');
+      const barFill = document.getElementById('barPlaylistPageMeter');
+      const btnSave = document.getElementById('btnSavePlaylistBuilder');
+      const lblSaveBtn = document.getElementById('lblSavePlaylistBuilderBtn');
+      if (!cardsEl || !this._plBuilderState) return;
+
+      const st = this._plBuilderState;
+      const draft = st.draftEntries;
+      const maxSlides = typeof this.getMaxLessonSlidesLimit === 'function' ? this.getMaxLessonSlidesLimit() : 100;
+      const validDraftCount = draft.filter(e => e && e.missingState !== 'deleted').length;
+      const totalPages = this._getPlaylistDraftTotalPages();
+
+      if (lblCnt) lblCnt.textContent = `담긴 노트 ${draft.length}개`;
+      if (lblPages) lblPages.textContent = `총 ${totalPages} / ${maxSlides} 페이지`;
+      if (barFill) {
+        const pct = Math.min(100, Math.max(0, (totalPages / Math.max(1, maxSlides)) * 100));
+        barFill.style.width = `${pct.toFixed(1)}%`;
+      }
+
+      const isEdit = Boolean(st.editingItemId);
+      const baseVerb = isEdit ? '플레이리스트 업데이트' : '플레이리스트 저장';
+      if (btnSave) btnSave.disabled = (validDraftCount === 0 || Boolean(this._isSavingRefPlaylist));
+      if (lblSaveBtn) {
+        lblSaveBtn.textContent = validDraftCount > 0
+          ? `${baseVerb} (${validDraftCount}개 · ${totalPages}p)`
+          : baseVerb;
+      }
+
+      cardsEl.innerHTML = '';
+      if (!draft.length) {
+        cardsEl.innerHTML = `<div class="playlist-empty-msg">중앙 목록에서 노트를 클릭하면<br>여기에 순서대로 담깁니다.<br><span style="font-size:11.3px;opacity:0.82;">(1p 단건 문항과 다중 페이지 노트를 자유롭게 섞을 수 있습니다)</span></div>`;
+        return;
+      }
+
+      let pageCursor = 1;
+      draft.forEach((ent, idx) => {
+        if (!ent) return;
+        const sc = Math.max(1, Number(ent.slideCount) || 1);
+        const isDeleted = (ent.missingState === 'deleted');
+        const isTrashed = (ent.missingState === 'trashed');
+        let rangeText = '제외됨';
+        if (!isDeleted) {
+          const startP = pageCursor;
+          const endP = pageCursor + sc - 1;
+          pageCursor = endP + 1;
+          rangeText = (startP === endP) ? `p.${startP}` : `p.${startP}~${endP}`;
+        }
+
+        const folderLabel = ent.folder ? this._cleanCloudFolderPathLabel(ent.folder).replace(/\//g, ' / ') : '내 클라우드';
+        const statusNoticeHtml = isDeleted
+          ? `<span class="pl-card-missing-tag">원본 영구 삭제됨 · 저장 시 자동 제외</span>`
+          : (isTrashed
+            ? `<span class="pl-card-missing-tag">휴지통 보관 중</span> · ${this._escapeHtmlStr(folderLabel)}`
+            : `${this._escapeHtmlStr(folderLabel)} · ${sc}p`);
+
+        const card = document.createElement('div');
+        card.className = 'pl-draft-card' + ((isDeleted || isTrashed) ? ' is-missing-source' : '');
+        card.draggable = true;
+        card.innerHTML = `
+          <span class="pl-drag-grip" title="드래그하여 순서 변경">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+              <circle cx="9" cy="6" r="1"/><circle cx="15" cy="6" r="1"/>
+              <circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/>
+              <circle cx="9" cy="18" r="1"/><circle cx="15" cy="18" r="1"/>
+            </svg>
+          </span>
+          <span class="pl-card-idx">#${idx + 1}</span>
+          <div class="pl-card-info">
+            <div class="pl-card-title" title="${this._escapeHtmlStr(ent.title || '')}">${this._escapeHtmlStr(ent.title || '노트')}</div>
+            <div class="pl-card-sub">${statusNoticeHtml}</div>
+          </div>
+          <span class="pl-card-range">${rangeText}</span>
+          <div class="pl-card-btns">
+            <button type="button" class="pl-card-icon-btn btn-pl-up" title="위로 이동" ${idx === 0 ? 'style="opacity:0.25;pointer-events:none;"' : ''}>
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="18 15 12 9 6 15"/></svg>
+            </button>
+            <button type="button" class="pl-card-icon-btn btn-pl-down" title="아래로 이동" ${idx === draft.length - 1 ? 'style="opacity:0.25;pointer-events:none;"' : ''}>
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"/></svg>
+            </button>
+            <button type="button" class="pl-card-icon-btn btn-pl-del" title="목록에서 빼기">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
+          </div>
+        `;
+
+        card.querySelector('.btn-pl-up').onclick = (e) => {
+          e.stopPropagation();
+          if (idx > 0) {
+            const tmp = draft[idx - 1];
+            draft[idx - 1] = draft[idx];
+            draft[idx] = tmp;
+            this._renderPlaylistBuilderPickerPane();
+            this._renderPlaylistBuilderStatusPane();
+          }
+        };
+        card.querySelector('.btn-pl-down').onclick = (e) => {
+          e.stopPropagation();
+          if (idx < draft.length - 1) {
+            const tmp = draft[idx + 1];
+            draft[idx + 1] = draft[idx];
+            draft[idx] = tmp;
+            this._renderPlaylistBuilderPickerPane();
+            this._renderPlaylistBuilderStatusPane();
+          }
+        };
+        card.querySelector('.btn-pl-del').onclick = (e) => {
+          e.stopPropagation();
+          draft.splice(idx, 1);
+          this._renderPlaylistBuilderPickerPane();
+          this._renderPlaylistBuilderStatusPane();
+        };
+
+        card.ondragstart = () => {
+          st.dragSrcIdx = idx;
+          card.classList.add('dragging');
+        };
+        card.ondragend = () => {
+          st.dragSrcIdx = null;
+          card.classList.remove('dragging');
+        };
+        card.ondragover = (e) => {
+          e.preventDefault();
+          card.classList.add('drag-over');
+        };
+        card.ondragleave = () => {
+          card.classList.remove('drag-over');
+        };
+        card.ondrop = (e) => {
+          e.preventDefault();
+          card.classList.remove('drag-over');
+          const from = st.dragSrcIdx;
+          if (from === null || from === idx) return;
+          const [moved] = draft.splice(from, 1);
+          draft.splice(idx, 0, moved);
+          st.dragSrcIdx = null;
+          this._renderPlaylistBuilderPickerPane();
+          this._renderPlaylistBuilderStatusPane();
+        };
+
+        cardsEl.appendChild(card);
+      });
+    }
+
+    async _ensureSourceLibraryItemHasVaultKeys(srcItem) {
+      if (!srcItem || srcItem.isRefPlaylist) return null;
+      if (srcItem._isVaultLayered && srcItem.vaultKeys && srcItem.vaultKeys.skeletonKey) {
+        if (this.cloudUser && this.cloudUser.uid && !srcItem._vaultEmptySeeded) {
+          try {
+            const vk = srcItem.vaultKeys;
+            const m = (srcItem.vaultLayerMeta && typeof srcItem.vaultLayerMeta === 'object') ? srcItem.vaultLayerMeta : {};
+            const seedPairs = [['pr', vk.probKey], ['gr', vk.graphKey], ['ik', vk.inkKey], ['au', vk.audioKey], ['sn', vk.snapKey]];
+            await Promise.all(seedPairs.map(([c, k]) => (k && (!m[c] || m[c].exists === false))
+              ? this._writeCloudVaultSingleLayer(k, null, 0, this.cloudUser.uid)
+              : Promise.resolve()));
+            srcItem._vaultEmptySeeded = true;
+          } catch (_) { }
+        }
+        return srcItem;
+      }
+
+      // 구버전(비-볼트) 클라우드 노트가 포함된 경우 최초 1회 자동 6채널 볼트 승격
+      return await this._runWithBatchPinnedPdfSafe(async () => {
+        const resolved = await this._resolveChunkedItem(srcItem);
+        const rawSlides = (Array.isArray(resolved && resolved.playlistSlides) && resolved.playlistSlides.length > 0)
+          ? JSON.parse(JSON.stringify(resolved.playlistSlides))
+          : ((resolved && resolved.slideData) ? [JSON.parse(JSON.stringify(resolved.slideData))] : []);
+        if (!rawSlides.length) return null;
+        if (typeof this._pinSlidePdfDocUidsToBatchSet === 'function') {
+          this._pinSlidePdfDocUidsToBatchSet(rawSlides);
+        }
+        const fullFilter = { includeProblem: true, includeGraph: true, includeInk: true, includeAudio: true };
+        await this._populateSlideViewerSnapshotsForExport(rawSlides, fullFilter, false);
+        const migrateObj = {
+          ...resolved,
+          ...srcItem,
+          playlistSlides: rawSlides,
+          slideData: null,
+          slideCount: rawSlides.length,
+          isPlaylist: rawSlides.length > 1 || Boolean(srcItem.isPlaylist)
+        };
+        const migRes = await this._saveLibraryItemWithVaultOrFallback(migrateObj, srcItem, null, true, '플레이리스트 볼트 전환');
+        if (migRes && migRes.ok && migRes.manifestItem && migRes.usedVault) {
+          const idxInCache = (this.myLibraryCache || []).findIndex(x => x && x.id === srcItem.id);
+          if (idxInCache >= 0) {
+            this.myLibraryCache[idxInCache] = migRes.manifestItem;
+          }
+          this._saveMyLibraryCacheForCurrentUser();
+          return migRes.manifestItem;
+        }
+        return null;
+      });
+    }
+
+    _buildRefEntryFromSourceItem(srcItem, fallbackRef = null) {
+      if (srcItem && srcItem.vaultKeys && srcItem.vaultKeys.skeletonKey) {
+        const vk = srcItem.vaultKeys;
+        const meta = (srcItem.vaultLayerMeta && typeof srcItem.vaultLayerMeta === 'object') ? srcItem.vaultLayerMeta : {};
+        return {
+          originLibraryId: String(srcItem.id),
+          title: String(srcItem.title || '수업 노트'),
+          folder: String(srcItem.folder || ''),
+          slideCount: Math.max(1, Number(srcItem.slideCount) || 1),
+          hasAudio: Boolean(meta.au ? meta.au.exists !== false : this._itemLikelyHasAudio(srcItem)),
+          hasSnapLayer: Boolean(meta.sn ? meta.sn.exists !== false : true),
+          vaultUpdatedAt: Number(srcItem.vaultUpdatedAt || srcItem.updatedAt) || Date.now(),
+          vaultRefs: {
+            skeletonKey: vk.skeletonKey,
+            probKey: vk.probKey || null,
+            graphKey: vk.graphKey || null,
+            inkKey: vk.inkKey || null,
+            audioKey: vk.audioKey || null,
+            snapKey: vk.snapKey || null
+          }
+        };
+      }
+      if (fallbackRef && fallbackRef.vaultRefs && fallbackRef.vaultRefs.skeletonKey) {
+        return JSON.parse(JSON.stringify(fallbackRef));
+      }
+      return null;
+    }
+
+    _buildFilteredPlaylistVaultDocPayload(playlistItem, effFilter, nowMs = Date.now()) {
+      const f = effFilter || { includeProblem: true, includeGraph: true, includeInk: true, includeAudio: true };
+      const incProb = f.includeProblem !== false;
+      const incGraph = f.includeGraph !== false;
+      const incInk = f.includeInk !== false;
+      const incAudio = f.includeAudio !== false;
+      const isFullVisual = Boolean(incProb && incGraph && incInk);
+      const rawRefs = (playlistItem && Array.isArray(playlistItem.playlistRefs)) ? playlistItem.playlistRefs : [];
+
+      const maskedRefs = rawRefs
+        .filter(r => r && r.vaultRefs && r.vaultRefs.skeletonKey)
+        .map(r => {
+          const vr = r.vaultRefs;
+          const allowSnap = Boolean(isFullVisual && r.hasSnapLayer !== false && vr.snapKey);
+          return {
+            originLibraryId: String(r.originLibraryId || ''),
+            title: String(r.title || '문항'),
+            slideCount: Math.max(1, Number(r.slideCount) || 1),
+            vaultRefs: {
+              skeletonKey: vr.skeletonKey,
+              probKey: incProb ? (vr.probKey || null) : null,
+              graphKey: incGraph ? (vr.graphKey || null) : null,
+              inkKey: incInk ? (vr.inkKey || null) : null,
+              audioKey: incAudio ? (vr.audioKey || null) : null,
+              snapKey: allowSnap ? (vr.snapKey || null) : null
+            }
+          };
+        });
+
+      const isPrem = (typeof this.isPremiumSubscriber === 'function') ? this.isPremiumSubscriber() : false;
+      const promoBanner = (isPrem && typeof this.getEffectiveSharePromoBanner === 'function')
+        ? this.getEffectiveSharePromoBanner()
+        : null;
+
+      return {
+        v: 1,
+        _isRefPlaylistVaultManifest: true,
+        vaultUpdatedAt: nowMs,
+        title: String((playlistItem && playlistItem.title) || '플레이리스트'),
+        slideCount: maskedRefs.reduce((s, r) => s + r.slideCount, 0),
+        _hasVaultPromoBanner: true,
+        promoBanner,
+        playlistRefs: maskedRefs
+      };
+    }
+
+    _parseFilterSignatureToFilterObj(filterSig) {
+      const sig = String(filterSig || '1111');
+      return {
+        includeProblem: sig[0] !== '0',
+        includeGraph: sig[1] !== '0',
+        includeInk: sig[2] !== '0',
+        includeAudio: sig[3] !== '0'
+      };
+    }
+
+    async _syncAllActivePlaylistShareVaultDocs(playlistItem) {
+      if (!playlistItem || !playlistItem.isRefPlaylist || !this.cloudUser || !this.cloudUser.uid) return;
+      const keyMap = (playlistItem.playlistShareVaultKeys && typeof playlistItem.playlistShareVaultKeys === 'object')
+        ? playlistItem.playlistShareVaultKeys
+        : {};
+      const entries = Object.entries(keyMap).filter(([, vk]) => Boolean(vk));
+      if (!entries.length) return;
+      const nowMs = Date.now();
+      const effUid = this.cloudUser.uid;
+      await Promise.all(entries.map(async ([sig, vk]) => {
+        const filterObj = this._parseFilterSignatureToFilterObj(sig);
+        const docPayload = this._buildFilteredPlaylistVaultDocPayload(playlistItem, filterObj, nowMs);
+        const jsonStr = JSON.stringify(docPayload);
+        await this._firestoreRestWriteSingleDoc('cloud_share_vault', String(vk), jsonStr, {
+          ownerUid: effUid,
+          expireAtMs: 0
+        });
+        if (typeof this._idbCacheSet === 'function') {
+          await this._idbCacheSet('graphly_vault_layer_' + vk, jsonStr, 0).catch(() => { });
+        }
+      }));
+    }
+
+    async savePlaylistFromBuilderModal() {
+      if (this._isSavingRefPlaylist || !this._plBuilderState) return null;
+      if (!this.cloudUser || !this.cloudUser.uid) {
+        this.promptCloudLoginForLibrary('🔒 클라우드에 플레이리스트를 저장하려면 먼저 로그인해 주세요.');
+        return null;
+      }
+
+      const st = this._plBuilderState;
+      const activeDrafts = st.draftEntries.filter(e => e && e.missingState !== 'deleted');
+      if (!activeDrafts.length) {
+        this.showToast('⚠️ 최소 1개 이상의 유효한 노트를 담아주세요.');
+        return null;
+      }
+
+      const maxSlides = typeof this.getMaxLessonSlidesLimit === 'function' ? this.getMaxLessonSlidesLimit() : 100;
+      const btnSave = document.getElementById('btnSavePlaylistBuilder');
+      const lblSave = document.getElementById('lblSavePlaylistBuilderBtn');
+      const inpTitle = document.getElementById('inputPlaylistBuilderTitle');
+      const selFolder = document.getElementById('selectPlaylistTargetFolder');
+
+      this._isSavingRefPlaylist = true;
+      if (btnSave) btnSave.disabled = true;
+      if (lblSave) lblSave.textContent = '저장 중...';
+
+      try {
+        await this._awaitPendingLibrarySyncBeforeWrite();
+        let targetFolder = selFolder ? String(selFolder.value || '').trim() : '';
+        if (targetFolder) {
+          const canon = this.getCloudFoldersList().find(f => f.toLowerCase() === targetFolder.toLowerCase());
+          if (canon) targetFolder = canon;
+        }
+
+        const editingTarget = st.editingItemId
+          ? (this.myLibraryCache || []).find(it => it && String(it.id) === String(st.editingItemId) && it.isRefPlaylist)
+          : null;
+
+        if (editingTarget) {
+          await this._mergeLatestRemoteLibraryManifestIntoItem(editingTarget, { playlistRefs: true, title: true, folder: true });
+        }
+
+        const typedTitle = (inpTitle && inpTitle.value.trim()) ? inpTitle.value.trim() : '';
+        let finalTitle = typedTitle || (editingTarget ? String(editingTarget.title || '').trim() : '');
+        if (!finalTitle) {
+          finalTitle = this._getNextAvailableCloudTitle('새 플레이리스트', targetFolder, editingTarget ? editingTarget.id : null);
+        }
+
+        let overwritePlaylistTarget = editingTarget || null;
+        const dupInFolder = this._findDuplicateCloudItem(finalTitle, targetFolder, editingTarget ? editingTarget.id : null);
+        if (dupInFolder) {
+          if (!dupInFolder.isRefPlaylist) {
+            // 일반 원본 노트와는 절대 교차 덮어쓰지 않고 번호 자동 부여
+            finalTitle = this._getNextAvailableCloudTitle(finalTitle, targetFolder, editingTarget ? editingTarget.id : null);
+          } else {
+            const nextTitle = this._getNextAvailableCloudTitle(finalTitle, targetFolder, editingTarget ? editingTarget.id : null);
+            const res = await this.promptCloudDuplicateResolution(finalTitle, targetFolder, nextTitle, 0);
+            if (!res || res.action === 'cancel') {
+              return null;
+            }
+            if (res.action === 'rename') {
+              finalTitle = nextTitle;
+            } else if (res.action === 'overwrite') {
+              overwritePlaylistTarget = dupInFolder;
+            }
+          }
+        }
+
+        // 참조된 원본 노트들의 볼트 키 확보 (구버전 노트 포함 시 자동 볼트 전환)
+        const cacheMap = new Map();
+        (this.myLibraryCache || []).forEach(it => {
+          if (it && it.id) cacheMap.set(String(it.id), it);
+        });
+
+        const builtRefs = [];
+        let totalSlides = 0;
+        for (let i = 0; i < activeDrafts.length; i++) {
+          const d = activeDrafts[i];
+          let liveSrc = d.originLibraryId ? cacheMap.get(String(d.originLibraryId)) : null;
+          if (liveSrc && !liveSrc.isRefPlaylist) {
+            const upgraded = await this._ensureSourceLibraryItemHasVaultKeys(liveSrc);
+            if (!upgraded || !upgraded.vaultKeys || !upgraded.vaultKeys.skeletonKey) {
+              this.showToast(`⚠️ [${liveSrc.title || '원본 노트'}] 데이터를 확인하지 못해 저장을 중단했습니다.`);
+              return null;
+            }
+            liveSrc = upgraded;
+          }
+          const refObj = this._buildRefEntryFromSourceItem(liveSrc, d.fallbackRef);
+          if (!refObj) continue;
+          if (totalSlides + refObj.slideCount > maxSlides) {
+            this.showToast(`⚠️ 총 페이지 수가 ${maxSlides}페이지를 초과하여 저장할 수 없습니다.`);
+            return null;
+          }
+          totalSlides += refObj.slideCount;
+          builtRefs.push(refObj);
+        }
+
+        if (!builtRefs.length) {
+          this.showToast('⚠️ 저장할 수 있는 유효한 원본 노트가 없습니다.');
+          return null;
+        }
+
+        const nowMs = Date.now();
+        const itemId = overwritePlaylistTarget
+          ? String(overwritePlaylistTarget.id)
+          : ('lib_pl_' + nowMs + '_' + Math.random().toString(36).slice(2, 7));
+
+        // 편집 중인 플레이리스트가 같은 폴더의 다른 플레이리스트를 덮어쓰기로 선택한 경우 이전 편집 원본 정리
+        const abandonedEditingItem = (editingTarget && overwritePlaylistTarget && editingTarget.id !== overwritePlaylistTarget.id)
+          ? editingTarget
+          : null;
+
+        const preservedShareMap = (overwritePlaylistTarget && overwritePlaylistTarget._shareLinksMap && typeof overwritePlaylistTarget._shareLinksMap === 'object')
+          ? { ...overwritePlaylistTarget._shareLinksMap }
+          : undefined;
+        const preservedVaultKeyMap = (overwritePlaylistTarget && overwritePlaylistTarget.playlistShareVaultKeys && typeof overwritePlaylistTarget.playlistShareVaultKeys === 'object')
+          ? { ...overwritePlaylistTarget.playlistShareVaultKeys }
+          : {};
+
+        const playlistManifest = {
+          id: itemId,
+          isRefPlaylist: true,
+          isPlaylist: true,
+          title: finalTitle,
+          tags: (overwritePlaylistTarget && overwritePlaylistTarget.tags) || '#플레이리스트',
+          folder: targetFolder,
+          summary: `플레이리스트 · ${builtRefs.length}개 노트 · ${totalSlides}p`,
+          slideCount: totalSlides,
+          byteSize: 0,
+          rawByteSize: 0,
+          vaultKeys: null,
+          playlistRefs: builtRefs,
+          playlistShareVaultKeys: preservedVaultKeyMap,
+          ownerUid: (overwritePlaylistTarget && overwritePlaylistTarget.ownerUid && this._isOwnedByCurrentCloudUser(overwritePlaylistTarget))
+            ? overwritePlaylistTarget.ownerUid
+            : this.cloudUser.uid,
+          ownerEmail: this.cloudUser.email || '',
+          authProvider: this.cloudUser.authProvider || 'email',
+          authorName: this.cloudUser.displayName || '내 보관함',
+          createdAt: (overwritePlaylistTarget && overwritePlaylistTarget.createdAt) || nowMs,
+          updatedAt: nowMs,
+          vaultUpdatedAt: nowMs,
+          playlistSlides: null,
+          slideData: null
+        };
+        if (preservedShareMap && Object.keys(preservedShareMap).length > 0) {
+          playlistManifest._shareLinksMap = preservedShareMap;
+        }
+        if (overwritePlaylistTarget && overwritePlaylistTarget.linkedShareId) {
+          playlistManifest.linkedShareId = overwritePlaylistTarget.linkedShareId;
+        }
+        if (overwritePlaylistTarget && overwritePlaylistTarget._tempShareId) {
+          playlistManifest._tempShareId = overwritePlaylistTarget._tempShareId;
+          playlistManifest._tempShareExpiresAt = overwritePlaylistTarget._tempShareExpiresAt || 0;
+        }
+
+        await this._firestoreRestWriteSingleDoc('user_library', itemId, JSON.stringify(playlistManifest), {
+          ownerUid: playlistManifest.ownerUid,
+          expireAtMs: 0
+        });
+        await this._syncAllActivePlaylistShareVaultDocs(playlistManifest);
+
+        if (abandonedEditingItem) {
+          await this._deleteCloudLibraryItemCompletely(abandonedEditingItem).catch(() => { });
+        }
+
+        this.myLibraryCache = (this.myLibraryCache || []).filter(x => x && x.id !== itemId);
+        this.myLibraryCache.unshift(playlistManifest);
+        if (this._activeCloudFolder !== '__PLAYLISTS__' && this._activeCloudFolder !== '__ALL_RECENT__') {
+          this._activeCloudFolder = targetFolder;
+        }
+        this._selectedCloudExplorerKeys.clear();
+        this._flashSavedLibraryItemRow(itemId, 2000);
+        this._saveMyLibraryCacheForCurrentUser();
+        this.syncExportCloudFolderSelect();
+        this.closePlaylistBuilderModal();
+        this.renderMyLibraryList();
+
+        this.showToast(editingTarget
+          ? `플레이리스트 [${finalTitle}] 구성이 업데이트되었습니다!`
+          : `플레이리스트 [${finalTitle}] (${builtRefs.length}개 · ${totalSlides}p)가 저장되었습니다!`);
+        return playlistManifest;
+      } catch (err) {
+        this.showToast('⚠️ 플레이리스트 저장에 실패했습니다. 네트워크 상태를 확인해 주세요.');
+        return null;
+      } finally {
+        this._isSavingRefPlaylist = false;
+        if (this._plBuilderState) {
+          this._renderPlaylistBuilderStatusPane();
+        }
+      }
+    }
+
+    async _duplicateRefPlaylistItemToFolder(srcPlaylist, finalTitle, destFolder) {
+      if (!srcPlaylist || !srcPlaylist.isRefPlaylist || !this.cloudUser || !this.cloudUser.uid) return null;
+      const nowMs = Date.now();
+      const newId = 'lib_pl_' + nowMs + '_' + Math.random().toString(36).slice(2, 7);
+      const canonDest = destFolder
+        ? (this._ensureCloudFolderPathRegistered(destFolder, true) || destFolder)
+        : '';
+      const refsClone = Array.isArray(srcPlaylist.playlistRefs)
+        ? JSON.parse(JSON.stringify(srcPlaylist.playlistRefs))
+        : [];
+      const counts = this._getRefPlaylistCountsSummary({ playlistRefs: refsClone, slideCount: srcPlaylist.slideCount });
+      const copyManifest = {
+        id: newId,
+        isRefPlaylist: true,
+        isPlaylist: true,
+        title: finalTitle,
+        tags: srcPlaylist.tags || '#플레이리스트',
+        folder: canonDest,
+        summary: `플레이리스트 · ${counts.fileCount}개 노트 · ${counts.pageCount}p`,
+        slideCount: Math.max(1, counts.pageCount || 1),
+        byteSize: 0,
+        rawByteSize: 0,
+        vaultKeys: null,
+        playlistRefs: refsClone,
+        playlistShareVaultKeys: {},
+        ownerUid: this.cloudUser.uid,
+        ownerEmail: this.cloudUser.email || '',
+        authProvider: this.cloudUser.authProvider || 'email',
+        authorName: this.cloudUser.displayName || '내 보관함',
+        createdAt: nowMs,
+        updatedAt: nowMs,
+        vaultUpdatedAt: nowMs,
+        playlistSlides: null,
+        slideData: null
+      };
+      try {
+        await this._firestoreRestWriteSingleDoc('user_library', newId, JSON.stringify(copyManifest), {
+          ownerUid: this.cloudUser.uid,
+          expireAtMs: 0
+        });
+        this.myLibraryCache = (this.myLibraryCache || []).filter(x => x && x.id !== newId);
+        this.myLibraryCache.unshift(copyManifest);
+        return copyManifest;
+      } catch (_) {
+        this.showToast('⚠️ 플레이리스트 복사에 실패했습니다.');
+        return null;
+      }
+    }
+
+    async _overwriteRefPlaylistWithAnotherRefPlaylist(sourcePl, targetPl, finalTitle, finalFolder, keepSourceItem = false) {
+      if (!sourcePl || !targetPl || !this.cloudUser || !this.cloudUser.uid) return { ok: false };
+      const nowMs = Date.now();
+      const refsClone = Array.isArray(sourcePl.playlistRefs)
+        ? JSON.parse(JSON.stringify(sourcePl.playlistRefs))
+        : [];
+      const counts = this._getRefPlaylistCountsSummary({ playlistRefs: refsClone, slideCount: sourcePl.slideCount });
+      const updatedTarget = {
+        ...targetPl,
+        isRefPlaylist: true,
+        isPlaylist: true,
+        title: finalTitle,
+        folder: finalFolder,
+        summary: `플레이리스트 · ${counts.fileCount}개 노트 · ${counts.pageCount}p`,
+        slideCount: Math.max(1, counts.pageCount || 1),
+        byteSize: 0,
+        rawByteSize: 0,
+        vaultKeys: null,
+        playlistRefs: refsClone,
+        updatedAt: nowMs,
+        vaultUpdatedAt: nowMs,
+        playlistSlides: null,
+        slideData: null
+      };
+      try {
+        const ownerUid = (updatedTarget.ownerUid && this._isOwnedByCurrentCloudUser(updatedTarget))
+          ? updatedTarget.ownerUid
+          : this.cloudUser.uid;
+        await this._firestoreRestWriteSingleDoc('user_library', updatedTarget.id, JSON.stringify(updatedTarget), {
+          ownerUid,
+          expireAtMs: 0
+        });
+        await this._syncAllActivePlaylistShareVaultDocs(updatedTarget);
+        if (!keepSourceItem && sourcePl.id !== updatedTarget.id) {
+          await this._deleteCloudLibraryItemCompletely(sourcePl);
+        }
+        this.myLibraryCache = (this.myLibraryCache || []).filter(x => (
+          x && x.id !== updatedTarget.id && (keepSourceItem || x.id !== sourcePl.id)
+        ));
+        this.myLibraryCache.unshift(updatedTarget);
+        this._flashSavedLibraryItemRow(updatedTarget.id);
+        this._saveMyLibraryCacheForCurrentUser();
+        return { ok: true, item: updatedTarget };
+      } catch (_) {
+        this.showToast('⚠️ 플레이리스트 덮어쓰기에 실패하여 기존 항목을 보존했습니다.');
+        return { ok: false };
+      }
+    }
+
+    async _issueOrSyncRefPlaylistShareLink(ctx) {
+      const {
+        item,
+        effFilter,
+        filterSig,
+        wantCopy,
+        wantQr,
+        triggerBtnEl,
+        deferredClip,
+        base,
+        stageToastPrefix,
+        preUsage
+      } = ctx;
+      let cacheTarget = ctx.cacheTarget;
+      const maxSlides = typeof this.getMaxLessonSlidesLimit === 'function' ? this.getMaxLessonSlidesLimit() : 100;
+      const rawRefs = Array.isArray(cacheTarget.playlistRefs) ? cacheTarget.playlistRefs : [];
+      if (!rawRefs.length) {
+        this.showToast('공유할 수 있는 노트가 플레이리스트에 없습니다.');
+        return null;
+      }
+
+      // 혹시 최신 원본의 볼트 키가 갱신되어 있으면 최신 캐시 기준으로 반영
+      const cacheMap = new Map();
+      (this.myLibraryCache || []).forEach(it => {
+        if (it && it.id) cacheMap.set(String(it.id), it);
+      });
+      let refreshedAny = false;
+      for (let i = 0; i < rawRefs.length; i++) {
+        const r = rawRefs[i];
+        const liveIt = (r && r.originLibraryId) ? cacheMap.get(String(r.originLibraryId)) : null;
+        if (liveIt && !liveIt.isRefPlaylist && !this._isCloudItemTrashed(liveIt)) {
+          if (!liveIt.vaultKeys || !liveIt.vaultKeys.skeletonKey) {
+            const up = await this._ensureSourceLibraryItemHasVaultKeys(liveIt);
+            if (up && up.vaultKeys && up.vaultKeys.skeletonKey) {
+              rawRefs[i] = this._buildRefEntryFromSourceItem(up, r);
+              refreshedAny = true;
+            }
+          } else {
+            const nextRef = this._buildRefEntryFromSourceItem(liveIt, r);
+            if (nextRef) {
+              rawRefs[i] = nextRef;
+            }
+          }
+        }
+      }
+
+      const totalSlides = rawRefs.reduce((s, r) => s + Math.max(1, Number(r && r.slideCount) || 1), 0);
+      if (totalSlides > maxSlides) {
+        this.showToast(`공유 링크는 한 번에 최대 ${maxSlides}페이지까지만 생성할 수 있습니다. (현재 ${totalSlides}페이지)`);
+        return null;
+      }
+
+      const nowMs = Date.now();
+      if (!cacheTarget.playlistShareVaultKeys || typeof cacheTarget.playlistShareVaultKeys !== 'object') {
+        cacheTarget.playlistShareVaultKeys = {};
+      }
+      let playlistVaultKey = cacheTarget.playlistShareVaultKeys[filterSig];
+      if (!playlistVaultKey || !/^vlt_sk_[a-z0-9]{20,36}$/.test(playlistVaultKey)) {
+        playlistVaultKey = 'vlt_sk_' + this._generateSecureRandomAlphaNum(26);
+        cacheTarget.playlistShareVaultKeys[filterSig] = playlistVaultKey;
+      }
+
+      const effOwnerUid = (this.cloudUser && this.cloudUser.uid)
+        ? this.cloudUser.uid
+        : this._getOrCreateGuestShareDeviceId();
+
+      // 1) 공유 옵션(필터)별 마스킹된 playlistRefs 목록을 cloud_share_vault/{playlistVaultKey}에 먼저 기록
+      const plVaultPayload = this._buildFilteredPlaylistVaultDocPayload(cacheTarget, effFilter, nowMs);
+      try {
+        const plVaultJson = JSON.stringify(plVaultPayload);
+        await this._firestoreRestWriteSingleDoc('cloud_share_vault', playlistVaultKey, plVaultJson, {
+          ownerUid: effOwnerUid,
+          expireAtMs: 0
+        });
+        if (typeof this._idbCacheSet === 'function') {
+          await this._idbCacheSet('graphly_vault_layer_' + playlistVaultKey, plVaultJson, 0).catch(() => { });
+        }
+      } catch (_) {
+        this.showToast('공유 주소표 생성에 실패했습니다. 네트워크 연결을 확인해 주세요.');
+        return null;
+      }
+
+      // 2) 서버 업로드 티켓 발급
+      const quota = typeof this.getCurrentTierQuota === 'function'
+        ? this.getCurrentTierQuota()
+        : { tier: 'free', isGuest: !(this.cloudUser && this.cloudUser.uid), shareDailyLimit: 5, shareExpiryDays: 3, isPermanentShare: false };
+      const isGuest = Boolean(quota.isGuest || !this.cloudUser || !this.cloudUser.uid);
+      let isPerm = Boolean(!isGuest && quota.isPermanentShare && quota.tier === 'premium');
+      let expDays = isPerm ? 0 : (Number(quota.shareExpiryDays) > 0 ? Number(quota.shareExpiryDays) : (quota.tier === 'pro' ? 7 : 3));
+      let expiresAtMs = isPerm ? 0 : (nowMs + expDays * 24 * 60 * 60 * 1000);
+      let premUntilMs = isPerm
+        ? (Number(this._subStateMeta && (this._subStateMeta.premiumExpiresAt || this._subStateMeta.expiresAt)) || (nowMs + 31 * 24 * 60 * 60 * 1000))
+        : 0;
+      let shortId = 's' + this._generateSecureRandomAlphaNum(10);
+      const isPremiumUser = Boolean(!isGuest && quota.tier === 'premium');
+      const effPromoBanner = isPremiumUser ? this.getEffectiveSharePromoBanner() : null;
+
+      const ticketRes = await this._requestShareUploadTicket(shortId, Math.max(1, totalSlides), false, 'cloud_vault');
+      if (!ticketRes || !ticketRes.ok) {
+        if (ticketRes && ticketRes.code === 'DAILY_SHARE_LIMIT_EXCEEDED') {
+          this._syncLocalShareDailyUsage(ticketRes.kstDate, ticketRes.dailyUsed || preUsage.dailyLimit || 5);
+          this._handleShareDailyLimitExceeded(preUsage.isGuest);
+        } else if (ticketRes && ticketRes.code === 'SHARE_BURST_RATE_LIMIT') {
+          this.showToast('⚠️ 단시간에 너무 많은 공유 링크 생성이 감지되었습니다. 잠시 후 다시 시도해 주세요.');
+        } else {
+          this.showToast('공유 링크 티켓 발급에 실패했습니다. 네트워크 연결을 확인해 주세요.');
+        }
+        return null;
+      }
+      if (ticketRes.shortId && ticketRes.shortId !== shortId) {
+        shortId = String(ticketRes.shortId);
+      }
+      if (typeof this._recordClientShareBurstStamp === 'function') {
+        this._recordClientShareBurstStamp();
+      }
+
+      let verifiedShareTier = isGuest ? 'guest' : (quota.tier || 'free');
+      let verifiedPromoBanner = effPromoBanner;
+      if (!ticketRes.fallbackLocal) {
+        if (ticketRes.tier) verifiedShareTier = String(ticketRes.tier);
+        if (verifiedShareTier !== 'premium') verifiedPromoBanner = null;
+        isPerm = Boolean(ticketRes.isPermanentShare);
+        expDays = Number(ticketRes.shareExpiryDays) || 0;
+        expiresAtMs = isPerm ? 0 : (Number(ticketRes.expiresAtMs) || expiresAtMs);
+        premUntilMs = isPerm ? (Number(ticketRes.premiumActiveUntilMs) || premUntilMs) : 0;
+      }
+
+      // 3) shared_workspaces/{shortId} 에는 불변 playlistVaultKey 포인터만 기록
+      const pointerPkg = {
+        id: shortId,
+        _isVaultPointer: true,
+        _isRefPlaylistPointer: true,
+        originLibraryId: cacheTarget.id,
+        playlistVaultKey,
+        vaultUpdatedAt: nowMs,
+        title: cacheTarget.title || item.title || '공유 플레이리스트',
+        createdAt: nowMs,
+        updatedAt: nowMs,
+        expiresAt: expiresAtMs,
+        shareTier: verifiedShareTier,
+        shareExpiryDays: expDays,
+        isPermanentShare: isPerm,
+        premiumActiveUntil: premUntilMs,
+        promoBanner: verifiedPromoBanner,
+        ownerUid: effOwnerUid,
+        exportScope: 'all',
+        exportFilter: { ...effFilter },
+        isPlaylist: true,
+        slideCount: Math.max(1, totalSlides),
+        currentIndex: 0
+      };
+
+      try {
+        await this._firestoreRestWriteSingleDoc('shared_workspaces', shortId, JSON.stringify(pointerPkg), {
+          ownerUid: effOwnerUid,
+          expireAtMs: isPerm ? 0 : (expiresAtMs || 0),
+          isPermanentShare: Boolean(isPerm),
+          premiumActiveUntilMs: Number(premUntilMs) || 0,
+          shareTier: pointerPkg.shareTier
+        });
+        if (!ticketRes.fallbackLocal) {
+          await this._lockShareUploadTicketOnServer(shortId);
+        }
+      } catch (_) {
+        await this._lockShareUploadTicketOnServer(shortId).catch(() => { });
+        this.showToast('공유 링크 서버 업로드에 실패했습니다. 네트워크 상태를 확인해 주세요.');
+        return null;
+      }
+
+      if (ticketRes && Number(ticketRes.dailyLimit) > 0) {
+        this._syncLocalShareDailyUsage(ticketRes.kstDate, ticketRes.dailyUsed);
+      }
+
+      if (!cacheTarget._shareLinksMap || typeof cacheTarget._shareLinksMap !== 'object') {
+        cacheTarget._shareLinksMap = {};
+      }
+      const prevMapEnt = cacheTarget._shareLinksMap[filterSig];
+      const prevPermId = (prevMapEnt && typeof prevMapEnt === 'object')
+        ? String(prevMapEnt.permShortId || (prevMapEnt.isPermanent && prevMapEnt.shortId ? prevMapEnt.shortId : '') || '')
+        : '';
+      const resolvedPermShortId = isPerm ? String(shortId) : prevPermId;
+      cacheTarget._shareLinksMap[filterSig] = {
+        shortId,
+        isPermanent: Boolean(isPerm),
+        expiresAt: expiresAtMs,
+        createdAt: nowMs,
+        ...(resolvedPermShortId ? { permShortId: resolvedPermShortId } : {})
+      };
+      if (filterSig === '1111') {
+        if (isPerm) {
+          cacheTarget.linkedShareId = shortId;
+          delete cacheTarget._tempShareId;
+          delete cacheTarget._tempShareExpiresAt;
+        } else {
+          cacheTarget._tempShareId = shortId;
+          cacheTarget._tempShareExpiresAt = expiresAtMs;
+        }
+      }
+      if (refreshedAny) {
+        cacheTarget.slideCount = totalSlides;
+      }
+
+      this._saveMyLibraryCacheForCurrentUser();
+      this.renderMyLibraryList();
+      try {
+        await this._persistCloudItemMetadataChange(cacheTarget);
+      } catch (_) { }
+
+      const shareUrl = `${base}?s=${shortId}`;
+      let copied = false;
+      if (wantQr) {
+        this._downloadQrCodePngForUrl(shareUrl, cacheTarget.title || item.title, effFilter);
+      }
+      if (wantCopy) {
+        copied = deferredClip
+          ? await deferredClip.complete(shareUrl)
+          : await this._copyCloudTextToClipboard(shareUrl);
+      }
+      if (wantQr && !wantCopy) {
+        this._flashCloudShareBtnSuccess(item.id, 'QR 저장됨');
+        this.showToast(isPerm
+          ? `${stageToastPrefix}영구 QR 코드 이미지가 생성·저장되었습니다!`
+          : `${stageToastPrefix}QR 코드 이미지(${expDays}일 유효)가 생성·저장되었습니다!`);
+      } else if (copied) {
+        if (triggerBtnEl) triggerBtnEl._needsSyncRetryCopy = false;
+        this._flashCloudShareBtnSuccess(item.id, '링크 복사됨');
+        const validLabel = isPerm ? '영구 공유 링크' : `공유 링크(${expDays}일 유효)`;
+        this.showToast(`${stageToastPrefix}${validLabel}가 생성되어 클립보드에 복사되었습니다!`);
+      } else {
+        if (triggerBtnEl) triggerBtnEl._needsSyncRetryCopy = true;
+        this.showToast('⚠️ 공유 링크가 생성되었습니다. 링크 버튼을 한 번 더 눌러 복사해 주세요.');
+      }
+      return shareUrl;
+    }
+
+    // -------------------------------------------------------------------------
+    // 🚀 [참조형 플레이리스트 복원 엔진: 칠판/다운로드 전체 병합 & 공유 뷰어 2단계 슬라이딩 프리페치]
+    // -------------------------------------------------------------------------
+    async _readVaultLayerWithStampValidation(vaultKey, expectedStamp = 0, forceNetwork = false) {
+      if (!vaultKey) return null;
+      const stampStorageKey = 'graphly_vlt_stamp_' + vaultKey;
+      let shouldSkipCache = Boolean(forceNetwork);
+      if (!shouldSkipCache && expectedStamp > 0) {
+        try {
+          const prevStamp = Number(localStorage.getItem(stampStorageKey)) || 0;
+          if (prevStamp !== expectedStamp) {
+            shouldSkipCache = true;
+          }
+        } catch (_) { }
+      }
+      const data = await this._readCloudVaultLayerData(vaultKey, shouldSkipCache);
+      if (data && expectedStamp > 0) {
+        try {
+          localStorage.setItem(stampStorageKey, String(expectedStamp));
+        } catch (_) { }
+      }
+      return data;
+    }
+
+    async _resolveRefPlaylistLibraryItemFull(playlistItem, skipLocalCache = false) {
+      if (!playlistItem || !Array.isArray(playlistItem.playlistRefs)) return playlistItem;
+      const maxSlides = typeof this.getMaxLessonSlidesLimit === 'function' ? this.getMaxLessonSlidesLimit() : 100;
+      const cacheMap = new Map();
+      (this.myLibraryCache || []).forEach(it => {
+        if (it && it.id) cacheMap.set(String(it.id), it);
+      });
+      const isOnline = Boolean(typeof navigator === 'undefined' || navigator.onLine !== false);
+      const refs = playlistItem.playlistRefs.filter(Boolean);
+
+      // 각 참조 원본 노트를 순차/병렬 복원 (영구 삭제된 404 원본은 자동 건너뛰고 나머지 복원)
+      const entrySlideGroups = await Promise.all(refs.map(async (ref) => {
+        const liveIt = ref.originLibraryId ? cacheMap.get(String(ref.originLibraryId)) : null;
+        if (liveIt && !liveIt.isRefPlaylist) {
+          const resolvedLive = await this._resolveChunkedItem(liveIt, '', skipLocalCache);
+          if (resolvedLive && resolvedLive._vaultLayerLoadFailed) {
+            return { networkFailed: true, slides: [] };
+          }
+          const sl = (Array.isArray(resolvedLive && resolvedLive.playlistSlides) && resolvedLive.playlistSlides.length > 0)
+            ? resolvedLive.playlistSlides
+            : ((resolvedLive && resolvedLive.slideData) ? [resolvedLive.slideData] : []);
+          return { networkFailed: false, title: liveIt.title || ref.title, slides: sl };
+        }
+
+        const vr = ref.vaultRefs;
+        if (!vr || !vr.skeletonKey) return { networkFailed: false, slides: [] };
+        const skData = await this._readCloudVaultLayerData(vr.skeletonKey, Boolean(skipLocalCache || isOnline));
+        if (!skData || !Array.isArray(skData.slides)) {
+          return { networkFailed: false, slides: [] };
+        }
+        const skStamp = Number(skData.vaultUpdatedAt) || 0;
+        const useSmartCache = (skStamp > 0 && !skipLocalCache);
+        const forceLayerNet = !useSmartCache && Boolean(skipLocalCache);
+        const [probData, graphData, inkData, audioData, snapData] = await Promise.all([
+          vr.probKey ? this._readVaultLayerWithStampValidation(vr.probKey, skStamp, forceLayerNet) : Promise.resolve(null),
+          vr.graphKey ? this._readVaultLayerWithStampValidation(vr.graphKey, skStamp, forceLayerNet) : Promise.resolve(null),
+          vr.inkKey ? this._readVaultLayerWithStampValidation(vr.inkKey, skStamp, forceLayerNet) : Promise.resolve(null),
+          vr.audioKey ? this._readVaultLayerWithStampValidation(vr.audioKey, skStamp, forceLayerNet) : Promise.resolve(null),
+          vr.snapKey ? this._readVaultLayerWithStampValidation(vr.snapKey, skStamp, forceLayerNet) : Promise.resolve(null)
+        ]);
+        const fullFilter = { includeProblem: true, includeGraph: true, includeInk: true, includeAudio: true };
+        const slides = this._recomposeSlidesFromVaultLayers(
+          { skeleton: skData, prob: probData, graph: graphData, ink: inkData, audio: audioData, snap: snapData },
+          fullFilter,
+          ''
+        );
+        return { networkFailed: false, title: ref.title, slides };
+      }));
+
+      if (entrySlideGroups.some(g => g && g.networkFailed)) {
+        return {
+          ...playlistItem,
+          playlistSlides: null,
+          slideData: null,
+          _vaultLayerLoadFailed: true
+        };
+      }
+
+      const combinedSlides = [];
+      const usedMergeSlideUids = new Set();
+      const usedMergeSessionIds = new Set();
+      for (let gIdx = 0; gIdx < entrySlideGroups.length; gIdx++) {
+        const grp = entrySlideGroups[gIdx];
+        if (!grp || !Array.isArray(grp.slides) || !grp.slides.length) continue;
+        if (typeof this._pinSlidePdfDocUidsToBatchSet === 'function') {
+          this._pinSlidePdfDocUidsToBatchSet(grp.slides);
+        }
+        const clones = grp.slides.map(sl => this._fastCloneSlideValue(sl));
+        this._isolateDeckSlideUidsAndAudioJumps(clones, usedMergeSlideUids, usedMergeSessionIds, false);
+        for (let sIdx = 0; sIdx < clones.length; sIdx++) {
+          if (combinedSlides.length >= maxSlides) break;
+          const sl = clones[sIdx];
+          if (!sl.slideTitle) {
+            sl.slideTitle = clones.length > 1
+              ? `${grp.title || '문항'} (${sIdx + 1})`
+              : (grp.title || `문항 ${combinedSlides.length + 1}`);
+          }
+          combinedSlides.push(sl);
+        }
+        if (combinedSlides.length >= maxSlides) break;
+      }
+
+      if (combinedSlides.length > 0) {
+        this._remapPlaylistAudioNextSlideIndices(combinedSlides);
+      }
+
+      return {
+        ...playlistItem,
+        isRefPlaylist: true,
+        isPlaylist: combinedSlides.length > 1,
+        playlistSlides: combinedSlides,
+        slideData: null,
+        slideCount: combinedSlides.length,
+        _hasLazyAudio: false,
+        _lazyAudioLoaded: true
+      };
+    }
+
+    async _resolveRefPlaylistSharePointerPackage(pointerPkg, skipLocalCache = false) {
+      if (!pointerPkg || !pointerPkg.playlistVaultKey) return pointerPkg;
+      const isOnline = Boolean(typeof navigator === 'undefined' || navigator.onLine !== false);
+      const plManifest = await this._readCloudVaultLayerData(pointerPkg.playlistVaultKey, Boolean(skipLocalCache || isOnline));
+      if (!plManifest || !Array.isArray(plManifest.playlistRefs) || !plManifest.playlistRefs.length) {
+        return { ...pointerPkg, _vaultOriginDeleted: true, playlistSlides: [] };
+      }
+
+      const maxSlides = typeof this.getMaxLessonSlidesLimit === 'function' ? this.getMaxLessonSlidesLimit() : 100;
+      const rawRefs = plManifest.playlistRefs.filter(r => r && r.vaultRefs && r.vaultRefs.skeletonKey);
+      if (!rawRefs.length) {
+        return { ...pointerPkg, _vaultOriginDeleted: true, playlistSlides: [] };
+      }
+
+      // 1단계: 모든 참조 항목의 초경량 skeletonKey(~1~2KB)만 병렬 선조회하여
+      //        삭제된 원본(404) 제외 + 정확한 전체 슬라이드 배열 & 음성 존재 유무 확정 (인덱스 밀림 0%)
+      const skResults = await Promise.all(rawRefs.map(async (ref) => {
+        const sk = await this._readCloudVaultLayerData(ref.vaultRefs.skeletonKey, Boolean(skipLocalCache || isOnline));
+        return { ref, sk };
+      }));
+
+      const effFilter = pointerPkg.exportFilter || {
+        includeProblem: true,
+        includeGraph: true,
+        includeInk: true,
+        includeAudio: true
+      };
+
+      const runtimeEntries = [];
+      const allSlides = [];
+      const usedSlideUids = new Set();
+      let latestPromoBanner = plManifest._hasVaultPromoBanner ? (plManifest.promoBanner || null) : pointerPkg.promoBanner;
+      let latestPromoStamp = Number(plManifest.vaultUpdatedAt || pointerPkg.createdAt) || 0;
+      let hasAnyAudioStub = false;
+
+      for (let i = 0; i < skResults.length; i++) {
+        const { ref, sk } = skResults[i];
+        if (!sk || !Array.isArray(sk.slides) || !sk.slides.length) continue;
+        if (allSlides.length >= maxSlides) break;
+
+        const skStamp = Number(sk.vaultUpdatedAt) || 0;
+        if (sk._hasVaultPromoBanner && skStamp > latestPromoStamp) {
+          latestPromoStamp = skStamp;
+          latestPromoBanner = sk.promoBanner || null;
+        }
+
+        const vr = ref.vaultRefs;
+        const entryFilter = {
+          includeProblem: effFilter.includeProblem !== false && Boolean(vr.probKey),
+          includeGraph: effFilter.includeGraph !== false && Boolean(vr.graphKey),
+          includeInk: effFilter.includeInk !== false && Boolean(vr.inkKey),
+          includeAudio: effFilter.includeAudio !== false && Boolean(vr.audioKey)
+        };
+        const skSlides = this._recomposeSlidesFromVaultLayers(
+          { skeleton: sk, prob: null, graph: null, ink: null, snap: null, audio: null },
+          entryFilter,
+          entryFilter.includeAudio ? (vr.audioKey || '') : ''
+        );
+
+        const globalStartIdx = allSlides.length;
+        const allowedCount = Math.min(skSlides.length, maxSlides - globalStartIdx);
+        const trimmedSlides = skSlides.slice(0, allowedCount);
+        const entryIdx = runtimeEntries.length;
+        const slideUids = [];
+
+        trimmedSlides.forEach((sl, localIdx) => {
+          let freshUid = this._allocateSlideUid();
+          while (usedSlideUids.has(freshUid)) freshUid = this._allocateSlideUid();
+          usedSlideUids.add(freshUid);
+          sl.slideUid = freshUid;
+          slideUids.push(freshUid);
+
+          if (!sl.slideTitle) {
+            sl.slideTitle = trimmedSlides.length > 1
+              ? `${ref.title || '문항'} (${localIdx + 1})`
+              : (ref.title || `문항 ${globalStartIdx + localIdx + 1}`);
+          }
+          if (sl.audioSyncData && sl.audioSyncData._isLazyAudioStub && vr.audioKey) {
+            hasAnyAudioStub = true;
+            sl.audioSyncData._sourceVaultAudioKey = vr.audioKey;
+            sl.audioSyncData._refEntryIdx = entryIdx;
+            sl.audioSyncData._lazySlideIdx = localIdx;
+          }
+          this._setNonEnumProp(sl, '_refEntryIdx', entryIdx);
+          this._setNonEnumProp(sl, '_refLocalSlideIdx', localIdx);
+          this._setNonEnumProp(sl, '_needsRefVisualHydration', true);
+          allSlides.push(sl);
+        });
+
+        runtimeEntries.push({
+          entryIdx,
+          title: ref.title || '문항',
+          vaultRefs: vr,
+          entryFilter,
+          skeletonData: { ...sk, slides: sk.slides.slice(0, allowedCount) },
+          skStamp,
+          globalStartIdx,
+          slideCount: allowedCount,
+          slideUids,
+          visualHydrated: false,
+          audioHydrated: !entryFilter.includeAudio || !vr.audioKey
+        });
+      }
+
+      if (!allSlides.length || !runtimeEntries.length) {
+        return { ...pointerPkg, _vaultOriginDeleted: true, playlistSlides: [] };
+      }
+
+      const assembled = {
+        ...pointerPkg,
+        title: plManifest.title || pointerPkg.title || '공유 플레이리스트',
+        promoBanner: latestPromoBanner,
+        playlistSlides: allSlides,
+        isPlaylist: allSlides.length > 1,
+        slideCount: allSlides.length,
+        _fromVaultPointer: true,
+        _isRefPlaylistPointer: true,
+        _hasPerSlideRefAudio: hasAnyAudioStub,
+        _hasLazyAudio: hasAnyAudioStub,
+        _lazyAudioLoaded: !hasAnyAudioStub
+      };
+      this._setNonEnumProp(assembled, '_refRuntimeEntries', runtimeEntries);
+      this._setNonEnumProp(assembled, '_refVisualPromises', new Map());
+      this._setNonEnumProp(assembled, '_refAudioPromises', new Map());
+
+      // 2단계: 첫 화면(0번 참조 항목)의 시각 레이어만 즉시 조립하여 ~0.2초 내 뷰어 오픈! (최신 skStamp 대조로 미수정 원본은 IDB 0ms 로드)
+      await this._hydrateSinglePlaylistRefEntryVisual(assembled, 0, false);
+      return assembled;
+    }
+
+    _getSharedRefRuntimeContainer(pkg) {
+      if (pkg && Array.isArray(pkg._refRuntimeEntries)) return pkg;
+      if (this._viewerPkg && Array.isArray(this._viewerPkg._refRuntimeEntries)) return this._viewerPkg;
+      if (this._initialSharedCloudPkg && Array.isArray(this._initialSharedCloudPkg._refRuntimeEntries)) return this._initialSharedCloudPkg;
+      return null;
+    }
+
+    _syncHydratedRefSlidesAcrossLivePackages(masterPkg, globalStartIdx, hydratedSlides) {
+      const candidateArrays = [];
+      if (masterPkg && Array.isArray(masterPkg.playlistSlides)) candidateArrays.push(masterPkg.playlistSlides);
+      if (this._viewerPkg && Array.isArray(this._viewerPkg.playlistSlides) && !candidateArrays.includes(this._viewerPkg.playlistSlides)) {
+        candidateArrays.push(this._viewerPkg.playlistSlides);
+      }
+      if (this._initialSharedCloudPkg && Array.isArray(this._initialSharedCloudPkg.playlistSlides) && !candidateArrays.includes(this._initialSharedCloudPkg.playlistSlides)) {
+        candidateArrays.push(this._initialSharedCloudPkg.playlistSlides);
+      }
+      if (
+        this._isPureSharedViewerSession &&
+        this.isLessonPlaylistActive &&
+        Array.isArray(this.lessonPlaylistSlides) &&
+        masterPkg &&
+        this.lessonPlaylistSlides.length === masterPkg.playlistSlides.length &&
+        !candidateArrays.includes(this.lessonPlaylistSlides)
+      ) {
+        candidateArrays.push(this.lessonPlaylistSlides);
+      }
+
+      candidateArrays.forEach((arr, arrIdx) => {
+        for (let localIdx = 0; localIdx < hydratedSlides.length; localIdx++) {
+          const gIdx = globalStartIdx + localIdx;
+          if (!arr[gIdx]) continue;
+          const prevSlide = arr[gIdx];
+          const srcSlide = (arrIdx === 0)
+            ? hydratedSlides[localIdx]
+            : this._fastCloneSlideValue(hydratedSlides[localIdx]);
+          if (prevSlide.audioSyncData && !prevSlide.audioSyncData._isLazyAudioStub) {
+            srcSlide.audioSyncData = (arrIdx === 0)
+              ? prevSlide.audioSyncData
+              : this._fastCloneSlideValue(prevSlide.audioSyncData);
+          }
+          this._setNonEnumProp(srcSlide, '_refEntryIdx', prevSlide._refEntryIdx);
+          this._setNonEnumProp(srcSlide, '_refLocalSlideIdx', localIdx);
+          this._setNonEnumProp(srcSlide, '_needsRefVisualHydration', false);
+          arr[gIdx] = srcSlide;
+        }
+      });
+    }
+
+    async _hydrateSinglePlaylistRefEntryVisual(pkg, entryIdx, forceNetwork = false) {
+      const master = this._getSharedRefRuntimeContainer(pkg);
+      if (!master) return true;
+      const entries = master._refRuntimeEntries;
+      const entry = entries[entryIdx];
+      if (!entry) return false;
+      if (entry.visualHydrated) return true;
+
+      if (!(master._refVisualPromises instanceof Map)) {
+        this._setNonEnumProp(master, '_refVisualPromises', new Map());
+      }
+      if (master._refVisualPromises.has(entryIdx)) {
+        return await master._refVisualPromises.get(entryIdx);
+      }
+
+      const task = (async () => {
+        try {
+          const vr = entry.vaultRefs;
+          const st = entry.skStamp;
+          const [probData, graphData, inkData, snapData] = await Promise.all([
+            vr.probKey ? this._readVaultLayerWithStampValidation(vr.probKey, st, forceNetwork) : Promise.resolve(null),
+            vr.graphKey ? this._readVaultLayerWithStampValidation(vr.graphKey, st, forceNetwork) : Promise.resolve(null),
+            vr.inkKey ? this._readVaultLayerWithStampValidation(vr.inkKey, st, forceNetwork) : Promise.resolve(null),
+            vr.snapKey ? this._readVaultLayerWithStampValidation(vr.snapKey, st, forceNetwork) : Promise.resolve(null)
+          ]);
+
+          const recomposed = this._recomposeSlidesFromVaultLayers(
+            { skeleton: entry.skeletonData, prob: probData, graph: graphData, ink: inkData, snap: snapData, audio: null },
+            entry.entryFilter,
+            entry.entryFilter.includeAudio ? (vr.audioKey || '') : ''
+          );
+          if (!Array.isArray(recomposed) || !recomposed.length) return false;
+
+          const dedupWrap = this._restoreDeduplicatedSlideSnapshots({ playlistSlides: recomposed });
+          const cleanSlides = dedupWrap.playlistSlides;
+
+          cleanSlides.forEach((sl, localIdx) => {
+            sl.slideUid = entry.slideUids[localIdx] || sl.slideUid || this._allocateSlideUid();
+            if (!sl.slideTitle) {
+              sl.slideTitle = cleanSlides.length > 1
+                ? `${entry.title} (${localIdx + 1})`
+                : entry.title;
+            }
+            if (sl.audioSyncData && sl.audioSyncData._isLazyAudioStub && vr.audioKey) {
+              sl.audioSyncData._sourceVaultAudioKey = vr.audioKey;
+              sl.audioSyncData._refEntryIdx = entryIdx;
+              sl.audioSyncData._lazySlideIdx = localIdx;
+            }
+            this._setNonEnumProp(sl, '_refEntryIdx', entryIdx);
+            this._setNonEnumProp(sl, '_refLocalSlideIdx', localIdx);
+            this._setNonEnumProp(sl, '_needsRefVisualHydration', false);
+          });
+
+          if (typeof this._extractAndQueueEmbeddedPdfFromSlidesSync === 'function') {
+            this._extractAndQueueEmbeddedPdfFromSlidesSync(cleanSlides);
+          }
+          if (typeof this._mountEmbeddedPdfFromSlidesIfPresent === 'function') {
+            await this._mountEmbeddedPdfFromSlidesIfPresent(cleanSlides);
+          }
+
+          this._syncHydratedRefSlidesAcrossLivePackages(master, entry.globalStartIdx, cleanSlides);
+          entry.visualHydrated = true;
+          return true;
+        } catch (_) {
+          return false;
+        } finally {
+          master._refVisualPromises.delete(entryIdx);
+        }
+      })();
+
+      master._refVisualPromises.set(entryIdx, task);
+      return await task;
+    }
+
+    async _ensurePlaylistSlideVisualHydrated(pkg, slide) {
+      if (!slide || !slide._needsRefVisualHydration) return true;
+      const master = this._getSharedRefRuntimeContainer(pkg);
+      if (!master) return true;
+      let entryIdx = typeof slide._refEntryIdx === 'number' ? slide._refEntryIdx : -1;
+      if (entryIdx < 0 && Array.isArray(master.playlistSlides)) {
+        const sIdx = master.playlistSlides.findIndex(s => s && s.slideUid && s.slideUid === slide.slideUid);
+        if (sIdx >= 0) {
+          const found = master._refRuntimeEntries.find(e => sIdx >= e.globalStartIdx && sIdx < e.globalStartIdx + e.slideCount);
+          if (found) entryIdx = found.entryIdx;
+        }
+      }
+      if (entryIdx < 0) return true;
+      return await this._hydrateSinglePlaylistRefEntryVisual(master, entryIdx, false);
+    }
+
+    _prefetchAdjacentPlaylistRefEntries(pkg, slideIdx) {
+      const master = this._getSharedRefRuntimeContainer(pkg);
+      if (!master) return;
+      const entries = master._refRuntimeEntries;
+      const curEntry = entries.find(e => slideIdx >= e.globalStartIdx && slideIdx < e.globalStartIdx + e.slideCount);
+      if (!curEntry) return;
+      const candidates = [curEntry.entryIdx + 1, curEntry.entryIdx - 1];
+      candidates.forEach(eIdx => {
+        if (eIdx >= 0 && eIdx < entries.length && !entries[eIdx].visualHydrated) {
+          this._hydrateSinglePlaylistRefEntryVisual(master, eIdx, false).catch(() => { });
+        }
+      });
+    }
+
+    async _ensureAllPlaylistRefVisualLayersHydrated(pkg) {
+      const master = this._getSharedRefRuntimeContainer(pkg);
+      if (!master) return;
+      const pending = master._refRuntimeEntries.filter(e => e && !e.visualHydrated);
+      if (!pending.length) return;
+      const BATCH = 4;
+      for (let i = 0; i < pending.length; i += BATCH) {
+        const slice = pending.slice(i, i + BATCH);
+        await Promise.all(slice.map(e => this._hydrateSinglePlaylistRefEntryVisual(master, e.entryIdx, false)));
+      }
+    }
+
+    async _ensureRefPlaylistAudioAndVisualLoaded(pkg, explicitSlideIdx = null) {
+      const master = this._getSharedRefRuntimeContainer(pkg);
+      if (!master) return pkg;
+      const slides = master.playlistSlides;
+      if (!Array.isArray(slides) || !slides.length) return pkg;
+
+      let targetIdx = 0;
+      if (typeof explicitSlideIdx === 'number' && Number.isFinite(explicitSlideIdx)) {
+        targetIdx = explicitSlideIdx;
+      } else if (typeof this._pendingViewerAudioSlideIdx === 'number' && Number.isFinite(this._pendingViewerAudioSlideIdx)) {
+        targetIdx = this._pendingViewerAudioSlideIdx;
+      } else if (pkg && typeof pkg.currentIndex === 'number' && pkg.currentIndex > 0) {
+        targetIdx = pkg.currentIndex;
+      } else if (typeof this._viewerSlideIdx === 'number' && this._viewerSlideIdx >= 0) {
+        targetIdx = this._viewerSlideIdx;
+      }
+      this._pendingViewerAudioSlideIdx = null;
+      targetIdx = Math.max(0, Math.min(slides.length - 1, targetIdx));
+
+      const entry = master._refRuntimeEntries.find(e => targetIdx >= e.globalStartIdx && targetIdx < e.globalStartIdx + e.slideCount);
+      if (!entry) return pkg;
+
+      // 1) 대상 항목의 시각 레이어 & 서브셋 PDF 마운트 먼저 보장 (진입 게이트 Np 직행 및 3초 자동 넘김 백지 원천 차단)
+      await this._hydrateSinglePlaylistRefEntryVisual(master, entry.entryIdx, false);
+
+      const audioKey = entry.vaultRefs && entry.vaultRefs.audioKey;
+      if (!audioKey || !entry.entryFilter.includeAudio || entry.audioHydrated) {
+        return pkg;
+      }
+
+      if (!(master._refAudioPromises instanceof Map)) {
+        this._setNonEnumProp(master, '_refAudioPromises', new Map());
+      }
+      if (master._refAudioPromises.has(entry.entryIdx)) {
+        await master._refAudioPromises.get(entry.entryIdx);
+        return pkg;
+      }
+
+      const audioTask = (async () => {
+        try {
+          const vaultAudioObj = await this._readVaultLayerWithStampValidation(audioKey, entry.skStamp, false);
+          const audioMap = (vaultAudioObj && vaultAudioObj.audioMap && typeof vaultAudioObj.audioMap === 'object')
+            ? vaultAudioObj.audioMap
+            : null;
+          if (!audioMap) return;
+
+          const f = entry.entryFilter;
+          const needsAudioFilter = Boolean((!f.includeProblem || !f.includeGraph || !f.includeInk) && typeof this._applyExportFilterToAudioSyncData === 'function');
+
+          // 해당 참조 항목에 속한 모든 슬라이드(다중 슬라이드 연속 해설 포함)에 오디오 주입 + 전역 nextSlideIdx / slideUid 보정
+          const entryAudioByLocalIdx = new Map();
+          for (let localIdx = 0; localIdx < entry.slideCount; localIdx++) {
+            const rawAud = audioMap[localIdx] || audioMap[String(localIdx)];
+            if (!rawAud) continue;
+            let audClone = JSON.parse(JSON.stringify(rawAud));
+            if (needsAudioFilter) {
+              audClone = this._applyExportFilterToAudioSyncData(audClone, {
+                includeProblem: f.includeProblem,
+                includeGraph: f.includeGraph,
+                includeInk: f.includeInk
+              });
+            }
+            if (audClone.sessionId) {
+              audClone.sessionId = `${audClone.sessionId}_ref${entry.entryIdx}`;
+            }
+            if (Array.isArray(audClone.audioSegments)) {
+              audClone.audioSegments.forEach(seg => {
+                if (!seg) return;
+                const localNext = (typeof seg.nextSlideIdx === 'number' && Number.isFinite(seg.nextSlideIdx))
+                  ? seg.nextSlideIdx
+                  : -1;
+                if (localNext >= 0 && localNext < entry.slideCount && localNext !== localIdx) {
+                  seg.nextSlideIdx = entry.globalStartIdx + localNext;
+                  seg.nextSlideUid = entry.slideUids[localNext];
+                } else {
+                  seg.nextSlideIdx = null;
+                  seg.nextSlideStartMs = 0;
+                  delete seg.nextSlideUid;
+                }
+              });
+            }
+            entryAudioByLocalIdx.set(localIdx, audClone);
+          }
+
+          const targetArrays = [];
+          if (Array.isArray(master.playlistSlides)) targetArrays.push(master.playlistSlides);
+          if (pkg && Array.isArray(pkg.playlistSlides) && !targetArrays.includes(pkg.playlistSlides)) targetArrays.push(pkg.playlistSlides);
+          if (this._viewerPkg && Array.isArray(this._viewerPkg.playlistSlides) && !targetArrays.includes(this._viewerPkg.playlistSlides)) targetArrays.push(this._viewerPkg.playlistSlides);
+          if (this._initialSharedCloudPkg && Array.isArray(this._initialSharedCloudPkg.playlistSlides) && !targetArrays.includes(this._initialSharedCloudPkg.playlistSlides)) targetArrays.push(this._initialSharedCloudPkg.playlistSlides);
+          if (this.isLessonPlaylistActive && Array.isArray(this.lessonPlaylistSlides) && this.lessonPlaylistSlides.length === master.playlistSlides.length && !targetArrays.includes(this.lessonPlaylistSlides)) {
+            targetArrays.push(this.lessonPlaylistSlides);
+          }
+
+          targetArrays.forEach((arr, aIdx) => {
+            entryAudioByLocalIdx.forEach((audObj, localIdx) => {
+              const gIdx = entry.globalStartIdx + localIdx;
+              if (arr[gIdx]) {
+                arr[gIdx].audioSyncData = (aIdx === 0) ? audObj : this._fastCloneSlideValue(audObj);
+              }
+            });
+            if (typeof this._extractAndQueueEmbeddedPdfFromSlidesSync === 'function') {
+              const entrySlice = arr.slice(entry.globalStartIdx, entry.globalStartIdx + entry.slideCount);
+              this._extractAndQueueEmbeddedPdfFromSlidesSync(entrySlice);
+            }
+          });
+
+          if (typeof this._mountEmbeddedPdfFromSlidesIfPresent === 'function') {
+            const entrySlice = master.playlistSlides.slice(entry.globalStartIdx, entry.globalStartIdx + entry.slideCount);
+            await this._mountEmbeddedPdfFromSlidesIfPresent(entrySlice);
+          }
+
+          entry.audioHydrated = true;
+          const allAudDone = master._refRuntimeEntries.every(e => e.audioHydrated);
+          if (allAudDone) {
+            [master, pkg, this._viewerPkg, this._initialSharedCloudPkg].forEach(p => {
+              if (p) {
+                p._hasLazyAudio = false;
+                p._lazyAudioLoaded = true;
+              }
+            });
+          }
+        } finally {
+          master._refAudioPromises.delete(entry.entryIdx);
+        }
+      })();
+
+      master._refAudioPromises.set(entry.entryIdx, audioTask);
+      await audioTask;
+      return pkg;
     }
   }.prototype);
   delete _desc.constructor;
