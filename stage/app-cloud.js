@@ -22517,6 +22517,9 @@
       if (curSlide && typeof curSlide._originSharedSlideIdx === 'number' && Number.isFinite(curSlide._originSharedSlideIdx)) {
         nextSlideObj._originSharedSlideIdx = curSlide._originSharedSlideIdx;
       }
+      if (curSlide && curSlide._hasRefSourceTitle) {
+        nextSlideObj._hasRefSourceTitle = true;
+      }
       if (curSlide && curSlide._inkLruId) {
         try {
           Object.defineProperty(nextSlideObj, '_inkLruId', {
@@ -25461,6 +25464,15 @@
         }
       }
 
+      const isPendingRefVisual = Boolean(!immediateUrl && !lazyJob && slide && slide._needsRefVisualHydration);
+      if (isPendingRefVisual) {
+        lazyJob = {
+          cacheKey: `refhyd|${(this._viewerPkg && (this._viewerPkg._refRuntimeKey || this._viewerPkg.id)) || 'pl'}|${slide.slideUid || idx}`,
+          kind: 'ref_hydrate',
+          slideIdx: idx
+        };
+      }
+
       const aud = slide && slide.audioSyncData;
       const audioLabel = aud
         ? this._formatSlideOverviewDuration(aud.durationMs, Boolean(aud._isLazyAudioStub))
@@ -25478,7 +25490,9 @@
       );
 
       let caption = `${idx + 1}번 캔버스`;
-      if (pbd) {
+      if (slide && slide._hasRefSourceTitle && typeof slide.slideTitle === 'string' && slide.slideTitle.trim()) {
+        caption = slide.slideTitle.trim();
+      } else if (pbd) {
         caption = `PDF p.${pdfPageNum}`;
       } else if (pc && typeof pc.problemCardData === 'object' && pc.problemCardData && typeof pc.problemCardData.pageNum === 'number') {
         caption = `문제 (p.${pc.problemCardData.pageNum})`;
@@ -25493,6 +25507,7 @@
       }
 
       const isDarkSlide = Boolean(
+        !isPendingRefVisual &&
         !pbd &&
         problemCount === 0 &&
         slide &&
@@ -25511,7 +25526,8 @@
         hasInkOrGraph: Boolean(userInkCount > 0 || hasCardInk || hasGraph),
         hasGraph,
         caption,
-        isDarkSlide
+        isDarkSlide,
+        isPendingRefVisual
       };
     }
 
@@ -25578,6 +25594,36 @@
           if (this._slideOverviewThumbBlobMap instanceof Map && this._slideOverviewThumbBlobMap.has(task.cacheKey)) {
             const cached = this._slideOverviewThumbBlobMap.get(task.cacheKey);
             if (cached) liveMounts.forEach(m => this._mountThumbUrlIntoStage(m, cached));
+            continue;
+          }
+
+          if (task.kind === 'ref_hydrate') {
+            const ovSlides = (this._slideOvMode === 'viewer' && this._viewerPkg && Array.isArray(this._viewerPkg.playlistSlides))
+              ? this._viewerPkg.playlistSlides
+              : null;
+            const targetSl = ovSlides ? ovSlides[task.slideIdx] : null;
+            if (targetSl && targetSl._needsRefVisualHydration && this._viewerPkg) {
+              await this._ensurePlaylistSlideVisualHydrated(this._viewerPkg, targetSl);
+            }
+            if (!this.isSlideOverviewModalOpen() || (this._slideOvSessionToken || 0) !== token) break;
+            const postSl = ovSlides ? ovSlides[task.slideIdx] : targetSl;
+            if (postSl) {
+              const postMeta = this._extractSlideOverviewVisualMeta(postSl, task.slideIdx);
+              if (postMeta.immediateUrl) {
+                liveMounts.forEach(m => this._mountThumbUrlIntoStage(m, postMeta.immediateUrl));
+              } else if (postMeta.lazyJob && postMeta.lazyJob.kind !== 'ref_hydrate') {
+                liveMounts.forEach(m => this._enqueueSlideOverviewThumbJob(postMeta.lazyJob, m));
+              } else {
+                const fallbackTxt = postMeta.pbd
+                  ? `p.${postMeta.pdfPageNum}`
+                  : (postMeta.hasGraph ? '그래프 캔버스' : (postMeta.problemCount > 0 ? '문제 이미지' : '판서 노트'));
+                liveMounts.forEach((m) => {
+                  m.classList.toggle('is-dark-canvas', Boolean(postMeta.isDarkSlide));
+                  const sp = m.querySelector('.slide-ov-placeholder span');
+                  if (sp) sp.textContent = fallbackTxt;
+                });
+              }
+            }
             continue;
           }
 
@@ -25844,7 +25890,9 @@
             ph.appendChild(subSpan);
           } else {
             const labelSpan = document.createElement('span');
-            labelSpan.textContent = meta.hasGraph ? '그래프 캔버스' : (meta.problemCount > 0 ? '문제 이미지' : '빈 캔버스');
+            labelSpan.textContent = meta.isPendingRefVisual
+              ? '불러오는 중…'
+              : (meta.hasGraph ? '그래프 캔버스' : (meta.problemCount > 0 ? '문제 이미지' : '빈 캔버스'));
             ph.appendChild(labelSpan);
           }
           stage.appendChild(ph);
@@ -37475,6 +37523,7 @@
         delete slide._refEntryIdx;
         delete slide._refLocalSlideIdx;
         delete slide._needsRefVisualHydration;
+        delete slide._hasRefSourceTitle;
 
         if (isProblemOnly) {
           // 흰색 해설 필기가 제거되므로 어두운 칠판 배경이 남지 않도록 깔끔한 라이트 기본 배경으로 정합화
@@ -39849,6 +39898,23 @@
       return data;
     }
 
+    _resolveRefPlaylistSlideDisplayTitle(rawSlideTitle, sourceNoteTitle, localIdx = 0, entrySlideCount = 1, fallbackGlobalIdx = 0) {
+      const src = String(sourceNoteTitle || '').trim();
+      const raw = String(rawSlideTitle || '').trim();
+      const isGenericSrc = !src || /^(?:문항|수업\s*노트|노트|공유\s*노트)$/.test(src);
+      if (!isGenericSrc) {
+        if (entrySlideCount <= 1) {
+          return src;
+        }
+        if (/^p\.\d+$/i.test(raw)) {
+          return `${src} (${raw})`;
+        }
+        return `${src} (${localIdx + 1})`;
+      }
+      if (raw) return raw;
+      return `문항 ${fallbackGlobalIdx + 1}`;
+    }
+
     async _resolveRefPlaylistLibraryItemFull(playlistItem, skipLocalCache = false) {
       if (!playlistItem || !Array.isArray(playlistItem.playlistRefs)) return playlistItem;
       const maxSlides = typeof this.getMaxLessonSlidesLimit === 'function' ? this.getMaxLessonSlidesLimit() : 100;
@@ -39921,10 +39987,15 @@
         for (let sIdx = 0; sIdx < clones.length; sIdx++) {
           if (combinedSlides.length >= maxSlides) break;
           const sl = clones[sIdx];
-          if (!sl.slideTitle) {
-            sl.slideTitle = clones.length > 1
-              ? `${grp.title || '문항'} (${sIdx + 1})`
-              : (grp.title || `문항 ${combinedSlides.length + 1}`);
+          sl.slideTitle = this._resolveRefPlaylistSlideDisplayTitle(
+            sl.slideTitle,
+            grp.title,
+            sIdx,
+            clones.length,
+            combinedSlides.length
+          );
+          if (grp.title && String(grp.title).trim()) {
+            sl._hasRefSourceTitle = true;
           }
           combinedSlides.push(sl);
         }
@@ -40019,10 +40090,15 @@
           sl.slideUid = freshUid;
           slideUids.push(freshUid);
 
-          if (!sl.slideTitle) {
-            sl.slideTitle = trimmedSlides.length > 1
-              ? `${ref.title || '문항'} (${localIdx + 1})`
-              : (ref.title || `문항 ${globalStartIdx + localIdx + 1}`);
+          sl.slideTitle = this._resolveRefPlaylistSlideDisplayTitle(
+            sl.slideTitle,
+            ref.title,
+            localIdx,
+            trimmedSlides.length,
+            globalStartIdx + localIdx
+          );
+          if (ref.title && String(ref.title).trim()) {
+            sl._hasRefSourceTitle = true;
           }
           if (sl.audioSyncData && sl.audioSyncData._isLazyAudioStub && vr.audioKey) {
             hasAnyAudioStub = true;
@@ -40249,10 +40325,15 @@
 
           cleanSlides.forEach((sl, localIdx) => {
             sl.slideUid = entry.slideUids[localIdx] || sl.slideUid || this._allocateSlideUid();
-            if (!sl.slideTitle) {
-              sl.slideTitle = cleanSlides.length > 1
-                ? `${entry.title} (${localIdx + 1})`
-                : entry.title;
+            sl.slideTitle = this._resolveRefPlaylistSlideDisplayTitle(
+              sl.slideTitle,
+              entry.title,
+              localIdx,
+              cleanSlides.length,
+              entry.globalStartIdx + localIdx
+            );
+            if (entry.title && String(entry.title).trim()) {
+              sl._hasRefSourceTitle = true;
             }
             if (sl.audioSyncData && sl.audioSyncData._isLazyAudioStub && vr.audioKey) {
               sl.audioSyncData._sourceVaultAudioKey = vr.audioKey;
