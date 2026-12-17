@@ -1076,6 +1076,7 @@
 
   function flushPendingPipCardRenders(app, doc) {
     const win = doc.defaultView;
+    const isReplay = Boolean(app && (app._isAudioReplayActive || app.isStudentAudioVideoOnlyMode));
     const flushOne = (widget, cardRef) => {
       if (!widget) return;
       if (widget._pipRenderRafId && win) {
@@ -1084,6 +1085,10 @@
       }
       if (widget.style.display !== 'none' && !widget.classList.contains('minimized') && typeof app.renderPipGraphCard === 'function') {
         try { app.renderPipGraphCard(cardRef); } catch (_) { }
+      }
+      if (isReplay && widget._pipStealthTimer && win) {
+        try { win.clearTimeout(widget._pipStealthTimer); } catch (_) { }
+        widget._pipStealthTimer = null;
       }
     };
     flushOne(doc.getElementById('graphCardWidget'), 'primary');
@@ -1905,16 +1910,19 @@
       bottom: Math.max(1, drawH / Math.max(1e-6, fitScale))
     };
     const geom = { win, doc, offsetX, offsetY, fitScale, canvasRect, isLight };
+    const openCardSideTools = [];
     const openCardPopovers = [];
 
     if (hasAudio) {
-      const headerRoots = [];
+      const cardUiRoots = [];
       cardEls.forEach(el => {
         const hdr = el.querySelector('.problem-card-header');
-        if (hdr) headerRoots.push(hdr);
+        if (hdr) cardUiRoots.push(hdr);
+        const hdrTools = el.querySelector('.pip-header-curve-tools');
+        if (hdrTools) cardUiRoots.push(hdrTools);
       });
-      if (headerRoots.length > 0) {
-        await prewarmSvgsForRoots(headerRoots, win, canvasRect, stageClip);
+      if (cardUiRoots.length > 0) {
+        await prewarmSvgsForRoots(cardUiRoots, win, canvasRect, stageClip);
       }
     }
 
@@ -2089,25 +2097,38 @@
       }
       outCtx.restore();
 
-      if (hasAudio && headerEl) {
-        paintDomSubtreeSync(outCtx, headerEl, geom, stageClip, 1, 'pip-hdr-popover');
-        const symPop = headerEl.querySelector('.pip-hdr-popover');
-        if (symPop) {
-          const popCs = win.getComputedStyle(symPop);
-          const hdrCs = win.getComputedStyle(headerEl);
-          const effPopOp = (parseFloat(hdrCs.opacity) || 0) * (parseFloat(popCs.opacity) || 0);
-          if (popCs.display !== 'none' && popCs.visibility !== 'hidden' && effPopOp > 0.02) {
-            openCardPopovers.push({ el: symPop, op: effPopOp });
+      if (hasAudio) {
+        if (headerEl) {
+          paintDomSubtreeSync(outCtx, headerEl, geom, stageClip, 1, 'pip-hdr-popover');
+        }
+        const hdrToolsEl = el.querySelector('.pip-header-curve-tools');
+        if (hdrToolsEl) {
+          const toolsCs = win.getComputedStyle(hdrToolsEl);
+          const effToolsOp = Number.isFinite(parseFloat(toolsCs.opacity)) ? parseFloat(toolsCs.opacity) : 1;
+          if (toolsCs.display !== 'none' && toolsCs.visibility !== 'hidden' && effToolsOp > 0.02) {
+            openCardSideTools.push({ el: hdrToolsEl, op: effToolsOp });
+            const symPop = hdrToolsEl.querySelector('.pip-hdr-popover');
+            if (symPop) {
+              const popCs = win.getComputedStyle(symPop);
+              const popOp = Number.isFinite(parseFloat(popCs.opacity)) ? parseFloat(popCs.opacity) : 1;
+              const effPopOp = effToolsOp * popOp;
+              if (popCs.display !== 'none' && popCs.visibility !== 'hidden' && effPopOp > 0.02) {
+                openCardPopovers.push({ el: symPop, op: effPopOp });
+              }
+            }
           }
         }
       }
     });
 
-    if (openCardPopovers.length > 0) {
+    if (openCardSideTools.length > 0 || openCardPopovers.length > 0) {
       outCtx.save();
       outCtx.beginPath();
       outCtx.rect(offsetX, offsetY, drawW, drawH);
       outCtx.clip();
+      for (let i = 0; i < openCardSideTools.length; i++) {
+        paintDomSubtreeSync(outCtx, openCardSideTools[i].el, geom, stageClip, openCardSideTools[i].op, 'pip-hdr-popover');
+      }
       for (let i = 0; i < openCardPopovers.length; i++) {
         paintDomSubtreeSync(outCtx, openCardPopovers[i].el, geom, stageClip, openCardPopovers[i].op);
       }
@@ -2816,6 +2837,9 @@
       }
     }
     flushPendingPipCardRenders(app, doc);
+    if (hasAudio && typeof app._syncPlanBReplayContextPopoversAt === 'function') {
+      try { app._syncPlanBReplayContextPopoversAt(localMs); } catch (_) { }
+    }
     await ensureVisibleCardImagesDecoded(doc);
 
     const curTheme = (app.canvasThemes && app.canvasThemes[app.currentThemeKey]) || { bg: '#ffffff', isLight: true };
