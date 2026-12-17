@@ -1,0 +1,547 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Graphly 방문자 행동 대시보드 (비공개)</title>
+  <link rel="icon" type="image/svg+xml" href="../favicon.svg">
+  <link rel="stylesheet" as="style" crossorigin
+    href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard-dynamic-subset.min.css" />
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+    }
+    body {
+      background: #f1f5f9;
+      color: #0f172a;
+      min-height: 100vh;
+      line-height: 1.45;
+    }
+    .hidden { display: none !important; }
+
+    /* 로그인 게이트 */
+    .auth-wrap {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px 16px;
+    }
+    .auth-card {
+      width: 100%;
+      max-width: 400px;
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 18px;
+      padding: 28px 24px;
+      box-shadow: 0 18px 42px rgba(15, 23, 42, 0.07);
+    }
+    .auth-title {
+      font-size: 19px;
+      font-weight: 800;
+      letter-spacing: -0.3px;
+      margin-bottom: 6px;
+    }
+    .auth-sub {
+      font-size: 13px;
+      color: #64748b;
+      margin-bottom: 20px;
+    }
+    .btn-google {
+      width: 100%;
+      padding: 11px 14px;
+      border-radius: 10px;
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      color: #0f172a;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      transition: background 0.15s;
+    }
+    .btn-google:hover { background: #f8fafc; }
+    .divider {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin: 16px 0;
+      color: #94a3b8;
+      font-size: 12px;
+    }
+    .divider::before, .divider::after {
+      content: "";
+      flex: 1;
+      height: 1px;
+      background: #e2e8f0;
+    }
+    .auth-input {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid #cbd5e1;
+      border-radius: 9px;
+      font-size: 13.5px;
+      margin-bottom: 9px;
+      outline: none;
+    }
+    .auth-input:focus { border-color: #0f172a; }
+    .btn-primary {
+      width: 100%;
+      padding: 11px 14px;
+      border-radius: 10px;
+      border: none;
+      background: #0f172a;
+      color: #ffffff;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .btn-primary:hover { background: #1e293b; }
+    .auth-msg {
+      margin-top: 12px;
+      font-size: 12.5px;
+      color: #dc2626;
+      min-height: 18px;
+    }
+
+    /* 메인 대시보드 */
+    .dash-container {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 22px 16px 60px;
+    }
+    .top-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 16px;
+      padding: 14px 18px;
+      margin-bottom: 16px;
+    }
+    .brand-group {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .brand-title {
+      font-size: 17px;
+      font-weight: 800;
+      letter-spacing: -0.3px;
+    }
+    .admin-pill {
+      font-size: 12px;
+      font-weight: 600;
+      color: #475569;
+      background: #f1f5f9;
+      padding: 4px 10px;
+      border-radius: 999px;
+    }
+    .top-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .ctrl-btn {
+      padding: 7px 12px;
+      border-radius: 9px;
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      color: #1e293b;
+      font-size: 12.5px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .ctrl-btn:hover { background: #f8fafc; }
+    .ctrl-btn.is-on {
+      background: #ecfdf5;
+      border-color: #6ee7b7;
+      color: #047857;
+    }
+    .ctrl-btn.is-off {
+      background: #fef2f2;
+      border-color: #fca5a5;
+      color: #b91c1c;
+    }
+    .ctrl-select {
+      padding: 7px 10px;
+      border-radius: 9px;
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: #0f172a;
+      cursor: pointer;
+    }
+
+    /* 상단 KPI 요약 그리드 */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .kpi-card {
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 14px;
+      padding: 15px 16px;
+    }
+    .kpi-label {
+      font-size: 12px;
+      font-weight: 700;
+      color: #64748b;
+      margin-bottom: 6px;
+    }
+    .kpi-val {
+      font-size: 24px;
+      font-weight: 800;
+      color: #0f172a;
+      letter-spacing: -0.5px;
+    }
+    .kpi-sub {
+      font-size: 12px;
+      color: #64748b;
+      margin-top: 4px;
+    }
+
+    /* 핵심 행동 도달 바 */
+    .funnel-box {
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 14px;
+      padding: 16px 18px;
+      margin-bottom: 16px;
+    }
+    .section-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .section-title {
+      font-size: 14px;
+      font-weight: 800;
+      color: #0f172a;
+    }
+    .section-note {
+      font-size: 12px;
+      color: #64748b;
+    }
+    .funnel-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(122px, 1fr));
+      gap: 8px;
+    }
+    .f-step {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      padding: 10px 11px;
+    }
+    .f-step-name {
+      font-size: 12px;
+      font-weight: 700;
+      color: #334155;
+      margin-bottom: 4px;
+    }
+    .f-step-num {
+      font-size: 17px;
+      font-weight: 800;
+      color: #0f172a;
+    }
+    .f-step-pct {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: #2563eb;
+      margin-left: 4px;
+    }
+    .f-bar-track {
+      height: 5px;
+      background: #e2e8f0;
+      border-radius: 99px;
+      margin-top: 6px;
+      overflow: hidden;
+    }
+    .f-bar-fill {
+      height: 100%;
+      background: #2563eb;
+      border-radius: 99px;
+    }
+
+    /* 필터 탭 바 */
+    .filter-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .tab-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .tab-btn {
+      padding: 7px 12px;
+      border-radius: 999px;
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      color: #475569;
+      font-size: 12.5px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .tab-btn.active {
+      background: #0f172a;
+      border-color: #0f172a;
+      color: #ffffff;
+    }
+
+    /* 방문자 카드 리스트 */
+    .visitor-list {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .v-card {
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 15px;
+      padding: 16px 18px;
+      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.02);
+    }
+    .v-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .v-title-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+    .v-who {
+      font-size: 14.5px;
+      font-weight: 800;
+      color: #0f172a;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 2.5px 8px;
+      border-radius: 6px;
+      font-size: 11.5px;
+      font-weight: 700;
+      background: #f1f5f9;
+      color: #334155;
+    }
+    .badge.b-return { background: #fef3c7; color: #b45309; }
+    .badge.b-pen { background: #ede9fe; color: #6d28d9; }
+    .badge.b-conv { background: #dcfce7; color: #15803d; }
+    .badge.b-act { background: #dbeafe; color: #1d4ed8; }
+    .badge.b-desktop { background: #0f172a; color: #f8fafc; }
+    .badge.b-stage { background: #fee2e2; color: #b91c1c; }
+
+    .v-meta {
+      font-size: 12.5px;
+      color: #475569;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px 14px;
+      padding-bottom: 10px;
+      border-bottom: 1px dashed #e2e8f0;
+      margin-bottom: 10px;
+    }
+    .v-meta strong { color: #0f172a; }
+
+    .session-block {
+      margin-top: 8px;
+      padding: 10px 12px;
+      background: #f8fafc;
+      border-radius: 10px;
+      border: 1px solid #eef2f7;
+    }
+    .session-subhead {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 12px;
+      color: #475569;
+      margin-bottom: 7px;
+    }
+    .tl-flow {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 5px;
+    }
+    .tl-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      border-radius: 7px;
+      padding: 3.5px 8px;
+      font-size: 12px;
+      color: #0f172a;
+    }
+    .tl-time {
+      font-size: 11px;
+      font-weight: 700;
+      color: #64748b;
+    }
+    .tl-cnt {
+      font-size: 11px;
+      font-weight: 800;
+      color: #2563eb;
+    }
+    .tl-arrow {
+      color: #94a3b8;
+      font-size: 11px;
+    }
+    .del-btn {
+      border: none;
+      background: transparent;
+      color: #94a3b8;
+      font-size: 11.5px;
+      cursor: pointer;
+      padding: 2px 6px;
+    }
+    .del-btn:hover { color: #dc2626; text-decoration: underline; }
+
+    .empty-box {
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 14px;
+      padding: 44px 20px;
+      text-align: center;
+      color: #64748b;
+      font-size: 14px;
+    }
+  </style>
+</head>
+<body>
+  <!-- 1) 관리자 인증 화면 -->
+  <div id="authGate" class="auth-wrap">
+    <div class="auth-card">
+      <div class="auth-title">📊 Graphly 행동 대시보드</div>
+      <div class="auth-sub">관리자 전용 비공개 페이지입니다. 본체 칠판 로그인과 독립되어 작동합니다.</div>
+
+      <button type="button" id="btnGoogleLogin" class="btn-google">
+        <span>Google 관리자 계정으로 열기</span>
+      </button>
+
+      <div class="divider">또는 아이디(이메일) 로그인</div>
+
+      <form id="emailLoginForm">
+        <input type="email" id="inpAdminEmail" class="auth-input" placeholder="관리자 이메일" autocomplete="username" required />
+        <input type="password" id="inpAdminPw" class="auth-input" placeholder="비밀번호" autocomplete="current-password" required />
+        <button type="submit" id="btnEmailLogin" class="btn-primary">로그인하여 대시보드 열기</button>
+      </form>
+
+      <div id="authStatusMsg" class="auth-msg"></div>
+    </div>
+  </div>
+
+  <!-- 2) 대시보드 본문 -->
+  <div id="dashApp" class="dash-container hidden">
+    <div class="top-bar">
+      <div class="brand-group">
+        <span class="brand-title">📊 Graphly 방문자 행동 타임라인</span>
+        <span id="lblAdminAccount" class="admin-pill">관리자</span>
+      </div>
+      <div class="top-actions">
+        <button type="button" id="btnToggleIgnoreMe" class="ctrl-btn is-on" title="이 브라우저의 방문을 통계에서 제외할지 전환합니다">
+          🛡️ 내 기기 통계 제외: 켜짐
+        </button>
+        <select id="selEnvMode" class="ctrl-select" title="조회할 서버 환경">
+          <option value="live">실서버 (본서버 웹 + PC앱)</option>
+          <option value="stage">테스트서버 (stage 검증용)</option>
+          <option value="all">전체 보기 (실서버 + stage)</option>
+        </select>
+        <button type="button" id="btnClearStage" class="ctrl-btn hidden">🧹 stage 테스트 기록 비우기</button>
+        <button type="button" id="btnRefresh" class="ctrl-btn">🔄 새로고침</button>
+        <button type="button" id="btnLogout" class="ctrl-btn">로그아웃</button>
+      </div>
+    </div>
+
+    <div class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-label">순 방문자 수 (고유 기기 기준)</div>
+        <div id="kpiVisitors" class="kpi-val">-</div>
+        <div id="kpiVisitorsSub" class="kpi-sub">-</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">🔁 재방문 정착 신호</div>
+        <div id="kpiReturning" class="kpi-val">-</div>
+        <div id="kpiReturningSub" class="kpi-sub">-</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">📱 접속 기기 분포</div>
+        <div id="kpiDevices" class="kpi-val" style="font-size:17px; padding-top:4px;">-</div>
+        <div id="kpiDevicesSub" class="kpi-sub">-</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">⏱️ 평균 체류 / 실제 손 움직인 시간</div>
+        <div id="kpiDuration" class="kpi-val" style="font-size:20px;">-</div>
+        <div id="kpiDurationSub" class="kpi-sub">-</div>
+      </div>
+    </div>
+
+    <div class="funnel-box">
+      <div class="section-head">
+        <span class="section-title">🎯 본체 · PC앱 방문자 핵심 행동 도달 현황</span>
+        <span id="lblFunnelBase" class="section-note">공유 뷰어 단순 열람자 제외 기준</span>
+      </div>
+      <div id="funnelGrid" class="funnel-grid"></div>
+    </div>
+
+    <div class="filter-bar">
+      <div class="tab-group" id="entryFilterTabs">
+        <button type="button" class="tab-btn active" data-filter="all">전체</button>
+        <button type="button" class="tab-btn" data-filter="main">🏠 본체 방문</button>
+        <button type="button" class="tab-btn" data-filter="sublink">🧭 서브링크 4종</button>
+        <button type="button" class="tab-btn" data-filter="viewer">🔗 공유 뷰어(?s=)</button>
+        <button type="button" class="tab-btn" data-filter="desktop">💻 PC 설치앱</button>
+        <button type="button" class="tab-btn" data-filter="returning">🔁 재방문자만</button>
+        <button type="button" class="tab-btn" data-filter="pen">🖊️ 펜 감지 유저</button>
+      </div>
+      <div>
+        <select id="selGroupMode" class="ctrl-select">
+          <option value="visitor">👤 동일 방문자 묶어보기</option>
+          <option value="session">🕒 개별 접속 시간순 보기</option>
+        </select>
+      </div>
+    </div>
+
+    <div id="visitorList" class="visitor-list"></div>
+  </div>
+
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+  <script src="./stats.js?v=20261217_363"></script>
+</body>
+</html>
