@@ -37,7 +37,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=STIX+Two+Text:ital,wght@0,400..700;1,400..700&family=Gaegu:wght@700&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261218_364">
+  <link rel="stylesheet" href="style.css?v=20261218_369">
   <script>
     (function () {
       try {
@@ -3283,7 +3283,7 @@
             <circle cx="11" cy="11" r="8" />
             <line x1="21" y1="21" x2="16.65" y2="16.65" />
           </svg></span>
-        <span id="lblAddSlideMenuPickPdf">페이지 선택</span>
+        <span id="lblAddSlideMenuPickPdf">PDF에서 추가</span>
       </button>
       <button type="button" id="btnAddSlideMenuAppendCurrent" class="slide-add-menu-item" style="display: none;">
         <span class="slide-add-menu-icon" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none"
@@ -3394,6 +3394,15 @@
           <span>업로드</span>
         </button>
         <input type="file" id="inputCloudUploadLocalFiles" accept=".graphly" multiple style="display: none;">
+        <button type="button" id="btnCloudOpenPlaylistBuilder" class="win-explorer-cmd-btn win-explorer-playlist-btn" title="여러 노트를 원본 그대로 연결해 플레이리스트로 저장·공유">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85"
+            stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="12 2 2 7 12 12 22 7 12 2" />
+            <polyline points="2 17 12 22 22 17" />
+            <polyline points="2 12 12 17 22 12" />
+          </svg>
+          <span>+ 플레이리스트</span>
+        </button>
         <button type="button" id="btnCloudSortToggle" class="win-explorer-cmd-btn win-explorer-sort-btn"
           title="최신순 정렬 (클릭 시 이름순)">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85"
@@ -3612,6 +3621,102 @@
             </svg>
             <span id="lblBtnCloudSharePopQr">QR 저장</span>
           </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- [참조형 플레이리스트 3단 조립 · 목록 편집 전용 모달 (#modalPlaylistBuilder)] -->
+  <div id="modalPlaylistBuilder" class="smart-modal-backdrop">
+    <div class="smart-modal-card playlist-builder-modal-card" role="dialog" aria-modal="true"
+      aria-labelledby="lblPlaylistBuilderModalTitle">
+      <div class="smart-modal-header playlist-builder-header">
+        <div class="smart-modal-title">
+          <span class="modal-icon cloud-vault-header-badge">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85"
+              stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="12 2 2 7 12 12 22 7 12 2" />
+              <polyline points="2 17 12 22 22 17" />
+              <polyline points="2 12 12 17 22 12" />
+            </svg>
+          </span>
+          <span class="modal-title-text" id="lblPlaylistBuilderModalTitle">플레이리스트 만들기</span>
+        </div>
+        <button type="button" id="btnClosePlaylistBuilder" class="btn-modal-close" title="닫기 (ESC)">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85"
+            stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18" />
+            <line x1="6" y1="6" x2="18" y2="18" />
+          </svg>
+        </button>
+      </div>
+
+      <div class="smart-modal-body playlist-builder-body">
+        <div class="playlist-builder-grid">
+          <!-- ① 좌측: 폴더 트리 -->
+          <aside class="playlist-pane-folders" id="playlistBuilderFolderTree"></aside>
+
+          <!-- ② 중앙: 통합 검색 & 파일 1클릭 담기/빼기 -->
+          <section class="playlist-pane-picker">
+            <div class="playlist-picker-toolbar">
+              <div class="playlist-search-box">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85"
+                  stroke-linecap="round" stroke-linejoin="round" class="playlist-search-icon">
+                  <circle cx="11" cy="11" r="8" />
+                  <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                </svg>
+                <input type="text" id="inputPlaylistPickerSearch" placeholder="전체 보관함에서 노트 검색..."
+                  autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
+                <button type="button" id="btnClearPlaylistPickerSearch" class="playlist-search-clear-btn"
+                  title="검색어 지우기" style="display: none;">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"
+                    stroke-linecap="round" stroke-linejoin="round">
+                    <line x1="18" y1="6" x2="6" y2="18" />
+                    <line x1="6" y1="6" x2="18" y2="18" />
+                  </svg>
+                </button>
+              </div>
+              <button type="button" id="btnPlaylistPickerSort" class="playlist-toolbar-ghost-btn" title="정렬 전환">
+                <span id="lblPlaylistPickerSort">최신순</span>
+              </button>
+              <button type="button" id="btnPlaylistAddWholeFolder" class="playlist-toolbar-ghost-btn"
+                title="현재 목록의 노트를 순서대로 모두 담기">
+                <span>+ 폴더 전체 담기</span>
+              </button>
+            </div>
+            <div class="playlist-picker-subbar">
+              <span id="lblPlaylistPickerContext">전체 노트</span>
+              <span>클릭하여 선택 · 해제</span>
+            </div>
+            <div class="playlist-picker-list" id="playlistPickerFileList"></div>
+          </section>
+
+          <!-- ③ 우측: 담긴 플레이리스트 현황 & 저장 -->
+          <aside class="playlist-pane-status">
+            <div class="playlist-status-head">
+              <div class="playlist-status-top">
+                <span class="playlist-status-count" id="lblPlaylistStatusCount">담긴 노트 0개</span>
+                <div class="playlist-status-right">
+                  <span id="lblPlaylistStatusPages">0 / 100p</span>
+                  <button type="button" id="btnClearPlaylistDraft" class="playlist-btn-clear">비우기</button>
+                </div>
+              </div>
+              <div class="playlist-page-meter-track">
+                <div class="playlist-page-meter-fill" id="barPlaylistPageMeter" style="width: 0%;"></div>
+              </div>
+            </div>
+
+            <div class="playlist-cards-list" id="playlistDraftCardsList"></div>
+
+            <div class="playlist-save-footer">
+              <input type="text" id="inputPlaylistBuilderTitle" class="playlist-save-title-input"
+                placeholder="플레이리스트 이름 (비워두면 자동)" maxlength="80" autocomplete="off"
+                autocorrect="off" autocapitalize="off" spellcheck="false">
+              <button type="button" id="btnSavePlaylistBuilder" class="playlist-btn-primary-save" disabled>
+                <span id="lblSavePlaylistBuilderBtn">플레이리스트 저장</span>
+              </button>
+            </div>
+          </aside>
         </div>
       </div>
     </div>
@@ -4554,15 +4659,15 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js" defer></script>
-  <script src="engine.js?v=20261218_364"></script>
-  <script src="app-core.js?v=20261218_364"></script>
-  <script src="app-ink.js?v=20261218_364"></script>
-  <script src="app-pdf.js?v=20261218_364"></script>
-  <script src="app-cards.js?v=20261218_364"></script>
-  <script src="app-cloud.js?v=20261218_364"></script>
-  <script src="app-canvas.js?v=20261218_364"></script>
-  <script src="app-toolkit.js?v=20261218_364"></script>
-  <script src="app.js?v=20261218_364"></script>
+  <script src="engine.js?v=20261218_369"></script>
+  <script src="app-core.js?v=20261218_369"></script>
+  <script src="app-ink.js?v=20261218_369"></script>
+  <script src="app-pdf.js?v=20261218_369"></script>
+  <script src="app-cards.js?v=20261218_369"></script>
+  <script src="app-cloud.js?v=20261218_369"></script>
+  <script src="app-canvas.js?v=20261218_369"></script>
+  <script src="app-toolkit.js?v=20261218_369"></script>
+  <script src="app.js?v=20261218_369"></script>
 
   <!-- [📐 수학 시각화 도구 선택 모달 (하위 호환 숨김 유지용 DOM — 좌측 서랍 #panelToolkit으로 일원화됨)] -->
   <div id="modalMathToolkitLauncher" class="n-axis-studio-backdrop math-toolkit-backdrop" style="display: none;">
@@ -5657,8 +5762,8 @@
 
     </div>
   </div>
-  <script src="app-intro.js?v=20261218_364"></script>
-  <script src="app-telemetry.js?v=20261218_364" defer></script>
+  <script src="app-intro.js?v=20261218_369"></script>
+  <script src="app-telemetry.js?v=20261218_369" defer></script>
 
   <script>
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {

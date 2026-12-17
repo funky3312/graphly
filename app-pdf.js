@@ -207,7 +207,7 @@
 
           // 1) 이미지 파일(1개 또는 N개 선택) 불러오기 -> 슬라이드당 1문제씩 펼쳐진 상태(▾)로 즉시 배치!
           if (imageFiles.length >= 1) {
-            if (this.lessonTeachingMode !== 'page' && typeof this._preparePdfModalCloseBeforeImageImport === 'function') {
+            if (typeof this._preparePdfModalCloseBeforeImageImport === 'function') {
               this._preparePdfModalCloseBeforeImageImport();
             }
             await this.loadImagesOnePerSlide(imageFiles);
@@ -1017,13 +1017,7 @@
         this._savePdfViewStateMeta();
         this.syncPdfModalModeUI();
         this.syncLessonPlaylistNavBarUI();
-        if (this.lessonTeachingMode === 'page') {
-          this.showToast(`📄 ${fileName} (총 ${pdf.numPages}페이지) 로드 완료! 시작할 페이지에서 [📄 전체 페이지 캡처]를 눌러주세요.`);
-        } else if (this.lessonTeachingMode === 'crop') {
-          this.showToast(`📑 ${fileName} (총 ${pdf.numPages}페이지) 로드 완료! 화면을 이동한 뒤 [✂️ 영역 캡처]를 눌러주세요.`);
-        } else {
-          this.showToast(`📑 ${fileName} (총 ${pdf.numPages}페이지) 로드 완료! 상단에서 [✂️ 영역 캡처] 또는 [📄 전체 페이지 캡처]를 선택해 수업을 시작하세요.`);
-        }
+        this.showToast(`📑 ${fileName} (총 ${pdf.numPages}페이지) 로드 완료! 상단에서 [✂️ 영역 캡처] 또는 [📄 현재 페이지 삽입]을 선택하세요.`);
         return pdf;
       }).catch(err => {
         console.error('PDF 로드 실패:', err);
@@ -2853,18 +2847,17 @@
     }
 
     syncPdfModalModeUI() {
-      const mode = this.lessonTeachingMode; // null (미정: 초기 2개 표시) | 'crop' | 'page'
       const batchAddedCount = Array.isArray(this._pdfBatchSessionRecords) ? this._pdfBatchSessionRecords.length : 0;
       const isBatchMode = Boolean(this._isPdfBatchCropMode);
       const isCropActive = Boolean(this.isPdfCropModeActive);
-      const isInCropFlow = (mode === 'crop') || isCropActive || isBatchMode || (batchAddedCount > 0);
+      const isInCropFlow = isCropActive || isBatchMode || (batchAddedCount > 0);
 
-      // 단건 [영역 캡처] 버튼: 통PDF('page')가 아니고, 아직 연속 캡처 슬라이드가 쌓이기 전(0개)일 때 노출
-      const showSingleCropBtn = (mode !== 'page') && (batchAddedCount === 0);
-      // [연속 캡처] 그룹: 통PDF('page')가 아니고, 영역 캡처를 눌렀거나 이미 crop 흐름에 들어왔을 때 [페이지 삽입] 자리와 맞교대 노출
-      const showBatchGroup = (mode !== 'page') && isInCropFlow;
-      // [페이지 삽입] 그룹: 영역 캡처 흐름이 아닐 때만 노출 (첫 진입 시 [영역 캡처] 클릭 순간 즉시 숨겨져 246px 공간 확보)
-      const showPageBtn = (mode !== 'crop') && !isInCropFlow;
+      // 단건 [영역 캡처] 버튼: 아직 연속 캡처 슬라이드가 쌓이기 전(0개)일 때 노출
+      const showSingleCropBtn = (batchAddedCount === 0);
+      // [연속 캡처] 그룹: 영역 캡처/연속 캡처가 활성화되었거나 연속 캡처 슬라이드가 쌓였을 때 [페이지 삽입] 자리와 맞교대 노출
+      const showBatchGroup = isInCropFlow;
+      // [페이지 삽입] 그룹: 영역 캡처 흐름이 아닐 때 노출 ([영역 캡처] 클릭 시 즉시 숨겨져 246px 공간 확보, 캡처 해제 시 즉시 복귀)
+      const showPageBtn = !isInCropFlow;
 
       const btnCropToggle = document.getElementById('btnPdfCropToggle');
       const batchGroup = document.getElementById('pdfBatchCropGroup');
@@ -2908,7 +2901,6 @@
     }
 
     handleSinglePdfCropButtonClick() {
-      if (this.lessonTeachingMode === 'page') return;
       if (this._isPdfBatchCropMode && (!Array.isArray(this._pdfBatchSessionRecords) || this._pdfBatchSessionRecords.length === 0)) {
         // 아직 0개 캡처 상태에서 [연속 캡처] 켜짐 -> [영역 캡처] 클릭 시 단건 캡처 모드로 전환
         this._isPdfBatchCropMode = false;
@@ -2921,7 +2913,6 @@
     }
 
     handleBatchPdfCropButtonClick() {
-      if (this.lessonTeachingMode === 'page') return;
       this._appendToCurrentSlideOnNextCrop = false;
       const addedCount = Array.isArray(this._pdfBatchSessionRecords) ? this._pdfBatchSessionRecords.length : 0;
       if (!this._isPdfBatchCropMode) {
@@ -3195,7 +3186,6 @@
     }
 
     _preparePdfModalCloseBeforeImageImport() {
-      if (this.lessonTeachingMode === 'page') return;
       const hadBatchRecs = Array.isArray(this._pdfBatchSessionRecords) && this._pdfBatchSessionRecords.length > 0;
       if (!this.isPdfModalOpen && !hadBatchRecs) return;
       const savedAppend = Boolean(this._appendToCurrentSlideOnNextCrop);
@@ -3299,13 +3289,11 @@
 
       // 5. X 키: PDF 창 전용 [연속 캡처] 즉시 켜기 / 전환 (한/영 상태 무관 물리 키코드 인식)
       if (!e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && (e.code === 'KeyX' || e.key === 'x' || e.key === 'X')) {
-        if (this.lessonTeachingMode !== 'page') {
-          e.preventDefault();
-          if (!e.repeat) {
-            this.handleBatchPdfCropButtonClick();
-          }
-          return true;
+        e.preventDefault();
+        if (!e.repeat) {
+          this.handleBatchPdfCropButtonClick();
         }
+        return true;
       }
 
       // 6. C 키(또는 사용자 지정 파일열기/캡처 키) 및 줌(+ / -) / 전체화면 단축키 연동
@@ -3322,7 +3310,7 @@
         const zoomOutKey = String((eff && eff.sys_zoom_out) || '-').trim().toUpperCase();
         const fsKey = String((eff && eff.sys_fullscreen_toggle) || '').trim().toUpperCase();
 
-        if (cropKey && pUpper === cropKey && this.lessonTeachingMode !== 'page') {
+        if (cropKey && pUpper === cropKey) {
           e.preventDefault();
           if (!e.repeat) {
             if (this._isPdfBatchCropMode || batchAddedCount > 0) {
@@ -3542,7 +3530,7 @@
           } catch (_) { }
         }
 
-        const allowCrop = (this.lessonTeachingMode !== 'page') && Boolean(autoCropMode);
+        const allowCrop = Boolean(autoCropMode);
         this.togglePdfCropMode(allowCrop, {
           silentToast: !allowCrop,
           keepBatchMode: Boolean(wasAlreadyOpen && this._isPdfBatchCropMode)
@@ -4674,9 +4662,6 @@
     }
 
     async handlePdfInsertPagesAction() {
-      if (this.lessonTeachingMode === 'crop') {
-        return false;
-      }
       if (!this.pdfDoc) {
         this.showToast('⚠️ 먼저 PDF 문서를 열어주세요.');
         return;
@@ -4815,9 +4800,6 @@
     }
 
     async openMultiplePdfPagesOnBoard(pageNumbers, options = {}) {
-      if (this.lessonTeachingMode === 'crop') {
-        return false;
-      }
       if (!this.pdfDoc) {
         this.showToast('⚠️ 먼저 PDF 문서를 열어주세요.');
         return false;
@@ -6877,10 +6859,7 @@
       this._clearPdfViewerPinchPreviewTransforms();
       if (this._pdfTouchPointers) this._pdfTouchPointers.clear();
       const prevState = Boolean(this.isPdfCropModeActive);
-      let nextState = (forceVal !== null) ? Boolean(forceVal) : !prevState;
-      if (this.lessonTeachingMode === 'page') {
-        nextState = false;
-      }
+      const nextState = (forceVal !== null) ? Boolean(forceVal) : !prevState;
       this.isPdfCropModeActive = nextState;
 
       if (!nextState && !keepBatchMode && (!Array.isArray(this._pdfBatchSessionRecords) || this._pdfBatchSessionRecords.length === 0)) {
@@ -8292,7 +8271,8 @@
             const appendToCurrent = Boolean(
               this._appendToCurrentSlideOnNextCrop &&
               !this.isAudioRecording &&
-              !this.pdfPageBoardData
+              !this.pdfPageBoardData &&
+              !(this._suspendedPdfBoardState && this._suspendedPdfBoardState.pdfPageBoardData)
             );
             this._appendToCurrentSlideOnNextCrop = false;
             const replaceMode = appendToCurrent
