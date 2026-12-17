@@ -37860,6 +37860,434 @@ body:not(.theme-light) #modalShare #btnShareModalToLibrary.share-primary-cta-btn
   }
 }
 
+/* ==========================================================================
+   🛡️ [클라우드 보관함 7일 휴지통 & 로컬 덮어쓰기 롤백 슬롯 UI (#modalCloudHub 격리)]
+   ========================================================================== */
+#modalCloudHub .cloud-tree-trash-node .cloud-tree-node-left {
+  width: 100%;
+}
+
+#modalCloudHub .cloud-tree-trash-badge {
+  margin-left: auto;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 750;
+  line-height: 1.35;
+  background: #f1f5f9;
+  color: #475569;
+  flex-shrink: 0;
+}
+
+body:not(.theme-light) #modalCloudHub .cloud-tree-trash-badge {
+  background: rgba(148, 163, 184, 0.2);
+  color: #cbd5e1;
+}
+
+#modalCloudHub .cloud-tree-node.active .cloud-tree-trash-badge {
+  background: rgba(37, 99, 235, 0.14);
+  color: #2563eb;
+}
+
+body:not(.theme-light) #modalCloudHub .cloud-tree-node.active .cloud-tree-trash-badge {
+  background: rgba(96, 165, 250, 0.24);
+  color: #93c5fd;
+}
+
+#modalCloudHub .cloud-quota-trash-hint-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding-top: 4px;
+  margin-top: 1px;
+  border-top: 1px dashed rgba(148, 163, 184, 0.34);
+  font-size: 10.8px;
+  color: #64748b;
+}
+
+body:not(.theme-light) #modalCloudHub .cloud-quota-trash-hint-row {
+  border-top-color: rgba(148, 163, 184, 0.22);
+  color: #94a3b8;
+}
+
+#modalCloudHub .cloud-quota-trash-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#modalCloudHub .cloud-quota-trash-empty-btn {
+  flex-shrink: 0;
+  border: 1px solid rgba(220, 38, 38, 0.26);
+  background: rgba(254, 242, 242, 0.9);
+  color: #dc2626;
+  font-size: 10.2px;
+  font-weight: 750;
+  padding: 1.5px 6px;
+  border-radius: 5px;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+#modalCloudHub .cloud-quota-trash-empty-btn:hover {
+  background: #fee2e2;
+  border-color: rgba(220, 38, 38, 0.45);
+}
+
+body:not(.theme-light) #modalCloudHub .cloud-quota-trash-empty-btn {
+  background: rgba(239, 68, 68, 0.15);
+  border-color: rgba(248, 113, 113, 0.34);
+  color: #fca5a5;
+}
+
+body:not(.theme-light) #modalCloudHub .cloud-quota-trash-empty-btn:hover {
+  background: rgba(239, 68, 68, 0.26);
+}
+
+#modalCloudHub .cloud-inline-undo-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 4px 6px 6px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  background: #eff6ff;
+  border: 1px solid rgba(37, 99, 235, 0.26);
+  color: #1e3a8a;
+  font-size: 12.2px;
+  font-weight: 600;
+}
+
+body:not(.theme-light) #modalCloudHub .cloud-inline-undo-banner {
+  background: rgba(30, 58, 138, 0.34);
+  border-color: rgba(96, 165, 250, 0.36);
+  color: #dbeafe;
+}
+
+#modalCloudHub .cloud-inline-undo-left {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+#modalCloudHub .cloud-inline-undo-icon {
+  display: inline-flex;
+  align-items: center;
+  color: #2563eb;
+  flex-shrink: 0;
+}
+
+body:not(.theme-light) #modalCloudHub .cloud-inline-undo-icon {
+  color: #93c5fd;
+}
+
+#modalCloudHub .cloud-inline-undo-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#modalCloudHub .cloud-inline-undo-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+#modalCloudHub .cloud-inline-undo-act-btn {
+  border: 1px solid rgba(37, 99, 235, 0.35);
+  background: #2563eb;
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 750;
+  padding: 3.5px 9px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 0.14s ease;
+}
+
+#modalCloudHub .cloud-inline-undo-act-btn:hover:not(:disabled) {
+  background: #1d4ed8;
+}
+
+#modalCloudHub .cloud-inline-undo-close-btn {
+  width: 22px;
+  height: 22px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  opacity: 0.65;
+  font-size: 15px;
+  line-height: 1;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+#modalCloudHub .cloud-inline-undo-close-btn:hover {
+  opacity: 1;
+  background: rgba(15, 23, 42, 0.07);
+}
+
+#modalCloudHub .cloud-trash-notice-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 4px 6px 6px;
+  padding: 7.5px 11px;
+  border-radius: 9px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  color: #475569;
+  font-size: 11.9px;
+}
+
+body:not(.theme-light) #modalCloudHub .cloud-trash-notice-bar {
+  background: rgba(15, 23, 42, 0.56);
+  border-color: rgba(148, 163, 184, 0.22);
+  color: #cbd5e1;
+}
+
+#modalCloudHub .cloud-trash-empty-all-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4.5px;
+  border: 1px solid rgba(220, 38, 38, 0.32);
+  background: #fef2f2;
+  color: #dc2626;
+  font-size: 11.4px;
+  font-weight: 750;
+  padding: 3.5px 9px;
+  border-radius: 6px;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+#modalCloudHub .cloud-trash-empty-all-btn:hover {
+  background: #fee2e2;
+  border-color: rgba(220, 38, 38, 0.5);
+}
+
+body:not(.theme-light) #modalCloudHub .cloud-trash-empty-all-btn {
+  background: rgba(239, 68, 68, 0.16);
+  border-color: rgba(248, 113, 113, 0.36);
+  color: #fca5a5;
+}
+
+body:not(.theme-light) #modalCloudHub .cloud-trash-empty-all-btn:hover {
+  background: rgba(239, 68, 68, 0.26);
+}
+
+#modalCloudHub .is-trashed-file-icon {
+  color: #94a3b8;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+#modalCloudHub .cloud-trash-dday-badge {
+  font-size: 10.8px;
+  font-weight: 700;
+  padding: 2px 6.5px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: #64748b;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+body:not(.theme-light) #modalCloudHub .cloud-trash-dday-badge {
+  background: rgba(148, 163, 184, 0.16);
+  color: #94a3b8;
+}
+
+#modalCloudHub .btn-cloud-restore-item,
+#modalCloudHub .btn-cloud-rollback-item {
+  height: 24px;
+  padding: 0 7.5px;
+  border-radius: 6px;
+  border: 1px solid rgba(37, 99, 235, 0.24);
+  background: #eff6ff;
+  color: #2563eb;
+  font-size: 11px;
+  font-weight: 750;
+  display: inline-flex;
+  align-items: center;
+  gap: 3.5px;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background 0.13s ease, border-color 0.13s ease, color 0.13s ease;
+}
+
+#modalCloudHub .btn-cloud-rollback-item {
+  background: transparent;
+  border-color: rgba(148, 163, 184, 0.34);
+  color: #64748b;
+}
+
+#modalCloudHub .btn-cloud-restore-item:hover:not(:disabled),
+#modalCloudHub .btn-cloud-rollback-item:hover:not(:disabled) {
+  background: #dbeafe;
+  border-color: rgba(37, 99, 235, 0.42);
+  color: #1d4ed8;
+}
+
+body:not(.theme-light) #modalCloudHub .btn-cloud-restore-item {
+  background: rgba(59, 130, 246, 0.2);
+  border-color: rgba(96, 165, 250, 0.38);
+  color: #93c5fd;
+}
+
+body:not(.theme-light) #modalCloudHub .btn-cloud-rollback-item {
+  background: rgba(148, 163, 184, 0.1);
+  border-color: rgba(148, 163, 184, 0.28);
+  color: #cbd5e1;
+}
+
+body:not(.theme-light) #modalCloudHub .btn-cloud-restore-item:hover:not(:disabled),
+body:not(.theme-light) #modalCloudHub .btn-cloud-rollback-item:hover:not(:disabled) {
+  background: rgba(59, 130, 246, 0.3);
+  border-color: rgba(96, 165, 250, 0.52);
+  color: #bfdbfe;
+}
+
+.cloud-rollback-modal-card {
+  max-width: 470px !important;
+  width: min(92vw, 470px) !important;
+}
+
+.cloud-rollback-slot-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin: 6px 0 10px;
+}
+
+.cloud-rollback-slot-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+}
+
+body:not(.theme-light) .cloud-rollback-slot-row {
+  background: rgba(15, 23, 42, 0.56);
+  border-color: rgba(148, 163, 184, 0.22);
+}
+
+.cloud-rollback-slot-info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.cloud-rollback-slot-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.cloud-rollback-ver-pill {
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 1.5px 6.5px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  color: #475569;
+  flex-shrink: 0;
+}
+
+.cloud-rollback-ver-pill.is-latest {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
+body:not(.theme-light) .cloud-rollback-ver-pill {
+  background: rgba(148, 163, 184, 0.2);
+  color: #cbd5e1;
+}
+
+body:not(.theme-light) .cloud-rollback-ver-pill.is-latest {
+  background: rgba(59, 130, 246, 0.26);
+  color: #93c5fd;
+}
+
+.cloud-rollback-slot-title {
+  font-size: 12.6px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cloud-rollback-slot-meta {
+  font-size: 11.2px;
+  color: #64748b;
+}
+
+body:not(.theme-light) .cloud-rollback-slot-meta {
+  color: #94a3b8;
+}
+
+.cloud-rollback-slot-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.cloud-rollback-act-btn {
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 7px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #334155;
+  font-size: 11.6px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.cloud-rollback-act-btn:hover:not(:disabled) {
+  background: #f1f5f9;
+}
+
+.cloud-rollback-act-btn.is-primary {
+  border-color: #2563eb;
+  background: #2563eb;
+  color: #ffffff;
+}
+
+.cloud-rollback-act-btn.is-primary:hover:not(:disabled) {
+  background: #1d4ed8;
+}
+
+body:not(.theme-light) .cloud-rollback-act-btn {
+  background: rgba(30, 41, 59, 0.9);
+  border-color: rgba(148, 163, 184, 0.3);
+  color: #e2e8f0;
+}
+
+body:not(.theme-light) .cloud-rollback-act-btn.is-primary {
+  background: #2563eb;
+  border-color: #3b82f6;
+  color: #ffffff;
+}
+
+
 
 
 

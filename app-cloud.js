@@ -1425,6 +1425,7 @@
           if (e.ctrlKey || e.metaKey || e.altKey) return;
 
           if (e.key === 'F2') {
+            if (this._isCloudTrashViewActive && this._isCloudTrashViewActive()) return;
             if (!this._selectedCloudExplorerKeys || this._selectedCloudExplorerKeys.size !== 1) return;
             const onlyKey = Array.from(this._selectedCloudExplorerKeys)[0] || '';
             if (onlyKey.startsWith('folder:')) {
@@ -1576,7 +1577,7 @@
           }
           this._clearCloudLibrarySearchInput();
           const cur = String(this._activeCloudFolder || '').trim();
-          if (!cur || cur === '__ALL_RECENT__' || cur === '__UNCATEGORIZED__') {
+          if (!cur || cur === '__ALL_RECENT__' || cur === '__UNCATEGORIZED__' || cur === '__TRASH__') {
             this._activeCloudFolder = '';
           } else if (cur.includes('/')) {
             this._activeCloudFolder = cur.split('/').slice(0, -1).join('/');
@@ -1592,6 +1593,7 @@
       if (btnAddRootFolder) {
         btnAddRootFolder.onclick = () => {
           const cur = String(this._activeCloudFolder || '').trim();
+          if (cur === '__TRASH__') return;
           const targetParent = (!cur || cur === '__ALL_RECENT__' || cur === '__UNCATEGORIZED__') ? '' : cur;
           this.openNewCloudFolderInput(targetParent);
         };
@@ -1601,6 +1603,7 @@
       const inpUploadLocalFiles = document.getElementById('inputCloudUploadLocalFiles');
       if (btnUploadLocalFiles && inpUploadLocalFiles) {
         btnUploadLocalFiles.onclick = () => {
+          if (String(this._activeCloudFolder || '').trim() === '__TRASH__') return;
           if (!this.cloudUser || !this.cloudUser.uid) {
             this.promptCloudLoginForLibrary('🔒 내 기기의 파일을 클라우드 보관함에 올리려면 먼저 로그인해 주세요.');
             return;
@@ -2409,9 +2412,15 @@
       }
       const inpCloudTitle = document.getElementById('inputCloudSaveTitle');
       const inpShareTitle = document.getElementById('inputShareModalDeckTitle');
-      const loadedMeta = (this._activeLoadedCloudLibraryMeta && this._activeLoadedCloudLibraryMeta.title)
+      const rawLoadedMeta = (this._activeLoadedCloudLibraryMeta && this._activeLoadedCloudLibraryMeta.title)
         ? this._activeLoadedCloudLibraryMeta
         : null;
+      const loadedCachedItem = (rawLoadedMeta && rawLoadedMeta.id && Array.isArray(this.myLibraryCache))
+        ? this.myLibraryCache.find(x => x && x.id === rawLoadedMeta.id)
+        : null;
+      const loadedMeta = (loadedCachedItem && this._isCloudItemTrashed && this._isCloudItemTrashed(loadedCachedItem))
+        ? null
+        : rawLoadedMeta;
       const skipLoadedTitle = Boolean(options && options.skipLoadedMetaTitlePrefill);
       const hasExplicitPrefill = Boolean(options && typeof options.prefillTitle === 'string' && options.prefillTitle.trim());
       const prefillTitle = hasExplicitPrefill
@@ -2421,12 +2430,22 @@
           : (((inpShareTitle && inpShareTitle.value.trim()) ? inpShareTitle.value.trim() : '') ||
             (this._lastShareModalDeckTitle || '') ||
             (loadedMeta ? String(loadedMeta.title).trim() : '')));
+      if (!(options && options.keepCurrentFolder) && this._activeCloudFolder === '__TRASH__') {
+        this._activeCloudFolder = '';
+      }
       if (loadedMeta && loadedMeta.folder !== undefined && !(options && options.keepCurrentFolder)) {
         const targetFolder = String(loadedMeta.folder || '').trim();
         const allFolders = this.getCloudFoldersList();
         if (!targetFolder || allFolders.includes(targetFolder)) {
           this._activeCloudFolder = targetFolder;
         }
+      }
+      if (typeof this._ensureCloudRollbackIndexHydrated === 'function') {
+        this._ensureCloudRollbackIndexHydrated().then((changed) => {
+          if (changed && modalCloud.classList.contains('show')) {
+            this.renderMyLibraryList();
+          }
+        }).catch(() => { });
       }
       if (inpCloudTitle) {
         inpCloudTitle.value = prefillTitle;
@@ -2725,6 +2744,17 @@
         if (!keep.tags && remoteM.tags !== undefined) {
           item.tags = remoteM.tags || '';
         }
+        if (!keep.deletedAt) {
+          if (Number(remoteM.deletedAt) > 0) {
+            item.deletedAt = Number(remoteM.deletedAt);
+            item.originalFolder = String(
+              remoteM.originalFolder !== undefined ? remoteM.originalFolder : (remoteM.folder || '')
+            ).trim();
+          } else {
+            delete item.deletedAt;
+            delete item.originalFolder;
+          }
+        }
 
         if (remoteM.vaultKeys && remoteM.vaultKeys.skeletonKey) {
           item.vaultKeys = { ...remoteM.vaultKeys };
@@ -2791,13 +2821,13 @@
       return item;
     }
 
-    async _persistCloudItemMetadataBatch(items) {
+    async _persistCloudItemMetadataBatch(items, options = null) {
       if (!Array.isArray(items) || !items.length) return;
       const BATCH_SIZE = 6;
       for (let i = 0; i < items.length; i += BATCH_SIZE) {
         const slice = items.slice(i, i + BATCH_SIZE).filter(it => it && it.id);
         if (!slice.length) continue;
-        await Promise.all(slice.map(it => this._persistCloudItemMetadataChange(it).catch(() => { })));
+        await Promise.all(slice.map(it => this._persistCloudItemMetadataChange(it, options).catch(() => { })));
       }
       this._saveMyLibraryCacheForCurrentUser();
     }
@@ -2805,14 +2835,19 @@
     async _persistCloudItemMetadataChange(item, options = null) {
       if (!item || !item.id) return;
       const throwOnWriteError = Boolean(options && options.throwOnWriteError);
+      const preserveDeletedState = Boolean(options && options.preserveDeletedState);
       if (this._activeLoadedCloudLibraryMeta && this._activeLoadedCloudLibraryMeta.id === item.id) {
-        this._activeLoadedCloudLibraryMeta = {
-          ...this._activeLoadedCloudLibraryMeta,
-          title: String(item.title || '').trim(),
-          folder: String(item.folder || '').trim(),
-          tags: String(item.tags || '').trim()
-        };
-        this._syncWorkspaceTitleInputs(this._activeLoadedCloudLibraryMeta.title);
+        if (this._isCloudItemTrashed(item)) {
+          this._activeLoadedCloudLibraryMeta = null;
+        } else {
+          this._activeLoadedCloudLibraryMeta = {
+            ...this._activeLoadedCloudLibraryMeta,
+            title: String(item.title || '').trim(),
+            folder: String(item.folder || '').trim(),
+            tags: String(item.tags || '').trim()
+          };
+          this._syncWorkspaceTitleInputs(this._activeLoadedCloudLibraryMeta.title);
+        }
       }
       try {
         const localKey = 'graphly_full_doc_' + item.id;
@@ -2824,6 +2859,13 @@
             parsed.title = item.title;
             parsed.folder = item.folder || '';
             parsed.tags = item.tags || '';
+            if (this._isCloudItemTrashed(item)) {
+              parsed.deletedAt = Number(item.deletedAt);
+              parsed.originalFolder = String(item.originalFolder || '').trim();
+            } else {
+              delete parsed.deletedAt;
+              delete parsed.originalFolder;
+            }
             parsed.updatedAt = Date.now();
             if (typeof this._idbCacheSet === 'function') {
               const compUpdated = await this._compressJsonStringGzipBase64(JSON.stringify(parsed));
@@ -2833,7 +2875,12 @@
         }
       } catch (e) { }
       try {
-        await this._mergeLatestRemoteLibraryManifestIntoItem(item, { title: true, folder: true, tags: true });
+        await this._mergeLatestRemoteLibraryManifestIntoItem(item, {
+          title: true,
+          folder: true,
+          tags: true,
+          deletedAt: preserveDeletedState
+        });
         const ownerOpt = (item.ownerUid && this._isOwnedByCurrentCloudUser(item))
           ? item.ownerUid
           : ((this.cloudUser && this.cloudUser.uid) ? this.cloudUser.uid : '');
@@ -2855,13 +2902,75 @@
       }
     }
 
-    // 같은 폴더 안에 동일한 이름(대소문자/앞뒤공백 무시)의 파일이 이미 존재하는지 검사
+    _getCloudTrashRetentionMs() {
+      return 7 * 24 * 60 * 60 * 1000;
+    }
+
+    _isCloudItemTrashed(item) {
+      return Boolean(item && Number(item.deletedAt) > 0);
+    }
+
+    _isCloudTrashViewActive() {
+      return String(this._activeCloudFolder || '').trim() === '__TRASH__';
+    }
+
+    _getCloudItemTrashRemainingDays(item, nowMs = Date.now()) {
+      if (!this._isCloudItemTrashed(item)) return 0;
+      const expireAt = Number(item.deletedAt) + this._getCloudTrashRetentionMs();
+      const remMs = expireAt - nowMs;
+      if (remMs <= 0) return 0;
+      return Math.max(1, Math.min(7, Math.ceil(remMs / (24 * 60 * 60 * 1000))));
+    }
+
+    getUserCloudTrashSummary() {
+      const items = [];
+      let bytes = 0;
+      if (Array.isArray(this.myLibraryCache)) {
+        for (let i = 0; i < this.myLibraryCache.length; i++) {
+          const it = this.myLibraryCache[i];
+          if (!it || !this._isOwnedByCurrentCloudUser(it) || !this._isCloudItemTrashed(it)) continue;
+          items.push(it);
+          const sz = Number(it.byteSize) || Number(it.rawByteSize) || 0;
+          bytes += Math.max(0, sz);
+        }
+      }
+      return { count: items.length, bytes, items };
+    }
+
+    _setCloudInlineUndoBanner(bannerSpec = null) {
+      if (this._cloudInlineUndoBannerTimer) {
+        clearTimeout(this._cloudInlineUndoBannerTimer);
+        this._cloudInlineUndoBannerTimer = null;
+      }
+      if (!bannerSpec || typeof bannerSpec !== 'object') {
+        this._cloudInlineUndoBanner = null;
+        return;
+      }
+      const ttlMs = Math.max(4000, Number(bannerSpec.durationMs) || 12000);
+      this._cloudInlineUndoBanner = {
+        ...bannerSpec,
+        uid: (this.cloudUser && this.cloudUser.uid) ? String(this.cloudUser.uid) : '',
+        expiresAt: Date.now() + ttlMs
+      };
+      this._cloudInlineUndoBannerTimer = setTimeout(() => {
+        this._cloudInlineUndoBannerTimer = null;
+        if (this._cloudInlineUndoBanner && Date.now() >= this._cloudInlineUndoBanner.expiresAt) {
+          this._cloudInlineUndoBanner = null;
+          const modalCloud = (typeof document !== 'undefined') ? document.getElementById('modalCloudHub') : null;
+          if (modalCloud && modalCloud.classList.contains('show')) {
+            this.renderMyLibraryList();
+          }
+        }
+      }, ttlMs + 60);
+    }
+
+    // 같은 폴더 안에 동일한 이름(대소문자/앞뒤공백 무시)의 활성 파일이 이미 존재하는지 검사 (휴지통 항목 제외)
     _findDuplicateCloudItem(title, folderPath = '', excludeId = null) {
       const normTitle = String(title || '').trim().toLowerCase();
       const normFolder = String(folderPath || '').trim().toLowerCase();
       if (!normTitle || !Array.isArray(this.myLibraryCache)) return null;
       return this.myLibraryCache.find(it => {
-        if (!it || !this._isOwnedByCurrentCloudUser(it)) return false;
+        if (!it || !this._isOwnedByCurrentCloudUser(it) || this._isCloudItemTrashed(it)) return false;
         if (excludeId && it.id === excludeId) return false;
         const itFolder = String(it.folder || '').trim().toLowerCase();
         const itTitle = String(it.title || '').trim().toLowerCase();
@@ -2959,6 +3068,9 @@
         if (typeof this._idbCacheDelete === 'function') {
           await this._idbCacheDelete('graphly_full_doc_' + item.id).catch(() => { });
         }
+        if (typeof this._removeCloudRollbackEntriesForItem === 'function') {
+          await this._removeCloudRollbackEntriesForItem(item.id).catch(() => { });
+        }
         // 1) 다중 삭제 도중 창 닫힘 시 본문 없는 유령 파일 잔류를 원천 차단하기 위해 user_library 매니페스트를 최우선 삭제
         try {
           await this._firestoreRestDeleteDoc('user_library', item.id);
@@ -3002,6 +3114,253 @@
         if (this._deletingCloudLibraryItemIds instanceof Set) {
           this._deletingCloudLibraryItemIds.delete(delId);
         }
+      }
+    }
+
+    async _moveCloudLibraryItemsToTrash(items, options = {}) {
+      const validItems = (Array.isArray(items) ? items : []).filter(it => (
+        it && it.id && this._isOwnedByCurrentCloudUser(it) && !this._isCloudItemTrashed(it)
+      ));
+      const deletedFolders = Array.isArray(options && options.deletedFolders)
+        ? options.deletedFolders.filter(Boolean)
+        : [];
+      if (!validItems.length) return [];
+      if (!(this._trashedTransitionItemIds instanceof Set)) {
+        this._trashedTransitionItemIds = new Set();
+      }
+      const movable = validItems.filter(it => !this._trashedTransitionItemIds.has(String(it.id)));
+      if (!movable.length) return [];
+      const nowMs = Date.now();
+      const prevTitlesById = {};
+      movable.forEach(it => {
+        const idStr = String(it.id);
+        this._trashedTransitionItemIds.add(idStr);
+        prevTitlesById[idStr] = String(it.title || '');
+        if (this._activeCloudSharePopoverItemId === it.id && typeof this.closeCloudItemSharePopover === 'function') {
+          this.closeCloudItemSharePopover();
+        }
+        if (this._activeLoadedCloudLibraryMeta && this._activeLoadedCloudLibraryMeta.id === it.id) {
+          this._activeLoadedCloudLibraryMeta = null;
+        }
+        it.originalFolder = String(it.folder || '').trim();
+        it.deletedAt = nowMs;
+      });
+      this._saveMyLibraryCacheForCurrentUser();
+      if (!(options && options.suppressUndoBanner)) {
+        const firstTitle = String((movable[0] && movable[0].title) || '파일').trim();
+        const label = movable.length === 1
+          ? `[${firstTitle}] 항목을 휴지통으로 이동했습니다 (7일 보관)`
+          : `${movable.length}개 파일을 휴지통으로 이동했습니다 (7일 보관)`;
+        this._setCloudInlineUndoBanner({
+          kind: 'trash',
+          itemIds: movable.map(it => String(it.id)),
+          restorableFolders: deletedFolders,
+          prevTitlesById,
+          label,
+          actionLabel: '실행 취소'
+        });
+      }
+      this.syncExportCloudFolderSelect();
+      this.renderMyLibraryList();
+      try {
+        await this._persistCloudItemMetadataBatch(movable, { preserveDeletedState: true });
+      } finally {
+        movable.forEach(it => this._trashedTransitionItemIds.delete(String(it.id)));
+      }
+      return movable;
+    }
+
+    async _restoreCloudLibraryItemsFromTrash(items, options = {}) {
+      const validItems = (Array.isArray(items) ? items : []).filter(it => (
+        it && it.id && this._isOwnedByCurrentCloudUser(it) && this._isCloudItemTrashed(it)
+      ));
+      if (!validItems.length) return [];
+      if (!(this._trashedTransitionItemIds instanceof Set)) {
+        this._trashedTransitionItemIds = new Set();
+      }
+      const restorable = validItems.filter(it => !this._trashedTransitionItemIds.has(String(it.id)));
+      if (!restorable.length) return [];
+
+      const extraFolders = Array.isArray(options && options.restoreFolders)
+        ? options.restoreFolders.filter(Boolean)
+        : [];
+      extraFolders.forEach(fp => {
+        this._ensureCloudFolderPathRegistered(fp, false);
+      });
+
+      let foldersChanged = extraFolders.length > 0;
+      restorable.forEach(it => {
+        const idStr = String(it.id);
+        this._trashedTransitionItemIds.add(idStr);
+        const origFolder = String(
+          it.originalFolder !== undefined ? it.originalFolder : (it.folder || '')
+        ).trim().replace(/^\/+|\/+$/g, '');
+        let canonFolder = '';
+        if (origFolder && origFolder !== '__TRASH__' && origFolder !== '__ALL_RECENT__' && origFolder !== '__UNCATEGORIZED__') {
+          const reg = this._ensureCloudFolderPathRegistered(origFolder, false);
+          canonFolder = reg || origFolder;
+          foldersChanged = true;
+        }
+        delete it.deletedAt;
+        delete it.originalFolder;
+        it.folder = canonFolder;
+        const desiredTitle = String(it.title || '수업 노트').trim() || '수업 노트';
+        if (this._findDuplicateCloudItem(desiredTitle, canonFolder, it.id)) {
+          it.title = this._getNextAvailableCloudTitle(desiredTitle, canonFolder, it.id);
+        } else {
+          it.title = desiredTitle;
+        }
+      });
+
+      if (foldersChanged) {
+        this._saveCloudFoldersList(this.getCloudFoldersList(), true);
+      }
+      if (this._selectedCloudExplorerKeys) {
+        restorable.forEach(it => this._selectedCloudExplorerKeys.delete(`file:${it.id}`));
+      }
+      if (this._cloudInlineUndoBanner && this._cloudInlineUndoBanner.kind === 'trash') {
+        this._setCloudInlineUndoBanner(null);
+      }
+      if (restorable[0] && restorable[0].id) {
+        this._flashSavedLibraryItemRow(restorable[0].id, 1600);
+      }
+      this._saveMyLibraryCacheForCurrentUser();
+      this.syncExportCloudFolderSelect();
+      this.renderMyLibraryList();
+
+      try {
+        await this._persistCloudItemMetadataBatch(restorable, { preserveDeletedState: true });
+      } finally {
+        restorable.forEach(it => this._trashedTransitionItemIds.delete(String(it.id)));
+      }
+      return restorable;
+    }
+
+    async emptyCloudTrashWithConfirm(options = {}) {
+      if (!this.cloudUser || !this.cloudUser.uid) return false;
+      const reqUid = String(this.cloudUser.uid);
+      const summary = this.getUserCloudTrashSummary();
+      if (!summary.count) return false;
+      const skipConfirm = Boolean(options && options.skipConfirm);
+      const sizeStr = typeof this.formatBytesHuman === 'function'
+        ? this.formatBytesHuman(summary.bytes)
+        : `${summary.bytes} B`;
+      if (!skipConfirm) {
+        const hasLinkedShare = summary.items.some(it => (
+          this._hasPermanentCloudItemShare(it) ||
+          (typeof this._countActiveCloudItemShares === 'function' && this._countActiveCloudItemShares(it) > 0)
+        ));
+        const shareWarnHtml = hasLinkedShare
+          ? '<br><span style="display:inline-flex;align-items:center;gap:4px;margin-top:6px;color:#dc2626;font-weight:700;"><svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;" aria-hidden="true"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg><span>연결된 공유 링크와 QR 코드도 함께 영구 비활성화됩니다.</span></span>'
+          : '';
+        const okEmpty = await this.promptCloudConfirmDialog({
+          title: '휴지통을 비우시겠습니까?',
+          descHtml: `휴지통에 있는 파일 <strong>${summary.count}개 (${sizeStr})</strong>를 모두 영구 삭제하고 클라우드 용량을 즉시 확보합니다.<br>영구 삭제된 파일은 복구할 수 없습니다.${shareWarnHtml}`,
+          confirmLabel: `휴지통 비우기 (${sizeStr})`,
+          cancelLabel: '취소',
+          isDanger: true
+        });
+        if (!okEmpty) return false;
+      }
+      if (!this.cloudUser || this.cloudUser.uid !== reqUid) return false;
+
+      const targetIds = new Set(summary.items.map(it => String(it.id)));
+      if (!(this._deletingCloudLibraryItemIds instanceof Set)) {
+        this._deletingCloudLibraryItemIds = new Set();
+      }
+      targetIds.forEach(id => this._deletingCloudLibraryItemIds.add(id));
+      const itemsToPurge = [];
+      if (Array.isArray(this.myLibraryCache)) {
+        this.myLibraryCache = this.myLibraryCache.filter(it => {
+          if (it && targetIds.has(String(it.id))) {
+            itemsToPurge.push(it);
+            return false;
+          }
+          return true;
+        });
+      }
+      if (this._selectedCloudExplorerKeys) {
+        targetIds.forEach(id => this._selectedCloudExplorerKeys.delete(`file:${id}`));
+      }
+      if (this._cloudInlineUndoBanner && this._cloudInlineUndoBanner.kind === 'trash') {
+        this._setCloudInlineUndoBanner(null);
+      }
+      this._saveMyLibraryCacheForCurrentUser();
+      this.renderMyLibraryList();
+
+      try {
+        for (const delItem of itemsToPurge) {
+          if (!this.cloudUser || this.cloudUser.uid !== reqUid) break;
+          try { await this._deleteCloudLibraryItemCompletely(delItem); } catch (_) { }
+        }
+      } finally {
+        if (this._deletingCloudLibraryItemIds instanceof Set) {
+          targetIds.forEach(id => this._deletingCloudLibraryItemIds.delete(id));
+        }
+      }
+      return true;
+    }
+
+    async _sweepExpiredCloudTrashItemsInBackground(expectedUid) {
+      if (!expectedUid || !this.cloudUser || String(this.cloudUser.uid) !== String(expectedUid)) return;
+      if (!Array.isArray(this.myLibraryCache) || !this.myLibraryCache.length) return;
+      if (!(this._purgingExpiredTrashIds instanceof Set)) {
+        this._purgingExpiredTrashIds = new Set();
+      }
+      const nowMs = Date.now();
+      const retentionMs = this._getCloudTrashRetentionMs();
+      const expiredItems = this.myLibraryCache.filter(it => (
+        it &&
+        it.id &&
+        this._isOwnedByCurrentCloudUser(it) &&
+        this._isCloudItemTrashed(it) &&
+        (nowMs - Number(it.deletedAt)) >= retentionMs &&
+        !this._purgingExpiredTrashIds.has(String(it.id))
+      ));
+      if (!expiredItems.length) return;
+
+      const expIdSet = new Set(expiredItems.map(it => String(it.id)));
+      if (!(this._deletingCloudLibraryItemIds instanceof Set)) {
+        this._deletingCloudLibraryItemIds = new Set();
+      }
+      expIdSet.forEach(id => {
+        this._purgingExpiredTrashIds.add(id);
+        this._deletingCloudLibraryItemIds.add(id);
+      });
+      this.myLibraryCache = this.myLibraryCache.filter(it => !(it && expIdSet.has(String(it.id))));
+      this._saveMyLibraryCacheForCurrentUser();
+      this._requestBackgroundCloudLibraryRefresh();
+
+      try {
+        for (const expItem of expiredItems) {
+          if (!this.cloudUser || String(this.cloudUser.uid) !== String(expectedUid)) break;
+          try {
+            await Promise.race([
+              this._mergeLatestRemoteLibraryManifestIntoItem(expItem, null),
+              new Promise((r) => setTimeout(r, 3500))
+            ]);
+          } catch (_) { }
+          if (!this._isCloudItemTrashed(expItem) || (Date.now() - Number(expItem.deletedAt)) < retentionMs) {
+            const expIdStr = String(expItem.id);
+            if (this._deletingCloudLibraryItemIds instanceof Set) {
+              this._deletingCloudLibraryItemIds.delete(expIdStr);
+            }
+            if (Array.isArray(this.myLibraryCache) && !this.myLibraryCache.some(x => x && x.id === expItem.id)) {
+              this.myLibraryCache.unshift(expItem);
+              this._saveMyLibraryCacheForCurrentUser();
+              this._requestBackgroundCloudLibraryRefresh();
+            }
+            continue;
+          }
+          try { await this._deleteCloudLibraryItemCompletely(expItem); } catch (_) { }
+        }
+      } finally {
+        expIdSet.forEach(id => {
+          this._purgingExpiredTrashIds.delete(id);
+          if (this._deletingCloudLibraryItemIds instanceof Set) {
+            this._deletingCloudLibraryItemIds.delete(id);
+          }
+        });
       }
     }
 
@@ -3406,6 +3765,10 @@
       }
       const cleanSeg = String(folderName || '').replace(/\//g, ' ').trim().slice(0, 28);
       if (!cleanSeg) return '';
+      if (/^__(?:TRASH|ALL_RECENT|UNCATEGORIZED)__$/i.test(cleanSeg)) {
+        this.showToast('⚠️ 사용할 수 없는 예약 폴더 이름입니다.', { important: true });
+        return '';
+      }
       const reqUid = String(this.cloudUser.uid);
       await this._awaitPendingLibrarySyncBeforeWrite();
       if (!this.cloudUser || this.cloudUser.uid !== reqUid) return '';
@@ -3427,7 +3790,7 @@
         this._collapsedCloudFolders.delete(cleanParent);
       }
       // 선택해 둔 파일이나 하단 [파일명 + 저장] 바가 사라지지 않도록 강제 체크 선택을 수행하지 않음
-      if (!(options && options.keepActiveView) && (this._activeCloudFolder === '__ALL_RECENT__' || this._activeCloudFolder === '__UNCATEGORIZED__')) {
+      if (!(options && options.keepActiveView) && (this._activeCloudFolder === '__ALL_RECENT__' || this._activeCloudFolder === '__UNCATEGORIZED__' || this._activeCloudFolder === '__TRASH__')) {
         this._activeCloudFolder = cleanParent || '';
       }
       this.syncExportCloudFolderSelect();
@@ -3442,7 +3805,7 @@
       const cleanOld = String(oldPath || '').trim();
       const cleanSeg = String(newSegmentName || '').replace(/\//g, ' ').trim().slice(0, 28);
       this._renamingCloudFolderPath = null;
-      if (!cleanOld || !cleanSeg) {
+      if (!cleanOld || !cleanSeg || /^__(?:TRASH|ALL_RECENT|UNCATEGORIZED)__$/i.test(cleanSeg)) {
         this.renderMyLibraryList();
         return;
       }
@@ -3479,6 +3842,20 @@
       if (Array.isArray(this.myLibraryCache)) {
         this.myLibraryCache.forEach(it => {
           if (!it) return;
+          if (this._isCloudItemTrashed(it)) {
+            const origF = String(it.originalFolder !== undefined ? it.originalFolder : (it.folder || '')).trim();
+            if (origF === cleanOld) {
+              it.originalFolder = newPath;
+              it.folder = newPath;
+              updatedItems.push(it);
+            } else if (origF.startsWith(cleanOld + '/')) {
+              const nextOrig = newPath + origF.slice(cleanOld.length);
+              it.originalFolder = nextOrig;
+              it.folder = nextOrig;
+              updatedItems.push(it);
+            }
+            return;
+          }
           const curF = String(it.folder || '').trim();
           if (curF === cleanOld) {
             it.folder = newPath;
@@ -3494,7 +3871,7 @@
       this.syncExportCloudFolderSelect();
       this.renderMyLibraryList();
       this.showToast(`✏️ 폴더 이름이 [${cleanSeg}](으)로 변경되었습니다.`);
-      await this._persistCloudItemMetadataBatch(updatedItems);
+      await this._persistCloudItemMetadataBatch(updatedItems, { preserveDeletedState: true });
     }
 
     async _overwriteCloudItemWithAnotherLibraryItem(sourceItem, dupTarget, finalTitle, finalFolder, options = {}) {
@@ -3617,6 +3994,15 @@
         ));
         this.myLibraryCache.unshift(savedManifest);
         this._flashSavedLibraryItemRow(savedManifest.id);
+        if (saveRes.rollbackEntry && saveRes.rollbackEntry.key) {
+          this._setCloudInlineUndoBanner({
+            kind: 'rollback',
+            itemId: String(savedManifest.id),
+            rollbackKey: String(saveRes.rollbackEntry.key),
+            label: `[${savedManifest.title || finalTitle}] 파일을 덮어썼습니다`,
+            actionLabel: '직전 버전 복원'
+          });
+        }
         if (wasLoadedActive) {
           this._activeLoadedCloudLibraryMeta = {
             id: savedManifest.id,
@@ -3686,11 +4072,22 @@
       const btnDelete = document.getElementById('btnCloudActionDelete');
       const chkAll = document.getElementById('chkCloudExplorerAll');
 
-      if (saveRow && actionRow) {
-        saveRow.style.display = cnt > 0 ? 'none' : 'flex';
-        actionRow.style.display = cnt > 0 ? 'flex' : 'none';
+      const isTrashMode = this._isCloudTrashViewActive();
+      const saveBarEl = document.getElementById('cloudExplorerSaveBar');
+      if (isTrashMode) {
+        if (saveRow) saveRow.style.display = 'none';
+        if (actionRow) actionRow.style.display = cnt > 0 ? 'flex' : 'none';
+        if (saveBarEl) saveBarEl.style.display = cnt > 0 ? 'flex' : 'none';
+      } else {
+        if (saveBarEl && this.cloudUser && this.cloudUser.uid) {
+          saveBarEl.style.display = 'flex';
+        }
+        if (saveRow && actionRow) {
+          saveRow.style.display = cnt > 0 ? 'none' : 'flex';
+          actionRow.style.display = cnt > 0 ? 'flex' : 'none';
+        }
       }
-      if (cnt === 0 && moveMenuEl) {
+      if ((cnt === 0 || isTrashMode) && moveMenuEl) {
         moveMenuEl.style.display = 'none';
         this._activeCloudMoveMenuMode = '';
       }
@@ -3704,11 +4101,16 @@
         moveMenuEl.style.display = 'none';
         this._activeCloudMoveMenuMode = '';
       }
-      const canOpen = (fileCnt > 0) || (fileCnt === 0 && folderCnt === 1);
-      const openLabelText = (fileCnt > 0) ? '캔버스에 열기' : '폴더 열기';
+      const canOpen = isTrashMode
+        ? (fileCnt > 0)
+        : ((fileCnt > 0) || (fileCnt === 0 && folderCnt === 1));
+      const openLabelText = isTrashMode
+        ? '원래 위치로 복원'
+        : ((fileCnt > 0) ? '캔버스에 열기' : '폴더 열기');
+      const openIconName = isTrashMode ? 'restoreTrash' : 'openCanvas';
       if (btnOpen) {
         btnOpen.style.display = canOpen ? 'inline-flex' : 'none';
-        btnOpen.innerHTML = `${this._getCloudVaultIconSvg('openCanvas')}<span id="lblCloudFooterOpenText">${openLabelText}</span>`;
+        btnOpen.innerHTML = `${this._getCloudVaultIconSvg(openIconName)}<span id="lblCloudFooterOpenText">${openLabelText}</span>`;
       } else if (lblFooterOpen) {
         lblFooterOpen.textContent = openLabelText;
       }
@@ -3717,14 +4119,16 @@
         btnDownload.innerHTML = `${this._getCloudVaultIconSvg('download')}<span>다운로드</span>`;
       }
       if (btnCopy) {
-        btnCopy.style.display = fileCnt > 0 ? 'inline-flex' : 'none';
+        btnCopy.style.display = (!isTrashMode && fileCnt > 0) ? 'inline-flex' : 'none';
         btnCopy.innerHTML = `${this._getCloudVaultIconSvg('copyFile')}<span>복사</span>${this._getCloudVaultIconSvg('chevronUp')}`;
       }
       if (btnMove) {
+        btnMove.style.display = isTrashMode ? 'none' : 'inline-flex';
         btnMove.innerHTML = `${this._getCloudVaultIconSvg('moveFolder')}<span>이동</span>${this._getCloudVaultIconSvg('chevronUp')}`;
       }
       if (btnDelete) {
-        btnDelete.innerHTML = `${this._getCloudVaultIconSvg('trash')}<span>삭제</span>`;
+        const delText = isTrashMode ? '영구 삭제' : '삭제';
+        btnDelete.innerHTML = `${this._getCloudVaultIconSvg('trash')}<span>${delText}</span>`;
       }
       if (chkAll) {
         const vis = Array.isArray(this._currentVisibleCloudKeys) ? this._currentVisibleCloudKeys : [];
@@ -3834,6 +4238,13 @@
         const selectedFiles = fileIds
           .map(id => (this.myLibraryCache || []).find(it => it && it.id === id))
           .filter(Boolean);
+
+        if (this._isCloudTrashViewActive()) {
+          if (selectedFiles.length > 0) {
+            await this._restoreCloudLibraryItemsFromTrash(selectedFiles);
+          }
+          return;
+        }
 
         if (selectedFiles.length === 0 && folderPaths.length > 0) {
           const targetFolder = folderPaths[0];
@@ -3946,6 +4357,7 @@
     }
 
     toggleCloudExplorerMoveMenu(mode = 'move') {
+      if (this._isCloudTrashViewActive()) return;
       const reqMode = (mode === 'copy') ? 'copy' : 'move';
       const isCopyMode = (reqMode === 'copy');
       const menuEl = document.getElementById('cloudMoveDropdownMenu');
@@ -4442,7 +4854,7 @@
       const simKey = (f, t) => `${String(f || '').trim().toLowerCase()}\u0000${String(t || '').trim().toLowerCase()}`;
       if (Array.isArray(this.myLibraryCache)) {
         this.myLibraryCache.forEach(it => {
-          if (!it || !this._isOwnedByCurrentCloudUser(it)) return;
+          if (!it || !this._isOwnedByCurrentCloudUser(it) || this._isCloudItemTrashed(it)) return;
           const t = String(it.title || '').trim();
           if (t) simMap.set(simKey(it.folder, t), it);
         });
@@ -4684,7 +5096,7 @@
         for (const spec of folderMoveSpecs) {
           const srcLow = spec.srcPath.toLowerCase();
           this.myLibraryCache.forEach(it => {
-            if (!it || !this._isOwnedByCurrentCloudUser(it) || plannedIds.has(it.id)) return;
+            if (!it || !this._isOwnedByCurrentCloudUser(it) || this._isCloudItemTrashed(it) || plannedIds.has(it.id)) return;
             const curF = String(it.folder || '').trim();
             const curLow = curF.toLowerCase();
             if (curLow === srcLow) {
@@ -4699,7 +5111,7 @@
         fileIds.forEach(id => {
           if (plannedIds.has(id)) return;
           const it = this.myLibraryCache.find(x => x && x.id === id);
-          if (!it || !this._isOwnedByCurrentCloudUser(it)) return;
+          if (!it || !this._isOwnedByCurrentCloudUser(it) || this._isCloudItemTrashed(it)) return;
           const curF = String(it.folder || '').trim();
           if (curF.toLowerCase() !== canonTarget.toLowerCase()) {
             plannedIds.add(it.id);
@@ -4715,7 +5127,7 @@
       const simKey = (f, t) => `${String(f || '').trim().toLowerCase()}\u0000${String(t || '').trim().toLowerCase()}`;
       if (Array.isArray(this.myLibraryCache)) {
         this.myLibraryCache.forEach(it => {
-          if (!it || !this._isOwnedByCurrentCloudUser(it) || plannedIds.has(it.id)) return;
+          if (!it || !this._isOwnedByCurrentCloudUser(it) || this._isCloudItemTrashed(it) || plannedIds.has(it.id)) return;
           const t = String(it.title || '').trim();
           if (t) simMap.set(simKey(it.folder, t), it);
         });
@@ -4812,10 +5224,27 @@
       for (const spec of folderMoveSpecs) {
         const srcLow = spec.srcPath.toLowerCase();
         const hasRemainingInSrc = Array.isArray(this.myLibraryCache) && this.myLibraryCache.some(it => {
-          if (!it || !this._isOwnedByCurrentCloudUser(it)) return false;
+          if (!it || !this._isOwnedByCurrentCloudUser(it) || this._isCloudItemTrashed(it)) return false;
           const curLow = String(it.folder || '').trim().toLowerCase();
           return curLow === srcLow || curLow.startsWith(srcLow + '/');
         });
+        if (Array.isArray(this.myLibraryCache)) {
+          this.myLibraryCache.forEach(it => {
+            if (!it || !this._isOwnedByCurrentCloudUser(it) || !this._isCloudItemTrashed(it)) return;
+            const origF = String(it.originalFolder !== undefined ? it.originalFolder : (it.folder || '')).trim();
+            const origLow = origF.toLowerCase();
+            if (origLow === srcLow) {
+              it.originalFolder = spec.newPath;
+              it.folder = spec.newPath;
+              if (!updatedItems.includes(it)) updatedItems.push(it);
+            } else if (origLow.startsWith(srcLow + '/')) {
+              const nextOrig = spec.newPath + origF.slice(spec.srcPath.length);
+              it.originalFolder = nextOrig;
+              it.folder = nextOrig;
+              if (!updatedItems.includes(it)) updatedItems.push(it);
+            }
+          });
+        }
         if (!hasRemainingInSrc) {
           folderList = folderList.map(f => {
             const fLow = f.toLowerCase();
@@ -4867,7 +5296,7 @@
           ? this.myLibraryCache.find(x => x && x.id === it.id)
           : null)
         .filter(Boolean);
-      await this._persistCloudItemMetadataBatch(survivingUpdatedItems);
+      await this._persistCloudItemMetadataBatch(survivingUpdatedItems, { preserveDeletedState: true });
     }
 
     async handleCloudExplorerDeleteSelected(skipConfirm = false) {
@@ -4875,8 +5304,11 @@
         this.showToast('🗑️ 삭제할 파일이나 폴더의 체크박스(☑)를 먼저 선택해 주세요.');
         return;
       }
+      const isTrashMode = this._isCloudTrashViewActive();
       const keys = Array.from(this._selectedCloudExplorerKeys);
-      const folderPaths = keys.filter(k => k.startsWith('folder:')).map(k => k.slice(7)).filter(Boolean);
+      const folderPaths = isTrashMode
+        ? []
+        : keys.filter(k => k.startsWith('folder:')).map(k => k.slice(7)).filter(Boolean);
       const directFileIds = new Set(keys.filter(k => k.startsWith('file:')).map(k => k.slice(5)).filter(Boolean));
       if (folderPaths.length === 0 && directFileIds.size === 0) return;
 
@@ -4891,9 +5323,9 @@
 
       const collectTargetFileIds = () => {
         const idSet = new Set(directFileIds);
-        if (folderPaths.length > 0 && Array.isArray(this.myLibraryCache)) {
+        if (!isTrashMode && folderPaths.length > 0 && Array.isArray(this.myLibraryCache)) {
           this.myLibraryCache.forEach(it => {
-            if (!it || !it.id || !this._isOwnedByCurrentCloudUser(it)) return;
+            if (!it || !it.id || !this._isOwnedByCurrentCloudUser(it) || this._isCloudItemTrashed(it)) return;
             const curF = String(it.folder || '').trim();
             if (curF && isDeletedFolderPath(curF)) {
               idSet.add(it.id);
@@ -4906,6 +5338,80 @@
       const previewDeleteIdSet = collectTargetFileIds();
       const previewFilesCount = previewDeleteIdSet.size;
 
+      // (A) 일반 폴더 뷰: 7일 휴지통 소프트 이동 (영구 QR · 볼트 100% 보존 + 즉시 [실행 취소] 지원)
+      if (!isTrashMode) {
+        if (!skipConfirm && folderPaths.length > 0 && previewFilesCount > 0) {
+          const okTrashFolder = await this.promptCloudConfirmDialog({
+            title: '폴더와 내부 파일을 휴지통으로 이동할까요?',
+            descHtml: `선택한 폴더 <strong>${folderPaths.length}개</strong>를 삭제하고, 내부 파일 <strong>${previewFilesCount}개</strong>는 <strong>휴지통(7일 보관)</strong>으로 이동합니다.<br><span style="display:inline-block;margin-top:5px;font-size:12px;color:#64748b;">7일 이내에 복원하면 원래 폴더와 공유 링크·영구 QR이 그대로 유지됩니다.</span>`,
+            confirmLabel: '휴지통으로 이동',
+            cancelLabel: '취소',
+            isDanger: false
+          });
+          if (!okTrashFolder) return;
+        } else if (!skipConfirm && folderPaths.length > 0 && previewFilesCount === 0) {
+          const okEmptyFolder = await this.promptCloudConfirmDialog({
+            title: '선택한 빈 폴더를 삭제하시겠습니까?',
+            descHtml: `선택한 폴더 <strong>${folderPaths.length}개</strong>를 삭제합니다.`,
+            confirmLabel: '폴더 삭제',
+            cancelLabel: '취소',
+            isDanger: true
+          });
+          if (!okEmptyFolder) return;
+        }
+
+        if (this.cloudUser && this.cloudUser.uid) {
+          const reqUid = String(this.cloudUser.uid);
+          await this._awaitPendingLibrarySyncBeforeWrite();
+          if (!this.cloudUser || this.cloudUser.uid !== reqUid) return;
+        }
+
+        const finalTrashIdSet = collectTargetFileIds();
+        let folderList = this.getCloudFoldersList();
+        const removedFoldersSnapshot = [];
+        if (folderPaths.length > 0) {
+          const resolveSurvivingParent = (startFolder) => {
+            let cur = String(startFolder || '').trim();
+            while (cur && isDeletedFolderPath(cur)) {
+              cur = cur.includes('/') ? cur.split('/').slice(0, -1).join('/') : '';
+            }
+            return cur;
+          };
+          folderList.forEach(f => {
+            if (isDeletedFolderPath(f)) removedFoldersSnapshot.push(f);
+          });
+          folderList = folderList.filter(f => !isDeletedFolderPath(f));
+          this._saveCloudFoldersList(folderList);
+          if (this._collapsedCloudFolders) {
+            Array.from(this._collapsedCloudFolders).forEach(cf => {
+              if (isDeletedFolderPath(cf)) this._collapsedCloudFolders.delete(cf);
+            });
+          }
+          if (this._moveMenuCollapsedFolders) {
+            Array.from(this._moveMenuCollapsedFolders).forEach(cf => {
+              if (isDeletedFolderPath(cf)) this._moveMenuCollapsedFolders.delete(cf);
+            });
+          }
+          const curActive = String(this._activeCloudFolder || '').trim();
+          if (curActive && curActive !== '__ALL_RECENT__' && curActive !== '__UNCATEGORIZED__' && curActive !== '__TRASH__' && isDeletedFolderPath(curActive)) {
+            this._activeCloudFolder = resolveSurvivingParent(curActive);
+          }
+        }
+
+        const itemsToTrash = (this.myLibraryCache || []).filter(it => (
+          it && finalTrashIdSet.has(it.id) && !this._isCloudItemTrashed(it)
+        ));
+        this._selectedCloudExplorerKeys.clear();
+        if (itemsToTrash.length > 0) {
+          await this._moveCloudLibraryItemsToTrash(itemsToTrash, { deletedFolders: removedFoldersSnapshot });
+        } else {
+          this.syncExportCloudFolderSelect();
+          this.renderMyLibraryList();
+        }
+        return;
+      }
+
+      // (B) 휴지통 뷰: 확인창 후 진짜 영구 삭제 (_deleteCloudLibraryItemCompletely)
       if (!skipConfirm) {
         const hasLinkedShare = Array.isArray(this.myLibraryCache) && this.myLibraryCache.some(it => (
           it && previewDeleteIdSet.has(it.id) && (
@@ -4916,43 +5422,13 @@
         const shareWarnHtml = hasLinkedShare
           ? '<br><span style="display:inline-flex;align-items:center;gap:4px;margin-top:6px;color:#dc2626;font-weight:700;"><svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;" aria-hidden="true"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg><span>연결된 공유 링크와 QR 코드도 함께 비활성화되어 더 이상 열람할 수 없습니다.</span></span>'
           : '';
-        let confirmOpts;
-        if (folderPaths.length > 0 && directFileIds.size === 0) {
-          if (previewFilesCount > 0) {
-            confirmOpts = {
-              title: '폴더와 내부 파일을 영구 삭제하시겠습니까?',
-              descHtml: `선택한 폴더 <strong>${folderPaths.length}개</strong>와 하위 폴더 안의 모든 파일(총 <strong>${previewFilesCount}개</strong>)을 클라우드 보관함에서 영구 삭제합니다.${shareWarnHtml}`,
-              confirmLabel: '영구 삭제',
-              cancelLabel: '취소',
-              isDanger: true
-            };
-          } else {
-            confirmOpts = {
-              title: '선택한 빈 폴더를 삭제하시겠습니까?',
-              descHtml: `선택한 폴더 <strong>${folderPaths.length}개</strong>를 삭제합니다.`,
-              confirmLabel: '폴더 삭제',
-              cancelLabel: '취소',
-              isDanger: true
-            };
-          }
-        } else if (folderPaths.length > 0) {
-          confirmOpts = {
-            title: '선택한 항목을 영구 삭제하시겠습니까?',
-            descHtml: `선택한 폴더 <strong>${folderPaths.length}개</strong>와 파일(하위 폴더 내부 포함 총 <strong>${previewFilesCount}개</strong>)을 클라우드 보관함에서 영구 삭제합니다.${shareWarnHtml}`,
-            confirmLabel: '영구 삭제',
-            cancelLabel: '취소',
-            isDanger: true
-          };
-        } else {
-          confirmOpts = {
-            title: '선택한 파일을 영구 삭제하시겠습니까?',
-            descHtml: `선택한 파일 <strong>${previewFilesCount}개</strong>를 클라우드 보관함에서 영구 삭제합니다.${shareWarnHtml}`,
-            confirmLabel: '영구 삭제',
-            cancelLabel: '취소',
-            isDanger: true
-          };
-        }
-        const okDelete = await this.promptCloudConfirmDialog(confirmOpts);
+        const okDelete = await this.promptCloudConfirmDialog({
+          title: '선택한 파일을 영구 삭제하시겠습니까?',
+          descHtml: `휴지통에서 선택한 파일 <strong>${previewFilesCount}개</strong>를 영구 삭제합니다.<br>영구 삭제된 파일은 복구할 수 없습니다.${shareWarnHtml}`,
+          confirmLabel: '영구 삭제',
+          cancelLabel: '취소',
+          isDanger: true
+        });
         if (!okDelete) return;
       }
 
@@ -4963,37 +5439,8 @@
       }
 
       const finalDeleteIdSet = collectTargetFileIds();
-      let folderList = this.getCloudFoldersList();
       const itemsToDelete = [];
 
-      // 1. 선택된 폴더 및 하위 폴더 경로 일괄 제거 (현재 열린 폴더가 삭제 대상이면 생존 상위 폴더로 복귀)
-      if (folderPaths.length > 0) {
-        const resolveSurvivingParent = (startFolder) => {
-          let cur = String(startFolder || '').trim();
-          while (cur && isDeletedFolderPath(cur)) {
-            cur = cur.includes('/') ? cur.split('/').slice(0, -1).join('/') : '';
-          }
-          return cur;
-        };
-        folderList = folderList.filter(f => !isDeletedFolderPath(f));
-        this._saveCloudFoldersList(folderList);
-        if (this._collapsedCloudFolders) {
-          Array.from(this._collapsedCloudFolders).forEach(cf => {
-            if (isDeletedFolderPath(cf)) this._collapsedCloudFolders.delete(cf);
-          });
-        }
-        if (this._moveMenuCollapsedFolders) {
-          Array.from(this._moveMenuCollapsedFolders).forEach(cf => {
-            if (isDeletedFolderPath(cf)) this._moveMenuCollapsedFolders.delete(cf);
-          });
-        }
-        const curActive = String(this._activeCloudFolder || '').trim();
-        if (curActive && curActive !== '__ALL_RECENT__' && curActive !== '__UNCATEGORIZED__' && isDeletedFolderPath(curActive)) {
-          this._activeCloudFolder = resolveSurvivingParent(curActive);
-        }
-      }
-
-      // 2. 선택된 파일 및 삭제 폴더 내부의 모든 하위 파일 일괄 영구 삭제 (볼트·공유 링크·로컬 캐시 완전 제거)
       if (!(this._deletingCloudLibraryItemIds instanceof Set)) {
         this._deletingCloudLibraryItemIds = new Set();
       }
@@ -5014,14 +5461,6 @@
       this._saveMyLibraryCacheForCurrentUser();
       this.syncExportCloudFolderSelect();
       this.renderMyLibraryList();
-
-      if (folderPaths.length > 0 && itemsToDelete.length > 0) {
-        this.showToast(`🗑️ 폴더 ${folderPaths.length}개와 파일 ${itemsToDelete.length}개를 영구 삭제했습니다.`);
-      } else if (folderPaths.length > 0) {
-        this.showToast(`🗑️ 선택한 폴더 ${folderPaths.length}개를 삭제했습니다.`);
-      } else {
-        this.showToast(`🗑️ 선택한 파일 ${itemsToDelete.length}개를 영구 삭제했습니다.`);
-      }
 
       try {
         for (const delItem of itemsToDelete) {
@@ -10818,6 +11257,11 @@
         const hasPendingPay = Boolean((() => {
           try { return localStorage.getItem('graphly_pending_payment_confirm_v1'); } catch (_) { return ''; }
         })());
+        this._cloudRollbackIndexEntries = [];
+        this._cloudRollbackIndexHydrated = false;
+        if (typeof this._setCloudInlineUndoBanner === 'function') {
+          this._setCloudInlineUndoBanner(null);
+        }
         await this._openCloudCacheDB().then(db => db && new Promise(res => {
           const tx = db.transaction('kv', 'readwrite');
           const st = tx.objectStore('kv');
@@ -10829,6 +11273,7 @@
                 k.startsWith('graphly_vault_layer_') ||
                 k.startsWith('graphly_cloud_share_') ||
                 k.startsWith('graphly_autosave_') ||
+                k.startsWith('graphly_rollback_') ||
                 (!hasPendingPay && k === 'graphly_pre_payment_workspace_v1')
               )
             ) {
@@ -13657,7 +14102,7 @@
               const entry = all[i];
               if (!entry || !entry.key) continue;
               const kStr = String(entry.key);
-              if (kStr.startsWith('graphly_autosave_')) {
+              if (kStr.startsWith('graphly_autosave_') || kStr.startsWith('graphly_rollback_')) {
                 continue;
               }
               if (entry.expiresAt && entry.expiresAt > 0 && nowMs > entry.expiresAt) {
@@ -13682,7 +14127,493 @@
         if (typeof this._pruneAndSweepAutoBackupStore === 'function') {
           await this._pruneAndSweepAutoBackupStore({ nowMs }).catch(() => { });
         }
+        if (typeof this._pruneCloudRollbackStore === 'function') {
+          await this._pruneCloudRollbackStore(nowMs).catch(() => { });
+        }
       } catch (e) { }
+    }
+
+    _getCloudRollbackRetentionMs() {
+      return 14 * 24 * 60 * 60 * 1000;
+    }
+
+    async _ensureCloudRollbackIndexHydrated() {
+      if (this._cloudRollbackIndexHydrated && Array.isArray(this._cloudRollbackIndexEntries)) {
+        return false;
+      }
+      if (this._inflightRollbackIndexPromise) {
+        return await this._inflightRollbackIndexPromise;
+      }
+      this._inflightRollbackIndexPromise = (async () => {
+        let loaded = [];
+        try {
+          if (typeof this._idbCacheGet === 'function') {
+            const raw = await this._idbCacheGet('graphly_rollback_index_v1');
+            const parsed = (typeof raw === 'string') ? JSON.parse(raw) : raw;
+            if (Array.isArray(parsed)) {
+              const nowMs = Date.now();
+              loaded = parsed.filter(ent => (
+                ent &&
+                typeof ent === 'object' &&
+                ent.key &&
+                ent.itemId &&
+                (!ent.expiresAt || Number(ent.expiresAt) > nowMs)
+              ));
+            }
+          }
+        } catch (_) {
+          loaded = [];
+        }
+        const prevLen = Array.isArray(this._cloudRollbackIndexEntries) ? this._cloudRollbackIndexEntries.length : 0;
+        this._cloudRollbackIndexEntries = loaded;
+        this._cloudRollbackIndexHydrated = true;
+        return loaded.length !== prevLen || loaded.length > 0;
+      })().finally(() => {
+        this._inflightRollbackIndexPromise = null;
+      });
+      return await this._inflightRollbackIndexPromise;
+    }
+
+    _getCloudItemRollbackEntries(itemId) {
+      if (!itemId || !this.cloudUser || !this.cloudUser.uid) return [];
+      if (!Array.isArray(this._cloudRollbackIndexEntries) || !this._cloudRollbackIndexEntries.length) return [];
+      const nowMs = Date.now();
+      const targetId = String(itemId);
+      return this._cloudRollbackIndexEntries
+        .filter(ent => (
+          ent &&
+          String(ent.itemId) === targetId &&
+          (!ent.expiresAt || Number(ent.expiresAt) > nowMs) &&
+          this._isOwnedByCurrentCloudUser({ ownerUid: ent.ownerUid, ownerEmail: ent.ownerEmail })
+        ))
+        .sort((a, b) => (Number(b.savedAt) || 0) - (Number(a.savedAt) || 0));
+    }
+
+    async _saveCloudRollbackIndexEntries(entries) {
+      const clean = Array.isArray(entries) ? entries : [];
+      this._cloudRollbackIndexEntries = clean;
+      this._cloudRollbackIndexHydrated = true;
+      if (typeof this._idbCacheSet === 'function') {
+        await this._idbCacheSet('graphly_rollback_index_v1', JSON.stringify(clean), 0).catch(() => { });
+      }
+    }
+
+    async _pruneCloudRollbackStore(nowMs = Date.now()) {
+      await this._ensureCloudRollbackIndexHydrated();
+      const MAX_PER_ITEM = 3;
+      const MAX_TOTAL_ENTRIES = 12;
+      const MAX_TOTAL_COMPRESSED_CHARS = 120 * 1024 * 1024;
+      const all = Array.isArray(this._cloudRollbackIndexEntries) ? [...this._cloudRollbackIndexEntries] : [];
+      all.sort((a, b) => (Number(b.savedAt) || 0) - (Number(a.savedAt) || 0));
+
+      const kept = [];
+      const deleteKeys = new Set();
+      const perItemCounts = new Map();
+      let totalChars = 0;
+
+      for (const ent of all) {
+        if (!ent || !ent.key || !ent.itemId) continue;
+        const exp = Number(ent.expiresAt) || 0;
+        const cLen = Math.max(0, Number(ent.compressedLen) || 0);
+        const itemCnt = perItemCounts.get(ent.itemId) || 0;
+        if (
+          (exp > 0 && nowMs >= exp) ||
+          itemCnt >= MAX_PER_ITEM ||
+          kept.length >= MAX_TOTAL_ENTRIES ||
+          (kept.length > 0 && (totalChars + cLen) > MAX_TOTAL_COMPRESSED_CHARS)
+        ) {
+          deleteKeys.add(String(ent.key));
+          continue;
+        }
+        perItemCounts.set(ent.itemId, itemCnt + 1);
+        totalChars += cLen;
+        kept.push(ent);
+      }
+
+      if (typeof this._openCloudCacheDB === 'function') {
+        try {
+          const db = await this._openCloudCacheDB();
+          if (db) {
+            const validKeySet = new Set(kept.map(e => String(e.key)));
+            validKeySet.add('graphly_rollback_index_v1');
+            await new Promise((resolve) => {
+              const tx = db.transaction('kv', 'readwrite');
+              const st = tx.objectStore('kv');
+              const req = st.getAllKeys();
+              req.onsuccess = () => {
+                (req.result || []).forEach(k => {
+                  if (typeof k === 'string' && k.startsWith('graphly_rollback_') && !validKeySet.has(k)) {
+                    try { st.delete(k); } catch (_) { }
+                  }
+                });
+              };
+              tx.oncomplete = tx.onerror = () => resolve();
+            });
+          }
+        } catch (_) { }
+      } else if (deleteKeys.size > 0 && typeof this._idbCacheDelete === 'function') {
+        await Promise.all(Array.from(deleteKeys).map(k => this._idbCacheDelete(k).catch(() => { })));
+      }
+
+      if (kept.length !== all.length) {
+        await this._saveCloudRollbackIndexEntries(kept);
+      }
+    }
+
+    async _removeCloudRollbackEntriesForItem(itemId) {
+      if (!itemId) return;
+      await this._ensureCloudRollbackIndexHydrated();
+      const targetId = String(itemId);
+      const existing = Array.isArray(this._cloudRollbackIndexEntries) ? this._cloudRollbackIndexEntries : [];
+      const toRemove = existing.filter(e => e && String(e.itemId) === targetId);
+      if (!toRemove.length) return;
+      const remaining = existing.filter(e => e && String(e.itemId) !== targetId);
+      await this._saveCloudRollbackIndexEntries(remaining);
+      if (typeof this._idbCacheDelete === 'function') {
+        await Promise.all(toRemove.map(e => this._idbCacheDelete(e.key).catch(() => { })));
+      }
+    }
+
+    async _capturePreOverwriteRollbackSnapshot(overwriteTarget) {
+      if (!overwriteTarget || !overwriteTarget.id || !this.cloudUser || !this.cloudUser.uid) return null;
+      if (typeof this._idbCacheSet !== 'function' || typeof this._idbCacheGet !== 'function') return null;
+      try {
+        await this._ensureCloudRollbackIndexHydrated();
+        const itemId = String(overwriteTarget.id);
+        const reqStamp = Number(overwriteTarget.vaultUpdatedAt || overwriteTarget.updatedAt || 0);
+        let compressedStr = '';
+        let snapshotMetaSource = null;
+
+        // 1) [0초 지름길]: 로컬 IDB의 graphly_full_doc_{id}가 서버 최신 타임스탬프와 일치하고 음성 스텁이 없는 완결본이면 재압축 0초 그대로 재활용
+        const localRaw = await this._idbCacheGet('graphly_full_doc_' + itemId).catch(() => null);
+        if (typeof localRaw === 'string' && localRaw.length > 0) {
+          try {
+            const uncomp = await this._decompressJsonStringGzipBase64(localRaw);
+            const parsed = typeof uncomp === 'string' ? JSON.parse(uncomp) : uncomp;
+            const hasSlides = Boolean(
+              parsed &&
+              ((Array.isArray(parsed.playlistSlides) && parsed.playlistSlides.length > 0) || parsed.slideData)
+            );
+            const locStamp = Number((parsed && (parsed.vaultUpdatedAt || parsed.updatedAt)) || 0);
+            const isLocalStale = (reqStamp > 0 && locStamp > 0 && reqStamp > locStamp + 1000) ||
+              Boolean(overwriteTarget._isVaultLayered && overwriteTarget.vaultUpdatedAt && !(parsed && parsed.vaultUpdatedAt));
+            const hasLazyAudioStub = Boolean(
+              parsed && (
+                (parsed._hasLazyAudio && !parsed._lazyAudioLoaded) ||
+                (Array.isArray(parsed.playlistSlides) && parsed.playlistSlides.some(s => s && s.audioSyncData && s.audioSyncData._isLazyAudioStub))
+              )
+            );
+            if (hasSlides && !isLocalStale && !hasLazyAudioStub && !parsed._vaultLayerLoadFailed) {
+              compressedStr = localRaw;
+              snapshotMetaSource = parsed;
+            }
+          } catch (_) { }
+        }
+
+        // 2) [안전 폴백]: 다른 기기에서 만든 파일을 열지 않고 덮어쓰거나 로컬 캐시가 구버전인 경우 서버 최신 원본(음성 포함)을 1회 선확보
+        if (!compressedStr) {
+          const stubTarget = {
+            ...overwriteTarget,
+            playlistSlides: null,
+            slideData: null
+          };
+          const resolvedOld = await this._resolveChunkedItem(stubTarget, '', true);
+          const hasValidSlides = Boolean(
+            resolvedOld &&
+            !resolvedOld._vaultLayerLoadFailed &&
+            ((Array.isArray(resolvedOld.playlistSlides) && resolvedOld.playlistSlides.length > 0) || resolvedOld.slideData)
+          );
+          if (!hasValidSlides) return null;
+          compressedStr = await this._compressJsonStringGzipBase64(this._stringifyWithDeduplicatedSnapshots(resolvedOld));
+          snapshotMetaSource = resolvedOld;
+        }
+
+        if (!compressedStr || typeof compressedStr !== 'string') return null;
+
+        const slideCount = (snapshotMetaSource && Array.isArray(snapshotMetaSource.playlistSlides) && snapshotMetaSource.playlistSlides.length > 0)
+          ? snapshotMetaSource.playlistSlides.length
+          : Math.max(1, Number((snapshotMetaSource && snapshotMetaSource.slideCount) || overwriteTarget.slideCount) || 1);
+        const sourceVaultStamp = Number(
+          (snapshotMetaSource && (snapshotMetaSource.vaultUpdatedAt || snapshotMetaSource.updatedAt)) || reqStamp || 0
+        );
+        const existingForItem = this._getCloudItemRollbackEntries(itemId);
+        if (
+          existingForItem.length > 0 &&
+          sourceVaultStamp > 0 &&
+          Number(existingForItem[0].vaultUpdatedAt) === sourceVaultStamp &&
+          Number(existingForItem[0].compressedLen) === compressedStr.length
+        ) {
+          return existingForItem[0];
+        }
+
+        const nowMs = Date.now();
+        const expiresAt = nowMs + this._getCloudRollbackRetentionMs();
+        const rbKey = `graphly_rollback_v1_${itemId}_${nowMs}_${Math.random().toString(36).slice(2, 6)}`;
+        const entry = {
+          key: rbKey,
+          itemId,
+          ownerUid: String(this.cloudUser.uid),
+          ownerEmail: String(this.cloudUser.email || ''),
+          title: String((snapshotMetaSource && snapshotMetaSource.title) || overwriteTarget.title || '수업 노트').trim(),
+          folder: String((snapshotMetaSource && snapshotMetaSource.folder) || overwriteTarget.folder || '').trim(),
+          tags: String((snapshotMetaSource && snapshotMetaSource.tags) || overwriteTarget.tags || '').trim(),
+          slideCount,
+          byteSize: Math.max(0, Number(overwriteTarget.byteSize || (snapshotMetaSource && snapshotMetaSource.byteSize)) || compressedStr.length),
+          vaultUpdatedAt: sourceVaultStamp,
+          compressedLen: compressedStr.length,
+          savedAt: nowMs,
+          expiresAt
+        };
+
+        await this._idbCacheSet(rbKey, compressedStr, expiresAt);
+        const nextList = [entry, ...(Array.isArray(this._cloudRollbackIndexEntries) ? this._cloudRollbackIndexEntries : [])];
+        await this._saveCloudRollbackIndexEntries(nextList);
+        await this._pruneCloudRollbackStore(nowMs);
+        return entry;
+      } catch (_) {
+        return null;
+      }
+    }
+
+    async restoreCloudItemFromRollbackEntry(entry, mode = 'cloud') {
+      if (!entry || !entry.key || typeof this._idbCacheGet !== 'function') return false;
+      const rawComp = await this._idbCacheGet(entry.key).catch(() => null);
+      if (!rawComp) {
+        this.showToast('⚠️ 해당 로컬 백업 버전이 만료되었거나 찾을 수 없습니다.', { important: true });
+        await this._pruneCloudRollbackStore(Date.now()).catch(() => { });
+        this.renderMyLibraryList();
+        return false;
+      }
+      let restoredObj = null;
+      try {
+        const uncomp = typeof rawComp === 'string'
+          ? await this._decompressJsonStringGzipBase64(rawComp)
+          : JSON.stringify(rawComp);
+        const parsed = typeof uncomp === 'string' ? JSON.parse(uncomp) : uncomp;
+        restoredObj = this._restoreDeduplicatedSlideSnapshots(parsed);
+      } catch (_) {
+        restoredObj = null;
+      }
+      const slides = (restoredObj && Array.isArray(restoredObj.playlistSlides) && restoredObj.playlistSlides.length > 0)
+        ? JSON.parse(JSON.stringify(restoredObj.playlistSlides))
+        : ((restoredObj && restoredObj.slideData) ? [JSON.parse(JSON.stringify(restoredObj.slideData))] : []);
+      if (!slides.length) {
+        this.showToast('⚠️ 백업 슬라이드 데이터를 복원하지 못했습니다.', { important: true });
+        return false;
+      }
+
+      if (mode === 'download') {
+        await this._runWithBatchPinnedPdfSafe(async () => {
+          if (typeof this._pinSlidePdfDocUidsToBatchSet === 'function') {
+            this._pinSlidePdfDocUidsToBatchSet(slides);
+          }
+          const dlTitle = `${entry.title || restoredObj.title || 'Graphly_Note'}_이전버전`;
+          const fullFilter = { includeProblem: true, includeGraph: true, includeInk: true, includeAudio: true };
+          await this.exportGraphlyDeckFile(dlTitle, restoredObj.tags || '#노트', slides, fullFilter);
+        });
+        return true;
+      }
+
+      if (!this.cloudUser || !this.cloudUser.uid) {
+        this.promptCloudLoginForLibrary('🔒 클라우드로 이전 버전을 복원하려면 먼저 로그인해 주세요.');
+        return false;
+      }
+
+      return await this._runWithBatchPinnedPdfSafe(async () => {
+        if (typeof this._pinSlidePdfDocUidsToBatchSet === 'function') {
+          this._pinSlidePdfDocUidsToBatchSet(slides);
+        }
+        await this._awaitPendingLibrarySyncBeforeWrite();
+        const liveTarget = (this.myLibraryCache || []).find(x => x && x.id === entry.itemId) || null;
+        const destFolder = liveTarget
+          ? String((this._isCloudItemTrashed(liveTarget) ? (liveTarget.originalFolder || '') : liveTarget.folder) || '').trim()
+          : String(entry.folder || '').trim();
+        let finalTitle = String((liveTarget && liveTarget.title) || entry.title || restoredObj.title || '수업 노트').trim() || '수업 노트';
+        if (!liveTarget && this._findDuplicateCloudItem(finalTitle, destFolder, entry.itemId)) {
+          finalTitle = this._getNextAvailableCloudTitle(finalTitle, destFolder, entry.itemId);
+        }
+        const isDeck = slides.length > 1 || Boolean(restoredObj.isPlaylist);
+        const summaryText = restoredObj.summary || (isDeck
+          ? `📚 ${slides.length}문항 통째 수업 · ${this._buildSlideSummaryBadge(slides[0])}`
+          : this._buildSlideSummaryBadge(slides[0]));
+
+        const itemObj = {
+          id: liveTarget ? liveTarget.id : String(entry.itemId),
+          title: finalTitle,
+          tags: (liveTarget && liveTarget.tags) || restoredObj.tags || entry.tags || (isDeck ? '#통째수업' : '#수학그래프'),
+          folder: destFolder,
+          summary: summaryText,
+          isPlaylist: isDeck,
+          slideCount: slides.length,
+          playlistSlides: slides,
+          ownerUid: this.cloudUser.uid,
+          ownerEmail: this.cloudUser.email || '',
+          authProvider: this.cloudUser.authProvider || 'email',
+          authorName: this.cloudUser.displayName || '내 보관함',
+          createdAt: (liveTarget && liveTarget.createdAt) || restoredObj.createdAt || Date.now(),
+          slideData: null
+        };
+
+        const saveRes = await this._saveLibraryItemWithVaultOrFallback(itemObj, liveTarget, null, false, '이전 버전 복원');
+        if (!saveRes || !saveRes.ok) {
+          if (!saveRes || saveRes.reason !== 'QUOTA_EXCEEDED') {
+            this.showToast('⚠️ 클라우드 서버 복원에 실패했습니다. 네트워크 상태를 확인해 주세요.', { important: true });
+          }
+          return false;
+        }
+        const savedManifest = saveRes.manifestItem || itemObj;
+        delete savedManifest.deletedAt;
+        delete savedManifest.originalFolder;
+        if (entry.key && (!saveRes.rollbackEntry || saveRes.rollbackEntry.key !== entry.key)) {
+          const keptRb = (Array.isArray(this._cloudRollbackIndexEntries) ? this._cloudRollbackIndexEntries : [])
+            .filter(e => e && e.key !== entry.key);
+          await this._saveCloudRollbackIndexEntries(keptRb);
+          if (typeof this._idbCacheDelete === 'function') {
+            await this._idbCacheDelete(entry.key).catch(() => { });
+          }
+        }
+        if (destFolder) {
+          const regFolder = this._ensureCloudFolderPathRegistered(destFolder, true);
+          if (regFolder) savedManifest.folder = regFolder;
+        }
+        this.myLibraryCache = (this.myLibraryCache || []).filter(x => x && x.id !== savedManifest.id);
+        this.myLibraryCache.unshift(savedManifest);
+        this._saveMyLibraryCacheForCurrentUser();
+        this._setCloudInlineUndoBanner(null);
+        this._flashSavedLibraryItemRow(savedManifest.id, 1800);
+        this.syncExportCloudFolderSelect();
+        this.renderMyLibraryList();
+
+        // 현재 칠판에 바로 그 파일이 열려 있었다면 칠판 화면도 함께 복원할지 확인하여 작업 불일치 방지
+        if (this._activeLoadedCloudLibraryMeta && this._activeLoadedCloudLibraryMeta.id === savedManifest.id) {
+          const loadNow = await this.promptCloudConfirmDialog({
+            title: '클라우드 이전 버전 복원 완료',
+            descHtml: `<strong>"${this._escapeHtmlStr(savedManifest.title)}"</strong> 파일이 선택한 이전 버전으로 클라우드에 복원되었습니다.<br>현재 열려 있는 칠판 화면도 이 버전으로 바로 교체할까요?`,
+            confirmLabel: '칠판에도 불러오기',
+            cancelLabel: '보관함만 복원 유지',
+            isDanger: false
+          });
+          if (loadNow) {
+            await this.loadCloudItemToWorkspace(savedManifest, false);
+          }
+        }
+        return true;
+      });
+    }
+
+    openCloudItemRollbackModal(item) {
+      if (!item || !item.id || typeof document === 'undefined' || !document.body) return;
+      const entries = this._getCloudItemRollbackEntries(item.id);
+      if (!entries.length) {
+        this.showToast('⚠️ 이 기기에 보관된 이전 덮어쓰기 버전이 없습니다.', { important: true });
+        return;
+      }
+      this._dismissExistingCloudDupResolveModal();
+      const esc = (s) => this._escapeHtmlStr(String(s || ''));
+      const fmtTime = (ms) => {
+        const d = new Date(Number(ms) || Date.now());
+        const pad = (n) => String(n).padStart(2, '0');
+        return `${d.getMonth() + 1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+      };
+
+      const rowsHtml = entries.map((ent, idx) => {
+        const verBadge = idx === 0 ? '직전 버전' : `${idx + 1}번째 이전`;
+        const sizeLabel = (Number(ent.byteSize) > 0 && typeof this.formatBytesHuman === 'function')
+          ? this.formatBytesHuman(ent.byteSize)
+          : '';
+        const metaLine = `${fmtTime(ent.savedAt)} · ${Math.max(1, Number(ent.slideCount) || 1)}문항${sizeLabel ? ` · ${sizeLabel}` : ''}`;
+        return `
+          <div class="cloud-rollback-slot-row">
+            <div class="cloud-rollback-slot-info">
+              <div class="cloud-rollback-slot-top">
+                <span class="cloud-rollback-ver-pill${idx === 0 ? ' is-latest' : ''}">${verBadge}</span>
+                <span class="cloud-rollback-slot-title">${esc(ent.title || item.title || '수업 노트')}</span>
+              </div>
+              <div class="cloud-rollback-slot-meta">${esc(metaLine)}</div>
+            </div>
+            <div class="cloud-rollback-slot-btns">
+              <button type="button" class="cloud-rollback-act-btn is-primary" data-rb-idx="${idx}" data-rb-mode="cloud">복원</button>
+              <button type="button" class="cloud-rollback-act-btn" data-rb-idx="${idx}" data-rb-mode="download" title=".graphly 파일로 내 기기에 내려받기">파일 저장</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      const backdrop = document.createElement('div');
+      backdrop.id = 'modalCloudDupResolve';
+      backdrop.className = 'cloud-dup-modal-backdrop';
+      backdrop.setAttribute('data-modal-kind', 'cloud-item-rollback');
+      backdrop.innerHTML = `
+        <div class="cloud-dup-modal-card cloud-rollback-modal-card" role="dialog" aria-modal="true">
+          <div class="cloud-dup-modal-title">
+            ${this._getCloudVaultIconSvg('historyRollback')}
+            <span>이전 버전 복원 (이 기기 자동 백업)</span>
+          </div>
+          <div class="cloud-dup-modal-desc">
+            <strong>"${esc(item.title || '수업 노트')}"</strong> 덮어쓰기 직전에 이 기기에 자동 보관된 원본입니다.<br>
+            <span style="font-size:11.8px;color:#64748b;">복원 시 기존 공유 링크와 인쇄된 영구 QR 주소는 그대로 유지됩니다. (최근 3개 · 14일 보관)</span>
+          </div>
+          <div class="cloud-rollback-slot-list">
+            ${rowsHtml}
+          </div>
+          <div class="cloud-dup-modal-footer">
+            <span></span>
+            <button type="button" class="cloud-dup-cancel-btn" data-rb-close="1">닫기</button>
+          </div>
+        </div>
+      `;
+
+      let settled = false;
+      const closeDialog = () => {
+        if (settled) return;
+        settled = true;
+        window.removeEventListener('keydown', onKeyDown, true);
+        if (backdrop.parentNode) backdrop.parentNode.removeChild(backdrop);
+      };
+      backdrop._forceCancelModal = () => closeDialog();
+      const onKeyDown = (e) => {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          if (typeof e.stopImmediatePropagation === 'function') {
+            e.stopImmediatePropagation();
+          }
+          closeDialog();
+        }
+      };
+      window.addEventListener('keydown', onKeyDown, true);
+      backdrop.addEventListener('click', (e) => {
+        if (e.target === backdrop) closeDialog();
+      });
+      const btnClose = backdrop.querySelector('[data-rb-close]');
+      if (btnClose) btnClose.onclick = () => closeDialog();
+
+      backdrop.querySelectorAll('[data-rb-idx]').forEach(btn => {
+        btn.onclick = async (e) => {
+          e.stopPropagation();
+          const idx = parseInt(btn.getAttribute('data-rb-idx'), 10);
+          const mode = btn.getAttribute('data-rb-mode') || 'cloud';
+          const targetEntry = entries[idx];
+          if (!targetEntry) return;
+          btn.disabled = true;
+          const prevTxt = btn.textContent;
+          btn.textContent = mode === 'download' ? '추출 중...' : '복원 중...';
+          try {
+            const ok = await this.restoreCloudItemFromRollbackEntry(targetEntry, mode);
+            if (ok && mode === 'cloud') {
+              closeDialog();
+            } else {
+              btn.disabled = false;
+              btn.textContent = prevTxt;
+            }
+          } catch (_) {
+            btn.disabled = false;
+            btn.textContent = prevTxt;
+          }
+        };
+      });
+
+      document.body.appendChild(backdrop);
     }
 
     // 현재 로그인 계정의 클라우드 보관함 총 사용 용량(바이트) 계산 (요금제 용량 가드 연동용)
@@ -13727,6 +14658,39 @@
       }
       const projectedBytes = usedBytes + addBytes;
       if (projectedBytes > quota.maxCloudBytes) {
+        const trashSummary = typeof this.getUserCloudTrashSummary === 'function'
+          ? this.getUserCloudTrashSummary()
+          : { count: 0, bytes: 0, items: [] };
+        if (trashSummary.count > 0 && trashSummary.bytes > 0 && typeof this.promptCloudConfirmDialog === 'function') {
+          const trashStr = typeof this.formatBytesHuman === 'function' ? this.formatBytesHuman(trashSummary.bytes) : `${trashSummary.bytes} B`;
+          const usedStr = typeof this.formatBytesHuman === 'function' ? this.formatBytesHuman(usedBytes) : `${usedBytes} B`;
+          const canFitAfterEmpty = (Math.max(0, usedBytes - trashSummary.bytes) + addBytes) <= quota.maxCloudBytes;
+          const subGuideHtml = canFitAfterEmpty
+            ? '지금 휴지통을 비우면 <strong>즉시 용량이 확보되어 바로 저장</strong>할 수 있습니다.'
+            : `휴지통을 비워 <strong>${trashStr}</strong>를 먼저 확보하거나 요금제를 확장해 주세요.`;
+          this.promptCloudConfirmDialog({
+            title: `${contextLabel} 용량 부족 (휴지통 정리 가능)`,
+            descHtml: `현재 사용량(<strong>${usedStr} / ${quota.maxCloudLabel}</strong>) 중 <strong>휴지통에 ${trashStr} (${trashSummary.count}개 파일)</strong>가 보관되어 용량을 차지하고 있습니다.<br>${subGuideHtml}`,
+            confirmLabel: `휴지통 비우기 (${trashStr} 확보)`,
+            cancelLabel: (!canFitAfterEmpty && quota.tier !== 'premium') ? '요금제 확장 보기' : '닫기',
+            isDanger: false
+          }).then(async (wantEmptyTrash) => {
+            if (wantEmptyTrash) {
+              const emptied = await this.emptyCloudTrashWithConfirm({ skipConfirm: true });
+              if (emptied) {
+                if (!canFitAfterEmpty && quota.tier !== 'premium' && typeof this.openProPricingModal === 'function') {
+                  this.showToast(`⚠️ 휴지통(${trashStr})을 비웠으나 추가 저장 공간이 더 필요합니다.`, { important: true });
+                  this.openProPricingModal(quota.tier === 'pro' ? 'premium' : 'pro');
+                } else {
+                  this.showToast(`🛡️ 휴지통을 비워 ${trashStr}를 확보했습니다! 다시 [저장]을 눌러 주세요.`, { important: true, durationMs: 3600 });
+                }
+              }
+            } else if (!canFitAfterEmpty && quota.tier !== 'premium' && typeof this.openProPricingModal === 'function') {
+              this.openProPricingModal(quota.tier === 'pro' ? 'premium' : 'pro');
+            }
+          }).catch(() => { });
+          return false;
+        }
         if (quota.tier === 'premium') {
           if (typeof this.showImportantAlertModal === 'function') {
             this.showImportantAlertModal({
@@ -13785,6 +14749,27 @@
         const retentionDays = (cfg && Number(cfg.overQuotaRetentionDays) > 0) ? Number(cfg.overQuotaRetentionDays) : 60;
         const usedStr = typeof this.formatBytesHuman === 'function' ? this.formatBytesHuman(usedBytes) : `${usedBytes} B`;
         const cleanPlanName = quota.tier === 'pro' ? 'Pro' : '무료';
+        const trashSummary = typeof this.getUserCloudTrashSummary === 'function'
+          ? this.getUserCloudTrashSummary()
+          : { count: 0, bytes: 0, items: [] };
+        if (trashSummary.count > 0 && trashSummary.bytes > 0 && typeof this.promptCloudConfirmDialog === 'function') {
+          const trashStr = typeof this.formatBytesHuman === 'function' ? this.formatBytesHuman(trashSummary.bytes) : `${trashSummary.bytes} B`;
+          const unlocksAfterEmpty = Math.max(0, usedBytes - trashSummary.bytes) <= maxBytes;
+          this.promptCloudConfirmDialog({
+            title: '클라우드 용량 한도 초과 (휴지통 정리 가능)',
+            descHtml: `현재 보관함 사용량(<strong>${usedStr} / ${quota.maxCloudLabel}</strong>) 중 <strong>휴지통에 ${trashStr} (${trashSummary.count}개)</strong>가 포함되어 있습니다.<br>${unlocksAfterEmpty ? '지금 휴지통을 비우면 한도 이하로 줄어들어 <strong>열기 및 공유 잠금이 즉시 해제</strong>됩니다.' : '휴지통을 먼저 비워 용량을 줄이거나 이용권을 연장해 주세요.'}`,
+            confirmLabel: `휴지통 비우기 (${trashStr} 확보)`,
+            cancelLabel: '이용권 연장 보기',
+            isDanger: false
+          }).then(async (wantEmpty) => {
+            if (wantEmpty) {
+              await this.emptyCloudTrashWithConfirm({ skipConfirm: true });
+            } else if (typeof this.openProPricingModal === 'function') {
+              this.openProPricingModal(quota.tier === 'pro' ? 'premium' : 'pro');
+            }
+          }).catch(() => { });
+          return true;
+        }
         if (typeof this.promptCloudConfirmDialog === 'function') {
           this.promptCloudConfirmDialog({
             title: '클라우드 용량 한도 초과',
@@ -16207,6 +17192,13 @@
         }
       }
 
+      // 🛡️ [덮어쓰기 직전 로컬(IndexedDB) 롤백 슬롯 박제 — 서버 과금 0원 · 타 기기 수정본 선확보 보장]:
+      // 볼트 채널을 새 데이터로 덮어쓰기 직전에 기존 원본(음성 포함)을 파일당 최근 3버전(14일) 자동 백업
+      let capturedRollbackEntry = null;
+      if (overwriteTarget && overwriteTarget.id && contextLabel !== '공유 볼트 전환') {
+        capturedRollbackEntry = await this._capturePreOverwriteRollbackSnapshot(overwriteTarget);
+      }
+
       // 덮어쓰기 시 기존 파일 ID · 생성일 · 고정 볼트 키(vaultKeys) · 발급된 모든 공유 주소표(_shareLinksMap)를 100% 승계!
       if (overwriteTarget) {
         if (overwriteTarget.createdAt) itemObj.createdAt = overwriteTarget.createdAt;
@@ -16312,7 +17304,7 @@
         }
 
         const lightweightItem = { ...manifestObj };
-        return { ok: true, usedVault: true, manifestItem: lightweightItem };
+        return { ok: true, usedVault: true, manifestItem: lightweightItem, rollbackEntry: capturedRollbackEntry };
       } catch (vaultErr) {
         const errMsg = String((vaultErr && vaultErr.message) || vaultErr || '');
         // 새 firestore.rules 배포 전 환경(403)인 경우에만 기존 user_library 분할 저장으로 무중단 폴백 (단, 이미 고정 vaultKeys가 존재하는 덮어쓰기 문서는 영구 QR 보호를 위해 제외)
@@ -16337,7 +17329,7 @@
               if (cleanTasks.length) await Promise.all(cleanTasks);
             }
             const lightweightFallback = { ...itemObj, slideData: null, playlistSlides: null };
-            return { ok: true, usedVault: false, manifestItem: lightweightFallback };
+            return { ok: true, usedVault: false, manifestItem: lightweightFallback, rollbackEntry: capturedRollbackEntry };
           } catch (fbErr) {
             return { ok: false, reason: 'WRITE_FAILED', error: fbErr };
           }
@@ -16665,7 +17657,7 @@
         const hasExplicitTitle = Boolean(customTitle || typedCloudTitle);
         const rawTags = customTags || ((inpTags && inpTags.value.trim()) ? inpTags.value.trim() : (isDeck ? '#통째수업 #풀세트' : '#수학그래프'));
         const isAllRecentSaveTab = (this._activeCloudFolder === '__ALL_RECENT__');
-        const rawActiveFolder = (this._activeCloudFolder === '__UNCATEGORIZED__' || isAllRecentSaveTab)
+        const rawActiveFolder = (this._activeCloudFolder === '__UNCATEGORIZED__' || this._activeCloudFolder === '__TRASH__' || isAllRecentSaveTab)
           ? ''
           : String(this._activeCloudFolder || '').trim();
         let folderName = customFolder !== null
@@ -16801,6 +17793,15 @@
         completedWasOverwrite = Boolean(overwriteTargetItem);
         this._maybeTrackFirstBoardCreated('cloud_save');
         this._flashSavedLibraryItemRow(savedManifestItem.id, 1600);
+        if (overwriteTargetItem && saveRes.rollbackEntry && saveRes.rollbackEntry.key) {
+          this._setCloudInlineUndoBanner({
+            kind: 'rollback',
+            itemId: String(savedManifestItem.id),
+            rollbackKey: String(saveRes.rollbackEntry.key),
+            label: `[${finalTitle}] 파일을 최신 내용으로 덮어썼습니다`,
+            actionLabel: '직전 버전 복원'
+          });
+        }
         this.syncExportCloudFolderSelect();
         if (!isPartialFilteredCloudSave && !customSlidesArray) {
           this._syncWorkspaceTitleInputs(finalTitle);
@@ -17817,7 +18818,7 @@
       const rawDest = (targetFolder !== null && targetFolder !== undefined)
         ? String(targetFolder).trim()
         : String(this._activeCloudFolder || '').trim();
-      const destFolder = (rawDest === '__ALL_RECENT__' || rawDest === '__UNCATEGORIZED__') ? '' : rawDest;
+      const destFolder = (rawDest === '__ALL_RECENT__' || rawDest === '__UNCATEGORIZED__' || rawDest === '__TRASH__') ? '' : rawDest;
 
       const maxSlides = typeof this.getMaxLessonSlidesLimit === 'function' ? this.getMaxLessonSlidesLimit() : 100;
       const parsedCandidates = [];
@@ -17881,7 +18882,7 @@
       const pendingEntries = [];
       const reservedLowerTitles = new Set();
       (this.myLibraryCache || []).forEach(it => {
-        if (!it || !this._isOwnedByCurrentCloudUser(it)) return;
+        if (!it || !this._isOwnedByCurrentCloudUser(it) || this._isCloudItemTrashed(it)) return;
         if (String(it.folder || '').trim() === destFolder) {
           const t = String(it.title || '').trim().toLowerCase();
           if (t) reservedLowerTitles.add(t);
@@ -17992,12 +18993,20 @@
       }
 
       const uploadedItems = [];
+      let lastUploadRollbackInfo = null;
       for (let i = 0; i < pendingEntries.length; i++) {
         const { itemObj, overwriteTarget, preBundle } = pendingEntries[i];
         try {
           const saveRes = await this._saveLibraryItemWithVaultOrFallback(itemObj, overwriteTarget, preBundle, true, '파일 업로드');
           if (!saveRes || !saveRes.ok) continue;
           const savedManifest = saveRes.manifestItem || itemObj;
+          if (overwriteTarget && saveRes.rollbackEntry && saveRes.rollbackEntry.key) {
+            lastUploadRollbackInfo = {
+              itemId: String(savedManifest.id),
+              title: String(savedManifest.title || itemObj.title || '파일'),
+              rollbackKey: String(saveRes.rollbackEntry.key)
+            };
+          }
           if (overwriteTarget) {
             this.myLibraryCache = (this.myLibraryCache || []).filter(x => x && x.id !== itemObj.id);
           }
@@ -18011,6 +19020,15 @@
         return [];
       }
       this._flashSavedLibraryItemRow(uploadedItems[0].id, 1600);
+      if (lastUploadRollbackInfo) {
+        this._setCloudInlineUndoBanner({
+          kind: 'rollback',
+          itemId: lastUploadRollbackInfo.itemId,
+          rollbackKey: lastUploadRollbackInfo.rollbackKey,
+          label: `[${lastUploadRollbackInfo.title}] 업로드 덮어쓰기 완료`,
+          actionLabel: '직전 버전 복원'
+        });
+      }
 
       if (destFolder) {
         this._ensureCloudFolderPathRegistered(destFolder, true);
@@ -18050,7 +19068,7 @@
           .map(box => this.myLibraryCache[parseInt(box.getAttribute('data-lib-idx'), 10)])
           .filter(Boolean);
       for (const rawItem of items) {
-        if (!rawItem) continue;
+        if (!rawItem || this._isCloudItemTrashed(rawItem)) continue;
         const item = await this._resolveChunkedItem(rawItem);
         if (item && item._vaultLayerLoadFailed) {
           this._lastCollectSlidesAborted = true;
@@ -18313,6 +19331,21 @@
               if (mergedShareLinks && Object.keys(mergedShareLinks).length > 0) {
                 mergedEntry._shareLinksMap = mergedShareLinks;
               }
+              const isInflightTrashTransition = Boolean(
+                this._trashedTransitionItemIds instanceof Set &&
+                this._trashedTransitionItemIds.has(String(remoteIt.id))
+              );
+              if (!isInflightTrashTransition) {
+                if (Number(remoteIt.deletedAt) > 0) {
+                  mergedEntry.deletedAt = Number(remoteIt.deletedAt);
+                  mergedEntry.originalFolder = String(
+                    remoteIt.originalFolder !== undefined ? remoteIt.originalFolder : (remoteIt.folder || '')
+                  ).trim();
+                } else {
+                  delete mergedEntry.deletedAt;
+                  delete mergedEntry.originalFolder;
+                }
+              }
               mergedMap.set(remoteIt.id, mergedEntry);
             } else {
               mergedMap.set(remoteIt.id, remoteIt);
@@ -18331,6 +19364,7 @@
           this._librarySyncedOnceUid = uid;
           this.myLibraryCache = this._sortCloudLibraryItemsInPlace(Array.from(mergedMap.values()));
           this._saveMyLibraryCacheForCurrentUser();
+          this._sweepExpiredCloudTrashItemsInBackground(uid).catch(() => { });
         }
 
         // 2. 폴더 트리 클라우드 동기화 (교차 로그인 최신본을 단일 권위로 반영하여 유령 폴더 부활 및 중복 쓰기 차단)
@@ -18430,6 +19464,10 @@
           return `<svg class="cv-svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>`;
         case 'qrCode':
           return `<svg class="cv-svg" width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3z"/><path d="M20 14v3h-2"/><path d="M14 20h3"/><path d="M19 19h2v2h-2z"/></svg>`;
+        case 'restoreTrash':
+          return `<svg class="cv-svg" width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>`;
+        case 'historyRollback':
+          return `<svg class="cv-svg" width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg>`;
         default:
           return '';
       }
@@ -19779,13 +20817,17 @@
       const itemsSig = items.map(it => {
         const shCnt = typeof this._countActiveCloudItemShares === 'function' ? this._countActiveCloudItemShares(it) : 0;
         const ts = typeof this._getCloudItemEffectiveTimestamp === 'function' ? this._getCloudItemEffectiveTimestamp(it) : 0;
-        return `${it.id}\t${it.title || ''}\t${it.folder || ''}\t${Number(it.byteSize) || 0}\t${ts}\t${shCnt}\t${it.linkedShareId || ''}`;
+        const rbCnt = typeof this._getCloudItemRollbackEntries === 'function' ? this._getCloudItemRollbackEntries(it.id).length : 0;
+        return `${it.id}\t${it.title || ''}\t${it.folder || ''}\t${Number(it.byteSize) || 0}\t${ts}\t${shCnt}\t${it.linkedShareId || ''}\t${Number(it.deletedAt) || 0}\t${it.originalFolder || ''}\t${rbCnt}`;
       }).join('\n');
       const activeFolder = String(this._activeCloudFolder || '');
       const q = String(this._cloudLibrarySearchQuery || '').trim();
       const sortMode = String(this._cloudExplorerSortMode || 'recent');
+      const bannerSig = (this._cloudInlineUndoBanner && Date.now() < Number(this._cloudInlineUndoBanner.expiresAt || 0))
+        ? `${this._cloudInlineUndoBanner.kind}:${this._cloudInlineUndoBanner.expiresAt}`
+        : '';
       const subSig = `${quota.tier}|${quota.maxCloudBytes}|${usedBytes}|${isInitialSubPending ? 1 : 0}|${subInfo ? subInfo.remainingDays : 0}|${subInfo ? (subInfo.formattedDate || '') : ''}`;
-      return `${curUid}::${subSig}::${activeFolder}::${q}::${sortMode}::${foldersSig}::${itemsSig}`;
+      return `${curUid}::${subSig}::${activeFolder}::${q}::${sortMode}::${bannerSig}::${foldersSig}::${itemsSig}`;
     }
 
     _requestBackgroundCloudLibraryRefresh() {
@@ -19871,7 +20913,8 @@
       }
 
       this.myLibraryCache = (this.myLibraryCache || []).filter(it => this._isOwnedByCurrentCloudUser(it));
-      const totalCount = this.myLibraryCache.length;
+      const trashSummary = this.getUserCloudTrashSummary();
+      const totalCount = Math.max(0, this.myLibraryCache.length - trashSummary.count);
       if (badgeEl) badgeEl.textContent = String(totalCount);
 
       // 0. 좌측 하단 클라우드 사용 용량 게이지 동기화 (Free 100MB / Pro 5GB / Premium 20GB)
@@ -19938,6 +20981,32 @@
             usageTxtEl.style.color = '';
           }
         }
+        let trashQuotaRow = document.getElementById('cloudQuotaTrashHintRow');
+        if (trashSummary.count > 0) {
+          if (!trashQuotaRow) {
+            trashQuotaRow = document.createElement('div');
+            trashQuotaRow.id = 'cloudQuotaTrashHintRow';
+            trashQuotaRow.className = 'cloud-quota-trash-hint-row';
+            quotaBoxEl.appendChild(trashQuotaRow);
+          }
+          const trashSizeStr = typeof this.formatBytesHuman === 'function'
+            ? this.formatBytesHuman(trashSummary.bytes)
+            : `${trashSummary.bytes} B`;
+          trashQuotaRow.style.display = 'flex';
+          trashQuotaRow.innerHTML = `
+            <span class="cloud-quota-trash-text">휴지통 ${this._escapeHtmlStr(trashSizeStr)} (${trashSummary.count}개)</span>
+            <button type="button" class="cloud-quota-trash-empty-btn">비우기</button>
+          `;
+          const btnEmptySmall = trashQuotaRow.querySelector('.cloud-quota-trash-empty-btn');
+          if (btnEmptySmall) {
+            btnEmptySmall.onclick = (e) => {
+              e.stopPropagation();
+              this.emptyCloudTrashWithConfirm();
+            };
+          }
+        } else if (trashQuotaRow) {
+          trashQuotaRow.style.display = 'none';
+        }
       }
 
       // 1. 폴더 트리 전체 경로 목록 조회 및 현재 경로 정규화
@@ -19947,13 +21016,25 @@
       if (this._activeCloudFolder === '__UNCATEGORIZED__') {
         this._activeCloudFolder = '';
       }
-      if (this._activeCloudFolder && this._activeCloudFolder !== '__ALL_RECENT__') {
+      if (this._activeCloudFolder && this._activeCloudFolder !== '__ALL_RECENT__' && this._activeCloudFolder !== '__TRASH__') {
         const matchedActive = canonicalFolderByLow.get(String(this._activeCloudFolder).toLowerCase());
         this._activeCloudFolder = matchedActive || '';
       }
       const activeFolder = this._activeCloudFolder || '';
       const isAllRecentMode = (activeFolder === '__ALL_RECENT__');
-      const saveTargetFolder = isAllRecentMode ? '' : activeFolder;
+      const isTrashMode = (activeFolder === '__TRASH__');
+      const saveTargetFolder = (isAllRecentMode || isTrashMode) ? '' : activeFolder;
+      const btnAddRootFolderEl = document.getElementById('btnCloudAddRootFolder');
+      const btnUploadLocalEl = document.getElementById('btnCloudUploadLocalFiles');
+      if (btnAddRootFolderEl) {
+        btnAddRootFolderEl.style.display = isTrashMode ? 'none' : '';
+      }
+      if (btnUploadLocalEl) {
+        btnUploadLocalEl.style.display = isTrashMode ? 'none' : '';
+      }
+      if (isTrashMode && newFolderRow) {
+        newFolderRow.style.display = 'none';
+      }
 
       if (lblSaveFolder) {
         lblSaveFolder.textContent = saveTargetFolder
@@ -20023,6 +21104,17 @@
           recCrumb.className = 'win-crumb-item active';
           recCrumb.innerHTML = `${this._getCloudVaultIconSvg('allFiles')}<span>전체 파일 보기</span>`;
           crumbBar.appendChild(recCrumb);
+        } else if (isTrashMode) {
+          const sep = document.createElement('span');
+          sep.className = 'win-crumb-sep';
+          sep.textContent = '›';
+          crumbBar.appendChild(sep);
+
+          const trashCrumb = document.createElement('button');
+          trashCrumb.type = 'button';
+          trashCrumb.className = 'win-crumb-item active';
+          trashCrumb.innerHTML = `${this._getCloudVaultIconSvg('trash')}<span>휴지통 (7일 보관)</span>`;
+          crumbBar.appendChild(trashCrumb);
         } else if (activeFolder) {
           const segs = activeFolder.split('/');
           let accum = '';
@@ -20188,6 +21280,29 @@
           this.renderMyLibraryList();
         };
         chipBar.appendChild(allRecentNode);
+
+        const trashNode = document.createElement('div');
+        trashNode.className = 'cloud-tree-node cloud-tree-trash-node' + (isTrashMode ? ' active' : '');
+        const trashBadgeHtml = trashSummary.count > 0
+          ? `<span class="cloud-tree-trash-badge">${trashSummary.count}</span>`
+          : '';
+        trashNode.innerHTML = `
+        <div class="cloud-tree-node-left">
+          <span class="cloud-tree-icon">${this._getCloudVaultIconSvg('trash')}</span>
+          <span class="cloud-tree-name">휴지통</span>
+          ${trashBadgeHtml}
+        </div>
+      `;
+        trashNode.onclick = () => {
+          if (typeof this.closeCloudItemSharePopover === 'function') {
+            this.closeCloudItemSharePopover();
+          }
+          this._clearCloudLibrarySearchInput();
+          this._activeCloudFolder = '__TRASH__';
+          this._selectedCloudExplorerKeys.clear();
+          this.renderMyLibraryList();
+        };
+        chipBar.appendChild(trashNode);
         if (!wasModalFreshOpen && (prevTreeScrollTop > 0 || prevTreeScrollLeft > 0)) {
           chipBar.scrollTop = prevTreeScrollTop;
           chipBar.scrollLeft = prevTreeScrollLeft;
@@ -20198,26 +21313,33 @@
       this._restoringCloudListScrollUntil = ((typeof performance !== 'undefined' && typeof performance.now === 'function') ? performance.now() : Date.now()) + 100;
       listEl.innerHTML = '';
 
-      // 내 PC 탐색기에서 우측 파일 목록으로 .graphly 파일을 여러 개 드래그 앤 드롭하면 현재 열린 폴더에 즉시 업로드
-      listEl.ondragover = (e) => {
-        const isExternalFiles = e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files');
-        if (!isExternalFiles) return;
-        e.preventDefault();
-        if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
-        listEl.classList.add('drop-target-hover');
-      };
-      listEl.ondragleave = (e) => {
-        if (!listEl.contains(e.relatedTarget)) {
-          listEl.classList.remove('drop-target-hover');
-        }
-      };
-      listEl.ondrop = (e) => {
-        if (!e.dataTransfer || !e.dataTransfer.files || !e.dataTransfer.files.length) return;
-        e.preventDefault();
-        e.stopPropagation();
+      // 내 PC 탐색기에서 우측 파일 목록으로 .graphly 파일을 여러 개 드래그 앤 드롭하면 현재 열린 폴더에 즉시 업로드 (휴지통 뷰 제외)
+      if (isTrashMode) {
         listEl.classList.remove('drop-target-hover');
-        this.uploadLocalGraphlyFilesToCloud(e.dataTransfer.files, saveTargetFolder);
-      };
+        listEl.ondragover = null;
+        listEl.ondragleave = null;
+        listEl.ondrop = null;
+      } else {
+        listEl.ondragover = (e) => {
+          const isExternalFiles = e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files');
+          if (!isExternalFiles) return;
+          e.preventDefault();
+          if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+          listEl.classList.add('drop-target-hover');
+        };
+        listEl.ondragleave = (e) => {
+          if (!listEl.contains(e.relatedTarget)) {
+            listEl.classList.remove('drop-target-hover');
+          }
+        };
+        listEl.ondrop = (e) => {
+          if (!e.dataTransfer || !e.dataTransfer.files || !e.dataTransfer.files.length) return;
+          e.preventDefault();
+          e.stopPropagation();
+          listEl.classList.remove('drop-target-hover');
+          this.uploadLocalGraphlyFilesToCloud(e.dataTransfer.files, saveTargetFolder);
+        };
+      }
 
       const matchLibSearch = (targetStr) => {
         if (typeof this.matchesSmartKoreanSearch === 'function') {
@@ -20226,13 +21348,13 @@
         return String(targetStr || '').toLowerCase().includes(q.toLowerCase());
       };
 
-      // 폴더별 직계 항목 수(하위 폴더 + 파일) 사전 집계
+      // 폴더별 직계 항목 수(하위 폴더 + 활성 파일) 사전 집계
       const folderItemCountMap = new Map();
       allFolderPaths.forEach(fp => {
         folderItemCountMap.set(fp, getDirectChildFolders(fp).length);
       });
       this.myLibraryCache.forEach(it => {
-        if (!it) return;
+        if (!it || this._isCloudItemTrashed(it)) return;
         const rawFp = String(it.folder || '').trim();
         if (rawFp) {
           const canonFp = canonicalFolderByLow.get(rawFp.toLowerCase()) || rawFp;
@@ -20241,9 +21363,11 @@
       });
 
       // 4. 우측 메인 탐색기 영역: (1) 하위 폴더 행 + (2) 파일 행
-      const visibleFolders = q
-        ? allFolderPaths.filter(f => matchLibSearch(`${f} ${this._cleanCloudFolderPathLabel(f)}`))
-        : (isAllRecentMode ? [] : getDirectChildFolders(activeFolder));
+      const visibleFolders = isTrashMode
+        ? []
+        : (q
+          ? allFolderPaths.filter(f => matchLibSearch(`${f} ${this._cleanCloudFolderPathLabel(f)}`))
+          : (isAllRecentMode ? [] : getDirectChildFolders(activeFolder)));
       if (q && isNameSort && visibleFolders.length > 1) {
         visibleFolders.sort((a, b) => this._compareCloudStringsNatural(
           this._cleanCloudFolderDisplayLabel(a.split('/').pop()),
@@ -20253,6 +21377,16 @@
 
       const activeFolderLow = activeFolder.toLowerCase();
       const filteredItems = this.myLibraryCache.filter(item => {
+        const isTrashed = this._isCloudItemTrashed(item);
+        if (isTrashMode) {
+          if (!isTrashed) return false;
+          if (!q) return true;
+          const origF = String(item.originalFolder !== undefined ? item.originalFolder : (item.folder || '')).trim();
+          const cleanOrig = origF ? this._cleanCloudFolderPathLabel(origF) : '';
+          const hay = `${item.title || ''} ${item.tags || ''} ${origF} ${cleanOrig} ${item.summary || ''}`;
+          return matchLibSearch(hay);
+        }
+        if (isTrashed) return false;
         const itemFolder = String(item.folder || '').trim();
         if (q) {
           const cleanFolder = itemFolder ? this._cleanCloudFolderPathLabel(itemFolder) : '';
@@ -20266,8 +21400,12 @@
         if (isNameSort) {
           filteredItems.sort((a, b) => (
             this._compareCloudStringsNatural(a && a.title, b && b.title) ||
-            (this._getCloudItemEffectiveTimestamp(b) - this._getCloudItemEffectiveTimestamp(a))
+            (isTrashMode
+              ? ((Number(b && b.deletedAt) || 0) - (Number(a && a.deletedAt) || 0))
+              : (this._getCloudItemEffectiveTimestamp(b) - this._getCloudItemEffectiveTimestamp(a)))
           ));
+        } else if (isTrashMode) {
+          filteredItems.sort((a, b) => (Number(b && b.deletedAt) || 0) - (Number(a && a.deletedAt) || 0));
         } else {
           filteredItems.sort((a, b) => this._getCloudItemEffectiveTimestamp(b) - this._getCloudItemEffectiveTimestamp(a));
         }
@@ -20340,6 +21478,90 @@
         this._lastClickedCloudExplorerKey = rowKey;
         syncAllRowSelectionsInPlace();
       };
+
+      // 상단 인라인 되돌리기 배너 (방금 덮어쓰기 또는 휴지통 이동 시 1클릭 즉시 구출)
+      const activeUndoBanner = (
+        this._cloudInlineUndoBanner &&
+        this._cloudInlineUndoBanner.uid === String(this.cloudUser.uid) &&
+        Date.now() < Number(this._cloudInlineUndoBanner.expiresAt || 0)
+      ) ? this._cloudInlineUndoBanner : null;
+      if (activeUndoBanner) {
+        const bannerEl = document.createElement('div');
+        bannerEl.className = 'cloud-inline-undo-banner';
+        const bannerIcon = activeUndoBanner.kind === 'rollback'
+          ? this._getCloudVaultIconSvg('historyRollback')
+          : this._getCloudVaultIconSvg('trash');
+        bannerEl.innerHTML = `
+          <div class="cloud-inline-undo-left">
+            <span class="cloud-inline-undo-icon">${bannerIcon}</span>
+            <span class="cloud-inline-undo-text">${this._escapeHtmlStr(activeUndoBanner.label || '')}</span>
+          </div>
+          <div class="cloud-inline-undo-right">
+            <button type="button" class="cloud-inline-undo-act-btn">${this._escapeHtmlStr(activeUndoBanner.actionLabel || '되돌리기')}</button>
+            <button type="button" class="cloud-inline-undo-close-btn" title="닫기" aria-label="닫기">×</button>
+          </div>
+        `;
+        const btnUndoAct = bannerEl.querySelector('.cloud-inline-undo-act-btn');
+        const btnUndoClose = bannerEl.querySelector('.cloud-inline-undo-close-btn');
+        if (btnUndoClose) {
+          btnUndoClose.onclick = (e) => {
+            e.stopPropagation();
+            this._setCloudInlineUndoBanner(null);
+            this.renderMyLibraryList();
+          };
+        }
+        if (btnUndoAct) {
+          btnUndoAct.onclick = async (e) => {
+            e.stopPropagation();
+            btnUndoAct.disabled = true;
+            if (activeUndoBanner.kind === 'trash') {
+              const idSet = new Set(Array.isArray(activeUndoBanner.itemIds) ? activeUndoBanner.itemIds : []);
+              const targets = (this.myLibraryCache || []).filter(it => it && idSet.has(String(it.id)) && this._isCloudItemTrashed(it));
+              this._setCloudInlineUndoBanner(null);
+              if (targets.length > 0) {
+                await this._restoreCloudLibraryItemsFromTrash(targets, { restoreFolders: activeUndoBanner.restorableFolders });
+              } else {
+                this.renderMyLibraryList();
+              }
+            } else if (activeUndoBanner.kind === 'rollback') {
+              const entries = this._getCloudItemRollbackEntries(activeUndoBanner.itemId);
+              const targetEntry = entries.find(ent => ent && ent.key === activeUndoBanner.rollbackKey) || entries[0];
+              if (targetEntry) {
+                btnUndoAct.textContent = '복원 중...';
+                await this.restoreCloudItemFromRollbackEntry(targetEntry, 'cloud');
+              } else {
+                this._setCloudInlineUndoBanner(null);
+                this.renderMyLibraryList();
+              }
+            }
+          };
+        }
+        listEl.appendChild(bannerEl);
+      }
+
+      // 휴지통 뷰 전용 상단 안내 및 [휴지통 비우기] 바
+      if (isTrashMode) {
+        const trashBarEl = document.createElement('div');
+        trashBarEl.className = 'cloud-trash-notice-bar';
+        const trashSizeStr = typeof this.formatBytesHuman === 'function'
+          ? this.formatBytesHuman(trashSummary.bytes)
+          : `${trashSummary.bytes} B`;
+        const emptyBtnHtml = trashSummary.count > 0
+          ? `<button type="button" class="cloud-trash-empty-all-btn">${this._getCloudVaultIconSvg('trash')}<span>휴지통 비우기 (${this._escapeHtmlStr(trashSizeStr)})</span></button>`
+          : '';
+        trashBarEl.innerHTML = `
+          <span class="cloud-trash-notice-text">휴지통 항목은 삭제 <strong>7일 후</strong> 자동으로 영구 삭제되며, 보관 중에는 클라우드 용량을 차지합니다.</span>
+          ${emptyBtnHtml}
+        `;
+        const btnEmptyAll = trashBarEl.querySelector('.cloud-trash-empty-all-btn');
+        if (btnEmptyAll) {
+          btnEmptyAll.onclick = (e) => {
+            e.stopPropagation();
+            this.emptyCloudTrashWithConfirm();
+          };
+        }
+        listEl.appendChild(trashBarEl);
+      }
 
       visibleFolders.forEach(fPath => {
         const segName = fPath.split('/').pop();
@@ -20477,7 +21699,9 @@
       if (visibleFolders.length === 0 && filteredItems.length === 0) {
         const emptyDiv = document.createElement('div');
         emptyDiv.className = 'cloud-empty-msg';
-        emptyDiv.innerHTML = q ? `검색 결과가 없습니다.` : `이 폴더가 비어 있습니다.`;
+        emptyDiv.innerHTML = isTrashMode
+          ? (q ? '휴지통 내 검색 결과가 없습니다.' : '휴지통이 비어 있습니다.')
+          : (q ? `검색 결과가 없습니다.` : `이 폴더가 비어 있습니다.`);
         listEl.appendChild(emptyDiv);
         listEl.scrollTop = 0;
         this._syncCloudExplorerSelectionButtons();
@@ -20496,22 +21720,27 @@
         );
         const activeShareCount = this._countActiveCloudItemShares(item);
         const hasActiveShare = activeShareCount > 0;
-        const isPopoverOpenOnItem = (this._activeCloudSharePopoverItemId === item.id);
+        const isPopoverOpenOnItem = (!isTrashMode && this._activeCloudSharePopoverItemId === item.id);
         const row = document.createElement('div');
         row.className = 'win-explorer-row is-file-row' +
+          (isTrashMode ? ' is-trashed-row' : '') +
           (isSelected ? ' selected' : '') +
           (isJustSaved ? ' is-just-saved-row' : '') +
           (isPopoverOpenOnItem ? ' is-share-popover-row' : '');
         row.dataset.rowKey = rowKey;
-        const curFolder = String(item.folder || '').trim();
-        const safeCurFolderBadge = this._escapeHtmlStr(this._cleanCloudFolderPathLabel(curFolder));
+        const curFolder = isTrashMode
+          ? String(item.originalFolder !== undefined ? item.originalFolder : (item.folder || '')).trim()
+          : String(item.folder || '').trim();
+        const safeCurFolderBadge = this._escapeHtmlStr(
+          curFolder ? this._cleanCloudFolderPathLabel(curFolder) : (isTrashMode ? '내 클라우드' : '')
+        );
         const safeItemTitle = this._escapeHtmlStr(item.title || '제목 없음');
         const safeItemTitleVal = this._escapeHtmlStr(item.title || '');
-        const folderBadgeHtml = ((isAllRecentMode || q) && curFolder)
-          ? `<span class="cloud-item-folder-badge" title="소속 폴더">${this._getCloudVaultIconSvg('folderMini')}<span>${safeCurFolderBadge}</span></span>`
+        const folderBadgeHtml = (isTrashMode || ((isAllRecentMode || q) && curFolder))
+          ? `<span class="cloud-item-folder-badge" title="${isTrashMode ? '원래 위치' : '소속 폴더'}">${this._getCloudVaultIconSvg('folderMini')}<span>${safeCurFolderBadge}</span></span>`
           : '';
 
-        if (this._renamingCloudItemId === item.id) {
+        if (!isTrashMode && this._renamingCloudItemId === item.id) {
           row.classList.add('is-renaming-row');
           row.classList.remove('is-share-popover-row');
           row.innerHTML = `
@@ -20563,20 +21792,45 @@
         const shareBtnTitle = hasActiveShare ? '공유 링크 켜짐 · 클릭하여 복사/QR' : '공유 링크 · QR 뽑기';
         const safeItemHoverTitle = this._escapeHtmlStr(this._formatCloudItemSavedAtTooltip(item));
 
-        row.innerHTML = `
-        <label class="win-row-chk-wrap">
-          <input type="checkbox" class="win-explorer-checkbox" ${isSelected ? 'checked' : ''}>
-        </label>
-        <div class="win-row-name-col">
-          <button type="button" class="btn-cloud-share-item${hasActiveShare ? ' is-link-active' : ''}${isPopoverOpenOnItem ? ' is-popover-open' : ''}" title="${shareBtnTitle}" aria-label="${shareBtnTitle}">${this._getCloudVaultIconSvg('shareLink')}</button>
-          ${folderBadgeHtml}
-          <span class="win-row-title" title="${safeItemHoverTitle}">${safeItemTitle}</span>
-        </div>
-        <div class="win-row-act-col">
-          ${itemSizeHtml}
-          <button type="button" class="btn-cloud-edit-item" title="이름 변경">${this._getCloudVaultIconSvg('renamePencil')}</button>
-        </div>
-      `;
+        if (isTrashMode) {
+          const remDays = this._getCloudItemTrashRemainingDays(item);
+          const ddayText = remDays > 0 ? `${remDays}일 남음` : '곧 삭제';
+          row.innerHTML = `
+          <label class="win-row-chk-wrap">
+            <input type="checkbox" class="win-explorer-checkbox" ${isSelected ? 'checked' : ''}>
+          </label>
+          <div class="win-row-name-col">
+            <span class="win-row-icon is-trashed-file-icon">${this._getCloudVaultIconSvg('trash')}</span>
+            ${folderBadgeHtml}
+            <span class="win-row-title" title="${safeItemHoverTitle}">${safeItemTitle}</span>
+          </div>
+          <div class="win-row-act-col">
+            <span class="cloud-trash-dday-badge" title="삭제 7일 후 자동 영구 삭제">${ddayText}</span>
+            ${itemSizeHtml}
+            <button type="button" class="btn-cloud-restore-item" title="원래 폴더로 복원">${this._getCloudVaultIconSvg('restoreTrash')}<span>복원</span></button>
+          </div>
+        `;
+        } else {
+          const rollbackEntries = this._getCloudItemRollbackEntries(item.id);
+          const rollbackBtnHtml = rollbackEntries.length > 0
+            ? `<button type="button" class="btn-cloud-rollback-item" title="이전 덮어쓰기 버전 복원 (${rollbackEntries.length}개 보관 중)">${this._getCloudVaultIconSvg('historyRollback')}<span>이전 버전</span></button>`
+            : '';
+          row.innerHTML = `
+          <label class="win-row-chk-wrap">
+            <input type="checkbox" class="win-explorer-checkbox" ${isSelected ? 'checked' : ''}>
+          </label>
+          <div class="win-row-name-col">
+            <button type="button" class="btn-cloud-share-item${hasActiveShare ? ' is-link-active' : ''}${isPopoverOpenOnItem ? ' is-popover-open' : ''}" title="${shareBtnTitle}" aria-label="${shareBtnTitle}">${this._getCloudVaultIconSvg('shareLink')}</button>
+            ${folderBadgeHtml}
+            <span class="win-row-title" title="${safeItemHoverTitle}">${safeItemTitle}</span>
+          </div>
+          <div class="win-row-act-col">
+            ${rollbackBtnHtml}
+            ${itemSizeHtml}
+            <button type="button" class="btn-cloud-edit-item" title="이름 변경">${this._getCloudVaultIconSvg('renamePencil')}</button>
+          </div>
+        `;
+        }
 
         const chkEl = row.querySelector('.win-explorer-checkbox');
         const chkLabel = row.querySelector('.win-row-chk-wrap');
@@ -20603,7 +21857,7 @@
           handleRowSelectionClick(rowKey, e);
         };
 
-        row.ondblclick = (e) => {
+        row.ondblclick = async (e) => {
           if (e.target && (e.target.closest('.win-row-chk-wrap') || e.target.closest('.btn-cloud-share-item') || e.target.closest('.win-row-act-col'))) {
             return;
           }
@@ -20611,8 +21865,42 @@
           if (typeof this.closeCloudItemSharePopover === 'function') {
             this.closeCloudItemSharePopover();
           }
+          if (isTrashMode) {
+            const destLabel = curFolder ? `[${this._cleanCloudFolderPathLabel(curFolder)}]` : '[내 클라우드]';
+            const okRes = await this.promptCloudConfirmDialog({
+              title: '휴지통 파일 복원',
+              descHtml: `<strong>"${safeItemTitle}"</strong> 파일을 원래 위치(<strong>${this._escapeHtmlStr(destLabel)}</strong>)로 복원할까요?`,
+              confirmLabel: '복원',
+              cancelLabel: '취소',
+              isDanger: false
+            });
+            if (okRes) {
+              await this._restoreCloudLibraryItemsFromTrash([item]);
+            }
+            return;
+          }
           this.loadCloudItemToWorkspace(item, true);
         };
+
+        const btnRestore = row.querySelector('.btn-cloud-restore-item');
+        if (btnRestore) {
+          btnRestore.onclick = (e) => {
+            e.stopPropagation();
+            btnRestore.disabled = true;
+            this._restoreCloudLibraryItemsFromTrash([item]);
+          };
+        }
+
+        const btnRollback = row.querySelector('.btn-cloud-rollback-item');
+        if (btnRollback) {
+          btnRollback.onclick = (e) => {
+            e.stopPropagation();
+            if (typeof this.closeCloudItemSharePopover === 'function') {
+              this.closeCloudItemSharePopover();
+            }
+            this.openCloudItemRollbackModal(item);
+          };
+        }
 
         const btnShare = row.querySelector('.btn-cloud-share-item');
         if (btnShare) {
