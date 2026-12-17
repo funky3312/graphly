@@ -38294,10 +38294,10 @@ body:not(.theme-light) .cloud-rollback-act-btn.is-primary {
 }
 
 /* ==========================================================================
-   📑 [참조형 플레이리스트: 보관함 배지 · 행 버튼 · 3단 조립 모달 (#modalPlaylistBuilder)]
+   📑 [참조형 플레이리스트: 보관함 배지 · 행 버튼 · 컴팩트 3단 조립 모달 (#modalPlaylistBuilder)]
    ========================================================================== */
 #modalPlaylistBuilder.smart-modal-backdrop {
-  z-index: 225;
+  z-index: 15000 !important;
 }
 
 .win-explorer-cmd-btn.win-explorer-playlist-btn {
@@ -38399,16 +38399,16 @@ body:not(.theme-light) .btn-cloud-edit-playlist:hover {
   border-color: rgba(248, 250, 252, 0.7);
 }
 
-/* 3단 조립 모달 본체 */
+/* 컴팩트 3단 조립 모달 본체 (보관함 1040×740 안쪽에 가볍게 뜨는 서브 창) */
 .playlist-builder-modal-card {
-  width: min(1080px, 95vw) !important;
-  max-width: 1080px !important;
-  height: min(690px, 86vh) !important;
-  max-height: 86vh !important;
-  border-radius: 18px !important;
+  width: min(880px, 94vw) !important;
+  max-width: 880px !important;
+  height: min(540px, 84vh) !important;
+  max-height: 84vh !important;
+  border-radius: 16px !important;
   background: #ffffff !important;
   border: 1px solid #e2e8f0 !important;
-  box-shadow: 0 24px 64px -12px rgba(15, 23, 42, 0.22), 0 4px 16px rgba(15, 23, 42, 0.06) !important;
+  box-shadow: 0 24px 64px -12px rgba(15, 23, 42, 0.28), 0 4px 16px rgba(15, 23, 42, 0.08) !important;
   display: flex !important;
   flex-direction: column !important;
   overflow: hidden !important;
@@ -38417,12 +38417,12 @@ body:not(.theme-light) .btn-cloud-edit-playlist:hover {
 
 body:not(.theme-light) .playlist-builder-modal-card {
   background: #0f172a !important;
-  border-color: rgba(148, 163, 184, 0.22) !important;
-  box-shadow: 0 28px 70px rgba(0, 0, 0, 0.68) !important;
+  border-color: rgba(148, 163, 184, 0.24) !important;
+  box-shadow: 0 28px 70px rgba(0, 0, 0, 0.72) !important;
 }
 
 #modalPlaylistBuilder .playlist-builder-header {
-  padding: 12px 18px !important;
+  padding: 10px 15px !important;
   background: #ffffff !important;
   border-bottom: 1px solid #e2e8f0 !important;
   flex-shrink: 0;
@@ -38435,7 +38435,7 @@ body:not(.theme-light) #modalPlaylistBuilder .playlist-builder-header {
 
 #modalPlaylistBuilder .modal-title-text {
   color: #0f172a;
-  font-size: 15.5px;
+  font-size: 14.5px;
   font-weight: 800;
   letter-spacing: -0.02em;
 }
@@ -38457,14 +38457,14 @@ body:not(.theme-light) #modalPlaylistBuilder .modal-title-text {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 212px minmax(0, 1fr) 356px;
+  grid-template-columns: 176px minmax(0, 1fr) 288px;
 }
 
-/* ① 좌측 폴더 트리 */
+/* ① 좌측 원본 노트 폴더 트리 */
 .playlist-pane-folders {
   background: #f8fafc;
   border-right: 1px solid #e2e8f0;
-  padding: 10px 8px;
+  padding: 8px 6px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -38477,18 +38477,18 @@ body:not(.theme-light) .playlist-pane-folders {
 }
 
 .pl-folder-btn {
-  height: 33px;
-  padding: 0 9px;
-  border-radius: 7px;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 6px;
   border: none;
   background: transparent;
   color: #475569;
-  font-size: 12.8px;
+  font-size: 12.2px;
   font-weight: 550;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 5px;
   cursor: pointer;
   text-align: left;
   width: 100%;
@@ -38523,7 +38523,7 @@ body:not(.theme-light) .pl-folder-btn.active {
 .pl-folder-left {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   min-width: 0;
   overflow: hidden;
 }
@@ -38535,9 +38535,9 @@ body:not(.theme-light) .pl-folder-btn.active {
 }
 
 .pl-folder-cnt {
-  font-size: 11px;
+  font-size: 10.6px;
   font-weight: 650;
-  padding: 1px 6px;
+  padding: 1px 5.5px;
   border-radius: 999px;
   background: rgba(148, 163, 184, 0.16);
   color: inherit;
@@ -38555,7 +38555,7 @@ body:not(.theme-light) .pl-folder-btn.active .pl-folder-cnt {
 .pl-folder-divider {
   height: 1px;
   background: #e2e8f0;
-  margin: 6px 6px;
+  margin: 5px 5px;
   flex-shrink: 0;
 }
 
@@ -38563,7 +38563,7 @@ body:not(.theme-light) .pl-folder-divider {
   background: rgba(148, 163, 184, 0.18);
 }
 
-/* ② 중앙 통합 검색 & 파일 피커 */
+/* ② 중앙 통합 검색 & 단일 체크 파일 피커 */
 .playlist-pane-picker {
   background: #ffffff;
   border-right: 1px solid #e2e8f0;
@@ -38578,11 +38578,11 @@ body:not(.theme-light) .playlist-pane-picker {
 }
 
 .playlist-picker-toolbar {
-  padding: 10px 12px;
+  padding: 8px 10px;
   border-bottom: 1px solid #e2e8f0;
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   flex-shrink: 0;
 }
 
@@ -38593,13 +38593,13 @@ body:not(.theme-light) .playlist-picker-toolbar {
 .playlist-search-box {
   flex: 1;
   min-width: 0;
-  height: 34px;
+  height: 31px;
   border: 1px solid #e2e8f0;
-  border-radius: 7px;
-  padding: 0 9px;
+  border-radius: 6.5px;
+  padding: 0 8px;
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   background: #ffffff;
   transition: border-color 0.14s ease;
 }
@@ -38629,7 +38629,7 @@ body:not(.theme-light) .playlist-search-box:focus-within {
   outline: none;
   background: transparent;
   color: #0f172a;
-  font-size: 13px;
+  font-size: 12.5px;
 }
 
 body:not(.theme-light) .playlist-search-box input {
@@ -38648,17 +38648,17 @@ body:not(.theme-light) .playlist-search-box input {
 }
 
 .playlist-toolbar-ghost-btn {
-  height: 34px;
-  padding: 0 10px;
-  border-radius: 7px;
+  height: 31px;
+  padding: 0 8.5px;
+  border-radius: 6.5px;
   border: 1px solid #e2e8f0;
   background: #ffffff;
   color: #0f172a;
-  font-size: 12px;
+  font-size: 11.6px;
   font-weight: 650;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   cursor: pointer;
   white-space: nowrap;
 }
@@ -38679,10 +38679,10 @@ body:not(.theme-light) .playlist-toolbar-ghost-btn:hover {
 }
 
 .playlist-picker-subbar {
-  padding: 6px 13px;
+  padding: 5px 11px;
   border-bottom: 1px solid #e2e8f0;
   background: #f8fafc;
-  font-size: 11.5px;
+  font-size: 11px;
   color: #64748b;
   display: flex;
   align-items: center;
@@ -38703,13 +38703,13 @@ body:not(.theme-light) .playlist-picker-subbar {
 }
 
 .pl-picker-row {
-  min-height: 45px;
-  padding: 7px 12px;
+  min-height: 37px;
+  padding: 5px 11px;
   border-bottom: 1px solid #e2e8f0;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
   cursor: pointer;
   user-select: none;
   transition: background 0.12s ease;
@@ -38738,40 +38738,38 @@ body:not(.theme-light) .pl-picker-row.is-added {
 .pl-picker-left {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   min-width: 0;
   flex: 1;
 }
 
-.pl-order-slot {
-  min-width: 44px;
-  height: 22px;
-  padding: 0 7px;
-  border-radius: 5px;
-  font-size: 11.3px;
-  font-weight: 750;
+.pl-check-box {
+  width: 17px;
+  height: 17px;
+  border-radius: 4.5px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  border: 1px solid #e2e8f0;
-  color: #64748b;
+  border: 1.5px solid #cbd5e1;
   background: #ffffff;
+  color: transparent;
+  transition: background 0.1s ease, border-color 0.1s ease, color 0.1s ease;
 }
 
-.pl-picker-row.is-added .pl-order-slot {
+.pl-picker-row.is-added .pl-check-box {
   background: #0f172a;
   border-color: #0f172a;
   color: #ffffff;
 }
 
-body:not(.theme-light) .pl-order-slot {
+body:not(.theme-light) .pl-check-box {
   background: rgba(15, 23, 42, 0.85);
-  border-color: rgba(148, 163, 184, 0.26);
-  color: #94a3b8;
+  border-color: rgba(148, 163, 184, 0.35);
+  color: transparent;
 }
 
-body:not(.theme-light) .pl-picker-row.is-added .pl-order-slot {
+body:not(.theme-light) .pl-picker-row.is-added .pl-check-box {
   background: #f8fafc;
   border-color: #f8fafc;
   color: #0f172a;
@@ -38781,11 +38779,11 @@ body:not(.theme-light) .pl-picker-row.is-added .pl-order-slot {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
 }
 
 .pl-picker-title {
-  font-size: 13.2px;
+  font-size: 12.6px;
   font-weight: 600;
   color: #0f172a;
   white-space: nowrap;
@@ -38802,7 +38800,7 @@ body:not(.theme-light) .pl-picker-title {
 }
 
 .pl-picker-crumb {
-  font-size: 11px;
+  font-size: 10.5px;
   color: #64748b;
   white-space: nowrap;
   overflow: hidden;
@@ -38816,18 +38814,18 @@ body:not(.theme-light) .pl-picker-crumb {
 .pl-picker-right {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   flex-shrink: 0;
 }
 
 .pl-meta-pill {
-  height: 21px;
-  padding: 0 7px;
-  border-radius: 5px;
+  height: 19px;
+  padding: 0 6px;
+  border-radius: 4.5px;
   background: #f1f5f9;
   border: 1px solid #e2e8f0;
   color: #475569;
-  font-size: 11px;
+  font-size: 10.6px;
   font-weight: 650;
   display: inline-flex;
   align-items: center;
@@ -38840,38 +38838,7 @@ body:not(.theme-light) .pl-meta-pill {
   color: #cbd5e1;
 }
 
-.pl-add-chip {
-  height: 23px;
-  padding: 0 8px;
-  border-radius: 5px;
-  border: 1px solid #cbd5e1;
-  background: #ffffff;
-  color: #0f172a;
-  font-size: 11.3px;
-  font-weight: 650;
-  display: inline-flex;
-  align-items: center;
-}
-
-.pl-picker-row.is-added .pl-add-chip {
-  border-color: transparent;
-  background: transparent;
-  color: #64748b;
-}
-
-body:not(.theme-light) .pl-add-chip {
-  background: rgba(30, 41, 59, 0.9);
-  border-color: rgba(148, 163, 184, 0.3);
-  color: #f8fafc;
-}
-
-body:not(.theme-light) .pl-picker-row.is-added .pl-add-chip {
-  background: transparent;
-  border-color: transparent;
-  color: #94a3b8;
-}
-
-/* ③ 우측 현황판 & 저장 바 */
+/* ③ 우측 현황판 & 단일 제목 저장 바 */
 .playlist-pane-status {
   background: #f8fafc;
   display: flex;
@@ -38884,11 +38851,11 @@ body:not(.theme-light) .playlist-pane-status {
 }
 
 .playlist-status-head {
-  padding: 11px 14px 10px;
+  padding: 9px 11px 8px;
   border-bottom: 1px solid #e2e8f0;
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 6px;
   flex-shrink: 0;
 }
 
@@ -38900,11 +38867,11 @@ body:not(.theme-light) .playlist-status-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
 }
 
 .playlist-status-count {
-  font-size: 13.3px;
+  font-size: 12.6px;
   font-weight: 800;
   color: #0f172a;
 }
@@ -38916,8 +38883,8 @@ body:not(.theme-light) .playlist-status-count {
 .playlist-status-right {
   display: flex;
   align-items: center;
-  gap: 8px;
-  font-size: 11.8px;
+  gap: 6px;
+  font-size: 11.2px;
   color: #64748b;
   font-weight: 650;
 }
@@ -38930,10 +38897,10 @@ body:not(.theme-light) .playlist-status-right {
   border: none;
   background: transparent;
   color: #64748b;
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 650;
   cursor: pointer;
-  padding: 2px 5px;
+  padding: 1px 5px;
   border-radius: 4px;
 }
 
@@ -38952,7 +38919,7 @@ body:not(.theme-light) .playlist-btn-clear:hover {
 }
 
 .playlist-page-meter-track {
-  height: 5px;
+  height: 4px;
   border-radius: 999px;
   background: #e2e8f0;
   overflow: hidden;
@@ -38976,19 +38943,19 @@ body:not(.theme-light) .playlist-page-meter-fill {
 .playlist-cards-list {
   flex: 1;
   overflow-y: auto;
-  padding: 10px 12px;
+  padding: 8px 9px;
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 5px;
 }
 
 .playlist-empty-msg {
   margin: auto 0;
   text-align: center;
-  padding: 28px 14px;
+  padding: 22px 12px;
   color: #64748b;
-  font-size: 12.5px;
-  line-height: 1.55;
+  font-size: 12px;
+  line-height: 1.5;
 }
 
 body:not(.theme-light) .playlist-empty-msg {
@@ -38998,26 +38965,16 @@ body:not(.theme-light) .playlist-empty-msg {
 .pl-draft-card {
   background: #ffffff;
   border: 1px solid #e2e8f0;
-  border-radius: 9px;
-  padding: 8px 9px;
+  border-radius: 8px;
+  padding: 6px 8px;
   display: flex;
   align-items: center;
   gap: 7px;
-  cursor: grab;
   transition: border-color 0.12s ease;
 }
 
 .pl-draft-card:hover {
   border-color: #cbd5e1;
-}
-
-.pl-draft-card.dragging {
-  opacity: 0.45;
-}
-
-.pl-draft-card.drag-over {
-  border-color: #0f172a;
-  box-shadow: 0 0 0 1px #0f172a;
 }
 
 .pl-draft-card.is-missing-source {
@@ -39030,41 +38987,39 @@ body:not(.theme-light) .pl-draft-card {
   border-color: rgba(148, 163, 184, 0.22);
 }
 
-body:not(.theme-light) .pl-draft-card.drag-over {
-  border-color: #f8fafc;
-  box-shadow: 0 0 0 1px #f8fafc;
-}
-
 body:not(.theme-light) .pl-draft-card.is-missing-source {
   border-color: rgba(248, 113, 113, 0.45);
   background: rgba(127, 29, 29, 0.22);
 }
 
-.pl-drag-grip {
-  color: #94a3b8;
-  display: inline-flex;
-  align-items: center;
-  flex-shrink: 0;
-}
-
-.pl-card-idx {
-  min-width: 26px;
-  height: 21px;
-  padding: 0 6px;
+.pl-card-range {
+  min-width: 38px;
+  height: 20px;
+  padding: 0 5.5px;
   border-radius: 5px;
   background: #0f172a;
   color: #ffffff;
-  font-size: 11px;
-  font-weight: 800;
+  font-size: 10.6px;
+  font-weight: 750;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
 }
 
-body:not(.theme-light) .pl-card-idx {
+body:not(.theme-light) .pl-card-range {
   background: #f8fafc;
   color: #0f172a;
+}
+
+.pl-draft-card.is-missing-source .pl-card-range {
+  background: rgba(220, 38, 38, 0.14);
+  color: #dc2626;
+}
+
+body:not(.theme-light) .pl-draft-card.is-missing-source .pl-card-range {
+  background: rgba(248, 113, 113, 0.2);
+  color: #fca5a5;
 }
 
 .pl-card-info {
@@ -39073,7 +39028,7 @@ body:not(.theme-light) .pl-card-idx {
 }
 
 .pl-card-title {
-  font-size: 12.6px;
+  font-size: 12.2px;
   font-weight: 700;
   color: #0f172a;
   white-space: nowrap;
@@ -39086,7 +39041,7 @@ body:not(.theme-light) .pl-card-title {
 }
 
 .pl-card-sub {
-  font-size: 11px;
+  font-size: 10.5px;
   color: #64748b;
   white-space: nowrap;
   overflow: hidden;
@@ -39105,26 +39060,6 @@ body:not(.theme-light) .pl-card-sub {
 
 body:not(.theme-light) .pl-card-missing-tag {
   color: #f87171;
-}
-
-.pl-card-range {
-  height: 21px;
-  padding: 0 6px;
-  border-radius: 5px;
-  background: #f1f5f9;
-  border: 1px solid #e2e8f0;
-  color: #475569;
-  font-size: 10.8px;
-  font-weight: 750;
-  display: inline-flex;
-  align-items: center;
-  flex-shrink: 0;
-}
-
-body:not(.theme-light) .pl-card-range {
-  background: rgba(30, 41, 59, 0.88);
-  border-color: rgba(148, 163, 184, 0.22);
-  color: #cbd5e1;
 }
 
 .pl-card-btns {
@@ -39164,10 +39099,10 @@ body:not(.theme-light) .pl-card-icon-btn:hover {
 .playlist-save-footer {
   background: #ffffff;
   border-top: 1px solid #e2e8f0;
-  padding: 12px 14px 14px;
+  padding: 9px 11px 10px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
   flex-shrink: 0;
 }
 
@@ -39176,61 +39111,40 @@ body:not(.theme-light) .playlist-save-footer {
   border-top-color: rgba(148, 163, 184, 0.18);
 }
 
-.playlist-save-folder-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.playlist-save-folder-label {
-  font-size: 12px;
-  font-weight: 650;
-  color: #64748b;
-  white-space: nowrap;
-}
-
-body:not(.theme-light) .playlist-save-folder-label {
-  color: #94a3b8;
-}
-
-.playlist-save-folder-select,
 .playlist-save-title-input {
   width: 100%;
-  height: 34px;
-  border-radius: 7px;
+  height: 32px;
+  border-radius: 6.5px;
   border: 1px solid #e2e8f0;
   background: #ffffff;
   color: #0f172a;
-  padding: 0 10px;
-  font-size: 12.8px;
+  padding: 0 9px;
+  font-size: 12.4px;
   font-weight: 600;
   outline: none;
 }
 
-.playlist-save-folder-select:focus,
 .playlist-save-title-input:focus {
   border-color: #0f172a;
 }
 
-body:not(.theme-light) .playlist-save-folder-select,
 body:not(.theme-light) .playlist-save-title-input {
   background: #131c31;
   border-color: rgba(148, 163, 184, 0.25);
   color: #f8fafc;
 }
 
-body:not(.theme-light) .playlist-save-folder-select:focus,
 body:not(.theme-light) .playlist-save-title-input:focus {
   border-color: #f8fafc;
 }
 
 .playlist-btn-primary-save {
-  height: 40px;
-  border-radius: 9px;
+  height: 36px;
+  border-radius: 8px;
   border: none;
   background: #0f172a;
   color: #ffffff;
-  font-size: 13.3px;
+  font-size: 12.8px;
   font-weight: 750;
   cursor: pointer;
   display: inline-flex;
@@ -39257,10 +39171,10 @@ body:not(.theme-light) .playlist-btn-primary-save:hover:not(:disabled) {
   background: #e2e8f0;
 }
 
-@media (max-width: 880px) {
+@media (max-width: 820px) {
   .playlist-builder-modal-card {
-    height: min(760px, 92vh) !important;
-    max-height: 92vh !important;
+    height: min(680px, 90vh) !important;
+    max-height: 90vh !important;
   }
   .playlist-builder-grid {
     grid-template-columns: 1fr;
@@ -39269,16 +39183,16 @@ body:not(.theme-light) .playlist-btn-primary-save:hover:not(:disabled) {
   .playlist-pane-folders {
     border-right: none;
     border-bottom: 1px solid #e2e8f0;
-    max-height: 132px;
+    max-height: 120px;
   }
   .playlist-pane-picker {
     border-right: none;
     border-bottom: 1px solid #e2e8f0;
-    min-height: 240px;
-    max-height: 280px;
+    min-height: 210px;
+    max-height: 250px;
   }
   .playlist-pane-status {
-    min-height: 260px;
+    min-height: 230px;
   }
 }
 

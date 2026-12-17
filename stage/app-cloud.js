@@ -1581,7 +1581,7 @@
           this._clearCloudLibrarySearchInput();
           const cur = String(this._activeCloudFolder || '').trim();
           if (!cur || cur === '__ALL_RECENT__' || cur === '__PLAYLISTS__' || cur === '__UNCATEGORIZED__' || cur === '__TRASH__') {
-            this._activeCloudFolder = '';
+            return;
           } else if (cur.includes('/')) {
             this._activeCloudFolder = cur.split('/').slice(0, -1).join('/');
           } else {
@@ -1597,7 +1597,7 @@
         btnAddRootFolder.onclick = () => {
           const cur = String(this._activeCloudFolder || '').trim();
           if (cur === '__TRASH__') return;
-          const targetParent = (!cur || cur === '__ALL_RECENT__' || cur === '__PLAYLISTS__' || cur === '__UNCATEGORIZED__') ? '' : cur;
+          const targetParent = (!cur || cur === '__ALL_RECENT__' || cur === '__UNCATEGORIZED__') ? '' : cur;
           this.openNewCloudFolderInput(targetParent);
         };
       }
@@ -2608,6 +2608,43 @@
       ];
     }
 
+    _isPlaylistSpacePath(rawPath) {
+      const clean = String(rawPath || '').trim().replace(/^\/+|\/+$/g, '');
+      return /^__PLAYLISTS__(?:\/|$)/i.test(clean);
+    }
+
+    _isPlaylistSubfolderPath(rawPath) {
+      const clean = String(rawPath || '').trim().replace(/^\/+|\/+$/g, '');
+      return /^__PLAYLISTS__\/.+/i.test(clean);
+    }
+
+    _normalizePlaylistItemFolderInPlace(item) {
+      if (!item || typeof item !== 'object') return item;
+      if (item.isRefPlaylist) {
+        const isTrashed = this._isCloudItemTrashed(item);
+        const rawCandidate = (isTrashed && item.originalFolder !== undefined)
+          ? String(item.originalFolder || '').trim().replace(/^\/+|\/+$/g, '')
+          : String(item.folder || '').trim().replace(/^\/+|\/+$/g, '');
+        let norm = '__PLAYLISTS__';
+        if (/^__PLAYLISTS__\/.+/i.test(rawCandidate)) {
+          norm = '__PLAYLISTS__/' + rawCandidate.replace(/^__PLAYLISTS__\/+/i, '');
+        }
+        item.folder = norm;
+        if (isTrashed) {
+          item.originalFolder = norm;
+        }
+      }
+      return item;
+    }
+
+    getNoteCloudFoldersList() {
+      return this.getCloudFoldersList().filter(f => !this._isPlaylistSpacePath(f));
+    }
+
+    getPlaylistCloudSubfoldersList() {
+      return this.getCloudFoldersList().filter(f => this._isPlaylistSubfolderPath(f));
+    }
+
     getCloudFoldersList() {
       if (!this.cloudUser || !this.cloudUser.uid) return [];
       const canonicalByLower = new Map();
@@ -2616,9 +2653,18 @@
         const clean = String(rawPath || '').trim().replace(/^\/+|\/+$/g, '');
         if (!clean) return;
         const parts = clean.split('/').map(s => s.trim()).filter(Boolean);
+        if (!parts.length) return;
+        if (/^__PLAYLISTS__$/i.test(parts[0])) {
+          parts[0] = '__PLAYLISTS__';
+          if (parts.length === 1) return;
+        }
         let accum = '';
         for (let i = 0; i < parts.length; i++) {
           const cand = accum ? `${accum}/${parts[i]}` : parts[i];
+          if (i === 0 && cand === '__PLAYLISTS__') {
+            accum = '__PLAYLISTS__';
+            continue;
+          }
           const lower = cand.toLowerCase();
           if (canonicalByLower.has(lower)) {
             accum = canonicalByLower.get(lower);
@@ -2642,6 +2688,7 @@
       if (Array.isArray(this.myLibraryCache)) {
         this.myLibraryCache.forEach(it => {
           if (it && this._isOwnedByCurrentCloudUser(it)) {
+            this._normalizePlaylistItemFolderInPlace(it);
             addWithParents(it.folder);
           }
         });
@@ -2654,6 +2701,10 @@
       if (!clean) return '';
       const parts = clean.split('/').map(s => s.trim()).filter(Boolean);
       if (!parts.length) return '';
+      if (/^__PLAYLISTS__$/i.test(parts[0])) {
+        parts[0] = '__PLAYLISTS__';
+        if (parts.length === 1) return '__PLAYLISTS__';
+      }
       const list = this.getCloudFoldersList();
       const lowerMap = new Map();
       list.forEach(f => lowerMap.set(f.toLowerCase(), f));
@@ -2661,6 +2712,10 @@
       let changed = false;
       for (let i = 0; i < parts.length; i++) {
         const cand = accum ? `${accum}/${parts[i]}` : parts[i];
+        if (i === 0 && cand === '__PLAYLISTS__') {
+          accum = '__PLAYLISTS__';
+          continue;
+        }
         const existing = lowerMap.get(cand.toLowerCase());
         if (existing) {
           accum = existing;
@@ -2680,7 +2735,18 @@
     _saveCloudFoldersList(folders, syncToCloud = true) {
       if (!this.cloudUser || !this.cloudUser.uid) return;
       const curUid = this.cloudUser.uid;
-      const unique = Array.from(new Set((folders || []).map(f => String(f || '').trim().replace(/^\/+|\/+$/g, '')).filter(Boolean)));
+      const unique = Array.from(new Set(
+        (folders || [])
+          .map(f => {
+            const c = String(f || '').trim().replace(/^\/+|\/+$/g, '');
+            if (!c || /^__PLAYLISTS__$/i.test(c)) return '';
+            if (/^__PLAYLISTS__\//i.test(c)) {
+              return '__PLAYLISTS__/' + c.replace(/^__PLAYLISTS__\/+/i, '');
+            }
+            return c;
+          })
+          .filter(Boolean)
+      ));
       try {
         const key = this._getCloudFoldersStorageKey();
         if (key) {
@@ -3230,7 +3296,15 @@
           it.originalFolder !== undefined ? it.originalFolder : (it.folder || '')
         ).trim().replace(/^\/+|\/+$/g, '');
         let canonFolder = '';
-        if (origFolder && origFolder !== '__TRASH__' && origFolder !== '__ALL_RECENT__' && origFolder !== '__PLAYLISTS__' && origFolder !== '__UNCATEGORIZED__') {
+        if (it.isRefPlaylist) {
+          if (this._isPlaylistSubfolderPath(origFolder)) {
+            const reg = this._ensureCloudFolderPathRegistered(origFolder, false);
+            canonFolder = reg || ('__PLAYLISTS__/' + origFolder.replace(/^__PLAYLISTS__\/+/i, ''));
+            foldersChanged = true;
+          } else {
+            canonFolder = '__PLAYLISTS__';
+          }
+        } else if (origFolder && origFolder !== '__TRASH__' && origFolder !== '__ALL_RECENT__' && origFolder !== '__UNCATEGORIZED__' && !this._isPlaylistSpacePath(origFolder)) {
           const reg = this._ensureCloudFolderPathRegistered(origFolder, false);
           canonFolder = reg || origFolder;
           foldersChanged = true;
@@ -3412,7 +3486,7 @@
           .replace(/</g, '&lt;')
           .replace(/>/g, '&gt;');
         const folderLabel = folderPath
-          ? String(folderPath).replace(/\//g, ' › ')
+          ? this._cleanCloudFolderPathLabel(folderPath)
           : '내 클라우드';
         const safeFolderLabel = folderLabel
           .replace(/&/g, '&amp;')
@@ -3824,7 +3898,7 @@
         this._collapsedCloudFolders.delete(cleanParent);
       }
       // 선택해 둔 파일이나 하단 [파일명 + 저장] 바가 사라지지 않도록 강제 체크 선택을 수행하지 않음
-      if (!(options && options.keepActiveView) && (this._activeCloudFolder === '__ALL_RECENT__' || this._activeCloudFolder === '__PLAYLISTS__' || this._activeCloudFolder === '__UNCATEGORIZED__' || this._activeCloudFolder === '__TRASH__')) {
+      if (!(options && options.keepActiveView) && (this._activeCloudFolder === '__ALL_RECENT__' || this._activeCloudFolder === '__UNCATEGORIZED__' || this._activeCloudFolder === '__TRASH__')) {
         this._activeCloudFolder = cleanParent || '';
       }
       this.syncExportCloudFolderSelect();
@@ -4431,6 +4505,18 @@
         this.showToast('📋 복사할 파일을 선택해 주세요.');
         return;
       }
+      const hasPlaylistSelection = selectedFiles.some(it => Boolean(it && it.isRefPlaylist)) ||
+        selectedFolderPaths.some(p => this._isPlaylistSpacePath(p));
+      const hasNoteSelection = selectedFiles.some(it => Boolean(it && !it.isRefPlaylist)) ||
+        selectedFolderPaths.some(p => !this._isPlaylistSpacePath(p));
+      if (hasPlaylistSelection && hasNoteSelection) {
+        this.showToast(`⚠️ 일반 노트와 플레이리스트는 보관 공간이 달라 함께 ${isCopyMode ? '복사' : '이동'}할 수 없습니다.`);
+        return;
+      }
+      const isPlaylistMoveScope = Boolean(hasPlaylistSelection);
+      const spaceRootPath = isPlaylistMoveScope ? '__PLAYLISTS__' : '';
+      const spaceRootLabel = isPlaylistMoveScope ? '플레이리스트 (루트)' : '내 클라우드 (루트)';
+      const spaceRootIcon = isPlaylistMoveScope ? this._getPlaylistStackIconSvg(14) : this._getCloudVaultIconSvg('cloudRoot');
       this._activeCloudMoveMenuMode = reqMode;
 
       // 선택된 각 항목들의 현재 소속 폴더 파악
@@ -4440,7 +4526,11 @@
         currentParents.add(parent.toLowerCase());
       });
       selectedFiles.forEach(it => {
-        currentParents.add(String(it.folder || '').trim().toLowerCase());
+        const rawItFolder = String(it.folder || '').trim();
+        const effItFolder = it.isRefPlaylist
+          ? (this._isPlaylistSpacePath(rawItFolder) ? rawItFolder : '__PLAYLISTS__')
+          : rawItFolder;
+        currentParents.add(effItFolder.toLowerCase());
       });
       const isAllAlreadyInTarget = (targetPath) => (
         currentParents.size === 1 && currentParents.has(String(targetPath || '').trim().toLowerCase())
@@ -4469,7 +4559,9 @@
       let validFolders = [];
       let parentsWithSubs = [];
       const recomputeValidFolders = () => {
-        const rawFolders = this.getCloudFoldersList();
+        const rawFolders = isPlaylistMoveScope
+          ? this.getPlaylistCloudSubfoldersList()
+          : this.getNoteCloudFoldersList();
         if (isCopyMode) {
           validFolders = rawFolders.slice();
         } else {
@@ -4492,9 +4584,11 @@
 
       let searchQuery = '';
       const activeCurFolder = String(this._activeCloudFolder || '').trim();
-      const popupNewFolderParent = (!activeCurFolder || activeCurFolder === '__ALL_RECENT__' || activeCurFolder === '__PLAYLISTS__' || activeCurFolder === '__UNCATEGORIZED__')
-        ? ''
-        : activeCurFolder;
+      const popupNewFolderParent = isPlaylistMoveScope
+        ? (this._isPlaylistSpacePath(activeCurFolder) ? activeCurFolder : '__PLAYLISTS__')
+        : ((!activeCurFolder || activeCurFolder === '__ALL_RECENT__' || activeCurFolder === '__UNCATEGORIZED__' || activeCurFolder === '__TRASH__' || this._isPlaylistSpacePath(activeCurFolder))
+          ? ''
+          : activeCurFolder);
       const popupParentLabel = popupNewFolderParent
         ? this._cleanCloudFolderDisplayLabel(popupNewFolderParent.split('/').pop())
         : '내 클라우드';
@@ -4608,16 +4702,17 @@
           renderedCount++;
         }
 
-        // (1) 최상위 루트 (내 클라우드)
-        const showRootOption = (isCopyMode || !isAllAlreadyInTarget('')) && (!q || matchFolderSearch('내 클라우드 루트 최상위 홈', q));
+        // (1) 최상위 루트 (내 클라우드 또는 플레이리스트 루트)
+        const rootSearchKeywords = isPlaylistMoveScope ? '플레이리스트 루트 최상위 기본' : '내 클라우드 루트 최상위 홈';
+        const showRootOption = (isCopyMode || !isAllAlreadyInTarget(spaceRootPath)) && (!q || matchFolderSearch(rootSearchKeywords, q));
         if (showRootOption) {
-          const isRootCurrentLoc = isAllAlreadyInTarget('');
+          const isRootCurrentLoc = isAllAlreadyInTarget(spaceRootPath);
           const rootBtn = document.createElement('div');
           rootBtn.className = 'win-move-menu-item';
           rootBtn.innerHTML = `
           <div class="win-move-item-left">
-            <span class="cloud-tree-icon">${this._getCloudVaultIconSvg('cloudRoot')}</span>
-            <span class="cloud-tree-name">내 클라우드 (루트)</span>
+            <span class="cloud-tree-icon">${spaceRootIcon}</span>
+            <span class="cloud-tree-name">${spaceRootLabel}</span>
           </div>
           ${isCopyMode && isRootCurrentLoc ? `<div class="win-move-item-right"><span class="win-move-cur-badge">현재 폴더</span></div>` : ''}
         `;
@@ -4625,9 +4720,9 @@
             e.stopPropagation();
             closeMenuAndReset();
             if (isCopyMode) {
-              this.copySelectedCloudItemsToFolder('', false);
+              this.copySelectedCloudItemsToFolder(spaceRootPath, false);
             } else {
-              this.moveSelectedCloudItemsToFolder('');
+              this.moveSelectedCloudItemsToFolder(spaceRootPath);
             }
           };
           listContainer.appendChild(rootBtn);
@@ -4647,7 +4742,8 @@
             const disableRowTarget = (!isCopyMode && isCurrentLoc);
 
             let indentGuidesHtml = '';
-            if (ancestorContinuationFlags.length > 0 || parentPath) {
+            const hasTreeIndent = ancestorContinuationFlags.length > 0 || Boolean(parentPath && parentPath !== spaceRootPath);
+            if (hasTreeIndent) {
               indentGuidesHtml = '<span class="cloud-tree-indent-group">';
               for (let d = 0; d < ancestorContinuationFlags.length; d++) {
                 const keepVerticalLine = ancestorContinuationFlags[d];
@@ -4718,7 +4814,7 @@
           });
         };
 
-        renderLevel('', []);
+        renderLevel(spaceRootPath, []);
 
         if (renderedCount === 0) {
           listContainer.innerHTML = `<div class="win-move-menu-empty">${q ? '검색 결과가 없습니다.' : (isCopyMode ? '복사할 수 있는 폴더가 없습니다.' : '이동할 수 있는 다른 폴더가 없습니다.')}</div>`;
@@ -4871,18 +4967,28 @@
       if (selectedFiles.length === 0) return;
 
       const canonicalFolderList = this.getCloudFoldersList();
-      const resolveCanonicalDest = (rawF) => {
+      const resolveCanonicalDest = (rawF, forPlaylist = false) => {
         const trimmed = String(rawF || '').trim().replace(/^\/+|\/+$/g, '');
-        if (!trimmed) return '';
+        if (forPlaylist) {
+          if (!trimmed || /^__PLAYLISTS__$/i.test(trimmed) || !this._isPlaylistSpacePath(trimmed)) {
+            return '__PLAYLISTS__';
+          }
+          const foundPl = canonicalFolderList.find(f => f.toLowerCase() === trimmed.toLowerCase());
+          return foundPl || ('__PLAYLISTS__/' + trimmed.replace(/^__PLAYLISTS__\/+/i, ''));
+        }
+        if (!trimmed || this._isPlaylistSpacePath(trimmed)) return '';
         const found = canonicalFolderList.find(f => f.toLowerCase() === trimmed.toLowerCase());
         return found || trimmed;
       };
 
       const fileCopyPlans = selectedFiles.map(it => {
-        const srcFolder = String(it.folder || '').trim();
+        const isPl = Boolean(it && it.isRefPlaylist);
+        const srcFolder = isPl
+          ? (this._isPlaylistSpacePath(it.folder) ? String(it.folder).trim() : '__PLAYLISTS__')
+          : String(it.folder || '').trim();
         const destFolder = copyToSameFolder
-          ? resolveCanonicalDest(srcFolder)
-          : resolveCanonicalDest(cleanTarget);
+          ? resolveCanonicalDest(srcFolder, isPl)
+          : resolveCanonicalDest(cleanTarget, isPl);
         const sameAsSourceFolder = (srcFolder.toLowerCase() === destFolder.toLowerCase());
         return {
           item: it,
@@ -5132,8 +5238,13 @@
       const resolveCanonFolder = (rawP) => {
         const trimmed = String(rawP || '').trim().replace(/^\/+|\/+$/g, '');
         if (!trimmed) return '';
+        if (/^__PLAYLISTS__$/i.test(trimmed)) return '__PLAYLISTS__';
         const found = existingFolders.find(ef => ef.toLowerCase() === trimmed.toLowerCase());
-        return found || trimmed;
+        if (found) return found;
+        if (/^__PLAYLISTS__\//i.test(trimmed)) {
+          return '__PLAYLISTS__/' + trimmed.replace(/^__PLAYLISTS__\/+/i, '');
+        }
+        return trimmed;
       };
       const canonTarget = resolveCanonFolder(cleanTarget);
 
@@ -5169,10 +5280,13 @@
           if (plannedIds.has(id)) return;
           const it = this.myLibraryCache.find(x => x && x.id === id);
           if (!it || !this._isOwnedByCurrentCloudUser(it) || this._isCloudItemTrashed(it)) return;
+          const effDest = it.isRefPlaylist
+            ? (this._isPlaylistSpacePath(canonTarget) ? canonTarget : '__PLAYLISTS__')
+            : (this._isPlaylistSpacePath(canonTarget) ? '' : canonTarget);
           const curF = String(it.folder || '').trim();
-          if (curF.toLowerCase() !== canonTarget.toLowerCase()) {
+          if (curF.toLowerCase() !== effDest.toLowerCase()) {
             plannedIds.add(it.id);
-            fileMovePlans.push({ item: it, destFolder: canonTarget, fromFolderMove: false });
+            fileMovePlans.push({ item: it, destFolder: effDest, fromFolderMove: false });
           }
         });
       }
@@ -5557,7 +5671,7 @@
       const sel = document.getElementById('selectExportCloudFolder');
       if (!sel) return;
       const prevVal = sel.value;
-      const folders = this.getCloudFoldersList();
+      const folders = this.getNoteCloudFoldersList();
       sel.innerHTML = `<option value="">기본 보관함</option>` +
         folders.map(f => {
           const esc = f.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -5586,7 +5700,9 @@
           const parsed = JSON.parse(saved);
           if (Array.isArray(parsed)) {
             this.myLibraryCache = this._sortCloudLibraryItemsInPlace(
-              parsed.filter(it => this._isOwnedByCurrentCloudUser(it))
+              parsed
+                .filter(it => this._isOwnedByCurrentCloudUser(it))
+                .map(it => this._normalizePlaylistItemFolderInPlace(it))
             );
             return;
           }
@@ -17573,6 +17689,7 @@
           if (parsed.isRefPlaylist) {
             parsed.byteSize = 0;
             parsed.rawByteSize = 0;
+            this._normalizePlaylistItemFolderInPlace(parsed);
           } else if (!parsed.byteSize) {
             parsed.byteSize = pInfo.byteLength || pInfo.utf8Text.length;
           }
@@ -17747,13 +17864,16 @@
         const typedCloudTitle = (inpTitle && inpTitle.value.trim()) ? inpTitle.value.trim() : '';
         const hasExplicitTitle = Boolean(customTitle || typedCloudTitle);
         const rawTags = customTags || ((inpTags && inpTags.value.trim()) ? inpTags.value.trim() : (isDeck ? '#통째수업 #풀세트' : '#수학그래프'));
-        const isAllRecentSaveTab = (this._activeCloudFolder === '__ALL_RECENT__' || this._activeCloudFolder === '__PLAYLISTS__');
+        const isAllRecentSaveTab = (this._activeCloudFolder === '__ALL_RECENT__' || this._isPlaylistSpacePath(this._activeCloudFolder));
         const rawActiveFolder = (this._activeCloudFolder === '__UNCATEGORIZED__' || this._activeCloudFolder === '__TRASH__' || isAllRecentSaveTab)
           ? ''
           : String(this._activeCloudFolder || '').trim();
         let folderName = customFolder !== null
           ? String(customFolder || '').trim()
           : rawActiveFolder;
+        if (this._isPlaylistSpacePath(folderName)) {
+          folderName = '';
+        }
 
         // 같은 폴더 안에 동일한 이름의 파일이 이미 있는지 먼저 확인 (모달 오픈 직후 등 진행 중인 서버 목록 동기화가 있으면 우선 반영)
         await this._awaitPendingLibrarySyncBeforeWrite();
@@ -17766,7 +17886,7 @@
           String(customTitle || typedCloudTitle).trim().toLowerCase() === String(this._activeLoadedCloudLibraryMeta.title || '').trim().toLowerCase()
         ) {
           const origFolder = String(this._activeLoadedCloudLibraryMeta.folder || '').trim();
-          if (origFolder && this._findDuplicateCloudItem(customTitle || typedCloudTitle, origFolder)) {
+          if (origFolder && !this._isPlaylistSpacePath(origFolder) && this._findDuplicateCloudItem(customTitle || typedCloudTitle, origFolder)) {
             folderName = origFolder;
           }
         }
@@ -18919,7 +19039,7 @@
       const rawDest = (targetFolder !== null && targetFolder !== undefined)
         ? String(targetFolder).trim()
         : String(this._activeCloudFolder || '').trim();
-      const destFolder = (rawDest === '__ALL_RECENT__' || rawDest === '__PLAYLISTS__' || rawDest === '__UNCATEGORIZED__' || rawDest === '__TRASH__') ? '' : rawDest;
+      const destFolder = (rawDest === '__ALL_RECENT__' || rawDest === '__UNCATEGORIZED__' || rawDest === '__TRASH__' || this._isPlaylistSpacePath(rawDest)) ? '' : rawDest;
 
       const maxSlides = typeof this.getMaxLessonSlidesLimit === 'function' ? this.getMaxLessonSlidesLimit() : 100;
       const parsedCandidates = [];
@@ -19461,7 +19581,9 @@
           });
 
           this._librarySyncedOnceUid = uid;
-          this.myLibraryCache = this._sortCloudLibraryItemsInPlace(Array.from(mergedMap.values()));
+          this.myLibraryCache = this._sortCloudLibraryItemsInPlace(
+            Array.from(mergedMap.values()).map(it => this._normalizePlaylistItemFolderInPlace(it))
+          );
           this._saveMyLibraryCacheForCurrentUser();
           this._sweepExpiredCloudTrashItemsInBackground(uid).catch(() => { });
         }
@@ -19505,8 +19627,10 @@
     }
 
     _cleanCloudFolderDisplayLabel(rawSeg) {
-      const cleaned = String(rawSeg || '').replace(/^(?:🔗|📁|📂)\s*/u, '').trim();
-      return cleaned || String(rawSeg || '').trim();
+      const rawTrim = String(rawSeg || '').trim();
+      if (/^__PLAYLISTS__$/i.test(rawTrim)) return '플레이리스트';
+      const cleaned = rawTrim.replace(/^(?:🔗|📁|📂)\s*/u, '').trim();
+      return cleaned || rawTrim;
     }
 
     _cleanCloudFolderPathLabel(rawPath) {
@@ -21126,21 +21250,26 @@
       }
 
       // 1. 폴더 트리 전체 경로 목록 조회 및 현재 경로 정규화
+      this.myLibraryCache.forEach(it => this._normalizePlaylistItemFolderInPlace(it));
       const allFolderPaths = this.getCloudFoldersList();
+      const noteFolderPaths = allFolderPaths.filter(fp => !this._isPlaylistSpacePath(fp));
+      const playlistSubfolderPaths = allFolderPaths.filter(fp => this._isPlaylistSubfolderPath(fp));
       const canonicalFolderByLow = new Map();
       allFolderPaths.forEach(fp => canonicalFolderByLow.set(fp.toLowerCase(), fp));
       if (this._activeCloudFolder === '__UNCATEGORIZED__') {
         this._activeCloudFolder = '';
       }
       if (this._activeCloudFolder && this._activeCloudFolder !== '__ALL_RECENT__' && this._activeCloudFolder !== '__PLAYLISTS__' && this._activeCloudFolder !== '__TRASH__') {
-        const matchedActive = canonicalFolderByLow.get(String(this._activeCloudFolder).toLowerCase());
-        this._activeCloudFolder = matchedActive || '';
+        const prevRaw = String(this._activeCloudFolder);
+        const matchedActive = canonicalFolderByLow.get(prevRaw.toLowerCase());
+        this._activeCloudFolder = matchedActive || (this._isPlaylistSpacePath(prevRaw) ? '__PLAYLISTS__' : '');
       }
       const activeFolder = this._activeCloudFolder || '';
       const isAllRecentMode = (activeFolder === '__ALL_RECENT__');
-      const isPlaylistsMode = (activeFolder === '__PLAYLISTS__');
+      const isPlaylistsSpace = this._isPlaylistSpacePath(activeFolder);
+      const isPlaylistsRoot = (activeFolder === '__PLAYLISTS__');
       const isTrashMode = (activeFolder === '__TRASH__');
-      const saveTargetFolder = (isAllRecentMode || isPlaylistsMode || isTrashMode) ? '' : activeFolder;
+      const saveTargetFolder = (isAllRecentMode || isPlaylistsSpace || isTrashMode) ? '' : activeFolder;
       const btnAddRootFolderEl = document.getElementById('btnCloudAddRootFolder');
       const btnUploadLocalEl = document.getElementById('btnCloudUploadLocalFiles');
       const btnOpenPlBuilderEl = document.getElementById('btnCloudOpenPlaylistBuilder');
@@ -21148,7 +21277,7 @@
         btnAddRootFolderEl.style.display = isTrashMode ? 'none' : '';
       }
       if (btnUploadLocalEl) {
-        btnUploadLocalEl.style.display = isTrashMode ? 'none' : '';
+        btnUploadLocalEl.style.display = (isTrashMode || isPlaylistsSpace) ? 'none' : '';
       }
       if (btnOpenPlBuilderEl) {
         btnOpenPlBuilderEl.style.display = isTrashMode ? 'none' : '';
@@ -21163,7 +21292,7 @@
           : '(내 클라우드)';
       }
       if (btnNavUp) {
-        btnNavUp.disabled = (!activeFolder);
+        btnNavUp.disabled = (!activeFolder || isAllRecentMode || isPlaylistsRoot || isTrashMode);
       }
 
       if (!this._selectedCloudExplorerKeys) {
@@ -21200,79 +21329,108 @@
       // 2. 상단 탐색기 주소 표시줄 (Breadcrumb) 렌더링
       if (crumbBar) {
         crumbBar.innerHTML = '';
-        const homeCrumb = document.createElement('button');
-        homeCrumb.type = 'button';
-        homeCrumb.className = 'win-crumb-item' + (activeFolder === '' ? ' active' : '');
-        homeCrumb.innerHTML = `${this._getCloudVaultIconSvg('cloudRoot')}<span>내 클라우드</span>`;
-        homeCrumb.onclick = () => {
-          this._clearCloudLibrarySearchInput();
-          this._activeCloudFolder = '';
-          this._selectedCloudExplorerKeys.clear();
-          this.syncExportCloudFolderSelect();
-          this.renderMyLibraryList();
-        };
-        bindExternalFileDropTarget(homeCrumb, '');
-        crumbBar.appendChild(homeCrumb);
+        if (isPlaylistsSpace) {
+          const plRootCrumb = document.createElement('button');
+          plRootCrumb.type = 'button';
+          plRootCrumb.className = 'win-crumb-item' + (isPlaylistsRoot ? ' active' : '');
+          plRootCrumb.innerHTML = `${this._getPlaylistStackIconSvg(14)}<span>플레이리스트</span>`;
+          plRootCrumb.onclick = () => {
+            this._clearCloudLibrarySearchInput();
+            this._activeCloudFolder = '__PLAYLISTS__';
+            this._selectedCloudExplorerKeys.clear();
+            this.renderMyLibraryList();
+          };
+          crumbBar.appendChild(plRootCrumb);
 
-        if (isAllRecentMode) {
-          const sep = document.createElement('span');
-          sep.className = 'win-crumb-sep';
-          sep.textContent = '›';
-          crumbBar.appendChild(sep);
+          if (!isPlaylistsRoot) {
+            const subSegs = activeFolder.split('/').slice(1);
+            let accum = '__PLAYLISTS__';
+            subSegs.forEach((seg, idx) => {
+              accum = `${accum}/${seg}`;
+              const targetP = accum;
+              const sep = document.createElement('span');
+              sep.className = 'win-crumb-sep';
+              sep.textContent = '›';
+              crumbBar.appendChild(sep);
 
-          const recCrumb = document.createElement('button');
-          recCrumb.type = 'button';
-          recCrumb.className = 'win-crumb-item active';
-          recCrumb.innerHTML = `${this._getCloudVaultIconSvg('allFiles')}<span>전체 파일 보기</span>`;
-          crumbBar.appendChild(recCrumb);
-        } else if (isPlaylistsMode) {
-          const sep = document.createElement('span');
-          sep.className = 'win-crumb-sep';
-          sep.textContent = '›';
-          crumbBar.appendChild(sep);
+              const isLast = (idx === subSegs.length - 1);
+              const cBtn = document.createElement('button');
+              cBtn.type = 'button';
+              cBtn.className = 'win-crumb-item' + (isLast ? ' active is-current-seg' : '');
+              cBtn.innerHTML = `${this._getCloudVaultIconSvg(isLast ? 'folderOpen' : 'folderClosed')}<span>${this._escapeHtmlStr(this._cleanCloudFolderDisplayLabel(seg))}</span>`;
+              cBtn.onclick = () => {
+                this._clearCloudLibrarySearchInput();
+                this._activeCloudFolder = targetP;
+                this._selectedCloudExplorerKeys.clear();
+                this.renderMyLibraryList();
+              };
+              crumbBar.appendChild(cBtn);
+            });
+          }
+        } else {
+          const homeCrumb = document.createElement('button');
+          homeCrumb.type = 'button';
+          homeCrumb.className = 'win-crumb-item' + (activeFolder === '' ? ' active' : '');
+          homeCrumb.innerHTML = `${this._getCloudVaultIconSvg('cloudRoot')}<span>내 클라우드</span>`;
+          homeCrumb.onclick = () => {
+            this._clearCloudLibrarySearchInput();
+            this._activeCloudFolder = '';
+            this._selectedCloudExplorerKeys.clear();
+            this.syncExportCloudFolderSelect();
+            this.renderMyLibraryList();
+          };
+          bindExternalFileDropTarget(homeCrumb, '');
+          crumbBar.appendChild(homeCrumb);
 
-          const plCrumb = document.createElement('button');
-          plCrumb.type = 'button';
-          plCrumb.className = 'win-crumb-item active';
-          plCrumb.innerHTML = `${this._getPlaylistStackIconSvg(14)}<span>플레이리스트 모아보기</span>`;
-          crumbBar.appendChild(plCrumb);
-        } else if (isTrashMode) {
-          const sep = document.createElement('span');
-          sep.className = 'win-crumb-sep';
-          sep.textContent = '›';
-          crumbBar.appendChild(sep);
-
-          const trashCrumb = document.createElement('button');
-          trashCrumb.type = 'button';
-          trashCrumb.className = 'win-crumb-item active';
-          trashCrumb.innerHTML = `${this._getCloudVaultIconSvg('trash')}<span>휴지통 (7일 보관)</span>`;
-          crumbBar.appendChild(trashCrumb);
-        } else if (activeFolder) {
-          const segs = activeFolder.split('/');
-          let accum = '';
-          segs.forEach((seg, idx) => {
-            accum = accum ? `${accum}/${seg}` : seg;
-            const targetP = accum;
+          if (isAllRecentMode) {
             const sep = document.createElement('span');
             sep.className = 'win-crumb-sep';
             sep.textContent = '›';
             crumbBar.appendChild(sep);
 
-            const isLast = (idx === segs.length - 1);
-            const cBtn = document.createElement('button');
-            cBtn.type = 'button';
-            cBtn.className = 'win-crumb-item' + (isLast ? ' active is-current-seg' : '');
-            cBtn.innerHTML = `${this._getCloudVaultIconSvg(isLast ? 'folderOpen' : 'folderClosed')}<span>${this._escapeHtmlStr(this._cleanCloudFolderDisplayLabel(seg))}</span>`;
-            cBtn.onclick = () => {
-              this._clearCloudLibrarySearchInput();
-              this._activeCloudFolder = targetP;
-              this._selectedCloudExplorerKeys.clear();
-              this.syncExportCloudFolderSelect();
-              this.renderMyLibraryList();
-            };
-            bindExternalFileDropTarget(cBtn, targetP);
-            crumbBar.appendChild(cBtn);
-          });
+            const recCrumb = document.createElement('button');
+            recCrumb.type = 'button';
+            recCrumb.className = 'win-crumb-item active';
+            recCrumb.innerHTML = `${this._getCloudVaultIconSvg('allFiles')}<span>전체 파일 보기</span>`;
+            crumbBar.appendChild(recCrumb);
+          } else if (isTrashMode) {
+            const sep = document.createElement('span');
+            sep.className = 'win-crumb-sep';
+            sep.textContent = '›';
+            crumbBar.appendChild(sep);
+
+            const trashCrumb = document.createElement('button');
+            trashCrumb.type = 'button';
+            trashCrumb.className = 'win-crumb-item active';
+            trashCrumb.innerHTML = `${this._getCloudVaultIconSvg('trash')}<span>휴지통 (7일 보관)</span>`;
+            crumbBar.appendChild(trashCrumb);
+          } else if (activeFolder) {
+            const segs = activeFolder.split('/');
+            let accum = '';
+            segs.forEach((seg, idx) => {
+              accum = accum ? `${accum}/${seg}` : seg;
+              const targetP = accum;
+              const sep = document.createElement('span');
+              sep.className = 'win-crumb-sep';
+              sep.textContent = '›';
+              crumbBar.appendChild(sep);
+
+              const isLast = (idx === segs.length - 1);
+              const cBtn = document.createElement('button');
+              cBtn.type = 'button';
+              cBtn.className = 'win-crumb-item' + (isLast ? ' active is-current-seg' : '');
+              cBtn.innerHTML = `${this._getCloudVaultIconSvg(isLast ? 'folderOpen' : 'folderClosed')}<span>${this._escapeHtmlStr(this._cleanCloudFolderDisplayLabel(seg))}</span>`;
+              cBtn.onclick = () => {
+                this._clearCloudLibrarySearchInput();
+                this._activeCloudFolder = targetP;
+                this._selectedCloudExplorerKeys.clear();
+                this.syncExportCloudFolderSelect();
+                this.renderMyLibraryList();
+              };
+              bindExternalFileDropTarget(cBtn, targetP);
+              crumbBar.appendChild(cBtn);
+            });
+          }
         }
       }
 
@@ -21294,10 +21452,12 @@
       }
 
       const getDirectChildFolders = (parentPath) => {
-        const pLow = String(parentPath || '').toLowerCase();
-        const children = allFolderPaths.filter(p => {
-          if (!parentPath) return !p.includes('/');
-          return p.toLowerCase().startsWith(pLow + '/') && !p.slice(parentPath.length + 1).includes('/');
+        const cleanParent = String(parentPath || '').trim();
+        const pLow = cleanParent.toLowerCase();
+        const pool = this._isPlaylistSpacePath(cleanParent) ? playlistSubfolderPaths : noteFolderPaths;
+        const children = pool.filter(p => {
+          if (!cleanParent) return !p.includes('/');
+          return p.toLowerCase().startsWith(pLow + '/') && !p.slice(cleanParent.length + 1).includes('/');
         });
         if (isNameSort) {
           children.sort((a, b) => this._compareCloudStringsNatural(
@@ -21381,7 +21541,9 @@
               this.renderMyLibraryList();
             };
 
-            bindExternalFileDropTarget(node, fPath);
+            if (!this._isPlaylistSpacePath(fPath)) {
+              bindExternalFileDropTarget(node, fPath);
+            }
             chipBar.appendChild(node);
 
             if (hasSubs && !isCollapsed) {
@@ -21392,7 +21554,51 @@
 
         renderFolderTreeLevel('', []);
 
-        // (C) 하단 구분선 + 전체 파일 모아보기
+        // (C) 독립 루트: 플레이리스트 전용 공간 + 하위 폴더 트리
+        const plDivider = document.createElement('div');
+        plDivider.className = 'cloud-tree-divider';
+        chipBar.appendChild(plDivider);
+
+        const activePlaylistsCount = this.myLibraryCache.filter(it => it && it.isRefPlaylist && !this._isCloudItemTrashed(it)).length;
+        const plRootSubs = getDirectChildFolders('__PLAYLISTS__');
+        const plHasSubs = plRootSubs.length > 0;
+        const plCollapsed = this._collapsedCloudFolders.has('__PLAYLISTS__');
+        const playlistsNode = document.createElement('div');
+        playlistsNode.className = 'cloud-tree-node' + (isPlaylistsRoot ? ' active' : '');
+        const plCountBadgeHtml = activePlaylistsCount > 0
+          ? `<span class="cloud-tree-trash-badge">${activePlaylistsCount}</span>`
+          : '';
+        playlistsNode.innerHTML = `
+        <div class="cloud-tree-node-left">
+          <span class="cloud-tree-icon">${this._getPlaylistStackIconSvg(14)}</span>
+          <span class="cloud-tree-name">플레이리스트</span>
+          ${plCountBadgeHtml}
+        </div>
+      `;
+        playlistsNode.onclick = () => {
+          this._clearCloudLibrarySearchInput();
+          if (this._activeCloudFolder === '__PLAYLISTS__' && plHasSubs) {
+            if (this._collapsedCloudFolders.has('__PLAYLISTS__')) {
+              this._collapsedCloudFolders.delete('__PLAYLISTS__');
+            } else {
+              this._collapsedCloudFolders.add('__PLAYLISTS__');
+            }
+          } else {
+            this._activeCloudFolder = '__PLAYLISTS__';
+            if (plHasSubs && this._collapsedCloudFolders.has('__PLAYLISTS__')) {
+              this._collapsedCloudFolders.delete('__PLAYLISTS__');
+            }
+          }
+          this._selectedCloudExplorerKeys.clear();
+          this.renderMyLibraryList();
+        };
+        chipBar.appendChild(playlistsNode);
+
+        if (plHasSubs && !plCollapsed) {
+          renderFolderTreeLevel('__PLAYLISTS__', []);
+        }
+
+        // (D) 하단 구분선 + 전체 파일 보기 + 휴지통
         const divider = document.createElement('div');
         divider.className = 'cloud-tree-divider';
         chipBar.appendChild(divider);
@@ -21412,27 +21618,6 @@
           this.renderMyLibraryList();
         };
         chipBar.appendChild(allRecentNode);
-
-        const activePlaylistsCount = this.myLibraryCache.filter(it => it && it.isRefPlaylist && !this._isCloudItemTrashed(it)).length;
-        const playlistsNode = document.createElement('div');
-        playlistsNode.className = 'cloud-tree-node' + (isPlaylistsMode ? ' active' : '');
-        const plCountBadgeHtml = activePlaylistsCount > 0
-          ? `<span class="cloud-tree-trash-badge">${activePlaylistsCount}</span>`
-          : '';
-        playlistsNode.innerHTML = `
-        <div class="cloud-tree-node-left">
-          <span class="cloud-tree-icon">${this._getPlaylistStackIconSvg(14)}</span>
-          <span class="cloud-tree-name">플레이리스트</span>
-          ${plCountBadgeHtml}
-        </div>
-      `;
-        playlistsNode.onclick = () => {
-          this._clearCloudLibrarySearchInput();
-          this._activeCloudFolder = '__PLAYLISTS__';
-          this._selectedCloudExplorerKeys.clear();
-          this.renderMyLibraryList();
-        };
-        chipBar.appendChild(playlistsNode);
 
         const trashNode = document.createElement('div');
         trashNode.className = 'cloud-tree-node cloud-tree-trash-node' + (isTrashMode ? ' active' : '');
@@ -21466,8 +21651,8 @@
       this._restoringCloudListScrollUntil = ((typeof performance !== 'undefined' && typeof performance.now === 'function') ? performance.now() : Date.now()) + 100;
       listEl.innerHTML = '';
 
-      // 내 PC 탐색기에서 우측 파일 목록으로 .graphly 파일을 여러 개 드래그 앤 드롭하면 현재 열린 폴더에 즉시 업로드 (휴지통 뷰 제외)
-      if (isTrashMode) {
+      // 내 PC 탐색기에서 우측 파일 목록으로 .graphly 파일을 여러 개 드래그 앤 드롭하면 현재 열린 폴더에 즉시 업로드 (휴지통 · 플레이리스트 전용 뷰 제외)
+      if (isTrashMode || isPlaylistsSpace) {
         listEl.classList.remove('drop-target-hover');
         listEl.ondragover = null;
         listEl.ondragleave = null;
@@ -21516,10 +21701,13 @@
       });
 
       // 4. 우측 메인 탐색기 영역: (1) 하위 폴더 행 + (2) 파일 행
-      const visibleFolders = (isTrashMode || isPlaylistsMode)
+      const searchableFolderPool = isPlaylistsSpace
+        ? playlistSubfolderPaths
+        : (isAllRecentMode ? allFolderPaths : noteFolderPaths);
+      const visibleFolders = isTrashMode
         ? []
         : (q
-          ? allFolderPaths.filter(f => matchLibSearch(`${f} ${this._cleanCloudFolderPathLabel(f)}`))
+          ? searchableFolderPool.filter(f => matchLibSearch(`${this._cleanCloudFolderPathLabel(f)}`))
           : (isAllRecentMode ? [] : getDirectChildFolders(activeFolder)));
       if (q && isNameSort && visibleFolders.length > 1) {
         visibleFolders.sort((a, b) => this._compareCloudStringsNatural(
@@ -21536,19 +21724,22 @@
           if (!q) return true;
           const origF = String(item.originalFolder !== undefined ? item.originalFolder : (item.folder || '')).trim();
           const cleanOrig = origF ? this._cleanCloudFolderPathLabel(origF) : '';
-          const hay = `${item.title || ''} ${item.tags || ''} ${origF} ${cleanOrig} ${item.summary || ''}`;
+          const hay = `${item.title || ''} ${item.tags || ''} ${cleanOrig} ${item.summary || ''}`;
           return matchLibSearch(hay);
         }
         if (isTrashed) return false;
-        if (isPlaylistsMode && !item.isRefPlaylist) return false;
         const itemFolder = String(item.folder || '').trim();
         if (q) {
+          if (isPlaylistsSpace && !item.isRefPlaylist) return false;
           const cleanFolder = itemFolder ? this._cleanCloudFolderPathLabel(itemFolder) : '';
-          const hay = `${item.title || ''} ${item.tags || ''} ${itemFolder} ${cleanFolder} ${item.summary || ''}`;
+          const hay = `${item.title || ''} ${item.tags || ''} ${cleanFolder} ${item.summary || ''}`;
           return matchLibSearch(hay);
         }
-        if (isAllRecentMode || isPlaylistsMode) return true;
-        return itemFolder.toLowerCase() === activeFolderLow;
+        if (isAllRecentMode) return true;
+        if (isPlaylistsSpace) {
+          return Boolean(item.isRefPlaylist) && itemFolder.toLowerCase() === activeFolderLow;
+        }
+        return !item.isRefPlaylist && itemFolder.toLowerCase() === activeFolderLow;
       });
       if (filteredItems.length > 1) {
         if (isTrashMode) {
@@ -21855,7 +22046,9 @@
           };
         }
 
-        bindExternalFileDropTarget(row, fPath);
+        if (!this._isPlaylistSpacePath(fPath)) {
+          bindExternalFileDropTarget(row, fPath);
+        }
         listEl.appendChild(row);
       });
 
@@ -21864,8 +22057,8 @@
         emptyDiv.className = 'cloud-empty-msg';
         emptyDiv.innerHTML = isTrashMode
           ? (q ? '휴지통 내 검색 결과가 없습니다.' : '휴지통이 비어 있습니다.')
-          : (isPlaylistsMode
-            ? (q ? '플레이리스트 검색 결과가 없습니다.' : '만든 플레이리스트가 없습니다. 상단 [+ 플레이리스트] 버튼으로 만들어 보세요.')
+          : (isPlaylistsSpace
+            ? (q ? '플레이리스트 검색 결과가 없습니다.' : (isPlaylistsRoot ? '만든 플레이리스트가 없습니다. 상단 [+ 플레이리스트] 버튼으로 만들어 보세요.' : '이 플레이리스트 폴더가 비어 있습니다.'))
             : (q ? `검색 결과가 없습니다.` : `이 폴더가 비어 있습니다.`));
         listEl.appendChild(emptyDiv);
         listEl.scrollTop = 0;
@@ -21901,7 +22094,7 @@
         );
         const safeItemTitle = this._escapeHtmlStr(item.title || '제목 없음');
         const safeItemTitleVal = this._escapeHtmlStr(item.title || '');
-        const folderBadgeHtml = (isTrashMode || ((isAllRecentMode || isPlaylistsMode || q) && curFolder))
+        const folderBadgeHtml = (isTrashMode || ((isAllRecentMode || q) && curFolder))
           ? `<span class="cloud-item-folder-badge" title="${isTrashMode ? '원래 위치' : '소속 폴더'}">${this._getCloudVaultIconSvg('folderMini')}<span>${safeCurFolderBadge}</span></span>`
           : '';
 
@@ -38432,8 +38625,14 @@
         this.closeCloudItemSharePopover();
       }
       const curActive = String(this._activeCloudFolder || '').trim();
-      const isVirtual = (curActive === '__ALL_RECENT__' || curActive === '__PLAYLISTS__' || curActive === '__TRASH__' || curActive === '__UNCATEGORIZED__');
-      const initFolder = isVirtual ? '' : curActive;
+      const isSourceNoteFolder = Boolean(
+        curActive &&
+        curActive !== '__ALL_RECENT__' &&
+        curActive !== '__TRASH__' &&
+        curActive !== '__UNCATEGORIZED__' &&
+        !this._isPlaylistSpacePath(curActive)
+      );
+      const initPickerFolder = isSourceNoteFolder ? curActive : '__ALL_RECENT__';
 
       // 보관함에서 일반 노트들을 미리 체크(☑)해 둔 상태라면 우측 초안에 자동 프리셋 (100페이지 상한 내)
       const maxSlides = typeof this.getMaxLessonSlidesLimit === 'function' ? this.getMaxLessonSlidesLimit() : 100;
@@ -38464,8 +38663,7 @@
 
       this._openPlaylistBuilderModalInternal({
         editingItem: null,
-        initialPickerFolder: initFolder || '__ALL_RECENT__',
-        targetSaveFolder: initFolder,
+        initialPickerFolder: initPickerFolder,
         initialTitle: '',
         draftEntries: preDraftEntries
       });
@@ -38507,11 +38705,9 @@
         };
       });
 
-      const editFolder = String(playlistItem.folder || '').trim();
       this._openPlaylistBuilderModalInternal({
         editingItem: playlistItem,
-        initialPickerFolder: editFolder || '__ALL_RECENT__',
-        targetSaveFolder: editFolder,
+        initialPickerFolder: '__ALL_RECENT__',
         initialTitle: String(playlistItem.title || ''),
         draftEntries
       });
@@ -38524,8 +38720,7 @@
         activeFolder: cfg.initialPickerFolder || '__ALL_RECENT__',
         searchQuery: '',
         sortMode: (this._cloudExplorerSortMode === 'name') ? 'name' : 'recent',
-        draftEntries: Array.isArray(cfg.draftEntries) ? cfg.draftEntries : [],
-        dragSrcIdx: null
+        draftEntries: Array.isArray(cfg.draftEntries) ? cfg.draftEntries : []
       };
 
       const lblTitle = document.getElementById('lblPlaylistBuilderModalTitle');
@@ -38537,7 +38732,6 @@
       const inpTitle = document.getElementById('inputPlaylistBuilderTitle');
       if (inpTitle) inpTitle.value = cfg.initialTitle || '';
 
-      this._populatePlaylistTargetFolderSelect(cfg.targetSaveFolder || '');
       this._renderPlaylistBuilderFolderTree();
       this._renderPlaylistBuilderPickerPane();
       this._renderPlaylistBuilderStatusPane();
@@ -38558,23 +38752,6 @@
       this._plBuilderState = null;
     }
 
-    _populatePlaylistTargetFolderSelect(selectedFolder = '') {
-      const sel = document.getElementById('selectPlaylistTargetFolder');
-      if (!sel) return;
-      const folders = this.getCloudFoldersList();
-      const optsHtml = [`<option value="">내 클라우드 (최상위)</option>`].concat(
-        folders.map(fp => {
-          const safeVal = this._escapeHtmlStr(fp);
-          const safeLbl = this._escapeHtmlStr(this._cleanCloudFolderPathLabel(fp).replace(/\//g, ' / '));
-          return `<option value="${safeVal}">${safeLbl}</option>`;
-        })
-      );
-      sel.innerHTML = optsHtml.join('');
-      const normSel = String(selectedFolder || '').trim().toLowerCase();
-      const matched = folders.find(f => f.toLowerCase() === normSel) || '';
-      sel.value = matched;
-    }
-
     _getEligibleSourceNotesForPlaylist() {
       if (!Array.isArray(this.myLibraryCache)) return [];
       return this.myLibraryCache.filter(it => (
@@ -38591,7 +38768,7 @@
       if (!treeEl || !this._plBuilderState) return;
       const st = this._plBuilderState;
       const eligible = this._getEligibleSourceNotesForPlaylist();
-      const allFolders = this.getCloudFoldersList();
+      const allFolders = this.getNoteCloudFoldersList();
       const hasSearch = Boolean(String(st.searchQuery || '').trim());
 
       treeEl.innerHTML = '';
@@ -38824,7 +39001,11 @@
         row.className = 'pl-picker-row' + (isAdded ? ' is-added' : '');
         row.innerHTML = `
           <div class="pl-picker-left">
-            <span class="pl-order-slot">${isAdded ? `✓ #${orderIdx + 1}` : '+'}</span>
+            <span class="pl-check-box" aria-hidden="true">
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="20 6 9 17 4 12"/>
+              </svg>
+            </span>
             <div class="pl-picker-title-col">
               <span class="pl-picker-title" title="${this._escapeHtmlStr(note.title || '')}">${this._escapeHtmlStr(note.title || '제목 없음')}</span>
               ${crumbHtml}
@@ -38833,7 +39014,6 @@
           <div class="pl-picker-right">
             ${audHtml}
             <span class="pl-meta-pill">${sc}p</span>
-            <span class="pl-add-chip">${isAdded ? '빼기' : '+ 담기'}</span>
           </div>
         `;
         row.onclick = () => this._toggleSourceNoteInPlaylistDraft(note);
@@ -38857,7 +39037,7 @@
       const totalPages = this._getPlaylistDraftTotalPages();
 
       if (lblCnt) lblCnt.textContent = `담긴 노트 ${draft.length}개`;
-      if (lblPages) lblPages.textContent = `총 ${totalPages} / ${maxSlides} 페이지`;
+      if (lblPages) lblPages.textContent = `${totalPages} / ${maxSlides}p`;
       if (barFill) {
         const pct = Math.min(100, Math.max(0, (totalPages / Math.max(1, maxSlides)) * 100));
         barFill.style.width = `${pct.toFixed(1)}%`;
@@ -38874,7 +39054,7 @@
 
       cardsEl.innerHTML = '';
       if (!draft.length) {
-        cardsEl.innerHTML = `<div class="playlist-empty-msg">중앙 목록에서 노트를 클릭하면<br>여기에 순서대로 담깁니다.<br><span style="font-size:11.3px;opacity:0.82;">(1p 단건 문항과 다중 페이지 노트를 자유롭게 섞을 수 있습니다)</span></div>`;
+        cardsEl.innerHTML = `<div class="playlist-empty-msg">중앙에서 노트를 클릭해 담아주세요.<br><span style="font-size:11px;opacity:0.82;">저장 시 [플레이리스트] 폴더에 보관됩니다.</span></div>`;
         return;
       }
 
@@ -38884,7 +39064,7 @@
         const sc = Math.max(1, Number(ent.slideCount) || 1);
         const isDeleted = (ent.missingState === 'deleted');
         const isTrashed = (ent.missingState === 'trashed');
-        let rangeText = '제외됨';
+        let rangeText = '제외';
         if (!isDeleted) {
           const startP = pageCursor;
           const endP = pageCursor + sc - 1;
@@ -38892,30 +39072,21 @@
           rangeText = (startP === endP) ? `p.${startP}` : `p.${startP}~${endP}`;
         }
 
-        const folderLabel = ent.folder ? this._cleanCloudFolderPathLabel(ent.folder).replace(/\//g, ' / ') : '내 클라우드';
+        const folderLabel = ent.folder ? this._cleanCloudFolderPathLabel(ent.folder).replace(/ › /g, ' / ') : '내 클라우드';
         const statusNoticeHtml = isDeleted
-          ? `<span class="pl-card-missing-tag">원본 영구 삭제됨 · 저장 시 자동 제외</span>`
+          ? `<span class="pl-card-missing-tag">원본 영구 삭제됨 · 저장 시 제외</span>`
           : (isTrashed
             ? `<span class="pl-card-missing-tag">휴지통 보관 중</span> · ${this._escapeHtmlStr(folderLabel)}`
-            : `${this._escapeHtmlStr(folderLabel)} · ${sc}p`);
+            : `${this._escapeHtmlStr(folderLabel)}`);
 
         const card = document.createElement('div');
         card.className = 'pl-draft-card' + ((isDeleted || isTrashed) ? ' is-missing-source' : '');
-        card.draggable = true;
         card.innerHTML = `
-          <span class="pl-drag-grip" title="드래그하여 순서 변경">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-              <circle cx="9" cy="6" r="1"/><circle cx="15" cy="6" r="1"/>
-              <circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/>
-              <circle cx="9" cy="18" r="1"/><circle cx="15" cy="18" r="1"/>
-            </svg>
-          </span>
-          <span class="pl-card-idx">#${idx + 1}</span>
+          <span class="pl-card-range">${rangeText}</span>
           <div class="pl-card-info">
             <div class="pl-card-title" title="${this._escapeHtmlStr(ent.title || '')}">${this._escapeHtmlStr(ent.title || '노트')}</div>
             <div class="pl-card-sub">${statusNoticeHtml}</div>
           </div>
-          <span class="pl-card-range">${rangeText}</span>
           <div class="pl-card-btns">
             <button type="button" class="pl-card-icon-btn btn-pl-up" title="위로 이동" ${idx === 0 ? 'style="opacity:0.25;pointer-events:none;"' : ''}>
               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="18 15 12 9 6 15"/></svg>
@@ -38952,33 +39123,6 @@
         card.querySelector('.btn-pl-del').onclick = (e) => {
           e.stopPropagation();
           draft.splice(idx, 1);
-          this._renderPlaylistBuilderPickerPane();
-          this._renderPlaylistBuilderStatusPane();
-        };
-
-        card.ondragstart = () => {
-          st.dragSrcIdx = idx;
-          card.classList.add('dragging');
-        };
-        card.ondragend = () => {
-          st.dragSrcIdx = null;
-          card.classList.remove('dragging');
-        };
-        card.ondragover = (e) => {
-          e.preventDefault();
-          card.classList.add('drag-over');
-        };
-        card.ondragleave = () => {
-          card.classList.remove('drag-over');
-        };
-        card.ondrop = (e) => {
-          e.preventDefault();
-          card.classList.remove('drag-over');
-          const from = st.dragSrcIdx;
-          if (from === null || from === idx) return;
-          const [moved] = draft.splice(from, 1);
-          draft.splice(idx, 0, moved);
-          st.dragSrcIdx = null;
           this._renderPlaylistBuilderPickerPane();
           this._renderPlaylistBuilderStatusPane();
         };
@@ -39162,7 +39306,6 @@
       const btnSave = document.getElementById('btnSavePlaylistBuilder');
       const lblSave = document.getElementById('lblSavePlaylistBuilderBtn');
       const inpTitle = document.getElementById('inputPlaylistBuilderTitle');
-      const selFolder = document.getElementById('selectPlaylistTargetFolder');
 
       this._isSavingRefPlaylist = true;
       if (btnSave) btnSave.disabled = true;
@@ -39170,18 +39313,22 @@
 
       try {
         await this._awaitPendingLibrarySyncBeforeWrite();
-        let targetFolder = selFolder ? String(selFolder.value || '').trim() : '';
-        if (targetFolder) {
-          const canon = this.getCloudFoldersList().find(f => f.toLowerCase() === targetFolder.toLowerCase());
-          if (canon) targetFolder = canon;
-        }
-
         const editingTarget = st.editingItemId
           ? (this.myLibraryCache || []).find(it => it && String(it.id) === String(st.editingItemId) && it.isRefPlaylist)
           : null;
 
         if (editingTarget) {
-          await this._mergeLatestRemoteLibraryManifestIntoItem(editingTarget, { playlistRefs: true, title: true, folder: true });
+          await this._mergeLatestRemoteLibraryManifestIntoItem(editingTarget, { playlistRefs: true, title: true });
+          this._normalizePlaylistItemFolderInPlace(editingTarget);
+        }
+
+        // 신규 생성 시 무조건 플레이리스트 전용 루트('__PLAYLISTS__')에 기본 저장 · [목록 편집] 시에는 이미 옮겨둔 하위 폴더가 있으면 그대로 유지
+        let targetFolder = (editingTarget && this._isPlaylistSpacePath(editingTarget.folder))
+          ? String(editingTarget.folder).trim()
+          : '__PLAYLISTS__';
+        if (this._isPlaylistSubfolderPath(targetFolder)) {
+          const canon = this.getPlaylistCloudSubfoldersList().find(f => f.toLowerCase() === targetFolder.toLowerCase());
+          if (canon) targetFolder = canon;
         }
 
         const typedTitle = (inpTitle && inpTitle.value.trim()) ? inpTitle.value.trim() : '';
@@ -39310,7 +39457,7 @@
 
         this.myLibraryCache = (this.myLibraryCache || []).filter(x => x && x.id !== itemId);
         this.myLibraryCache.unshift(playlistManifest);
-        if (this._activeCloudFolder !== '__PLAYLISTS__' && this._activeCloudFolder !== '__ALL_RECENT__') {
+        if (this._activeCloudFolder !== '__ALL_RECENT__') {
           this._activeCloudFolder = targetFolder;
         }
         this._selectedCloudExplorerKeys.clear();
@@ -39339,9 +39486,9 @@
       if (!srcPlaylist || !srcPlaylist.isRefPlaylist || !this.cloudUser || !this.cloudUser.uid) return null;
       const nowMs = Date.now();
       const newId = 'lib_pl_' + nowMs + '_' + Math.random().toString(36).slice(2, 7);
-      const canonDest = destFolder
+      const canonDest = (destFolder && this._isPlaylistSpacePath(destFolder))
         ? (this._ensureCloudFolderPathRegistered(destFolder, true) || destFolder)
-        : '';
+        : '__PLAYLISTS__';
       const refsClone = Array.isArray(srcPlaylist.playlistRefs)
         ? JSON.parse(JSON.stringify(srcPlaylist.playlistRefs))
         : [];

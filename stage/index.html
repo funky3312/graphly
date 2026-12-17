@@ -38,7 +38,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=STIX+Two+Text:ital,wght@0,400..700;1,400..700&family=Gaegu:wght@700&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261218_366_stage">
+  <link rel="stylesheet" href="style.css?v=20261218_367_stage">
   <script>
     (function () {
       try {
@@ -3687,7 +3687,7 @@
             </div>
             <div class="playlist-picker-subbar">
               <span id="lblPlaylistPickerContext">전체 노트</span>
-              <span>행 클릭 시 담기 · 다시 클릭 시 빼기</span>
+              <span>클릭하여 선택 · 해제</span>
             </div>
             <div class="playlist-picker-list" id="playlistPickerFileList"></div>
           </section>
@@ -3698,7 +3698,7 @@
               <div class="playlist-status-top">
                 <span class="playlist-status-count" id="lblPlaylistStatusCount">담긴 노트 0개</span>
                 <div class="playlist-status-right">
-                  <span id="lblPlaylistStatusPages">총 0 / 100 페이지</span>
+                  <span id="lblPlaylistStatusPages">0 / 100p</span>
                   <button type="button" id="btnClearPlaylistDraft" class="playlist-btn-clear">비우기</button>
                 </div>
               </div>
@@ -3710,12 +3710,8 @@
             <div class="playlist-cards-list" id="playlistDraftCardsList"></div>
 
             <div class="playlist-save-footer">
-              <div class="playlist-save-folder-row">
-                <span class="playlist-save-folder-label">저장 폴더</span>
-                <select id="selectPlaylistTargetFolder" class="playlist-save-folder-select"></select>
-              </div>
               <input type="text" id="inputPlaylistBuilderTitle" class="playlist-save-title-input"
-                placeholder="플레이리스트 이름 입력 (비워두면 자동)" maxlength="80" autocomplete="off"
+                placeholder="플레이리스트 이름 (비워두면 자동)" maxlength="80" autocomplete="off"
                 autocorrect="off" autocapitalize="off" spellcheck="false">
               <button type="button" id="btnSavePlaylistBuilder" class="playlist-btn-primary-save" disabled>
                 <span id="lblSavePlaylistBuilderBtn">플레이리스트 저장</span>
@@ -4664,15 +4660,15 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js" defer></script>
-  <script src="engine.js?v=20261218_366_stage"></script>
-  <script src="app-core.js?v=20261218_366_stage"></script>
-  <script src="app-ink.js?v=20261218_366_stage"></script>
-  <script src="app-pdf.js?v=20261218_366_stage"></script>
-  <script src="app-cards.js?v=20261218_366_stage"></script>
-  <script src="app-cloud.js?v=20261218_366_stage"></script>
-  <script src="app-canvas.js?v=20261218_366_stage"></script>
-  <script src="app-toolkit.js?v=20261218_366_stage"></script>
-  <script src="app.js?v=20261218_366_stage"></script>
+  <script src="engine.js?v=20261218_367_stage"></script>
+  <script src="app-core.js?v=20261218_367_stage"></script>
+  <script src="app-ink.js?v=20261218_367_stage"></script>
+  <script src="app-pdf.js?v=20261218_367_stage"></script>
+  <script src="app-cards.js?v=20261218_367_stage"></script>
+  <script src="app-cloud.js?v=20261218_367_stage"></script>
+  <script src="app-canvas.js?v=20261218_367_stage"></script>
+  <script src="app-toolkit.js?v=20261218_367_stage"></script>
+  <script src="app.js?v=20261218_367_stage"></script>
 
   <!-- [📐 수학 시각화 도구 선택 모달 (하위 호환 숨김 유지용 DOM — 좌측 서랍 #panelToolkit으로 일원화됨)] -->
   <div id="modalMathToolkitLauncher" class="n-axis-studio-backdrop math-toolkit-backdrop" style="display: none;">
@@ -5767,8 +5763,8 @@
 
     </div>
   </div>
-  <script src="app-intro.js?v=20261218_366_stage"></script>
-  <script src="app-telemetry.js?v=20261218_366_stage" defer></script>
+  <script src="app-intro.js?v=20261218_367_stage"></script>
+  <script src="app-telemetry.js?v=20261218_367_stage" defer></script>
 
   <script>
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
