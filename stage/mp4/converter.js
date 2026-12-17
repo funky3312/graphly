@@ -248,7 +248,7 @@
   #lessonPlaylistNavBar, #audioSyncFloatingBar, #btnAudioCenterPlayPause, #audioCenterActionFlash,
   #wrapAudioRecordToggle, #wrapStealthRecordDot, #panelAudioRecordActions, #panelStealthRecordActions,
   #btnRestoreAllUITab, #toastMsg, #smartNoteViewerOverlay, #viewerGraphTouchBar, #sharedResetBar,
-  #introWelcomeOverlay, #modalIntroWelcome, .intro-welcome-backdrop, .smart-modal-backdrop,
+  #introWelcomeOverlay, #modalIntroWelcome, .intro-welcome-backdrop, .smart-modal-backdrop:not(.toolkit-replay-stage-mounted):not([data-toolkit-replay-modal]),
   .cloud-modal-backdrop, .cloud-dup-modal-backdrop, #lassoActionFloatingBar, #curveContextBar,
   #pwRegionPopover, #graphlyDesktopTitlebar, #audioLectureEndingOverlay, .problem-card-resize-handle,
   .problem-card-actions {
@@ -1231,6 +1231,22 @@
     });
   }
 
+  function drawActiveToolkitModalOnOutput(outCtx, outW, outH, offsetX, offsetY, drawW, drawH, fitScale, app, doc) {
+    if (!app || typeof app._renderActiveToolkitModalToExportCanvas !== 'function') return;
+    try {
+      app._renderActiveToolkitModalToExportCanvas(outCtx, {
+        outW,
+        outH,
+        offsetX,
+        offsetY,
+        drawW,
+        drawH,
+        fitScale,
+        doc
+      });
+    } catch (_) { }
+  }
+
   function drawVirtualStylusOnOutput(outCtx, offsetX, offsetY, fitScale, app, doc, globalTimelineMs) {
     const stylusEl = app.virtualStylusEl || doc.getElementById('virtualStylusPen');
     if (!stylusEl || stylusEl.style.display === 'none' || Number(stylusEl.style.opacity) === 0) {
@@ -1584,6 +1600,10 @@
     iframe.style.height = `${stageH}px`;
     void iframe.offsetWidth;
 
+    if (typeof app._cleanupReplayToolkitModals === 'function') {
+      try { app._cleanupReplayToolkitModals(); } catch (_) { }
+    }
+
     const hasPdfBoard = Boolean(clonedSlide && clonedSlide.pdfPageBoardData);
     if (typeof app.setLessonTeachingMode === 'function') {
       app.setLessonTeachingMode(hasPdfBoard ? 'page' : 'crop');
@@ -1786,6 +1806,7 @@
     drawFloatingCardsOnOutput(outCtx, offsetX, offsetY, fitScale, app, doc);
 
     if (hasAudio) {
+      drawActiveToolkitModalOnOutput(outCtx, outW, outH, offsetX, offsetY, drawW, drawH, fitScale, app, doc);
       drawVirtualStylusOnOutput(outCtx, offsetX, offsetY, fitScale, app, doc, globalMs);
     }
   }
@@ -2204,6 +2225,9 @@
         showError(`변환 오류: ${(err && err.message) ? err.message : err}`);
       }
     } finally {
+      if (state.graphApp && typeof state.graphApp._cleanupReplayToolkitModals === 'function') {
+        try { state.graphApp._cleanupReplayToolkitModals(); } catch (_) { }
+      }
       if (videoEncoder && videoEncoder.state !== 'closed') {
         try { videoEncoder.close(); } catch (_) { }
       }

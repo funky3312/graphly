@@ -14053,12 +14053,20 @@
         else hasGraph = true;
         if (s.isGraphStamp) {
           hasStamp = true;
-          if (s.graphStamp && s.graphStamp.kind === 'image') {
+          const canTkVec = Boolean(
+            s.graphStamp &&
+            !s.graphStamp.isProblemCard &&
+            typeof this._canRenderToolkitCardLiveVector === 'function' &&
+            this._canRenderToolkitCardLiveVector(s.graphStamp)
+          );
+          if (s.graphStamp && s.graphStamp.kind === 'image' && !canTkVec) {
             const c = s._stampCache;
             if (!c || !c.img || !c.img.complete || !(c.img.naturalWidth > 0)) {
               return '';
             }
             mix(c.img.naturalWidth);
+          } else if (canTkVec) {
+            mix(740);
           }
           mix(Array.isArray(s.graphStamp && s.graphStamp.cardStrokes) ? s.graphStamp.cardStrokes.length : 0);
         }
@@ -15060,6 +15068,7 @@
         let readyToCache = true;
         try {
           this.currentThemeKey = effThemeKey;
+          let renderedLiveToolkitStamp = false;
           if (gs.kind === 'vector' && gs.snap && typeof this._withPipCardGraphState === 'function') {
             if (Array.isArray(gs.snap.graphs) && typeof window !== 'undefined' && window.SafeMathCompiler) {
               gs.snap.graphs.forEach(g => {
@@ -15096,102 +15105,124 @@
               this.drawDropLines(sCtx, true);
               this.drawTextLabels(sCtx, true);
             });
-          } else if (gs.kind === 'image' && gs.dataUrl && typeof Image !== 'undefined') {
-            const bindStampImgDecodeTrigger = (targetImg) => {
-              if (!targetImg || targetImg._stampDecodeHooked) return;
-              targetImg._stampDecodeHooked = true;
-              let fired = false;
-              const onReady = () => {
-                if (fired || cache.img !== targetImg) return;
-                if (!targetImg.complete || !(targetImg.naturalWidth > 0)) return;
-                fired = true;
-                cache.key = '';
-                this._invalidateInkOverview();
-                this._inkBakeDirty = true;
-                this.requestRender();
-              };
-              if (typeof targetImg.addEventListener === 'function') {
-                targetImg.addEventListener('load', onReady, { once: true });
-              } else {
-                targetImg.onload = onReady;
-              }
-              if (typeof targetImg.decode === 'function') {
-                targetImg.decode().then(onReady).catch(() => { });
-              }
-            };
-            if (!cache.img || cache.imgUrl !== gs.dataUrl) {
-              const imgObj = new Image();
-              cache.img = imgObj;
-              cache.imgUrl = gs.dataUrl;
-              const safeUrl = (typeof this._sanitizeCardImageUrl === 'function')
-                ? this._sanitizeCardImageUrl(gs.dataUrl)
-                : gs.dataUrl;
-              if (safeUrl) {
-                imgObj.src = safeUrl;
-                bindStampImgDecodeTrigger(imgObj);
-              }
-            }
-            const decodedImgReady = Boolean(cache.img && cache.img.complete && cache.img.naturalWidth > 0);
-            if (!decodedImgReady && cache.img) {
-              bindStampImgDecodeTrigger(cache.img);
-            }
-            const liveFallbackReady = Boolean(
-              !decodedImgReady &&
-              cache.liveDrawable &&
-              ((cache.liveDrawable.tagName === 'CANVAS' && !cache.liveDrawable._evicted && cache.liveDrawable.width > 4) ||
-                (cache.liveDrawable.complete && cache.liveDrawable.naturalWidth > 0 &&
-                  (!cache.liveDrawableSrc || cache.liveDrawable.src === cache.liveDrawableSrc ||
-                    (typeof cache.liveDrawable.getAttribute === 'function' && cache.liveDrawable.getAttribute('src') === cache.liveDrawableSrc))))
-            );
-            const drawSrc = decodedImgReady ? cache.img : (liveFallbackReady ? cache.liveDrawable : null);
-            if (hasTempStampOverride) {
+          } else {
+            if (
+              !gs.isProblemCard &&
+              !hasTempStampOverride &&
+              typeof this._isToolkitCard === 'function' &&
+              this._isToolkitCard(gs) &&
+              typeof this._canRenderToolkitCardLiveVector === 'function' &&
+              this._canRenderToolkitCardLiveVector(gs) &&
+              typeof this._renderToolkitCardOnCanvas === 'function'
+            ) {
               sCtx.save();
-              if (gs.isProblemCard) {
-                sCtx.fillStyle = '#ffffff';
-                sCtx.fillRect(0, 0, logicalW, logicalH);
-              }
               if (this.isMonochromeMode) {
                 sCtx.filter = 'grayscale(100%) contrast(108%)';
               }
-              sCtx.imageSmoothingEnabled = true;
-              try { sCtx.imageSmoothingQuality = 'high'; } catch (_) { }
-              const ovCv = stroke._exportHiResStampCanvas;
-              const sr = ovCv._subRect || null;
-              if (sr) {
-                if (drawSrc) {
-                  sCtx.drawImage(drawSrc, 0, 0, logicalW, logicalH);
-                }
-                sCtx.drawImage(ovCv, sr.uL * logicalW, sr.uT * logicalH, sr.uW * logicalW, sr.uH * logicalH);
-              } else {
-                sCtx.drawImage(ovCv, 0, 0, logicalW, logicalH);
-              }
+              renderedLiveToolkitStamp = Boolean(this._renderToolkitCardOnCanvas(sCtx, gs, logicalW, logicalH));
               sCtx.restore();
-            } else if (drawSrc) {
-              sCtx.save();
-              if (gs.isProblemCard) {
-                sCtx.fillStyle = '#ffffff';
-                sCtx.fillRect(0, 0, logicalW, logicalH);
-              }
-              if (this.isMonochromeMode) {
-                sCtx.filter = 'grayscale(100%) contrast(108%)';
-              }
-              sCtx.imageSmoothingEnabled = true;
-              try { sCtx.imageSmoothingQuality = 'high'; } catch (_) { }
-              sCtx.drawImage(drawSrc, 0, 0, logicalW, logicalH);
-              sCtx.restore();
-              if (!decodedImgReady) {
-                readyToCache = false;
-              } else {
+              if (renderedLiveToolkitStamp) {
                 cache.liveDrawable = null;
               }
-            } else {
-              readyToCache = false;
+            }
+            if (!renderedLiveToolkitStamp && gs.kind === 'image' && gs.dataUrl && typeof Image !== 'undefined') {
+              const bindStampImgDecodeTrigger = (targetImg) => {
+                if (!targetImg || targetImg._stampDecodeHooked) return;
+                targetImg._stampDecodeHooked = true;
+                let fired = false;
+                const onReady = () => {
+                  if (fired || cache.img !== targetImg) return;
+                  if (!targetImg.complete || !(targetImg.naturalWidth > 0)) return;
+                  fired = true;
+                  cache.key = '';
+                  this._invalidateInkOverview();
+                  this._inkBakeDirty = true;
+                  this.requestRender();
+                };
+                if (typeof targetImg.addEventListener === 'function') {
+                  targetImg.addEventListener('load', onReady, { once: true });
+                } else {
+                  targetImg.onload = onReady;
+                }
+                if (typeof targetImg.decode === 'function') {
+                  targetImg.decode().then(onReady).catch(() => { });
+                }
+              };
+              if (!cache.img || cache.imgUrl !== gs.dataUrl) {
+                const imgObj = new Image();
+                cache.img = imgObj;
+                cache.imgUrl = gs.dataUrl;
+                const safeUrl = (typeof this._sanitizeCardImageUrl === 'function')
+                  ? this._sanitizeCardImageUrl(gs.dataUrl)
+                  : gs.dataUrl;
+                if (safeUrl) {
+                  imgObj.src = safeUrl;
+                  bindStampImgDecodeTrigger(imgObj);
+                }
+              }
+              const decodedImgReady = Boolean(cache.img && cache.img.complete && cache.img.naturalWidth > 0);
+              if (!decodedImgReady && cache.img) {
+                bindStampImgDecodeTrigger(cache.img);
+              }
+              const liveFallbackReady = Boolean(
+                !decodedImgReady &&
+                cache.liveDrawable &&
+                ((cache.liveDrawable.tagName === 'CANVAS' && !cache.liveDrawable._evicted && cache.liveDrawable.width > 4) ||
+                  (cache.liveDrawable.complete && cache.liveDrawable.naturalWidth > 0 &&
+                    (!cache.liveDrawableSrc || cache.liveDrawable.src === cache.liveDrawableSrc ||
+                      (typeof cache.liveDrawable.getAttribute === 'function' && cache.liveDrawable.getAttribute('src') === cache.liveDrawableSrc))))
+              );
+              const drawSrc = decodedImgReady ? cache.img : (liveFallbackReady ? cache.liveDrawable : null);
+              if (hasTempStampOverride) {
+                sCtx.save();
+                if (gs.isProblemCard) {
+                  sCtx.fillStyle = '#ffffff';
+                  sCtx.fillRect(0, 0, logicalW, logicalH);
+                }
+                if (this.isMonochromeMode) {
+                  sCtx.filter = 'grayscale(100%) contrast(108%)';
+                }
+                sCtx.imageSmoothingEnabled = true;
+                try { sCtx.imageSmoothingQuality = 'high'; } catch (_) { }
+                const ovCv = stroke._exportHiResStampCanvas;
+                const sr = ovCv._subRect || null;
+                if (sr) {
+                  if (drawSrc) {
+                    sCtx.drawImage(drawSrc, 0, 0, logicalW, logicalH);
+                  }
+                  sCtx.drawImage(ovCv, sr.uL * logicalW, sr.uT * logicalH, sr.uW * logicalW, sr.uH * logicalH);
+                } else {
+                  sCtx.drawImage(ovCv, 0, 0, logicalW, logicalH);
+                }
+                sCtx.restore();
+              } else if (drawSrc) {
+                sCtx.save();
+                if (gs.isProblemCard) {
+                  sCtx.fillStyle = '#ffffff';
+                  sCtx.fillRect(0, 0, logicalW, logicalH);
+                }
+                if (this.isMonochromeMode) {
+                  sCtx.filter = 'grayscale(100%) contrast(108%)';
+                }
+                sCtx.imageSmoothingEnabled = true;
+                try { sCtx.imageSmoothingQuality = 'high'; } catch (_) { }
+                sCtx.drawImage(drawSrc, 0, 0, logicalW, logicalH);
+                sCtx.restore();
+                if (!decodedImgReady) {
+                  readyToCache = false;
+                } else {
+                  cache.liveDrawable = null;
+                }
+              } else {
+                readyToCache = false;
+              }
             }
           }
 
           if (!omitStampCardInk && Array.isArray(gs.cardStrokes) && gs.cardStrokes.length > 0 && typeof this._renderSingleCardInkStroke === 'function') {
             const isProbCardStamp = Boolean(gs.isProblemCard);
             const isVectorGraphStamp = Boolean(!isProbCardStamp && gs.kind === 'vector');
+            const shouldAdaptNeutralStampInk = Boolean(isVectorGraphStamp || renderedLiveToolkitStamp);
             const sizeScale = isProbCardStamp
               ? Math.max(0.6, logicalW / (Number(gs.refCardW) || 520))
               : ((typeof this.getPipCardFinePenScale === 'function')
@@ -15206,7 +15237,7 @@
                 }
                 return cs;
               }
-              if (!isVectorGraphStamp) {
+              if (!shouldAdaptNeutralStampInk) {
                 return cs;
               }
               if (effIsLight && (cLow === '#ffffff' || cLow === '#fff' || cLow === '#f8fafc')) {

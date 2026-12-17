@@ -945,6 +945,69 @@
             );
             return;
           }
+          // 🌟 [리플레이 표준 규격 등록 시각화 도구 모달(#modalNAxisStudio 등) 내부 정규화 커서 기록]:
+          // 모달 박스(.n-axis-studio-card 등) 기준 정규화 좌표(tkNx, tkNy) 및 내부 시맨틱 버튼(uiBtnKey)을 함께 기록하여
+          // PC·아이패드·스마트폰 어떤 해상도에서 시청하든 핸들 드래그·슬라이더·버튼 클릭 위치가 0.00px 오차로 정확히 일치!
+          const activeReplayTool = (typeof this._getActiveReplayableToolkitTool === 'function')
+            ? this._getActiveReplayableToolkitTool()
+            : null;
+          const activeReplayModalEl = (activeReplayTool && typeof activeReplayTool.getModalBackdropElement === 'function')
+            ? activeReplayTool.getModalBackdropElement()
+            : null;
+          if (activeReplayTool && activeReplayModalEl && activeReplayModalEl.style.display !== 'none') {
+            const isDownTk = isPointerUp ? false : Boolean(forceClickDown || (typeof e.buttons === 'number' && e.buttons > 0));
+            const tkKind = (typeof activeReplayTool.getActiveCursorKind === 'function')
+              ? activeReplayTool.getActiveCursorKind(tEl, isDownTk, e.clientX, e.clientY)
+              : (isDownTk ? 'pointer' : 'arrow');
+            const boxEl = (typeof activeReplayTool.getModalBoxElement === 'function')
+              ? activeReplayTool.getModalBoxElement()
+              : activeReplayModalEl;
+            let tkNx;
+            let tkNy;
+            if (boxEl && typeof boxEl.getBoundingClientRect === 'function') {
+              const br = boxEl.getBoundingClientRect();
+              if (br.width > 4 && br.height > 4) {
+                tkNx = Math.round(Math.max(-0.5, Math.min(1.5, (e.clientX - br.left) / br.width)) * 10000) / 10000;
+                tkNy = Math.round(Math.max(-0.5, Math.min(1.5, (e.clientY - br.top) / br.height)) * 10000) / 10000;
+              }
+            }
+            const isCanvasOrRangeManip = Boolean(
+              tkKind === 'grabbing' ||
+              tkKind === 'grab' ||
+              tkKind === 'crosshair' ||
+              (tEl && tEl.tagName === 'INPUT')
+            );
+            const modalBarId = activeReplayModalEl.id || activeReplayTool.id;
+            const uiMeta = isCanvasOrRangeManip
+              ? { uiBarId: modalBarId }
+              : this._extractAudioUiTargetMeta(tEl, e.clientX, e.clientY);
+            this.recordAudioCursorPoint(
+              cPos.x,
+              cPos.y,
+              this.currentInkColor || '#00d2d3',
+              isDownTk,
+              {
+                ...uiMeta,
+                uiBarId: modalBarId,
+                tkModalId: activeReplayTool.id,
+                tkNx,
+                tkNy,
+                cursorKind: tkKind,
+                uiScreen: true,
+                isRelease: isPointerUp,
+                pointerType: rawPointerType
+              }
+            );
+            if (forceClickDown) {
+              setTimeout(() => {
+                if (this.isAudioRecording) this._recordAudioWorkspaceStateIfNeeded(true);
+              }, 0);
+              setTimeout(() => {
+                if (this.isAudioRecording) this._recordAudioWorkspaceStateIfNeeded(true);
+              }, 60);
+            }
+            return;
+          }
           // 🌟 [대표님 핵심 UX]: 메뉴바 / 슬라이드 선택바 / 툴바 / 서랍 / 서브 팝오버 위로 마우스가 올라가면 펜이 사라지고 손가락(pointer) 또는 화살표(arrow) 아이콘으로 즉시 전환 기록!
           // 단, PiP 그래프 카드 내부 핸들/곡선 또는 올가미 드래그 중인 경우에는 캔버스 밖 UI 위를 스쳐도 현재 드래그를 유지!
           let directUiHit = !(this._isInteractingWithPipCard && this._activePipInteractionCardEl) && !isMainCanvasLassoActive && !activeCardLassoWidget && !isActiveMainCanvasPan && Boolean(tEl && tEl.closest && (
@@ -3914,7 +3977,7 @@
           const rawSnap = typeof this._getMutablePipCardSnapshot === 'function'
             ? this._getMutablePipCardSnapshot(isPrimary ? 'primary' : cardRef)
             : null;
-          const isStudio = Boolean(rawSnap && rawSnap.isNAxisStudioCard);
+          const isStudio = this._isToolkitCard(rawSnap);
           const strokes = isPrimary ? (this.graphInkStrokes || []) : (widget._cardInkStrokes || []);
           const stickers = isPrimary ? (this.graphCardStickers || []) : (widget._cardStickers || []);
           this.audioCardAssetPool[uid] = {
@@ -3924,7 +3987,8 @@
             cardW,
             caseIdx: isPrimary ? 1 : ((cardRef && cardRef.caseIdx) || 2),
             titleText: titleEl ? titleEl.textContent : (isPrimary ? '#1' : `#${(cardRef && cardRef.caseIdx) || 2}`),
-            isNAxisStudioCard: isStudio,
+            isToolkitCard: isStudio,
+            isNAxisStudioCard: Boolean(rawSnap && rawSnap.isNAxisStudioCard),
             dataUrl: isStudio && imgEl ? imgEl.src : '',
             pipSnap,
             cardStrokes: JSON.parse(JSON.stringify(strokes)),
@@ -4012,6 +4076,12 @@
             }
             : null,
           aspect,
+          isToolkitCard: this._isToolkitCard(raw) || undefined,
+          toolkitCard: (() => {
+            if (!this._isToolkitCard(raw)) return undefined;
+            const tkMeta = this._getToolkitCardMeta(raw);
+            return (tkMeta && tkMeta.state) ? JSON.parse(JSON.stringify(tkMeta)) : undefined;
+          })(),
           isNAxisStudioCard: Boolean(raw.isNAxisStudioCard),
           nAxisStudioState: (raw.isNAxisStudioCard && raw.nAxisStudioState)
             ? JSON.parse(JSON.stringify(raw.nAxisStudioState))
@@ -4273,9 +4343,15 @@
       const graphCardPipSnap = (this._hasPrimaryGraphCard && this.graphCardData)
         ? this._extractCompactPipSnapForAudio('primary', graphW, graphCardAspectVal)
         : null;
+      const toolkitReplayPayload = (typeof this._captureActiveToolkitReplayPayload === 'function')
+        ? this._captureActiveToolkitReplayPayload()
+        : { toolkitModalId: null, toolkitStatic: null, toolkitDyn: null };
       return {
         stageW,
         stageH,
+        toolkitModalId: toolkitReplayPayload.toolkitModalId || null,
+        toolkitStatic: toolkitReplayPayload.toolkitStatic || null,
+        toolkitDyn: toolkitReplayPayload.toolkitDyn || null,
         isGraphCovered: Boolean(this.isGraphCovered),
         allUIHidden,
         keepInkOnHide: Boolean(this.keepInkBarOnHide),
@@ -4473,6 +4549,7 @@
           pdfAnchor: (c.el._pdfAnchor || c.pdfAnchor) ? { ...(c.el._pdfAnchor || c.pdfAnchor) } : null,
           isMin: Boolean(c.isMin),
           zIndex: c.el.style.zIndex || '',
+          isToolkitCard: this._isToolkitCard(snap),
           isNAxisStudioCard: Boolean(snap && snap.isNAxisStudioCard),
           pipSnap: snap ? JSON.parse(JSON.stringify(snap)) : null,
           graphSnapshot: c.graphSnapshot,
@@ -4542,6 +4619,7 @@
           kind: 'graph',
           aspect: primaryGraph.graphCardAspect || 0.82,
           titleText: primaryGraph.titleText || '#1',
+          isToolkitCard: this._isToolkitCard(primaryGraph.pipSnapObj),
           isNAxisStudioCard: Boolean(primaryGraph.pipSnapObj && primaryGraph.pipSnapObj.isNAxisStudioCard),
           dataUrl: primaryGraph.imgSrc || '',
           pipSnap: primaryGraph.pipSnapObj,
@@ -4558,6 +4636,7 @@
             aspect: eg.aspect,
             caseIdx: eg.caseIdx,
             titleText: eg.titleText,
+            isToolkitCard: Boolean(eg.isToolkitCard || eg.isNAxisStudioCard),
             isNAxisStudioCard: eg.isNAxisStudioCard,
             dataUrl: eg.dataUrl,
             pipSnap: eg.pipSnap,
@@ -4979,7 +5058,8 @@
           gWidget._pipSnapRawRef = null;
           gWidget._lastPipLockUiSig = '';
           this._hasPrimaryGraphCard = true;
-          const nextGUrl = (gAsset.isNAxisStudioCard && gAsset.dataUrl)
+          const isPrimaryTkAsset = Boolean(this._isToolkitCard(gAsset) || this._isToolkitCard(gAsset.pipSnap) || this._isToolkitCard(kf.graphCardPipSnap));
+          const nextGUrl = (isPrimaryTkAsset && gAsset.dataUrl)
             ? gAsset.dataUrl
             : 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
           this.graphCardData = {
@@ -5184,8 +5264,9 @@
               const gAsset = bk.byUid[st.uid] || null;
               this.extraGraphCards = nextGArr;
               const isStudioAsset = Boolean(
-                (st.pipSnap && st.pipSnap.isNAxisStudioCard) ||
-                (gAsset && gAsset.isNAxisStudioCard)
+                this._isToolkitCard(st.pipSnap) ||
+                this._isToolkitCard(gAsset) ||
+                (gAsset && this._isToolkitCard(gAsset.pipSnap))
               );
               const initUrl = (isStudioAsset && gAsset && gAsset.dataUrl)
                 ? gAsset.dataUrl
@@ -6057,6 +6138,9 @@
         if (!this.isGraphCovered) {
           this.updateIntersections();
         }
+        if (typeof this._applyReplayToolkitModalKeyframe === 'function') {
+          this._applyReplayToolkitModalKeyframe(kf);
+        }
       } finally {
         this._isApplyingAudioTimelineState = false;
       }
@@ -6088,7 +6172,7 @@
         const backdrops = document.getElementsByClassName('smart-modal-backdrop');
         for (let i = 0; i < backdrops.length; i++) {
           const bd = backdrops[i];
-          if (!bd) continue;
+          if (!bd || (bd.dataset && bd.dataset.toolkitReplayModal)) continue;
           if (bd.classList && bd.classList.contains('show') && bd.style.display !== 'none') return 'modal';
           if (bd.style && (bd.style.display === 'flex' || bd.style.display === 'block')) return 'modal';
         }
@@ -6115,7 +6199,8 @@
       const inkShapesPopEl = document.getElementById('inkShapesPopover');
       const quickThemeEl = document.getElementById('panelQuickTheme');
       const popBits = `${Boolean(ctxSymPopEl && ctxSymPopEl.style.display !== 'none') ? 1 : 0}${Boolean(ctxAbsPopEl && ctxAbsPopEl.style.display !== 'none') ? 1 : 0}${Boolean(railAddPopEl && railAddPopEl.style.display !== 'none') ? 1 : 0}${Boolean(railResetPopEl && railResetPopEl.style.display !== 'none') ? 1 : 0}${Boolean(inkSizeFlyoutEl && inkSizeFlyoutEl.style.display !== 'none') ? 1 : 0}${Boolean(inkShapesPopEl && inkShapesPopEl.style.display !== 'none') ? 1 : 0}${Boolean(quickThemeEl && (quickThemeEl.classList.contains('open') || quickThemeEl.style.display === 'block' || quickThemeEl.style.display === 'flex')) ? 1 : 0}:${this._detectActiveUnrenderedPopupKind() || ''}`;
-      const uiDiscreteSig = `${Boolean(this.isGraphCovered)}|${Boolean(this.isAllUIHidden)}|${Boolean(this.keepInkBarOnHide)}|${Boolean(this.keepSlideBarOnHide)}|${this.currentThemeKey || ''}|${this.boardPaperType || ''}|${Boolean(this.isMonochromeMode)}|${curDrawerOpen}|${this.activeDrawerPanel || ''}|${this._currentCat || ''}|${Boolean(this.isInkMode)}|${Boolean(this.isBottomInkBarHidden)}|${this.inkDockPosition || 'bottom'}|${this.activeInkTool || ''}|${this.quickShapeMode || ''}|${Boolean(this.isPenDashed)}|${this.inkPenStyle || ''}|${Boolean(this.isQuickPillRemoteOpen)}|${Boolean(this.isGraphSnapMode)}|${Boolean(this.isPdfToGraphCropMode)}|${Boolean(this._isPdfCropChoiceMenuOpen)}|${Boolean(this.isCurveSelected)}|${Boolean(this.useIntersectionDetector)}|${Boolean(this.showGridNumbers)}|${Boolean(this.showInverseGuide)}|${this._openPwRegionIdx ?? ''}|${popBits}|${hasLassoSel}|${Boolean(this.isLassoSelecting)}|${Boolean(this.isDraggingLassoSelection)}|${Boolean(this.isResizingLassoSelection)}|${Boolean(this.isRotatingLassoSelection)}|${Boolean(this._lassoFlipAnim)}`;
+      const activeToolkitModalSig = this._activeToolkitModalId || (this.isNAxisStudioOpen ? 'n_axis_composite' : '');
+      const uiDiscreteSig = `${Boolean(this.isGraphCovered)}|${Boolean(this.isAllUIHidden)}|${Boolean(this.keepInkBarOnHide)}|${Boolean(this.keepSlideBarOnHide)}|${this.currentThemeKey || ''}|${this.boardPaperType || ''}|${Boolean(this.isMonochromeMode)}|${curDrawerOpen}|${this.activeDrawerPanel || ''}|${this._currentCat || ''}|${Boolean(this.isInkMode)}|${Boolean(this.isBottomInkBarHidden)}|${this.inkDockPosition || 'bottom'}|${this.activeInkTool || ''}|${this.quickShapeMode || ''}|${Boolean(this.isPenDashed)}|${this.inkPenStyle || ''}|${Boolean(this.isQuickPillRemoteOpen)}|${Boolean(this.isGraphSnapMode)}|${Boolean(this.isPdfToGraphCropMode)}|${Boolean(this._isPdfCropChoiceMenuOpen)}|${Boolean(this.isCurveSelected)}|${Boolean(this.useIntersectionDetector)}|${Boolean(this.showGridNumbers)}|${Boolean(this.showInverseGuide)}|${this._openPwRegionIdx ?? ''}|${popBits}|${hasLassoSel}|${Boolean(this.isLassoSelecting)}|${Boolean(this.isDraggingLassoSelection)}|${Boolean(this.isResizingLassoSelection)}|${Boolean(this.isRotatingLassoSelection)}|${Boolean(this._lassoFlipAnim)}|${activeToolkitModalSig}`;
       const uiDiscreteChanged = (uiDiscreteSig !== this._lastRecordedUiDiscreteSig);
 
       const isActivelyDraggingGraph = Boolean(
@@ -6137,7 +6222,8 @@
         this.isResizingLassoSelection ||
         this.isRotatingLassoSelection ||
         Boolean(this._lassoFlipAnim) ||
-        this.isDraggingTextLabel
+        this.isDraggingTextLabel ||
+        (typeof this._isToolkitActivelyAnimatingOrDragging === 'function' && this._isToolkitActivelyAnimatingOrDragging())
       );
       const dragStartedNow = Boolean(isActivelyDraggingGraph && !this._wasActivelyDraggingGraph);
       this._wasActivelyDraggingGraph = isActivelyDraggingGraph;
@@ -6257,7 +6343,10 @@
         kf.extraProbStates,
         kf.boardStickers,
         kf.problemCardStickers,
-        kf.graphCardStickers
+        kf.graphCardStickers,
+        kf.toolkitModalId,
+        kf.toolkitStatic,
+        kf.toolkitDyn
       ]);
       if (!force && hash === this._lastRecordedStateHash) return;
       this._lastRecordedStateHash = hash;
@@ -6418,6 +6507,7 @@
         { id: 'btnRestoreAllUITab', sel: '#btnRestoreAllUITab' },
         { id: 'headerShowTab', sel: '#headerShowTab' },
         { id: 'appHeader', sel: '#appHeader, header' },
+        { id: '__toolkitReplayModal__', sel: '[data-toolkit-replay-modal]' },
         { id: 'smartModalBackdrop', sel: '.smart-modal-backdrop, .n-axis-studio-backdrop' },
         { id: 'problemCardWidget', sel: '#problemCardWidget' },
         { id: 'graphCardWidget', sel: '#graphCardWidget' }
@@ -6427,7 +6517,9 @@
       for (let i = 0; i < barSelectors.length; i++) {
         const m = targetEl.closest(barSelectors[i].sel);
         if (m) {
-          uiBarId = barSelectors[i].id;
+          uiBarId = barSelectors[i].id === '__toolkitReplayModal__'
+            ? (m.id || (m.dataset && m.dataset.toolkitReplayModal) || '')
+            : barSelectors[i].id;
           barEl = m;
           break;
         }
@@ -6449,13 +6541,17 @@
         }
       }
       const btnEl = targetEl.closest(
-        'button, a, label, [role="button"], .preset-card, .func-btn, .rail-btn, .ink-tool-btn, .ink-color-dot, .lasso-color-dot, .pill-mod-chip, .pill-primary-btn, .pill-remote-btn, .pill-color-dot, .pill-remote-swap-btn, .pill-remote-expand-btn, .pill-remote-close-btn, .theme-chip, .ink-size-btn, .single-line-step-btn, .quick-fab-btn, .slide-num-chip, .cat-tab-btn, .card-btn, .pip-pop-btn, .ctx-btn, .lasso-action-btn, .pw-popover-item, .custom-preset-chip, .export-preset-btn'
+        'button, a, label, [role="button"], .preset-card, .func-btn, .rail-btn, .ink-tool-btn, .ink-color-dot, .lasso-color-dot, .pill-mod-chip, .pill-primary-btn, .pill-remote-btn, .pill-color-dot, .pill-remote-swap-btn, .pill-remote-expand-btn, .pill-remote-close-btn, .theme-chip, .ink-size-btn, .single-line-step-btn, .quick-fab-btn, .slide-num-chip, .cat-tab-btn, .card-btn, .pip-pop-btn, .ctx-btn, .lasso-action-btn, .pw-popover-item, .custom-preset-chip, .export-preset-btn, .n-axis-chip, .n-axis-speed-btn'
       );
       if (btnEl) {
         let uiBtnKey = '';
         const ds = btnEl.dataset || {};
         if (btnEl.id) {
           uiBtnKey = `id:${btnEl.id}`;
+        } else if (ds.toolId) {
+          uiBtnKey = `toolId:${ds.toolId}`;
+        } else if (ds.speed) {
+          uiBtnKey = `speed:${ds.speed}`;
         } else if (ds.pipAct) {
           uiBtnKey = `pipAct:${ds.pipAct}`;
         } else if (ds.tool) {
@@ -6508,6 +6604,14 @@
           return document.getElementById('btnPillPen') || document.getElementById('btnPillSelect');
         }
         return null;
+      }
+      if (uiBtnKey.startsWith('toolId:')) {
+        const sel = `[data-tool-id="${uiBtnKey.slice(7)}"]`;
+        return (barScope && barScope.querySelector(sel)) || document.querySelector(`#railDrawer ${sel}`) || document.querySelector(sel);
+      }
+      if (uiBtnKey.startsWith('speed:')) {
+        const sel = `[data-speed="${uiBtnKey.slice(6)}"]`;
+        return (barScope && barScope.querySelector(sel)) || document.querySelector(sel);
       }
       if (uiBtnKey.startsWith('pipAct:')) {
         const sel = `[data-pip-act="${uiBtnKey.slice(7)}"]`;
@@ -6602,6 +6706,7 @@
       const effColor = color || this.currentInkColor || '#00d2d3';
       const uiBtnKey = (extraMeta && extraMeta.uiBtnKey) ? extraMeta.uiBtnKey : '';
       const uiBarId = (extraMeta && extraMeta.uiBarId) ? extraMeta.uiBarId : '';
+      const tkModalId = (extraMeta && extraMeta.tkModalId) ? extraMeta.tkModalId : '';
       const rawPt = (extraMeta && extraMeta.pointerType) || '';
       const ptCode = rawPt === 'pen' ? 'p' : (rawPt === 'touch' ? 't' : 'm');
       const isMousePt = (ptCode === 'm');
@@ -6610,6 +6715,7 @@
         effColor !== (this._lastRecordedCursorColor || '') ||
         uiBtnKey !== (this._lastRecordedUiBtnKey || '') ||
         uiBarId !== (this._lastRecordedUiBarId || '') ||
+        tkModalId !== (this._lastRecordedTkModalId || '') ||
         ptCode !== (this._lastRecordedCursorPt || '') ||
         Boolean(isDrawing) !== Boolean(this._lastRecordedCursorIsDrawing)
       );
@@ -6625,6 +6731,7 @@
       this._lastRecordedCursorColor = effColor;
       this._lastRecordedUiBtnKey = uiBtnKey;
       this._lastRecordedUiBarId = uiBarId;
+      this._lastRecordedTkModalId = tkModalId;
       this._lastRecordedCursorPt = ptCode;
       this._lastRecordedCursorIsDrawing = Boolean(isDrawing);
 
@@ -6643,6 +6750,11 @@
         entry.uiScreen = true;
         if (extraMeta.uiBarId) entry.uiBarId = extraMeta.uiBarId;
         if (extraMeta.uiBtnKey) entry.uiBtnKey = extraMeta.uiBtnKey;
+        if (extraMeta.tkModalId) {
+          entry.tkModalId = extraMeta.tkModalId;
+          if (typeof extraMeta.tkNx === 'number') entry.tkNx = extraMeta.tkNx;
+          if (typeof extraMeta.tkNy === 'number') entry.tkNy = extraMeta.tkNy;
+        }
         if (typeof extraMeta.unx === 'number') entry.unx = extraMeta.unx;
         if (typeof extraMeta.uny === 'number') entry.uny = extraMeta.uny;
         if (typeof extraMeta.bnx === 'number') entry.bnx = extraMeta.bnx;
@@ -7920,12 +8032,12 @@
           target.closest('#lessonPlaylistNavBar') ||
           target.closest('#topSlideBarMiniTab') ||
           target.closest('.slide-grid-popover') ||
-          target.closest('.smart-modal-backdrop') ||
+          target.closest('.smart-modal-backdrop:not(.toolkit-replay-stage-mounted)') ||
           target.closest('.cloud-dup-modal-backdrop') ||
           target.closest('#modalCloudDupResolve') ||
           target.closest('.pdf-modal-backdrop') ||
           target.closest('#modalPdfViewer') ||
-          target.closest('.n-axis-studio-backdrop') ||
+          target.closest('.n-axis-studio-backdrop:not(.toolkit-replay-stage-mounted)') ||
           target.closest('#graphlyDesktopTitlebar') ||
           target.closest('#gdeskExitConfirmOverlay') ||
           target.closest('#gdeskUpdatePopover') ||
@@ -8211,8 +8323,13 @@
         if (typeof this._isSmartNoteViewerOverlayOpen === 'function' && this._isSmartNoteViewerOverlayOpen()) return;
         if (document.body && document.body.classList.contains('viewer-graph-touch-mode')) return;
         const nAxisModal = document.getElementById('modalNAxisStudio');
-        if (this.isNAxisStudioOpen || (nAxisModal && nAxisModal.style.display !== 'none')) return;
-        if (document.querySelector('.smart-modal-backdrop.show') || document.getElementById('modalCloudDupResolve')) return;
+        const hasInteractiveToolkitModal = !this._toolkitModalOpenedByReplay && (
+          this.isNAxisStudioOpen ||
+          this._activeToolkitModalId ||
+          (nAxisModal && nAxisModal.style.display !== 'none' && !nAxisModal.classList.contains('toolkit-replay-stage-mounted'))
+        );
+        if (hasInteractiveToolkitModal) return;
+        if (document.querySelector('.smart-modal-backdrop.show:not(.toolkit-replay-stage-mounted)') || document.getElementById('modalCloudDupResolve')) return;
         const isScrubberTarget = Boolean(e.target && e.target.id === 'audioSyncScrubber');
         if (!isScrubberTarget && e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT' || e.target.isContentEditable)) return;
         if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -8635,6 +8752,10 @@
         kfA.piecewiseBoundaries.length === kfB.piecewiseBoundaries.length
       ) {
         merged.piecewiseBoundaries = kfA.piecewiseBoundaries.map((v, i) => lerp(v, kfB.piecewiseBoundaries[i]));
+      }
+
+      if (typeof this._interpolateToolkitReplayKeyframes === 'function') {
+        this._interpolateToolkitReplayKeyframes(kfA, kfB, merged, alpha);
       }
 
       if (
@@ -9666,7 +9787,7 @@
           const snap = entry.baseSnap;
           const baseToolsOpen = Boolean(
             snap &&
-            !snap.isNAxisStudioCard &&
+            !this._isToolkitCard(snap) &&
             Array.isArray(snap.graphs) &&
             snap.graphs.length > 0 &&
             !snap.isPipLocked &&
@@ -10002,6 +10123,30 @@
               return pos;
             }
           }
+        }
+        // 1-B순위: 리플레이 표준 규격 등록 시각화 도구 모달 박스(.n-axis-studio-card 등) 기준 정규화 좌표(tkNx, tkNy) 정밀 투영
+        if (ev.tkModalId && typeof ev.tkNx === 'number' && typeof ev.tkNy === 'number') {
+          const tkTool = typeof this.getRegisteredToolkitTool === 'function'
+            ? this.getRegisteredToolkitTool(ev.tkModalId)
+            : null;
+          const tkBoxEl = (tkTool && typeof tkTool.getModalBoxElement === 'function')
+            ? tkTool.getModalBoxElement()
+            : null;
+          if (tkBoxEl && !this._isElementHiddenForReplayCursor(tkBoxEl) && typeof tkBoxEl.getBoundingClientRect === 'function') {
+            const br = this._getStageElementRect(tkBoxEl);
+            if (br && br.width > 4 && br.height > 4) {
+              const pos = {
+                x: br.left + ev.tkNx * br.width,
+                y: br.top + ev.tkNy * br.height
+              };
+              ev._lastResolvedPos = pos;
+              return pos;
+            }
+          }
+          if (ev._lastResolvedPos) {
+            return ev._lastResolvedPos;
+          }
+          return { x: ev.x, y: ev.y };
         }
         // 2순위: 좌측 고정 레일/서랍 내부 여백(버튼 외부 배경)은 좌상단 고정 픽셀이므로 원본 스테이지 좌표 유지
         if (
@@ -10420,6 +10565,7 @@
         if (ev.t <= playMs) {
           const barIdStr = typeof ev.uiBarId === 'string' ? ev.uiBarId : '';
           const isTransientContextBar = (
+            Boolean(ev.tkModalId) ||
             barIdStr === 'lassoActionFloatingBar' ||
             barIdStr === 'curveContextBar' ||
             barIdStr === 'ctxSymmetryPopover' ||
@@ -11485,12 +11631,21 @@
         for (let rIdx = 0; rIdx < completedReps.length; rIdx++) {
           const st = completedReps[rIdx] && completedReps[rIdx].stroke;
           if (st) {
-            const sc = (st.isGraphStamp && st.graphStamp && st.graphStamp.kind === 'image') ? st._stampCache : null;
-            const stampImgTag = sc
-              ? ((sc.img && sc.img.complete && sc.img.naturalWidth > 0)
-                ? `${sc.img.naturalWidth}x${sc.img.naturalHeight}:${sc.imgUrl ? sc.imgUrl.length : 0}`
-                : ((sc.liveDrawable && ((sc.liveDrawable.width > 4 && !sc.liveDrawable._evicted) || (sc.liveDrawable.complete && sc.liveDrawable.naturalWidth > 0))) ? 'live' : '0'))
-              : ((st.isGraphStamp && st.graphStamp && st.graphStamp.kind === 'image') ? '0' : '');
+            const canTkVecStamp = Boolean(
+              st.isGraphStamp &&
+              st.graphStamp &&
+              !st.graphStamp.isProblemCard &&
+              typeof this._canRenderToolkitCardLiveVector === 'function' &&
+              this._canRenderToolkitCardLiveVector(st.graphStamp)
+            );
+            const sc = (!canTkVecStamp && st.isGraphStamp && st.graphStamp && st.graphStamp.kind === 'image') ? st._stampCache : null;
+            const stampImgTag = canTkVecStamp
+              ? 'tkvec'
+              : (sc
+                ? ((sc.img && sc.img.complete && sc.img.naturalWidth > 0)
+                  ? `${sc.img.naturalWidth}x${sc.img.naturalHeight}:${sc.imgUrl ? sc.imgUrl.length : 0}`
+                  : ((sc.liveDrawable && ((sc.liveDrawable.width > 4 && !sc.liveDrawable._evicted) || (sc.liveDrawable.complete && sc.liveDrawable.naturalWidth > 0))) ? 'live' : '0'))
+                : ((st.isGraphStamp && st.graphStamp && st.graphStamp.kind === 'image') ? '0' : ''));
             const token = `${st.id || st.tStart || rIdx}:${st.points ? st.points.length : 0}:${st.shape ? (st.shape.type || '1') : ''}:${st.isDashed ? 1 : 0}:${st.color || ''}:${Math.round((st.size || 0) * 10)}:${Math.round((st.softBlur || 0) * 10)}:${stampImgTag}`;
             for (let cIdx = 0; cIdx < token.length; cIdx++) {
               strokesRollHash ^= token.charCodeAt(cIdx);
@@ -12639,6 +12794,9 @@
         }
         if (!this._isAudioReplayActive) {
           this._currentAppliedAudioKeyframe = null;
+          if (typeof this._cleanupReplayToolkitModals === 'function') {
+            this._cleanupReplayToolkitModals();
+          }
           this._releaseAudioReplayInkCanvases();
           if (typeof this.syncLassoActionBarUI === 'function') this.syncLassoActionBarUI();
           if (!this.isStudentAudioVideoOnlyMode && typeof this.syncHideUiKeepUI === 'function') {
@@ -12711,6 +12869,9 @@
       }
       this._currentAppliedAudioKeyframe = null;
       this._lastAppliedAudioStateObj = null;
+      if (typeof this._cleanupReplayToolkitModals === 'function') {
+        this._cleanupReplayToolkitModals();
+      }
       this._releaseAudioReplayInkCanvases();
       if (restoreFinal) {
         this._revokeAudioReplayObjectUrls();
@@ -14462,7 +14623,11 @@
       }
       if (this.isShortcutSettingsModalOpen()) this.closeShortcutSettingsModal();
       if (this.isPdfModalOpen && typeof this.closePdfModal === 'function') this.closePdfModal();
-      if (this.isNAxisStudioOpen && typeof this.closeNAxisStudio === 'function') this.closeNAxisStudio();
+      if (typeof this.closeAnyOpenToolkitModal === 'function') {
+        this.closeAnyOpenToolkitModal();
+      } else if (this.isNAxisStudioOpen && typeof this.closeNAxisStudioModal === 'function') {
+        this.closeNAxisStudioModal();
+      }
       if (!this.isDrawerCollapsed && typeof this.closeDrawer === 'function') this.closeDrawer();
       ['modalGuideNotice', 'modalShare', 'modalProPricing', 'modalPricingLoginNotice', 'modalCloudLogoutConfirm'].forEach(mId => {
         const el = document.getElementById(mId);

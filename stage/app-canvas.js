@@ -13740,11 +13740,18 @@
       const exportPipSnap = (isGraphCard && exportCardRef && typeof this._getMutablePipCardSnapshot === 'function')
         ? this._getMutablePipCardSnapshot(exportCardRef)
         : null;
+      const isLiveTkExportVec = Boolean(
+        exportPipSnap &&
+        this._isToolkitCard(exportPipSnap) &&
+        typeof this._canRenderToolkitCardLiveVector === 'function' &&
+        this._canRenderToolkitCardLiveVector(exportPipSnap)
+      );
       const adaptExportCardNeutralInk = Boolean(
         exportPipSnap &&
-        !exportPipSnap.isNAxisStudioCard &&
-        Array.isArray(exportPipSnap.graphs) &&
-        exportPipSnap.graphs.length > 0
+        (
+          (!this._isToolkitCard(exportPipSnap) && Array.isArray(exportPipSnap.graphs) && exportPipSnap.graphs.length > 0) ||
+          isLiveTkExportVec
+        )
       );
       const liveGraphCvs = (isGraphCard && bodyEl)
         ? bodyEl.querySelector('.graph-card-live-canvas, .pip-graph-live-canvas')
@@ -13817,9 +13824,10 @@
           const unzoomedW = Math.max(1, bw / bzCard);
           const unzoomedH = Math.max(1, bh / bzCard);
           let cleanPipCanvas = null;
-          if (isGraphCard && exportCardRef && exportPipSnap && typeof this._withPipCardGraphState === 'function') {
+          if (isGraphCard && exportCardRef && exportPipSnap) {
             const pipSnap = exportPipSnap;
-            if (!pipSnap.isNAxisStudioCard && Array.isArray(pipSnap.graphs) && pipSnap.graphs.length > 0) {
+            const isNormalVecPip = Boolean(!this._isToolkitCard(pipSnap) && Array.isArray(pipSnap.graphs) && pipSnap.graphs.length > 0 && typeof this._withPipCardGraphState === 'function');
+            if (isNormalVecPip || isLiveTkExportVec) {
               let ctxExportScale = 2.5;
               if (typeof ctx.getTransform === 'function') {
                 const tr = ctx.getTransform();
@@ -13840,23 +13848,34 @@
               if (pCtx) {
                 pCtx.save();
                 pCtx.scale(pipScale, pipScale);
-                this._withPipCardGraphState(pipSnap, unzoomedW, unzoomedH, () => {
-                  const pipTheme = (this.canvasThemes && this.canvasThemes[this.currentThemeKey]) || { bg: '#ffffff', isLight: true };
-                  pCtx.fillStyle = this.isMonochromeMode ? '#ffffff' : (pipTheme.bg || '#ffffff');
-                  pCtx.fillRect(0, 0, unzoomedW, unzoomedH);
-                  if (this.showGuides) this.drawGuides(pCtx, this._snapshotCropBounds, true);
-                  if (this.showInverseGuide) this.drawInverseGuide(pCtx);
-                  if (this.showAsymptotes) this.drawAllAsymptotes(pCtx, true);
-                  if (this.showAxes) this.drawAxes(pCtx, this._snapshotCropBounds, true);
-                  if (this.showAxes && this.showGridNumbers) this.drawGridNumbers(pCtx, this._snapshotCropBounds, true);
-                  this.drawAllCurves(pCtx, true);
-                  if (this.usePiecewise && this.graphs.length >= 1) {
-                    this.drawPiecewiseBoundaries(pCtx, true);
+                if (isNormalVecPip) {
+                  this._withPipCardGraphState(pipSnap, unzoomedW, unzoomedH, () => {
+                    const pipTheme = (this.canvasThemes && this.canvasThemes[this.currentThemeKey]) || { bg: '#ffffff', isLight: true };
+                    pCtx.fillStyle = this.isMonochromeMode ? '#ffffff' : (pipTheme.bg || '#ffffff');
+                    pCtx.fillRect(0, 0, unzoomedW, unzoomedH);
+                    if (this.showGuides) this.drawGuides(pCtx, this._snapshotCropBounds, true);
+                    if (this.showInverseGuide) this.drawInverseGuide(pCtx);
+                    if (this.showAsymptotes) this.drawAllAsymptotes(pCtx, true);
+                    if (this.showAxes) this.drawAxes(pCtx, this._snapshotCropBounds, true);
+                    if (this.showAxes && this.showGridNumbers) this.drawGridNumbers(pCtx, this._snapshotCropBounds, true);
+                    this.drawAllCurves(pCtx, true);
+                    if (this.usePiecewise && this.graphs.length >= 1) {
+                      this.drawPiecewiseBoundaries(pCtx, true);
+                    }
+                    this.drawDropLines(pCtx, true);
+                    this.drawTextLabels(pCtx, true);
+                  });
+                } else {
+                  const okTk = (typeof this._renderToolkitCardOnCanvas === 'function')
+                    ? this._renderToolkitCardOnCanvas(pCtx, pipSnap, unzoomedW, unzoomedH)
+                    : false;
+                  if (!okTk) {
+                    pCtx.restore();
+                    try { cleanPipCanvas.width = 1; cleanPipCanvas.height = 1; } catch (_) { }
+                    cleanPipCanvas = null;
                   }
-                  this.drawDropLines(pCtx, true);
-                  this.drawTextLabels(pCtx, true);
-                });
-                pCtx.restore();
+                }
+                if (cleanPipCanvas) pCtx.restore();
               }
             }
           }
@@ -14174,8 +14193,9 @@
 
         const gs = st.graphStamp;
         const isVectorStamp = Boolean(gs.kind === 'vector' && gs.snap && Array.isArray(gs.snap.graphs) && gs.snap.graphs.length > 0);
-        const isNAxisStamp = Boolean(gs.nAxisStudioState);
-        if (!isVectorStamp && !isNAxisStamp) return;
+        const tkStampMeta = this._isToolkitCard(gs) ? this._getToolkitCardMeta(gs) : null;
+        const isToolkitStamp = Boolean(tkStampMeta && tkStampMeta.state);
+        if (!isVectorStamp && !isToolkitStamp) return;
 
         const p0 = this.pdfPageBoardData ? this.mathToScreen(st.points[0].x, st.points[0].y) : this.boardToScreen(st.points[0].x, st.points[0].y);
         const p1 = this.pdfPageBoardData ? this.mathToScreen(st.points[1].x, st.points[1].y) : this.boardToScreen(st.points[1].x, st.points[1].y);
@@ -14208,12 +14228,14 @@
             snapCopy.graphInkStrokes = [];
           }
           snapPayload = JSON.stringify(snapCopy);
-        } else if (isNAxisStamp) {
+        } else if (isToolkitStamp) {
           snapPayload = JSON.stringify({
-            isNAxisStudioCard: true,
+            isToolkitCard: true,
+            toolkitCard: tkStampMeta,
+            isNAxisStudioCard: tkStampMeta.toolId === 'n_axis_composite',
             isPipLocked: true,
             graphs: [],
-            nAxisStudioState: gs.nAxisStudioState
+            nAxisStudioState: tkStampMeta.toolId === 'n_axis_composite' ? tkStampMeta.state : undefined
           });
         }
         if (!snapPayload) return;
@@ -16147,9 +16169,10 @@
                     : null;
                   const adaptPdfCardNeutral1 = Boolean(
                     pdfPipSnap1 &&
-                    !pdfPipSnap1.isNAxisStudioCard &&
-                    Array.isArray(pdfPipSnap1.graphs) &&
-                    pdfPipSnap1.graphs.length > 0
+                    (
+                      (!this._isToolkitCard(pdfPipSnap1) && Array.isArray(pdfPipSnap1.graphs) && pdfPipSnap1.graphs.length > 0) ||
+                      (this._isToolkitCard(pdfPipSnap1) && typeof this._canRenderToolkitCardLiveVector === 'function' && this._canRenderToolkitCardLiveVector(pdfPipSnap1))
+                    )
                   );
                   const cardOpts = { isProbCard: !isGraphCard, adaptNeutralInkToTheme: adaptPdfCardNeutral1, applyStreamline: true, minPenWidth: isGraphCard ? 0.85 : 1.5, minHlWidth: 3, defaultHlMin: 8 };
                   for (let pass = 0; pass < 2; pass++) {
@@ -16381,9 +16404,10 @@
                   : null;
                 const adaptPdfCardNeutral2 = Boolean(
                   pdfPipSnap2 &&
-                  !pdfPipSnap2.isNAxisStudioCard &&
-                  Array.isArray(pdfPipSnap2.graphs) &&
-                  pdfPipSnap2.graphs.length > 0
+                  (
+                    (!this._isToolkitCard(pdfPipSnap2) && Array.isArray(pdfPipSnap2.graphs) && pdfPipSnap2.graphs.length > 0) ||
+                    (this._isToolkitCard(pdfPipSnap2) && typeof this._canRenderToolkitCardLiveVector === 'function' && this._canRenderToolkitCardLiveVector(pdfPipSnap2))
+                  )
                 );
                 const cardOpts = { isProbCard: !isGraphCard, adaptNeutralInkToTheme: adaptPdfCardNeutral2, applyStreamline: true, minPenWidth: isGraphCard ? 0.85 : 1.5, minHlWidth: 3, defaultHlMin: 8 };
                 for (let pass = 0; pass < 2; pass++) {

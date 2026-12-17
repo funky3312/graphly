@@ -22021,7 +22021,11 @@ body.theme-light #modalNAxisStudio .n-axis-speed-btn.active {
   touch-action: pan-x;
 }
 
-/* 칠판에 삽입된 합성함수 3-그래프 판서 카드 및 문제 카드: 조작할 개형이 없는 정적 카드는 잠금 버튼 숨김(상시 이동·3초 자동 스텔스) */
+/* 칠판에 삽입된 범용 시각화 도구 판서 카드(.toolkit-studio-board-card / .n-axis-studio-board-card) 및 문제 카드: 조작할 개형이 없는 정적 카드는 잠금 버튼 숨김(상시 이동·3초 자동 스텔스) */
+.toolkit-studio-board-card .btn-card-add-func,
+.toolkit-studio-board-card .btn-card-dropline,
+.toolkit-studio-board-card .btn-extra-lock,
+.toolkit-studio-board-card #btnGraphCardLock,
 .n-axis-studio-board-card .btn-card-add-func,
 .n-axis-studio-board-card .btn-card-dropline,
 .n-axis-studio-board-card .btn-extra-lock,
@@ -22029,6 +22033,74 @@ body.theme-light #modalNAxisStudio .n-axis-speed-btn.active {
 #btnProblemCardLock,
 .btn-problem-lock {
   display: none !important;
+}
+
+/* 🎬 [시각화 도구 모달 리플레이 고정 비율 스테이지(.main-workspace) 내부 마운트 스태킹 & 읽기전용 격리]:
+   - 영상 재생 중 모달은 .main-workspace(z-index: 100) 내부의 z-index: 9200에 배치되어,
+     가상 펜 포인터(#virtualStylusPen, z-index: 2147483640)는 모달 위에 선명히 표시되고
+     하단 재생 컨트롤 바(#audioSyncFloatingBar, z-index: 9500) 및 중앙 재생 버튼(z-index: 9440)은 언제나 조작 가능! */
+.main-workspace > .toolkit-replay-stage-mounted,
+body.ios-top-guard-active .main-workspace > .toolkit-replay-stage-mounted,
+body.graphly-desktop-app:not(.fullscreen-mode):not(.screen-annotate-mode):not(.gdesk-sa-isolated-canvas) .main-workspace > .toolkit-replay-stage-mounted {
+  position: absolute !important;
+  inset: 0 !important;
+  top: 0 !important;
+  left: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  z-index: 9200 !important;
+  transition: none !important;
+  pointer-events: none !important;
+}
+
+.main-workspace > .toolkit-replay-stage-mounted *,
+body.audio-replay-active .toolkit-replay-stage-mounted,
+body.audio-replay-active .toolkit-replay-stage-mounted *,
+body.student-audio-video-only .toolkit-replay-stage-mounted,
+body.student-audio-video-only .toolkit-replay-stage-mounted * {
+  pointer-events: none !important;
+}
+
+.main-workspace > .toolkit-replay-stage-mounted .n-axis-studio-card,
+.main-workspace > .toolkit-replay-stage-mounted .smart-modal-card,
+body.ios-top-guard-active .main-workspace > .toolkit-replay-stage-mounted .n-axis-studio-card,
+body.ios-top-guard-active .main-workspace > .toolkit-replay-stage-mounted .smart-modal-card,
+body.graphly-desktop-app:not(.fullscreen-mode):not(.screen-annotate-mode):not(.gdesk-sa-isolated-canvas) .main-workspace > .toolkit-replay-stage-mounted .n-axis-studio-card,
+body.graphly-desktop-app:not(.fullscreen-mode):not(.screen-annotate-mode):not(.gdesk-sa-isolated-canvas) .main-workspace > .toolkit-replay-stage-mounted .smart-modal-card {
+  max-width: none !important;
+  max-height: none !important;
+  transition: none !important;
+}
+
+/* 합성함수 스튜디오 내 반전 솔리드 버튼(#btnNAxisAutoPlay) 및 활성 칩 리플레이 호버 시 텍스트 시인성 100% 보존 */
+#modalNAxisStudio #btnNAxisAutoPlay:not(.is-playing).replay-ui-btn-hover,
+#modalNAxisStudio #btnNAxisAutoPlay:not(.is-playing).replay-ui-btn-active {
+  background-color: #ffffff !important;
+  border-color: #ffffff !important;
+  color: #0f172a !important;
+}
+
+body.theme-light #modalNAxisStudio #btnNAxisAutoPlay:not(.is-playing).replay-ui-btn-hover,
+body.theme-light #modalNAxisStudio #btnNAxisAutoPlay:not(.is-playing).replay-ui-btn-active {
+  background-color: #1e293b !important;
+  border-color: #1e293b !important;
+  color: #ffffff !important;
+}
+
+#modalNAxisStudio #btnNAxisAutoPlay.is-playing.replay-ui-btn-hover,
+#modalNAxisStudio #btnNAxisAutoPlay.is-playing.replay-ui-btn-active {
+  background-color: rgba(45, 212, 191, 0.24) !important;
+  border-color: #2dd4bf !important;
+  color: #5eead4 !important;
+}
+
+body.theme-light #modalNAxisStudio #btnNAxisAutoPlay.is-playing.replay-ui-btn-hover,
+body.theme-light #modalNAxisStudio #btnNAxisAutoPlay.is-playing.replay-ui-btn-active {
+  background-color: #e2e8f0 !important;
+  border-color: #0f172a !important;
+  color: #0f172a !important;
 }
 
 /* 합성함수 실행 전 그래프 2개 세팅 안내 모달 (무채색 벡터 톤 일체화) */

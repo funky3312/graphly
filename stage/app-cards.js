@@ -3631,7 +3631,7 @@
             this.deselectAllPipGraphCards(targetEl);
           }
           const snap = this._getMutablePipCardSnapshot(cardRef);
-          if (snap && !snap.isNAxisStudioCard) {
+          if (snap && !this._isToolkitCard(snap)) {
             const nextX = snap.showXAxis !== undefined ? Boolean(snap.showXAxis) : this.showXAxis;
             const nextY = snap.showYAxis !== undefined ? Boolean(snap.showYAxis) : this.showYAxis;
             if (prevFocusedRef !== cardRef || this.showXAxis !== nextX || this.showYAxis !== nextY) {
@@ -3905,9 +3905,10 @@
           const adaptExtraNeutralInk = Boolean(
             !isProbExtra &&
             extraSnap &&
-            !extraSnap.isNAxisStudioCard &&
-            Array.isArray(extraSnap.graphs) &&
-            extraSnap.graphs.length > 0
+            (
+              (!this._isToolkitCard(extraSnap) && Array.isArray(extraSnap.graphs) && extraSnap.graphs.length > 0) ||
+              (this._isToolkitCard(extraSnap) && typeof this._canRenderToolkitCardLiveVector === 'function' && this._canRenderToolkitCardLiveVector(extraSnap))
+            )
           );
           const sizeScale = isProbExtra
             ? Math.max(0.6, w / 480)
@@ -7230,19 +7231,24 @@
         try {
           const parsedSnap = typeof effSnapshot === 'string' ? JSON.parse(effSnapshot) : effSnapshot;
           parsedSnapForFull = parsedSnap;
-          if (parsedSnap && parsedSnap.isNAxisStudioCard && parsedSnap.nAxisStudioState) {
-            if (typeof this.openNAxisStudioModal === 'function') {
+          if (parsedSnap && this._isToolkitCard(parsedSnap)) {
+            if (typeof this._openToolkitCardModal === 'function' && this._openToolkitCardModal(parsedSnap, { caseIdx, silent })) {
+              return;
+            }
+            if (parsedSnap.nAxisStudioState && typeof this.openNAxisStudioModal === 'function') {
               this.openNAxisStudioModal(parsedSnap.nAxisStudioState);
+              if (!silent) {
+                const prefix = caseIdx ? `#${caseIdx} 보관 당시의` : '실시간';
+                this.showToast(`🔄 ${prefix} 합성함수 스튜디오를 복구했습니다!`);
+              }
+              return;
             }
-            if (!silent) {
-              const prefix = caseIdx ? `#${caseIdx} 보관 당시의` : '실시간';
-              this.showToast(`🔄 ${prefix} 합성함수 스튜디오를 복구했습니다!`);
-            }
-            return;
           }
         } catch (_) { }
       }
-      if (this.isNAxisStudioOpen && typeof this.closeNAxisStudioModal === 'function') {
+      if (typeof this.closeAnyOpenToolkitModal === 'function') {
+        this.closeAnyOpenToolkitModal();
+      } else if (this.isNAxisStudioOpen && typeof this.closeNAxisStudioModal === 'function') {
         this.closeNAxisStudioModal();
       }
       this._editingGraphCardTarget = activeTarget;
@@ -7502,7 +7508,7 @@
           snap = this._getMutablePipCardSnapshot(cardRef);
         }
       }
-      if (snap && snap._isPipCardSnapshot && !snap.isNAxisStudioCard) {
+      if (snap && snap._isPipCardSnapshot && !this._isToolkitCard(snap)) {
         const isTrig = Array.isArray(snap.graphs) && snap.graphs.some(g => g && ["sin_1period", "cos_1period", "tan_1period"].includes(g.type));
         const ySpan = snap.ySpan || (isTrig ? 5.0 : 5.1);
         const zoom = snap.zoomLevel || 1.0;
@@ -7525,9 +7531,10 @@
         : null;
       const adaptPrimaryNeutralInk = Boolean(
         primarySnap &&
-        !primarySnap.isNAxisStudioCard &&
-        Array.isArray(primarySnap.graphs) &&
-        primarySnap.graphs.length > 0
+        (
+          (!this._isToolkitCard(primarySnap) && Array.isArray(primarySnap.graphs) && primarySnap.graphs.length > 0) ||
+          (this._isToolkitCard(primarySnap) && typeof this._canRenderToolkitCardLiveVector === 'function' && this._canRenderToolkitCardLiveVector(primarySnap))
+        )
       );
       this._renderCardInkWithBakeCache(
         gCanvas,
@@ -8876,7 +8883,7 @@
       const { widget, isPrimary } = this._getPipCardWidgetAndSnapRaw(cardRef);
       if (!widget) return;
       const snap = this._getMutablePipCardSnapshot(cardRef);
-      if (!snap || snap.isNAxisStudioCard) return;
+      if (!snap || this._isToolkitCard(snap)) return;
       const strokes = targetStroke ? [targetStroke] : this._getPipCardInkStrokesArray(cardRef);
       const stickers = (!targetStroke && typeof this.getCardStickersArray === 'function')
         ? this.getCardStickersArray(widget)
@@ -8992,7 +8999,7 @@
       const hasStickers = Boolean(stickers && stickers.length > 0);
       if (!hasStrokes && !hasStickers) return;
       const snap = this._getMutablePipCardSnapshot(cardRef);
-      if (!snap || snap.isNAxisStudioCard) return;
+      if (!snap || this._isToolkitCard(snap)) return;
 
       const effW = Math.max(80, Math.round(cardW || 430));
       const effH = Math.max(60, Math.round(cardH || 353));
@@ -9169,7 +9176,7 @@
         });
       };
 
-      if (snapObj && !snapObj.isNAxisStudioCard) {
+      if (snapObj && !this._isToolkitCard(snapObj)) {
         this._withPipCardGraphState(snapObj, effW, effH, ensureMathFn);
       }
 
@@ -9307,7 +9314,7 @@
       const srcStickers = (widget && typeof this.getCardStickersArray === 'function')
         ? this.getCardStickersArray(widget)
         : null;
-      if (snap && !snap.isNAxisStudioCard && Array.isArray(srcStickers) && srcStickers.length > 0) {
+      if (snap && !this._isToolkitCard(snap) && Array.isArray(srcStickers) && srcStickers.length > 0) {
         const bodyEl = widget ? (isPrimary ? document.getElementById('graphCardBody') : widget.querySelector('.problem-card-body')) : null;
         const aspect = isPrimary ? (this.graphCardAspect || 0.82) : ((cardRef && cardRef.aspect) || 0.82);
         const cardW = Math.max(160, Math.round((widget && parseFloat(widget.style.width)) || (bodyEl && bodyEl.clientWidth) || 430));
@@ -9362,7 +9369,7 @@
     _syncFullGraphInkBackToPipCard(cardRef, cardW, cardH, cardUnitScale, fullUnitScale, keepFullGraphInk = false) {
       if (!cardRef) return;
       const snap = this._getMutablePipCardSnapshot(cardRef);
-      if (!snap || snap.isNAxisStudioCard) return;
+      if (!snap || this._isToolkitCard(snap)) return;
 
       const effW = Math.max(160, Math.round(cardW || 430));
       const effH = Math.max(60, Math.round(cardH || 353));
@@ -10300,7 +10307,7 @@
       const { widget, isPrimary } = this._getPipCardWidgetAndSnapRaw(cardRef);
       if (!widget) return;
       const snap = this._getMutablePipCardSnapshot(cardRef);
-      const isStudioCard = Boolean(snap && snap.isNAxisStudioCard);
+      const isStudioCard = this._isToolkitCard(snap);
       if (isStudioCard && snap && !snap.isPipLocked) {
         snap.isPipLocked = true;
       }
@@ -10600,7 +10607,7 @@
             inkCanvas._skipLayoutMeasureOnce = true;
           }
         }
-        const hasLiveVectorGraphs = Boolean(snap && !snap.isNAxisStudioCard && Array.isArray(snap.graphs) && snap.graphs.length > 0);
+        const hasLiveVectorGraphs = Boolean(snap && !this._isToolkitCard(snap) && Array.isArray(snap.graphs) && snap.graphs.length > 0);
         if (hasLiveVectorGraphs) {
           // _reprojectPipCardInkFromMathCoords 내부에서 renderGraphCardCanvas / _renderCardInkCanvas 1회 자동 호출!
           this._reprojectPipCardInkFromMathCoords(cardRef, newW, newH);
@@ -10614,7 +10621,7 @@
           inkCanvas._needsSizeSync = true;
         }
         const cardStickers = (widget && typeof this.getCardStickersArray === 'function') ? this.getCardStickersArray(widget) : null;
-        if (cardStickers && cardStickers.length > 0 && snap && !snap.isNAxisStudioCard && Array.isArray(snap.graphs) && snap.graphs.length > 0) {
+        if (cardStickers && cardStickers.length > 0 && snap && !this._isToolkitCard(snap) && Array.isArray(snap.graphs) && snap.graphs.length > 0) {
           this._reprojectPipCardInkFromMathCoords(cardRef, newW, newH);
         }
       }
@@ -10685,7 +10692,7 @@
           }
           const revStickers = (widget && typeof this.getCardStickersArray === 'function') ? this.getCardStickersArray(widget) : null;
           const hasRevStickers = Boolean(revStickers && revStickers.length > 0);
-          if ((hasRevInk || hasRevStickers) && !snap.isNAxisStudioCard && Array.isArray(snap.graphs) && snap.graphs.length > 0) {
+          if ((hasRevInk || hasRevStickers) && !this._isToolkitCard(snap) && Array.isArray(snap.graphs) && snap.graphs.length > 0) {
             this._reprojectPipCardInkFromMathCoords(cardRef, revW, revH);
           }
         }
@@ -10739,10 +10746,39 @@
       if (!liveCanvas) return;
 
       const snapObj = this._getMutablePipCardSnapshot(cardRef);
-      if (!snapObj || snapObj.isNAxisStudioCard || !Array.isArray(snapObj.graphs) || snapObj.graphs.length === 0) {
-        if (snapObj && snapObj.isNAxisStudioCard) {
-          this.syncPipCardLockUI(cardRef);
+      if (snapObj && this._isToolkitCard(snapObj)) {
+        this.syncPipCardLockUI(cardRef);
+        widget.classList.remove('pip-manipulating');
+        if (typeof this._canRenderToolkitCardLiveVector === 'function' && this._canRenderToolkitCardLiveVector(snapObj)) {
+          const aspectTk = isPrimary ? (this.graphCardAspect || 0.7115) : (cardRef.aspect || 0.7115);
+          const cardWTk = Math.max(160, Math.round(parseFloat(widget.style.width) || bodyEl.clientWidth || 430));
+          const cardHTk = Math.max(60, Math.round(parseFloat(bodyEl.style.height) || (cardWTk * aspectTk)));
+          const dprTk = this._getEffectiveCardRenderDpr(widget, cardWTk, cardHTk);
+          const targetWTk = Math.round(cardWTk * dprTk);
+          const targetHTk = Math.round(cardHTk * dprTk);
+          if (liveCanvas.width !== targetWTk || liveCanvas.height !== targetHTk) {
+            liveCanvas.width = targetWTk;
+            liveCanvas.height = targetHTk;
+          }
+          const tkCtx = liveCanvas.getContext('2d');
+          if (tkCtx) {
+            tkCtx.save();
+            tkCtx.setTransform(dprTk, 0, 0, dprTk, 0, 0);
+            tkCtx.clearRect(0, 0, cardWTk, cardHTk);
+            const ok = this._renderToolkitCardOnCanvas(tkCtx, snapObj, cardWTk, cardHTk);
+            tkCtx.restore();
+            if (ok) {
+              liveCanvas.style.display = 'block';
+              if (imgEl) imgEl.style.opacity = '0';
+              return;
+            }
+          }
         }
+        liveCanvas.style.display = 'none';
+        if (imgEl) imgEl.style.opacity = '1';
+        return;
+      }
+      if (!snapObj || !Array.isArray(snapObj.graphs) || snapObj.graphs.length === 0) {
         liveCanvas.style.display = 'none';
         if (imgEl) imgEl.style.opacity = '1';
         widget.classList.remove('pip-manipulating');
@@ -10824,7 +10860,7 @@
       const { widget, isPrimary } = this._getPipCardWidgetAndSnapRaw(cardRef);
       if (!widget) return null;
       const snapObj = this._getMutablePipCardSnapshot(cardRef);
-      if (!snapObj || snapObj.isNAxisStudioCard || !Array.isArray(snapObj.graphs) || snapObj.graphs.length === 0) return null;
+      if (!snapObj || this._isToolkitCard(snapObj) || !Array.isArray(snapObj.graphs) || snapObj.graphs.length === 0) return null;
 
       // 🌟 [창모드 벡터 그래프 카드 중복 3x 무손실 PNG 폐기]:
       // 일반 수학 그래프 카드는 1~2KB 벡터 스냅샷(snapObj)만으로 라이브 캔버스 및 고해상도 내보내기를 100% 직접 렌더링하므로,
@@ -10867,7 +10903,7 @@
         widget._bakePipTimerId = null;
       }
       widget._pendingBakeCardRef = null;
-      if (snapObj && !snapObj.isNAxisStudioCard && Array.isArray(snapObj.graphs) && snapObj.graphs.length > 0) {
+      if (snapObj && !this._isToolkitCard(snapObj) && Array.isArray(snapObj.graphs) && snapObj.graphs.length > 0) {
         this.bakePipGraphCardToImg(cardRef);
       }
     }
@@ -10984,7 +11020,7 @@
       const primaryWidget = document.getElementById('graphCardWidget');
       if (primaryWidget && primaryWidget.style.display !== 'none' && this._hasPrimaryGraphCard && this.graphCardData) {
         const snap = this._getMutablePipCardSnapshot('primary');
-        if (snap && !snap.isPipLocked && !snap.isNAxisStudioCard && Array.isArray(snap.graphs) && snap.graphs.length > 0) {
+        if (snap && !snap.isPipLocked && !this._isToolkitCard(snap) && Array.isArray(snap.graphs) && snap.graphs.length > 0) {
           if (snap.selectedHandleIdx !== null || snap.isCurveSelected) {
             return { cardRef: 'primary', widget: primaryWidget, snap, isPrimary: true };
           }
@@ -10995,7 +11031,7 @@
           const c = this.extraGraphCards[i];
           if (c && c.el && c.el.style.display !== 'none') {
             const snap = this._getMutablePipCardSnapshot(c);
-            if (snap && !snap.isPipLocked && !snap.isNAxisStudioCard && Array.isArray(snap.graphs) && snap.graphs.length > 0) {
+            if (snap && !snap.isPipLocked && !this._isToolkitCard(snap) && Array.isArray(snap.graphs) && snap.graphs.length > 0) {
               if (snap.selectedHandleIdx !== null || snap.isCurveSelected) {
                 return { cardRef: c, widget: c.el, snap, isPrimary: false };
               }
@@ -11268,7 +11304,7 @@
       const primaryWidget = document.getElementById('graphCardWidget');
       if (primaryWidget && primaryWidget.style.display !== 'none' && this._hasPrimaryGraphCard && this.graphCardData) {
         const snap = this._getMutablePipCardSnapshot('primary');
-        if (snap && !snap.isNAxisStudioCard && Array.isArray(snap.graphs) && snap.graphs.length > 0) {
+        if (snap && !this._isToolkitCard(snap) && Array.isArray(snap.graphs) && snap.graphs.length > 0) {
           candidates.push({
             cardRef: 'primary',
             widget: primaryWidget,
@@ -11282,7 +11318,7 @@
         this.extraGraphCards.forEach(c => {
           if (c && c.el && c.el.style.display !== 'none') {
             const snap = this._getMutablePipCardSnapshot(c);
-            if (snap && !snap.isNAxisStudioCard && Array.isArray(snap.graphs) && snap.graphs.length > 0) {
+            if (snap && !this._isToolkitCard(snap) && Array.isArray(snap.graphs) && snap.graphs.length > 0) {
               candidates.push({
                 cardRef: c,
                 widget: c.el,
@@ -11481,7 +11517,7 @@
       let stampPayload = null;
       let readyGraphImgDrawable = null;
       let readyGraphImgSrc = '';
-      if (snapObj && !snapObj.isNAxisStudioCard && Array.isArray(snapObj.graphs) && snapObj.graphs.length > 0) {
+      if (snapObj && !this._isToolkitCard(snapObj) && Array.isArray(snapObj.graphs) && snapObj.graphs.length > 0) {
         const snapClone = JSON.parse(JSON.stringify(snapObj));
         snapClone.isPipLocked = true;
         snapClone.isCurveSelected = false;
@@ -11521,27 +11557,35 @@
         };
       } else {
         const imgEl = bodyEl.querySelector('.problem-card-img');
-        const fallbackDataUrl = (isPrimary
+        const exportedTk = (snapObj && this._isToolkitCard(snapObj) && typeof this._exportToolkitCardDiagram === 'function')
+          ? this._exportToolkitCardDiagram(snapObj)
+          : null;
+        const fallbackDataUrl = (exportedTk && exportedTk.dataUrl) || (isPrimary
           ? (this.graphCardData && (this.graphCardData.dataUrl || this.graphCardData.imgUrl))
           : cardRef.dataUrl) || (imgEl && imgEl.src) || '';
         if (!fallbackDataUrl) {
           this.showToast('⚠️ 스탬프로 찍을 그래프가 없습니다.');
           return null;
         }
-        const liveGraphSrcCanvas = isPrimary
-          ? ((this.graphCardImage && typeof this.graphCardImage.getContext === 'function' && !this.graphCardImage._evicted && this.graphCardImage.width > 4)
-            ? this.graphCardImage
-            : null)
-          : ((cardRef.sourceCanvas && typeof cardRef.sourceCanvas.getContext === 'function' && !cardRef.sourceCanvas._evicted && cardRef.sourceCanvas.width > 4)
-            ? cardRef.sourceCanvas
-            : null);
-        if (imgEl && imgEl.complete && imgEl.naturalWidth > 0) {
+        const liveGraphSrcCanvas = (exportedTk && exportedTk.offCanvas)
+          ? exportedTk.offCanvas
+          : (isPrimary
+            ? ((this.graphCardImage && typeof this.graphCardImage.getContext === 'function' && !this.graphCardImage._evicted && this.graphCardImage.width > 4)
+              ? this.graphCardImage
+              : null)
+            : ((cardRef.sourceCanvas && typeof cardRef.sourceCanvas.getContext === 'function' && !cardRef.sourceCanvas._evicted && cardRef.sourceCanvas.width > 4)
+              ? cardRef.sourceCanvas
+              : null));
+        if (exportedTk && exportedTk.offCanvas) {
+          readyGraphImgDrawable = exportedTk.offCanvas;
+        } else if (imgEl && imgEl.complete && imgEl.naturalWidth > 4) {
           readyGraphImgDrawable = imgEl;
           readyGraphImgSrc = fallbackDataUrl;
         } else if (liveGraphSrcCanvas) {
           readyGraphImgDrawable = liveGraphSrcCanvas;
         }
         const curCardTheme = (this.canvasThemes && this.canvasThemes[this.currentThemeKey]) || { isLight: true };
+        const tkMeta = (snapObj && this._isToolkitCard(snapObj)) ? this._getToolkitCardMeta(snapObj) : null;
         stampPayload = {
           kind: 'image',
           logicalW: cardW,
@@ -11549,8 +11593,11 @@
           dataUrl: fallbackDataUrl,
           surfaceIsLight: Boolean(curCardTheme.isLight || this.isMonochromeMode),
           cardStrokes: compactCardStrokes,
-          nAxisStudioState: (snapObj && snapObj.isNAxisStudioCard && snapObj.nAxisStudioState)
-            ? JSON.parse(JSON.stringify(snapObj.nAxisStudioState))
+          toolkitCard: (tkMeta && tkMeta.state)
+            ? JSON.parse(JSON.stringify(tkMeta))
+            : undefined,
+          nAxisStudioState: (tkMeta && tkMeta.toolId === 'n_axis_composite' && tkMeta.state)
+            ? JSON.parse(JSON.stringify(tkMeta.state))
             : undefined
         };
       }
@@ -12628,7 +12675,7 @@
           return { blocked: true, target: null };
         }
         const hasGraphContent = Boolean(
-          (snap && snap.isNAxisStudioCard) ||
+          this._isToolkitCard(snap) ||
           (snap && Array.isArray(snap.graphs) && snap.graphs.length > 0)
         );
         if (hasGraphContent) {
@@ -12644,7 +12691,7 @@
             isManipulating: Boolean(
               snap &&
               !snap.isPipLocked &&
-              !snap.isNAxisStudioCard &&
+              !this._isToolkitCard(snap) &&
               (snap.isCurveSelected || (snap.selectedHandleIdx !== null && snap.selectedHandleIdx !== undefined))
             ),
             zIndex: parseInt(gWidget.style.zIndex, 10) || 150,
@@ -12668,7 +12715,7 @@
               return { blocked: true, target: null };
             }
             const hasGraphContent = Boolean(
-              (snap && snap.isNAxisStudioCard) ||
+              this._isToolkitCard(snap) ||
               (snap && Array.isArray(snap.graphs) && snap.graphs.length > 0)
             );
             if (hasGraphContent) {
@@ -12685,7 +12732,7 @@
                 isManipulating: Boolean(
                   snap &&
                   !snap.isPipLocked &&
-                  !snap.isNAxisStudioCard &&
+                  !this._isToolkitCard(snap) &&
                   (snap.isCurveSelected || (snap.selectedHandleIdx !== null && snap.selectedHandleIdx !== undefined))
                 ),
                 zIndex: parseInt(c.el.style.zIndex, 10) || 150,
@@ -12847,9 +12894,22 @@
         const liveSnap = this._getMutablePipCardSnapshot(cardRef);
         if (!liveSnap) return null;
 
-        // 1-A. 합성함수 스튜디오 도면 카드(isNAxisStudioCard): 원본 무필기 인쇄용 순백(#ffffff) 도면 이미지 추출
-        if (liveSnap.isNAxisStudioCard) {
-          if (
+        // 1-A. 범용 시각화 도구 도면 카드(_isToolkitCard): 원본 무필기 인쇄용 순백(#ffffff) 도면 이미지 추출
+        if (this._isToolkitCard(liveSnap)) {
+          if (typeof this._exportToolkitCardDiagram === 'function') {
+            const cleanExported = this._exportToolkitCardDiagram(liveSnap, {
+              forceLightPrint: true,
+              skipDataUrl: true
+            });
+            if (cleanExported && cleanExported.offCanvas && cleanExported.offCanvas.width > 4) {
+              return {
+                canvas: cleanExported.offCanvas,
+                width: cleanExported.offCanvas.width,
+                height: cleanExported.offCanvas.height,
+                dpi
+              };
+            }
+          } else if (
             liveSnap.nAxisStudioState &&
             liveSnap.nAxisStudioState.slotG &&
             liveSnap.nAxisStudioState.slotF &&
@@ -13286,17 +13346,23 @@
       const srcImgEl = isPrimary
         ? document.getElementById('graphCardImg')
         : (bodyEl ? bodyEl.querySelector('.problem-card-img') : null);
-      const srcStudioDataUrl = (clonedSnap && clonedSnap.isNAxisStudioCard)
-        ? ((srcImgEl && srcImgEl.getAttribute('src') && srcImgEl.src) || (isPrimary && this.graphCardData && this.graphCardData.dataUrl) || '')
+      const isTkClone = Boolean(clonedSnap && this._isToolkitCard(clonedSnap));
+      const exportedDupTk = (isTkClone && typeof this._exportToolkitCardDiagram === 'function')
+        ? this._exportToolkitCardDiagram(clonedSnap)
+        : null;
+      const srcStudioDataUrl = isTkClone
+        ? ((exportedDupTk && exportedDupTk.dataUrl) || (srcImgEl && srcImgEl.getAttribute('src') && srcImgEl.src) || (isPrimary && this.graphCardData && this.graphCardData.dataUrl) || '')
         : '';
       const useVecPlaceholderDup = (typeof this._hasPureVectorGraphsInSnap === 'function')
         ? this._hasPureVectorGraphsInSnap(clonedSnap)
-        : Boolean(clonedSnap && !clonedSnap.isNAxisStudioCard && Array.isArray(clonedSnap.graphs) && clonedSnap.graphs.length > 0);
+        : Boolean(clonedSnap && !isTkClone && Array.isArray(clonedSnap.graphs) && clonedSnap.graphs.length > 0);
       let tempCanvas;
       let dataUrl;
-      if (clonedSnap && clonedSnap.isNAxisStudioCard && srcStudioDataUrl) {
+      if (isTkClone && srcStudioDataUrl) {
         dataUrl = srcStudioDataUrl;
-        tempCanvas = { width: Math.max(1, Math.round(cardW)), height: Math.max(1, Math.round(cardH)) };
+        tempCanvas = (exportedDupTk && exportedDupTk.offCanvas)
+          ? exportedDupTk.offCanvas
+          : { width: Math.max(1, Math.round(cardW)), height: Math.max(1, Math.round(cardH)) };
       } else if (useVecPlaceholderDup) {
         dataUrl = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
         tempCanvas = { width: Math.max(1, Math.round(cardW)), height: Math.max(1, Math.round(cardH)) };
@@ -13575,7 +13641,7 @@
 
       const useVecPlaceholderNew = (typeof this._hasPureVectorGraphsInSnap === 'function')
         ? this._hasPureVectorGraphsInSnap(updatedSnap)
-        : Boolean(updatedSnap && !updatedSnap.isNAxisStudioCard && Array.isArray(updatedSnap.graphs) && updatedSnap.graphs.length > 0);
+        : Boolean(updatedSnap && !this._isToolkitCard(updatedSnap) && Array.isArray(updatedSnap.graphs) && updatedSnap.graphs.length > 0);
       let tempCanvas;
       let dataUrl;
       if (useVecPlaceholderNew) {
@@ -13752,7 +13818,7 @@
         gWidget.style.display !== 'none'
       ) {
         const snap = this._getMutablePipCardSnapshot('primary');
-        if (snap && !snap.isNAxisStudioCard) {
+        if (snap && !this._isToolkitCard(snap)) {
           const tEl = document.getElementById('graphCardTitle') || gWidget.querySelector('.card-title-text');
           const rawLbl = (tEl && tEl.textContent ? tEl.textContent.trim() : '') || '#1';
           list.push({
@@ -13766,7 +13832,7 @@
         this.extraGraphCards.forEach((c, idx) => {
           if (!c || !c.el || c.el.isConnected === false || c.el.style.display === 'none') return;
           const snap = this._getMutablePipCardSnapshot(c);
-          if (!snap || snap.isNAxisStudioCard) return;
+          if (!snap || this._isToolkitCard(snap)) return;
           const tEl = c.el.querySelector('.card-title-text');
           const fallbackTag = `#${c.caseIdx || (idx + 2)}`;
           const rawLbl = (tEl && tEl.textContent ? tEl.textContent.trim() : '') || fallbackTag;
@@ -14227,7 +14293,7 @@
 
       const useVecPlaceholderSpawn = (typeof this._hasPureVectorGraphsInSnap === 'function')
         ? this._hasPureVectorGraphsInSnap(snapObj)
-        : Boolean(snapObj && !snapObj.isNAxisStudioCard && Array.isArray(snapObj.graphs) && snapObj.graphs.length > 0);
+        : Boolean(snapObj && !this._isToolkitCard(snapObj) && Array.isArray(snapObj.graphs) && snapObj.graphs.length > 0);
       let tempCanvas;
       let dataUrl;
       if (useVecPlaceholderSpawn) {
@@ -14782,7 +14848,7 @@
         }
         this._closeAllPipHeaderPopovers();
         const snap = this._getMutablePipCardSnapshot(cardRef);
-        if (!snap || snap.isNAxisStudioCard || !Array.isArray(snap.graphs) || snap.graphs.length === 0) return;
+        if (!snap || this._isToolkitCard(snap) || !Array.isArray(snap.graphs) || snap.graphs.length === 0) return;
 
         // 🔒 잠금(확정) 상태에서는 카드 내부 어디를 잡고 끌어도 카드 전체가 칠판 위에서 이동하도록 widget으로 버블링 허용!
         if (snap.isPipLocked) {
@@ -14989,7 +15055,7 @@
         if (this._isDraggingOrResizingAnyCard) return;
         if (widget.classList.contains('card-ink-active') || widget.classList.contains('card-laser-active')) return;
         const snap = this._getMutablePipCardSnapshot(cardRef);
-        if (!snap || !Array.isArray(snap.graphs) || snap.graphs.length === 0) return;
+        if (!snap || this._isToolkitCard(snap) || !Array.isArray(snap.graphs) || snap.graphs.length === 0) return;
 
         if (snap.isPipLocked && !activeMode) {
           if (liveCanvas.style.cursor !== 'move') liveCanvas.style.cursor = 'move';
@@ -15501,7 +15567,7 @@
       liveCanvas.addEventListener('wheel', (e) => {
         if (widget.classList.contains('card-ink-active')) return;
         const snap = this._getMutablePipCardSnapshot(cardRef);
-        if (!snap || snap.isPipLocked) return;
+        if (!snap || snap.isPipLocked || this._isToolkitCard(snap)) return;
         e.preventDefault();
         e.stopPropagation();
         this._ensurePipCardInkMathCoords(cardRef);
