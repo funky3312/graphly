@@ -37,6 +37,12 @@
     return pathCache[key] || null;
   }
 
+  // Serialized inline-<svg> -> decoded HTMLImageElement cache (per conversion run)
+  const svgRasterCache = new Map();
+  function clearSvgRasterCache() {
+    svgRasterCache.clear();
+  }
+
   const state = {
     engineReady: false,
     engineBootPromise: null,
@@ -244,14 +250,36 @@
 })();
 </script>
 <style id="mp4CleanStageOverrides">
-  #sidebarRail, #railDrawer, #rightActionToolbar, #inkFloatingToolbar, #quickPillRemote,
-  #lessonPlaylistNavBar, #audioSyncFloatingBar, #btnAudioCenterPlayPause, #audioCenterActionFlash,
-  #wrapAudioRecordToggle, #wrapStealthRecordDot, #panelAudioRecordActions, #panelStealthRecordActions,
-  #btnRestoreAllUITab, #toastMsg, #smartNoteViewerOverlay, #viewerGraphTouchBar, #sharedResetBar,
-  #introWelcomeOverlay, #modalIntroWelcome, .intro-welcome-backdrop, .smart-modal-backdrop:not(.toolkit-replay-stage-mounted):not([data-toolkit-replay-modal]),
-  .cloud-modal-backdrop, .cloud-dup-modal-backdrop, #lassoActionFloatingBar, #curveContextBar,
-  #pwRegionPopover, #graphlyDesktopTitlebar, #audioLectureEndingOverlay, .problem-card-resize-handle,
-  .problem-card-actions {
+  *, *::before, *::after {
+    transition: none !important;
+    animation-duration: 0s !important;
+    animation-delay: 0s !important;
+  }
+  #audioSyncFloatingBar, #btnAudioCenterPlayPause, #audioCenterActionFlash, #audioHairlineProgress,
+  #audioRecStartEdgeCue, #wrapStealthRecordDot, #panelAudioRecordActions, #panelStealthRecordActions,
+  #toastMsg, #smartNoteViewerOverlay, #viewerGraphTouchBar, #sharedResetBar,
+  #introWelcomeOverlay, #modalIntroWelcome, .intro-welcome-backdrop,
+  .smart-modal-backdrop:not(.toolkit-replay-stage-mounted):not([data-toolkit-replay-modal]),
+  .cloud-modal-backdrop, .cloud-dup-modal-backdrop, #graphlyDesktopTitlebar,
+  #audioLectureEndingOverlay, #viewerAudioEndingOverlay, .problem-card-resize-handle,
+  #inkClipsPopover, #modalSaveInkClip, #panelQuickExport,
+  #pdfBoardGridPopover, #playlistGridPopover, #playlistAddSlideMenu {
+    display: none !important;
+    opacity: 0 !important;
+    visibility: hidden !important;
+    pointer-events: none !important;
+  }
+  body.mp4-static-slide-clean #sidebarRail,
+  body.mp4-static-slide-clean #railDrawer,
+  body.mp4-static-slide-clean #rightActionToolbar,
+  body.mp4-static-slide-clean #inkFloatingToolbar,
+  body.mp4-static-slide-clean #quickPillRemote,
+  body.mp4-static-slide-clean #lessonPlaylistNavBar,
+  body.mp4-static-slide-clean #btnRestoreAllUITab,
+  body.mp4-static-slide-clean #lassoActionFloatingBar,
+  body.mp4-static-slide-clean #curveContextBar,
+  body.mp4-static-slide-clean #pwRegionPopover,
+  body.mp4-static-slide-clean .problem-card-actions {
     display: none !important;
     opacity: 0 !important;
     visibility: hidden !important;
@@ -1066,7 +1094,789 @@
     }
   }
 
-  function drawFloatingCardsOnOutput(outCtx, offsetX, offsetY, fitScale, app, doc) {
+  const REPLAY_EXCLUDED_DOM_IDS = new Set([
+    'panelAudioRecordActions',
+    'panelStealthRecordActions',
+    'wrapStealthRecordDot',
+    'audioSyncFloatingBar',
+    'btnAudioCenterPlayPause',
+    'audioCenterActionFlash',
+    'audioHairlineProgress',
+    'audioRecStartEdgeCue',
+    'inkClipsPopover',
+    'modalSaveInkClip',
+    'panelQuickExport',
+    'pdfBoardGridPopover',
+    'playlistGridPopover',
+    'playlistAddSlideMenu',
+    'virtualStylusPen'
+  ]);
+
+  const REPLAY_CHROME_ROOT_SELECTORS = [
+    '#railDock',
+    '#railDrawer',
+    '#railResetBoardPopover',
+    '#railAddTargetPopover',
+    '#curveContextBar',
+    '#pwRegionPopover',
+    '#rightActionToolbar',
+    '#btnExitScreenAnnotate',
+    '#btnRestoreAllUITab',
+    '#inkFloatingToolbar',
+    '#lassoActionFloatingBar',
+    '#inkShapesPopover',
+    '#inkSizeFlyout',
+    '#quickPillRemote',
+    '#graphSnapFloatingBar',
+    '#pdfToGraphCropFloatingBar',
+    '#btnCancelPdfCropToGraph',
+    '#lessonPlaylistNavBar',
+    '#topSlideBarMiniTab'
+  ];
+
+  function isVisibleCssColor(col) {
+    if (!col || col === 'transparent' || col === 'none') return false;
+    if (col === 'rgba(0, 0, 0, 0)') return false;
+    const m = col.match(/rgba?\(\s*[\d.]+\s*,\s*[\d.]+\s*,\s*[\d.]+(?:\s*[,/]\s*([\d.]+))?\s*\)/i);
+    if (m && m[1] !== undefined && parseFloat(m[1]) <= 0.004) return false;
+    return true;
+  }
+
+  function parseCssRadiusPx(val, refW, refH) {
+    if (!val) return 0;
+    const first = String(val).trim().split(/\s+/)[0] || '';
+    if (!first) return 0;
+    const num = parseFloat(first);
+    if (!Number.isFinite(num) || num <= 0) return 0;
+    if (first.endsWith('%')) {
+      return (Math.min(refW, refH) * num) / 100;
+    }
+    return num;
+  }
+
+  function getElementRadiiScaled(cs, sw, sh, fitScale) {
+    const maxR = Math.max(0, Math.min(sw, sh) * 0.5);
+    const tl = Math.min(maxR, parseCssRadiusPx(cs.borderTopLeftRadius, sw, sh)) * fitScale;
+    const tr = Math.min(maxR, parseCssRadiusPx(cs.borderTopRightRadius, sw, sh)) * fitScale;
+    const br = Math.min(maxR, parseCssRadiusPx(cs.borderBottomRightRadius, sw, sh)) * fitScale;
+    const bl = Math.min(maxR, parseCssRadiusPx(cs.borderBottomLeftRadius, sw, sh)) * fitScale;
+    return [tl, tr, br, bl];
+  }
+
+  function traceRoundedRectPath(ctx, x, y, w, h, radii) {
+    ctx.beginPath();
+    const hasRadius = Array.isArray(radii)
+      ? (radii[0] > 0.2 || radii[1] > 0.2 || radii[2] > 0.2 || radii[3] > 0.2)
+      : (Number(radii) > 0.2);
+    if (!hasRadius) {
+      ctx.rect(x, y, w, h);
+      return;
+    }
+    if (typeof ctx.roundRect === 'function') {
+      ctx.roundRect(x, y, w, h, radii);
+      return;
+    }
+    const r = Math.min(w * 0.5, h * 0.5, Array.isArray(radii) ? radii[0] : (Number(radii) || 0));
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  function extractOuterDropShadow(boxShadowStr, fitScale) {
+    if (!boxShadowStr || boxShadowStr === 'none') return null;
+    // Split top-level comma-separated shadows while keeping rgb()/rgba() intact
+    const parts = [];
+    let depth = 0;
+    let start = 0;
+    for (let i = 0; i < boxShadowStr.length; i++) {
+      const ch = boxShadowStr[i];
+      if (ch === '(') depth++;
+      else if (ch === ')') depth = Math.max(0, depth - 1);
+      else if (ch === ',' && depth === 0) {
+        parts.push(boxShadowStr.slice(start, i).trim());
+        start = i + 1;
+      }
+    }
+    parts.push(boxShadowStr.slice(start).trim());
+
+    for (let i = 0; i < parts.length; i++) {
+      const p = parts[i];
+      if (!p || /\binset\b/i.test(p)) continue;
+      const colMatch = p.match(/rgba?\([^)]+\)|#[0-9a-fA-F]{3,8}/);
+      if (!colMatch || !isVisibleCssColor(colMatch[0])) continue;
+      const rest = p.replace(colMatch[0], ' ').trim();
+      const nums = rest.match(/-?[\d.]+px/g);
+      if (!nums || nums.length < 2) continue;
+      const ox = parseFloat(nums[0]) || 0;
+      const oy = parseFloat(nums[1]) || 0;
+      const blur = nums.length >= 3 ? (parseFloat(nums[2]) || 0) : 0;
+      const spread = nums.length >= 4 ? (parseFloat(nums[3]) || 0) : 0;
+      if (blur <= 0.5 && Math.abs(ox) <= 0.5 && Math.abs(oy) <= 0.5 && spread > 0) {
+        continue;
+      }
+      return {
+        color: colMatch[0],
+        offsetX: ox * fitScale,
+        offsetY: oy * fitScale,
+        blur: Math.min(36 * fitScale, Math.max(0, blur * fitScale))
+      };
+    }
+    return null;
+  }
+
+  function extractLinearGradientFill(outCtx, bgImageStr, ox, oy, ow, oh) {
+    if (!bgImageStr || bgImageStr === 'none' || !bgImageStr.includes('linear-gradient')) return null;
+    const cols = bgImageStr.match(/rgba?\([^)]+\)|#[0-9a-fA-F]{3,8}/g);
+    if (!cols || cols.length < 2) return null;
+    const grad = outCtx.createLinearGradient(ox, oy, ox + ow, oy + oh);
+    grad.addColorStop(0, cols[0]);
+    grad.addColorStop(1, cols[cols.length - 1]);
+    return grad;
+  }
+
+  function serializeLiveSvgWithComputedStyles(svgEl, win) {
+    const r = svgEl.getBoundingClientRect();
+    if (!r || r.width <= 0.5 || r.height <= 0.5) return '';
+
+    const clone = svgEl.cloneNode(true);
+    clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+    if (!clone.getAttribute('viewBox')) {
+      const attrW = parseFloat(svgEl.getAttribute('width')) || r.width || 24;
+      const attrH = parseFloat(svgEl.getAttribute('height')) || r.height || 24;
+      clone.setAttribute('viewBox', `0 0 ${attrW} ${attrH}`);
+    }
+    const rasterW = Math.max(12, Math.round(r.width * 2.5));
+    const rasterH = Math.max(12, Math.round(r.height * 2.5));
+    clone.setAttribute('width', String(rasterW));
+    clone.setAttribute('height', String(rasterH));
+    clone.removeAttribute('class');
+    clone.removeAttribute('id');
+    clone.removeAttribute('style');
+
+    const NON_RENDERED_SVG_DEF_TAGS = new Set([
+      'defs', 'lineargradient', 'radialgradient', 'stop', 'clippath', 'mask', 'pattern', 'filter', 'symbol'
+    ]);
+
+    const bakeNode = (origNode, cloneNode, isRoot) => {
+      const tag = (origNode.tagName || '').toLowerCase();
+      if (NON_RENDERED_SVG_DEF_TAGS.has(tag)) {
+        return;
+      }
+      const cs = win.getComputedStyle(origNode);
+      if (!isRoot) {
+        const op = parseFloat(cs.opacity);
+        if (cs.display === 'none' || cs.visibility === 'hidden' || (Number.isFinite(op) && op <= 0.005)) {
+          if (cloneNode.parentNode) cloneNode.parentNode.removeChild(cloneNode);
+          return;
+        }
+      }
+      const isPaintableTag = (
+        tag === 'svg' || tag === 'g' || tag === 'path' || tag === 'line' ||
+        tag === 'polyline' || tag === 'polygon' || tag === 'circle' ||
+        tag === 'ellipse' || tag === 'rect' || tag === 'text'
+      );
+      if (isPaintableTag) {
+        if (cs.fill) {
+          cloneNode.setAttribute('fill', cs.fill);
+        }
+        if (cs.stroke && cs.stroke !== 'none') {
+          cloneNode.setAttribute('stroke', cs.stroke);
+          if (cs.strokeWidth) cloneNode.setAttribute('stroke-width', cs.strokeWidth);
+          if (cs.strokeLinecap) cloneNode.setAttribute('stroke-linecap', cs.strokeLinecap);
+          if (cs.strokeLinejoin) cloneNode.setAttribute('stroke-linejoin', cs.strokeLinejoin);
+          if (cs.strokeDasharray && cs.strokeDasharray !== 'none') {
+            cloneNode.setAttribute('stroke-dasharray', cs.strokeDasharray);
+          }
+          if (cs.strokeDashoffset && cs.strokeDashoffset !== '0px') {
+            cloneNode.setAttribute('stroke-dashoffset', cs.strokeDashoffset);
+          }
+        } else if (!isRoot) {
+          cloneNode.setAttribute('stroke', 'none');
+        }
+        if (!isRoot && cs.opacity && cs.opacity !== '1') {
+          cloneNode.setAttribute('opacity', cs.opacity);
+        }
+        if (cs.fillOpacity && cs.fillOpacity !== '1') {
+          cloneNode.setAttribute('fill-opacity', cs.fillOpacity);
+        }
+        if (cs.strokeOpacity && cs.strokeOpacity !== '1') {
+          cloneNode.setAttribute('stroke-opacity', cs.strokeOpacity);
+        }
+        if (tag === 'text') {
+          if (cs.fontFamily) cloneNode.setAttribute('font-family', cs.fontFamily);
+          if (cs.fontSize) cloneNode.setAttribute('font-size', cs.fontSize);
+          if (cs.fontWeight) cloneNode.setAttribute('font-weight', cs.fontWeight);
+        }
+      }
+      if (!isRoot) {
+        cloneNode.removeAttribute('class');
+        cloneNode.removeAttribute('style');
+      }
+
+      const origChildren = Array.from(origNode.children || []);
+      const cloneChildren = Array.from(cloneNode.children || []);
+      const count = Math.min(origChildren.length, cloneChildren.length);
+      for (let i = 0; i < count; i++) {
+        bakeNode(origChildren[i], cloneChildren[i], false);
+      }
+    };
+
+    bakeNode(svgEl, clone, true);
+    try {
+      return new XMLSerializer().serializeToString(clone);
+    } catch (_) {
+      return '';
+    }
+  }
+
+  async function ensureSvgRasterImage(svgEl, win) {
+    const serialized = serializeLiveSvgWithComputedStyles(svgEl, win);
+    if (!serialized) return null;
+    svgEl._mp4SvgCacheKey = serialized;
+
+    const cached = svgRasterCache.get(serialized);
+    if (cached && cached.ready) {
+      return cached.img;
+    }
+    if (cached && cached.promise) {
+      return cached.promise;
+    }
+
+    const img = new Image();
+    const entry = { img, ready: false, promise: null };
+    const loadPromise = new Promise((resolve) => {
+      let settled = false;
+      const finish = (ok) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timerId);
+        entry.ready = Boolean(ok && img.naturalWidth > 0);
+        entry.promise = null;
+        resolve(entry.ready ? img : null);
+      };
+      const timerId = setTimeout(() => finish(img.complete && img.naturalWidth > 0), 350);
+      img.onload = () => finish(true);
+      img.onerror = () => finish(false);
+      img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(serialized);
+      if (typeof img.decode === 'function') {
+        img.decode().then(() => finish(true)).catch(() => { });
+      }
+    });
+
+    entry.promise = loadPromise;
+    if (svgRasterCache.size >= 280) {
+      const oldestKey = svgRasterCache.keys().next().value;
+      if (oldestKey !== undefined) svgRasterCache.delete(oldestKey);
+    }
+    svgRasterCache.set(serialized, entry);
+    return loadPromise;
+  }
+
+  function collectVisibleSvgsInDomTree(el, win, canvasRect, clipRect, parentOpacity, outList, skipClass) {
+    if (!el || el.nodeType !== 1) return;
+    if (el.id && REPLAY_EXCLUDED_DOM_IDS.has(el.id)) return;
+    if (skipClass && el.classList && el.classList.contains(skipClass)) return;
+
+    const tag = (el.tagName || '').toLowerCase();
+    if (tag === 'script' || tag === 'style' || tag === 'audio' || tag === 'video') return;
+
+    const cs = win.getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden') return;
+    const op = Number.isFinite(parseFloat(cs.opacity)) ? parseFloat(cs.opacity) : 1;
+    const effOp = parentOpacity * op;
+    if (effOp <= 0.015) return;
+
+    const r = el.getBoundingClientRect();
+    const sx = r.left - canvasRect.left;
+    const sy = r.top - canvasRect.top;
+    const sw = r.width;
+    const sh = r.height;
+
+    const clipsChildren = (cs.overflowX !== 'visible' || cs.overflowY !== 'visible');
+    if (clipsChildren || tag === 'svg') {
+      if (sw <= 0.5 || sh <= 0.5) return;
+      if (sx + sw < clipRect.left || sx > clipRect.right || sy + sh < clipRect.top || sy > clipRect.bottom) {
+        return;
+      }
+    }
+
+    if (tag === 'svg') {
+      outList.push(el);
+      return;
+    }
+
+    let nextClip = clipRect;
+    if (clipsChildren) {
+      nextClip = {
+        left: Math.max(clipRect.left, sx),
+        top: Math.max(clipRect.top, sy),
+        right: Math.min(clipRect.right, sx + sw),
+        bottom: Math.min(clipRect.bottom, sy + sh)
+      };
+      if (nextClip.right <= nextClip.left + 0.5 || nextClip.bottom <= nextClip.top + 0.5) return;
+    }
+
+    const children = el.children;
+    for (let i = 0; i < children.length; i++) {
+      collectVisibleSvgsInDomTree(children[i], win, canvasRect, nextClip, effOp, outList, skipClass);
+    }
+  }
+
+  async function prewarmSvgsForRoots(roots, win, canvasRect, stageClip, skipClass = '') {
+    const svgEls = [];
+    for (let i = 0; i < roots.length; i++) {
+      collectVisibleSvgsInDomTree(roots[i], win, canvasRect, stageClip, 1, svgEls, skipClass);
+    }
+    if (svgEls.length === 0) return;
+    const pending = [];
+    for (let i = 0; i < svgEls.length; i++) {
+      const p = ensureSvgRasterImage(svgEls[i], win);
+      if (p && typeof p.then === 'function') pending.push(p);
+    }
+    if (pending.length > 0) {
+      await Promise.all(pending);
+    }
+  }
+
+  function paintDirectTextNodesSync(outCtx, el, cs, geom, clipRect, effOpacity) {
+    const doc = geom.doc;
+    const { offsetX, offsetY, fitScale, canvasRect } = geom;
+    const childNodes = el.childNodes;
+    if (!childNodes || childNodes.length === 0) return;
+
+    const fontWeight = cs.fontWeight || '500';
+    const fontStyle = (cs.fontStyle && cs.fontStyle !== 'normal') ? (cs.fontStyle + ' ') : '';
+    const fontSizePx = Math.max(7, (parseFloat(cs.fontSize) || 12) * fitScale);
+    const fontFamily = cs.fontFamily || '"Pretendard", sans-serif';
+    const textColor = cs.color || '#0f172a';
+    const isEllipsis = (cs.textOverflow === 'ellipsis' && cs.overflowX === 'hidden');
+
+    for (let i = 0; i < childNodes.length; i++) {
+      const node = childNodes[i];
+      if (!node || node.nodeType !== 3) continue;
+      const rawText = node.nodeValue;
+      if (!rawText || !rawText.trim()) continue;
+      const text = rawText.replace(/\s+/g, ' ').trim();
+      if (!text) continue;
+
+      let range;
+      try {
+        range = doc.createRange();
+        range.selectNodeContents(node);
+      } catch (_) {
+        continue;
+      }
+      const rects = range.getClientRects();
+      if (!rects || rects.length === 0) continue;
+
+      const bRect = range.getBoundingClientRect();
+      const tx = bRect.left - canvasRect.left;
+      const ty = bRect.top - canvasRect.top;
+      const tw = bRect.width;
+      const th = bRect.height;
+      if (tw <= 0.5 || th <= 0.5) continue;
+      if (tx + tw < clipRect.left || tx > clipRect.right || ty + th < clipRect.top || ty > clipRect.bottom) {
+        continue;
+      }
+
+      outCtx.save();
+      outCtx.globalAlpha = effOpacity;
+      outCtx.font = `${fontStyle}${fontWeight} ${fontSizePx.toFixed(2)}px ${fontFamily}`;
+      outCtx.fillStyle = textColor;
+      outCtx.textBaseline = 'middle';
+      outCtx.textAlign = 'left';
+
+      if (rects.length === 1) {
+        const r0 = rects[0];
+        const rx = offsetX + (r0.left - canvasRect.left) * fitScale;
+        const ry = offsetY + (r0.top - canvasRect.top + r0.height * 0.52) * fitScale;
+        let drawStr = text;
+        if (isEllipsis) {
+          const elRect = el.getBoundingClientRect();
+          const maxW = Math.max(8, (elRect.right - r0.left - (parseFloat(cs.paddingRight) || 0)) * fitScale);
+          if (outCtx.measureText(drawStr).width > maxW + 1.5) {
+            while (drawStr.length > 1 && outCtx.measureText(drawStr + '…').width > maxW) {
+              drawStr = drawStr.slice(0, -1);
+            }
+            drawStr += '…';
+          }
+        }
+        outCtx.fillText(drawStr, rx, ry);
+      } else {
+        // Multi-line wrapped text inside container
+        const maxLineW = Math.max(16, tw * fitScale + 4 * fitScale);
+        const words = text.split(' ');
+        const lines = [];
+        let curLine = '';
+        for (let wIdx = 0; wIdx < words.length; wIdx++) {
+          const word = words[wIdx];
+          const cand = curLine ? `${curLine} ${word}` : word;
+          if (curLine && outCtx.measureText(cand).width > maxLineW) {
+            lines.push(curLine);
+            curLine = word;
+          } else {
+            curLine = cand;
+          }
+        }
+        if (curLine) lines.push(curLine);
+        const lineH = (th / Math.max(1, lines.length)) * fitScale;
+        const baseX = offsetX + tx * fitScale;
+        for (let lIdx = 0; lIdx < lines.length; lIdx++) {
+          const ly = offsetY + ty * fitScale + lineH * (lIdx + 0.52);
+          outCtx.fillText(lines[lIdx], baseX, ly);
+        }
+      }
+      outCtx.restore();
+    }
+  }
+
+  function paintDomSubtreeSync(outCtx, el, geom, clipRect, parentOpacity = 1, skipClass = '') {
+    if (!el || el.nodeType !== 1) return;
+    if (el.id && REPLAY_EXCLUDED_DOM_IDS.has(el.id)) return;
+    if (skipClass && el.classList && el.classList.contains(skipClass)) return;
+
+    const tag = (el.tagName || '').toLowerCase();
+    if (tag === 'script' || tag === 'style' || tag === 'audio' || tag === 'video') return;
+    if (tag === 'input') {
+      const inpType = (el.getAttribute('type') || 'text').toLowerCase();
+      if (inpType === 'file' || inpType === 'checkbox' || inpType === 'radio' || inpType === 'hidden') return;
+    }
+
+    const { win, offsetX, offsetY, fitScale, canvasRect, isLight } = geom;
+    const cs = win.getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden') return;
+
+    const ownOpacity = Number.isFinite(parseFloat(cs.opacity)) ? parseFloat(cs.opacity) : 1;
+    const effOpacity = parentOpacity * ownOpacity;
+    if (effOpacity <= 0.015) return;
+
+    const r = el.getBoundingClientRect();
+    const sx = r.left - canvasRect.left;
+    const sy = r.top - canvasRect.top;
+    const sw = r.width;
+    const sh = r.height;
+
+    const clipsChildren = (cs.overflowX !== 'visible' || cs.overflowY !== 'visible');
+    const isLeafLike = (tag === 'svg' || tag === 'img' || tag === 'canvas' || tag === 'input' || el.children.length === 0);
+    const outsideClip = (
+      sw <= 0.5 ||
+      sh <= 0.5 ||
+      (sx + sw) < clipRect.left ||
+      sx > clipRect.right ||
+      (sy + sh) < clipRect.top ||
+      sy > clipRect.bottom
+    );
+    if ((clipsChildren || isLeafLike) && outsideClip) {
+      return;
+    }
+
+    const ox = offsetX + sx * fitScale;
+    const oy = offsetY + sy * fitScale;
+    const ow = sw * fitScale;
+    const oh = sh * fitScale;
+
+    // 1. Inline <svg> vector icon / preset thumbnail
+    if (tag === 'svg') {
+      const key = el._mp4SvgCacheKey;
+      const entry = key ? svgRasterCache.get(key) : null;
+      if (entry && entry.ready && entry.img) {
+        outCtx.save();
+        outCtx.globalAlpha = effOpacity;
+        outCtx.imageSmoothingEnabled = true;
+        outCtx.imageSmoothingQuality = 'high';
+        try {
+          outCtx.drawImage(entry.img, ox, oy, ow, oh);
+        } catch (_) { }
+        outCtx.restore();
+      }
+      return;
+    }
+
+    // 2. Corner sub-caret triangle on #btnInkShapes (.ink-btn-sub-caret)
+    if (el.classList && el.classList.contains('ink-btn-sub-caret')) {
+      const caretCol = isVisibleCssColor(cs.borderBottomColor) ? cs.borderBottomColor : (cs.color || '#94a3b8');
+      const sz = Math.max(2.5, 3.6 * fitScale);
+      outCtx.save();
+      outCtx.globalAlpha = effOpacity;
+      outCtx.fillStyle = caretCol;
+      outCtx.beginPath();
+      outCtx.moveTo(ox + ow, oy + oh - sz);
+      outCtx.lineTo(ox + ow, oy + oh);
+      outCtx.lineTo(ox + ow - sz, oy + oh);
+      outCtx.closePath();
+      outCtx.fill();
+      outCtx.restore();
+      return;
+    }
+
+    // 3. Toggle switch pill + pseudo-element knob (.vf-toggle-slider)
+    if (el.classList && el.classList.contains('vf-toggle-slider')) {
+      const chk = el.parentElement ? el.parentElement.querySelector('input[type="checkbox"]') : null;
+      const isChecked = Boolean(chk && chk.checked);
+      const pillR = oh * 0.5;
+      outCtx.save();
+      outCtx.globalAlpha = effOpacity;
+      traceRoundedRectPath(outCtx, ox, oy, ow, oh, pillR);
+      outCtx.fillStyle = isVisibleCssColor(cs.backgroundColor)
+        ? cs.backgroundColor
+        : (isChecked ? '#334155' : (isLight ? '#cbd5e1' : 'rgba(255,255,255,0.18)'));
+      outCtx.fill();
+
+      const pad = Math.max(1.5 * fitScale, oh * 0.12);
+      const knobR = Math.max(2, (oh - pad * 2) * 0.5);
+      const knobCx = isChecked ? (ox + ow - pad - knobR) : (ox + pad + knobR);
+      const knobCy = oy + oh * 0.5;
+      outCtx.beginPath();
+      outCtx.arc(knobCx, knobCy, knobR, 0, Math.PI * 2);
+      outCtx.fillStyle = (!isLight && isChecked) ? '#0f172a' : '#ffffff';
+      outCtx.fill();
+      outCtx.restore();
+      return;
+    }
+
+    // 4. Range slider (<input type="range">)
+    if (tag === 'input' && (el.getAttribute('type') || '').toLowerCase() === 'range') {
+      const minV = Number.isFinite(parseFloat(el.min)) ? parseFloat(el.min) : 0;
+      const maxV = Number.isFinite(parseFloat(el.max)) ? parseFloat(el.max) : 100;
+      const curV = Number.isFinite(parseFloat(el.value)) ? parseFloat(el.value) : minV;
+      const ratio = Math.max(0, Math.min(1, (curV - minV) / Math.max(1e-6, maxV - minV)));
+      const trackH = Math.max(3 * fitScale, Math.min(5.5 * fitScale, oh * 0.34));
+      const trackY = oy + (oh - trackH) * 0.5;
+      const thumbR = Math.max(4.5 * fitScale, Math.min(7 * fitScale, oh * 0.44));
+      const usableW = Math.max(2, ow - thumbR * 2);
+      const thumbCx = ox + thumbR + usableW * ratio;
+
+      outCtx.save();
+      outCtx.globalAlpha = effOpacity;
+      traceRoundedRectPath(outCtx, ox, trackY, ow, trackH, trackH * 0.5);
+      outCtx.fillStyle = isLight ? '#cbd5e1' : 'rgba(148, 163, 184, 0.30)';
+      outCtx.fill();
+
+      if (thumbCx > ox + 1) {
+        traceRoundedRectPath(outCtx, ox, trackY, Math.min(ow, thumbCx - ox), trackH, trackH * 0.5);
+        outCtx.fillStyle = isLight ? '#334155' : '#e2e8f0';
+        outCtx.fill();
+      }
+
+      outCtx.beginPath();
+      outCtx.arc(thumbCx, oy + oh * 0.5, thumbR, 0, Math.PI * 2);
+      outCtx.fillStyle = isLight ? '#0f172a' : '#f8fafc';
+      outCtx.fill();
+      outCtx.lineWidth = Math.max(1, 1.4 * fitScale);
+      outCtx.strokeStyle = isLight ? '#ffffff' : '#0f172a';
+      outCtx.stroke();
+      outCtx.restore();
+      return;
+    }
+
+    // 5. Embedded <canvas> or <img> inside UI chrome
+    if (tag === 'canvas' && el.width > 1 && el.height > 1) {
+      outCtx.save();
+      outCtx.globalAlpha = effOpacity;
+      try { outCtx.drawImage(el, ox, oy, ow, oh); } catch (_) { }
+      outCtx.restore();
+      return;
+    }
+    if (tag === 'img' && el.complete && el.naturalWidth > 0) {
+      outCtx.save();
+      outCtx.globalAlpha = effOpacity;
+      try { outCtx.drawImage(el, ox, oy, ow, oh); } catch (_) { }
+      outCtx.restore();
+      return;
+    }
+
+    // 6. Standard element box (drop shadow, background, borders, active/hover rings)
+    const radii = getElementRadiiScaled(cs, sw, sh, fitScale);
+    if (!outsideClip && ow > 0.5 && oh > 0.5) {
+      const hasBgColor = isVisibleCssColor(cs.backgroundColor);
+      const gradFill = extractLinearGradientFill(outCtx, cs.backgroundImage, ox, oy, ow, oh);
+      const hasFill = Boolean(hasBgColor || gradFill);
+
+      const btW = (cs.borderTopStyle !== 'none' ? parseFloat(cs.borderTopWidth) : 0) || 0;
+      const brW = (cs.borderRightStyle !== 'none' ? parseFloat(cs.borderRightWidth) : 0) || 0;
+      const bbW = (cs.borderBottomStyle !== 'none' ? parseFloat(cs.borderBottomWidth) : 0) || 0;
+      const blW = (cs.borderLeftStyle !== 'none' ? parseFloat(cs.borderLeftWidth) : 0) || 0;
+      const hasTopB = btW > 0.1 && isVisibleCssColor(cs.borderTopColor);
+      const hasRightB = brW > 0.1 && isVisibleCssColor(cs.borderRightColor);
+      const hasBottomB = bbW > 0.1 && isVisibleCssColor(cs.borderBottomColor);
+      const hasLeftB = blW > 0.1 && isVisibleCssColor(cs.borderLeftColor);
+      const hasAnyBorder = hasTopB || hasRightB || hasBottomB || hasLeftB;
+
+      if (hasFill || hasAnyBorder) {
+        outCtx.save();
+        outCtx.globalAlpha = effOpacity;
+
+        if (hasFill) {
+          const dropShadow = extractOuterDropShadow(cs.boxShadow, fitScale);
+          if (dropShadow) {
+            outCtx.save();
+            outCtx.shadowColor = dropShadow.color;
+            outCtx.shadowBlur = dropShadow.blur;
+            outCtx.shadowOffsetX = dropShadow.offsetX;
+            outCtx.shadowOffsetY = dropShadow.offsetY;
+            traceRoundedRectPath(outCtx, ox, oy, ow, oh, radii);
+            outCtx.fillStyle = gradFill || cs.backgroundColor;
+            outCtx.fill();
+            outCtx.restore();
+          } else {
+            traceRoundedRectPath(outCtx, ox, oy, ow, oh, radii);
+            outCtx.fillStyle = gradFill || cs.backgroundColor;
+            outCtx.fill();
+          }
+        }
+
+        if (hasTopB && hasRightB && hasBottomB && hasLeftB && Math.abs(btW - bbW) < 0.2 && Math.abs(btW - blW) < 0.2) {
+          traceRoundedRectPath(outCtx, ox, oy, ow, oh, radii);
+          outCtx.strokeStyle = cs.borderTopColor;
+          outCtx.lineWidth = Math.max(0.8, btW * fitScale);
+          if (cs.borderTopStyle === 'dashed') {
+            outCtx.setLineDash([4 * fitScale, 3 * fitScale]);
+          }
+          outCtx.stroke();
+          outCtx.setLineDash([]);
+        } else if (hasAnyBorder) {
+          if (hasTopB) {
+            outCtx.beginPath();
+            outCtx.moveTo(ox, oy + (btW * fitScale) * 0.5);
+            outCtx.lineTo(ox + ow, oy + (btW * fitScale) * 0.5);
+            outCtx.strokeStyle = cs.borderTopColor;
+            outCtx.lineWidth = Math.max(0.8, btW * fitScale);
+            outCtx.stroke();
+          }
+          if (hasBottomB) {
+            outCtx.beginPath();
+            outCtx.moveTo(ox, oy + oh - (bbW * fitScale) * 0.5);
+            outCtx.lineTo(ox + ow, oy + oh - (bbW * fitScale) * 0.5);
+            outCtx.strokeStyle = cs.borderBottomColor;
+            outCtx.lineWidth = Math.max(0.8, bbW * fitScale);
+            outCtx.stroke();
+          }
+          if (hasLeftB) {
+            outCtx.beginPath();
+            outCtx.moveTo(ox + (blW * fitScale) * 0.5, oy);
+            outCtx.lineTo(ox + (blW * fitScale) * 0.5, oy + oh);
+            outCtx.strokeStyle = cs.borderLeftColor;
+            outCtx.lineWidth = Math.max(0.8, blW * fitScale);
+            outCtx.stroke();
+          }
+          if (hasRightB) {
+            outCtx.beginPath();
+            outCtx.moveTo(ox + ow - (brW * fitScale) * 0.5, oy);
+            outCtx.lineTo(ox + ow - (brW * fitScale) * 0.5, oy + oh);
+            outCtx.strokeStyle = cs.borderRightColor;
+            outCtx.lineWidth = Math.max(0.8, brW * fitScale);
+            outCtx.stroke();
+          }
+        }
+
+        // Active color dot double-ring (.ink-color-dot.active, .pill-color-dot.active, .color-dot.active)
+        if (
+          el.classList &&
+          el.classList.contains('active') &&
+          (el.classList.contains('ink-color-dot') || el.classList.contains('pill-color-dot') || el.classList.contains('color-dot'))
+        ) {
+          const cxDot = ox + ow * 0.5;
+          const cyDot = oy + oh * 0.5;
+          const baseR = Math.min(ow, oh) * 0.5;
+          outCtx.beginPath();
+          outCtx.arc(cxDot, cyDot, baseR + 1.8 * fitScale, 0, Math.PI * 2);
+          outCtx.strokeStyle = isLight ? '#94a3b8' : '#cbd5e1';
+          outCtx.lineWidth = Math.max(1.1, 1.5 * fitScale);
+          outCtx.stroke();
+        }
+
+        outCtx.restore();
+      }
+
+      // Replay pointer hover / click highlight (.replay-ui-btn-hover / .replay-ui-btn-active)
+      if (el.classList && (el.classList.contains('replay-ui-btn-hover') || el.classList.contains('replay-ui-btn-active'))) {
+        const isPress = el.classList.contains('replay-ui-btn-active');
+        outCtx.save();
+        outCtx.globalAlpha = effOpacity;
+        traceRoundedRectPath(outCtx, ox, oy, ow, oh, radii);
+        if (!hasFill) {
+          outCtx.fillStyle = isLight
+            ? (isPress ? 'rgba(15, 23, 42, 0.13)' : 'rgba(15, 23, 42, 0.07)')
+            : (isPress ? 'rgba(255, 255, 255, 0.18)' : 'rgba(255, 255, 255, 0.11)');
+          outCtx.fill();
+        }
+        outCtx.strokeStyle = isLight
+          ? (isPress ? 'rgba(15, 23, 42, 0.30)' : 'rgba(15, 23, 42, 0.18)')
+          : (isPress ? 'rgba(255, 255, 255, 0.36)' : 'rgba(255, 255, 255, 0.24)');
+        outCtx.lineWidth = Math.max(1, (isPress ? 1.3 : 1.0) * fitScale);
+        outCtx.stroke();
+        outCtx.restore();
+      }
+    }
+
+    // 7. Overflow clipping for scroll containers (#railDrawer, #funcGrid, ellipsis titles, etc.)
+    let nextClip = clipRect;
+    let didPushClip = false;
+    if (clipsChildren && ow > 0.5 && oh > 0.5) {
+      nextClip = {
+        left: Math.max(clipRect.left, sx),
+        top: Math.max(clipRect.top, sy),
+        right: Math.min(clipRect.right, sx + sw),
+        bottom: Math.min(clipRect.bottom, sy + sh)
+      };
+      if (nextClip.right <= nextClip.left + 0.5 || nextClip.bottom <= nextClip.top + 0.5) {
+        return;
+      }
+      outCtx.save();
+      traceRoundedRectPath(outCtx, ox, oy, ow, oh, radii);
+      outCtx.clip();
+      didPushClip = true;
+    }
+
+    // 8. Direct text nodes & child elements
+    paintDirectTextNodesSync(outCtx, el, cs, geom, nextClip, effOpacity);
+
+    const children = el.children;
+    for (let i = 0; i < children.length; i++) {
+      paintDomSubtreeSync(outCtx, children[i], geom, nextClip, effOpacity, skipClass);
+    }
+
+    if (didPushClip) {
+      outCtx.restore();
+    }
+  }
+
+  function drawReplayDraftBoxesOnOutput(outCtx, offsetX, offsetY, fitScale, app, doc) {
+    const win = doc.defaultView;
+    const canvasRect = app.canvas ? app.canvas.getBoundingClientRect() : { left: 0, top: 0 };
+    const draftIds = ['graphSnapDragBox', 'replayCanvasStickerDraftBox'];
+    for (let i = 0; i < draftIds.length; i++) {
+      const boxEl = doc.getElementById(draftIds[i]);
+      if (!boxEl || boxEl.style.display === 'none') continue;
+      const cs = win.getComputedStyle(boxEl);
+      if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) <= 0.02) continue;
+      const r = boxEl.getBoundingClientRect();
+      if (!r || r.width < 2 || r.height < 2) continue;
+      const bx = offsetX + (r.left - canvasRect.left) * fitScale;
+      const by = offsetY + (r.top - canvasRect.top) * fitScale;
+      const bw = r.width * fitScale;
+      const bh = r.height * fitScale;
+      const rad = parseCssRadiusPx(cs.borderTopLeftRadius, r.width, r.height) * fitScale;
+
+      outCtx.save();
+      traceRoundedRectPath(outCtx, bx, by, bw, bh, rad);
+      if (isVisibleCssColor(cs.backgroundColor)) {
+        outCtx.fillStyle = cs.backgroundColor;
+        outCtx.fill();
+      }
+      outCtx.strokeStyle = isVisibleCssColor(cs.borderTopColor) ? cs.borderTopColor : '#2563eb';
+      outCtx.lineWidth = Math.max(1.4, (parseFloat(cs.borderTopWidth) || 2) * fitScale);
+      outCtx.setLineDash([6 * fitScale, 4 * fitScale]);
+      outCtx.stroke();
+      outCtx.setLineDash([]);
+      outCtx.restore();
+    }
+  }
+
+  async function drawFloatingCardsOnOutput(outCtx, offsetX, offsetY, drawW, drawH, fitScale, app, doc, hasAudio) {
     const win = doc.defaultView;
     const canvasRect = app.canvas ? app.canvas.getBoundingClientRect() : { left: 0, top: 0 };
     const cardEls = Array.from(
@@ -1088,6 +1898,25 @@
     });
 
     const isLight = doc.body.classList.contains('theme-light') || app.isMonochromeMode;
+    const stageClip = {
+      left: 0,
+      top: 0,
+      right: Math.max(1, drawW / Math.max(1e-6, fitScale)),
+      bottom: Math.max(1, drawH / Math.max(1e-6, fitScale))
+    };
+    const geom = { win, doc, offsetX, offsetY, fitScale, canvasRect, isLight };
+    const openCardPopovers = [];
+
+    if (hasAudio) {
+      const headerRoots = [];
+      cardEls.forEach(el => {
+        const hdr = el.querySelector('.problem-card-header');
+        if (hdr) headerRoots.push(hdr);
+      });
+      if (headerRoots.length > 0) {
+        await prewarmSvgsForRoots(headerRoots, win, canvasRect, stageClip);
+      }
+    }
 
     cardEls.forEach(el => {
       const isMin = el.classList.contains('minimized');
@@ -1097,27 +1926,31 @@
       const titleText = titleEl ? titleEl.textContent.trim() : '';
 
       if (isMin && headerEl) {
-        const hRect = headerEl.getBoundingClientRect();
-        if (hRect.width > 1 && hRect.height > 1) {
-          const hx = offsetX + (hRect.left - canvasRect.left) * fitScale;
-          const hy = offsetY + (hRect.top - canvasRect.top) * fitScale;
-          const hw = hRect.width * fitScale;
-          const hh = hRect.height * fitScale;
-          outCtx.save();
-          outCtx.fillStyle = isLight ? '#f8fafc' : '#0f172a';
-          outCtx.strokeStyle = isLight ? '#cbd5e1' : '#334155';
-          outCtx.lineWidth = Math.max(1, fitScale);
-          outCtx.beginPath();
-          if (outCtx.roundRect) outCtx.roundRect(hx, hy, hw, hh, 8 * fitScale);
-          else outCtx.rect(hx, hy, hw, hh);
-          outCtx.fill();
-          outCtx.stroke();
-          outCtx.fillStyle = isLight ? '#1e293b' : '#f1f5f9';
-          outCtx.font = `700 ${Math.round(12 * fitScale)}px "Pretendard", sans-serif`;
-          outCtx.textBaseline = 'middle';
-          outCtx.textAlign = 'left';
-          outCtx.fillText('▸ ' + titleText, hx + 10 * fitScale, hy + hh / 2);
-          outCtx.restore();
+        if (hasAudio) {
+          paintDomSubtreeSync(outCtx, headerEl, geom, stageClip, 1, 'pip-hdr-popover');
+        } else {
+          const hRect = headerEl.getBoundingClientRect();
+          if (hRect.width > 1 && hRect.height > 1) {
+            const hx = offsetX + (hRect.left - canvasRect.left) * fitScale;
+            const hy = offsetY + (hRect.top - canvasRect.top) * fitScale;
+            const hw = hRect.width * fitScale;
+            const hh = hRect.height * fitScale;
+            outCtx.save();
+            outCtx.fillStyle = isLight ? '#f8fafc' : '#0f172a';
+            outCtx.strokeStyle = isLight ? '#cbd5e1' : '#334155';
+            outCtx.lineWidth = Math.max(1, fitScale);
+            outCtx.beginPath();
+            if (outCtx.roundRect) outCtx.roundRect(hx, hy, hw, hh, 8 * fitScale);
+            else outCtx.rect(hx, hy, hw, hh);
+            outCtx.fill();
+            outCtx.stroke();
+            outCtx.fillStyle = isLight ? '#1e293b' : '#f1f5f9';
+            outCtx.font = `700 ${Math.round(12 * fitScale)}px "Pretendard", sans-serif`;
+            outCtx.textBaseline = 'middle';
+            outCtx.textAlign = 'left';
+            outCtx.fillText('▸ ' + titleText, hx + 10 * fitScale, hy + hh / 2);
+            outCtx.restore();
+          }
         }
         return;
       }
@@ -1173,10 +2006,9 @@
       }
 
       outCtx.save();
-      const radius = isGraphCard ? 0 : (10 * fitScale);
-      outCtx.beginPath();
-      if (outCtx.roundRect) outCtx.roundRect(bx, by, bw, bh, radius);
-      else outCtx.rect(bx, by, bw, bh);
+      const bodyCs = win.getComputedStyle(bodyEl);
+      const bodyRadii = getElementRadiiScaled(bodyCs, bRect.width, bRect.height, fitScale);
+      traceRoundedRectPath(outCtx, bx, by, bw, bh, bodyRadii);
 
       outCtx.fillStyle = isGraphCard ? (isLight ? '#ffffff' : '#13151a') : '#ffffff';
       outCtx.fill();
@@ -1215,6 +2047,27 @@
         }
       }
 
+      const cardDraftEl = bodyEl.querySelector('.replay-card-sticker-draft');
+      if (cardDraftEl && cardDraftEl.style.display !== 'none') {
+        const dr = cardDraftEl.getBoundingClientRect();
+        if (dr && dr.width > 2 && dr.height > 2) {
+          const dx = offsetX + (dr.left - canvasRect.left) * fitScale;
+          const dy = offsetY + (dr.top - canvasRect.top) * fitScale;
+          const dw = dr.width * fitScale;
+          const dh = dr.height * fitScale;
+          outCtx.save();
+          traceRoundedRectPath(outCtx, dx, dy, dw, dh, 6 * fitScale);
+          outCtx.fillStyle = 'rgba(254, 243, 199, 0.55)';
+          outCtx.fill();
+          outCtx.strokeStyle = '#f59e0b';
+          outCtx.lineWidth = Math.max(1.3, 2 * fitScale);
+          outCtx.setLineDash([5 * fitScale, 3.5 * fitScale]);
+          outCtx.stroke();
+          outCtx.setLineDash([]);
+          outCtx.restore();
+        }
+      }
+
       const laserCvs = bodyEl.querySelector('canvas.card-laser-canvas');
       if (laserCvs && laserCvs.width > 1 && laserCvs.height > 1) {
         outCtx.drawImage(laserCvs, bx, by, bw, bh);
@@ -1222,13 +2075,114 @@
 
       outCtx.restore();
 
-      if (!isGraphCard && !el.classList.contains('pip-locked-mode') && !el.classList.contains('pip-stealth-locked')) {
-        outCtx.strokeStyle = isLight ? '#cbd5e1' : 'rgba(255, 255, 255, 0.22)';
-        outCtx.lineWidth = Math.max(1, 1.1 * fitScale);
-        outCtx.stroke();
+      if (!el.classList.contains('pip-stealth-locked')) {
+        const bBtW = (bodyCs.borderTopStyle !== 'none' ? parseFloat(bodyCs.borderTopWidth) : 0) || 0;
+        if (bBtW > 0.1 && isVisibleCssColor(bodyCs.borderTopColor)) {
+          outCtx.strokeStyle = bodyCs.borderTopColor;
+          outCtx.lineWidth = Math.max(1, bBtW * fitScale);
+          outCtx.stroke();
+        } else if (!isGraphCard && !el.classList.contains('pip-locked-mode')) {
+          outCtx.strokeStyle = isLight ? '#cbd5e1' : 'rgba(255, 255, 255, 0.22)';
+          outCtx.lineWidth = Math.max(1, 1.1 * fitScale);
+          outCtx.stroke();
+        }
       }
       outCtx.restore();
+
+      if (hasAudio && headerEl) {
+        paintDomSubtreeSync(outCtx, headerEl, geom, stageClip, 1, 'pip-hdr-popover');
+        const symPop = headerEl.querySelector('.pip-hdr-popover');
+        if (symPop) {
+          const popCs = win.getComputedStyle(symPop);
+          const hdrCs = win.getComputedStyle(headerEl);
+          const effPopOp = (parseFloat(hdrCs.opacity) || 0) * (parseFloat(popCs.opacity) || 0);
+          if (popCs.display !== 'none' && popCs.visibility !== 'hidden' && effPopOp > 0.02) {
+            openCardPopovers.push({ el: symPop, op: effPopOp });
+          }
+        }
+      }
     });
+
+    if (openCardPopovers.length > 0) {
+      outCtx.save();
+      outCtx.beginPath();
+      outCtx.rect(offsetX, offsetY, drawW, drawH);
+      outCtx.clip();
+      for (let i = 0; i < openCardPopovers.length; i++) {
+        paintDomSubtreeSync(outCtx, openCardPopovers[i].el, geom, stageClip, openCardPopovers[i].op);
+      }
+      outCtx.restore();
+    }
+  }
+
+  async function drawReplayStageChromeOnOutput(outCtx, offsetX, offsetY, drawW, drawH, fitScale, app, doc) {
+    const win = doc.defaultView;
+    if (!win) return;
+    const canvasRect = app.canvas ? app.canvas.getBoundingClientRect() : { left: 0, top: 0 };
+    const isLight = doc.body.classList.contains('theme-light') || app.isMonochromeMode;
+    const stageClip = {
+      left: 0,
+      top: 0,
+      right: Math.max(1, drawW / Math.max(1e-6, fitScale)),
+      bottom: Math.max(1, drawH / Math.max(1e-6, fitScale))
+    };
+
+    const candidateRoots = [];
+    for (let i = 0; i < REPLAY_CHROME_ROOT_SELECTORS.length; i++) {
+      const el = doc.querySelector(REPLAY_CHROME_ROOT_SELECTORS[i]);
+      if (!el) continue;
+      const cs = win.getComputedStyle(el);
+      if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+      let effRootOp = Number.isFinite(parseFloat(cs.opacity)) ? parseFloat(cs.opacity) : 1;
+      if (effRootOp <= 0.015) continue;
+
+      let hiddenByAncestor = false;
+      let resolvedZ = parseInt(el.style.zIndex || cs.zIndex, 10);
+      let anc = el.parentElement;
+      while (anc && anc !== doc.body && anc !== doc.documentElement) {
+        const aCs = win.getComputedStyle(anc);
+        if (aCs.display === 'none' || aCs.visibility === 'hidden') {
+          hiddenByAncestor = true;
+          break;
+        }
+        const aOp = Number.isFinite(parseFloat(aCs.opacity)) ? parseFloat(aCs.opacity) : 1;
+        effRootOp *= aOp;
+        if (effRootOp <= 0.015) {
+          hiddenByAncestor = true;
+          break;
+        }
+        if (!Number.isFinite(resolvedZ)) {
+          const aZ = parseInt(anc.style.zIndex || aCs.zIndex, 10);
+          if (Number.isFinite(aZ)) resolvedZ = aZ;
+        }
+        anc = anc.parentElement;
+      }
+      if (hiddenByAncestor) continue;
+
+      candidateRoots.push({
+        el,
+        order: i,
+        opacity: effRootOp,
+        zIndex: Number.isFinite(resolvedZ) ? resolvedZ : 200
+      });
+    }
+
+    if (candidateRoots.length === 0) return;
+
+    candidateRoots.sort((a, b) => (a.zIndex - b.zIndex) || (a.order - b.order));
+    const orderedEls = candidateRoots.map(item => item.el);
+
+    await prewarmSvgsForRoots(orderedEls, win, canvasRect, stageClip);
+
+    const geom = { win, doc, offsetX, offsetY, fitScale, canvasRect, isLight };
+    outCtx.save();
+    outCtx.beginPath();
+    outCtx.rect(offsetX, offsetY, drawW, drawH);
+    outCtx.clip();
+    for (let i = 0; i < candidateRoots.length; i++) {
+      paintDomSubtreeSync(outCtx, candidateRoots[i].el, geom, stageClip, candidateRoots[i].opacity);
+    }
+    outCtx.restore();
   }
 
   function drawActiveToolkitModalOnOutput(outCtx, outW, outH, offsetX, offsetY, drawW, drawH, fitScale, app, doc) {
@@ -1540,21 +2494,100 @@
         }
       }
     } else if (baseKind === 'search') {
+      // Stitch B-1 Pure Ink Charcoal 돋보기 + 플로팅 점 3개 (1:1 match with #stylusSearchSvg viewBox="-4 -6 38 34")
+      const isLightBoard = Boolean(doc.body.classList.contains('theme-light') || app.isMonochromeMode);
+      const tMs = Math.max(0, Number(globalTimelineMs) || 0);
       outCtx.scale(fitScale, fitScale);
+      outCtx.translate(4, 6);
       outCtx.lineCap = 'round';
+      outCtx.lineJoin = 'round';
+
+      // 1) Gentle loupe sway (period 1450ms around 7.5, 7.5)
+      const uSway = ((tMs % 1450) + 1450) % 1450 / 1450;
+      const theta = uSway * Math.PI * 2;
+      const swayX = -5.2 * Math.cos(theta);
+      const swayY = 0.35 + 0.45 * Math.cos(2 * theta) - 1.4 * Math.sin(theta);
+      const swayRot = (-6 * Math.PI / 180) * Math.cos(theta);
+
+      outCtx.save();
+      outCtx.translate(7.5 + swayX, 7.5 + swayY);
+      outCtx.rotate(swayRot);
+      outCtx.translate(-7.5, -7.5);
+
+      const haloCol = isLightBoard ? 'rgba(255, 255, 255, 0.88)' : 'rgba(255, 255, 255, 0.92)';
+      const glassCol = isLightBoard ? 'rgba(255, 255, 255, 0.82)' : 'rgba(255, 255, 255, 0.90)';
+
+      // Outer white halo
+      outCtx.strokeStyle = haloCol;
       outCtx.beginPath();
-      outCtx.arc(7.5, 7.5, 6.5, 0, Math.PI * 2);
-      outCtx.fillStyle = 'rgba(255, 255, 255, 0.90)';
-      outCtx.strokeStyle = '#0f172a';
-      outCtx.lineWidth = 1.6;
-      outCtx.fill();
+      outCtx.arc(7.5, 7.5, 6.75, 0, Math.PI * 2);
+      outCtx.lineWidth = 2.5;
       outCtx.stroke();
       outCtx.beginPath();
-      outCtx.moveTo(12.3, 12.3);
-      outCtx.lineTo(19.2, 19.2);
-      outCtx.strokeStyle = '#0f172a';
+      outCtx.moveTo(12.4, 12.4);
+      outCtx.lineTo(14.4, 14.4);
       outCtx.lineWidth = 3.0;
       outCtx.stroke();
+      outCtx.beginPath();
+      outCtx.moveTo(14.8, 14.8);
+      outCtx.lineTo(19.2, 19.2);
+      outCtx.lineWidth = 4.9;
+      outCtx.stroke();
+
+      // Charcoal lens ring & reflection arc
+      outCtx.beginPath();
+      outCtx.arc(7.5, 7.5, 6.5, 0, Math.PI * 2);
+      outCtx.fillStyle = glassCol;
+      outCtx.strokeStyle = '#0f172a';
+      outCtx.lineWidth = 1.5;
+      outCtx.fill();
+      outCtx.stroke();
+
+      const pLoupeArc = getPath2D('loupeArc');
+      if (pLoupeArc) {
+        outCtx.save();
+        outCtx.globalAlpha = 0.48;
+        outCtx.strokeStyle = '#0f172a';
+        outCtx.lineWidth = 1.15;
+        outCtx.stroke(pLoupeArc);
+        outCtx.restore();
+      }
+
+      // Separated neck collar & capsule handle
+      outCtx.strokeStyle = '#0f172a';
+      outCtx.beginPath();
+      outCtx.moveTo(12.3, 12.3);
+      outCtx.lineTo(14.2, 14.2);
+      outCtx.lineWidth = 1.5;
+      outCtx.stroke();
+      outCtx.beginPath();
+      outCtx.moveTo(14.7, 14.7);
+      outCtx.lineTo(19.2, 19.2);
+      outCtx.lineWidth = 3.2;
+      outCtx.stroke();
+      outCtx.restore();
+
+      // 2) 3 floating bounce dots (period 1050ms, staggered 0ms / 140ms / 280ms)
+      const dotXs = [17.8, 22.6, 27.4];
+      const dotDelays = [0, 140, 280];
+      const dotFill = isLightBoard ? '#0f172a' : '#ffffff';
+      const dotHalo = isLightBoard ? 'rgba(255, 255, 255, 0.88)' : 'rgba(15, 23, 42, 0.72)';
+      for (let dIdx = 0; dIdx < 3; dIdx++) {
+        const uDot = (((tMs - dotDelays[dIdx]) % 1050) + 1050) % 1050 / 1050;
+        const hop = uDot < 0.65 ? Math.sin((uDot / 0.65) * Math.PI) : 0;
+        const dy = -2.9 * hop;
+        const alpha = 0.44 + 0.56 * hop;
+        outCtx.save();
+        outCtx.globalAlpha = alpha;
+        outCtx.beginPath();
+        outCtx.arc(dotXs[dIdx], 2.6 + dy, 1.45, 0, Math.PI * 2);
+        outCtx.strokeStyle = dotHalo;
+        outCtx.lineWidth = 1.6;
+        outCtx.stroke();
+        outCtx.fillStyle = dotFill;
+        outCtx.fill();
+        outCtx.restore();
+      }
     } else {
       outCtx.scale(fitScale, fitScale);
       const pArr = getPath2D('arrow');
@@ -1619,9 +2652,10 @@
     app._replayInkBakeKey = '';
     app._isAudioReplayActive = hasAudio;
     app.isAudioPlaying = false;
-    app.isCleanView = true;
+    app.isCleanView = !hasAudio;
 
     doc.body.classList.add('student-audio-video-only');
+    doc.body.classList.toggle('mp4-static-slide-clean', !hasAudio);
     if (hasAudio) {
       doc.body.classList.add('audio-replay-active', 'replay-fixed-stage');
     } else {
@@ -1803,9 +2837,13 @@
     outCtx.restore();
 
     drawBoardStickersOnOutput(outCtx, offsetX, offsetY, fitScale, app);
-    drawFloatingCardsOnOutput(outCtx, offsetX, offsetY, fitScale, app, doc);
+    if (hasAudio) {
+      drawReplayDraftBoxesOnOutput(outCtx, offsetX, offsetY, fitScale, app, doc);
+    }
+    await drawFloatingCardsOnOutput(outCtx, offsetX, offsetY, drawW, drawH, fitScale, app, doc, hasAudio);
 
     if (hasAudio) {
+      await drawReplayStageChromeOnOutput(outCtx, offsetX, offsetY, drawW, drawH, fitScale, app, doc);
       drawActiveToolkitModalOnOutput(outCtx, outW, outH, offsetX, offsetY, drawW, drawH, fitScale, app, doc);
       drawVirtualStylusOnOutput(outCtx, offsetX, offsetY, fitScale, app, doc, globalMs);
     }
@@ -2225,6 +3263,7 @@
         showError(`변환 오류: ${(err && err.message) ? err.message : err}`);
       }
     } finally {
+      clearSvgRasterCache();
       if (state.graphApp && typeof state.graphApp._cleanupReplayToolkitModals === 'function') {
         try { state.graphApp._cleanupReplayToolkitModals(); } catch (_) { }
       }
