@@ -2267,7 +2267,7 @@
           if (e && e.stopPropagation) e.stopPropagation();
           this._isAddSlideMenuOpen = false;
           this.syncLessonPlaylistNavBarUI();
-          if (this.isAudioRecording || this.pdfPageBoardData) return;
+          if (this.isAudioRecording || this.pdfPageBoardData || (this._suspendedPdfBoardState && this._suspendedPdfBoardState.pdfPageBoardData)) return;
           this._appendToCurrentSlideOnNextCrop = true;
           this._isReplacingViaNextCrop = false;
           this.resumeOrOpenCurrentPdf(false, { startInPanMode: true });
@@ -19167,22 +19167,9 @@
       return nextMode;
     }
 
-    _checkAndBlockMixedLessonModeSlides(slidesArray) {
-      if (!Array.isArray(slidesArray) || slidesArray.length < 2) return false;
-      const hasPageSlide = slidesArray.some(s => this._slideUsesPdfPageBoardMode(s));
-      if (!hasPageSlide) return false;
-      const hasCropSlide = slidesArray.some(s => this._slideUsesCropProblemCardMode(s));
-      if (!hasCropSlide) return false;
-      if (typeof this.showImportantAlertModal === 'function') {
-        this.showImportantAlertModal({
-          title: '수업 방식이 다른 노트 선택됨',
-          descHtml: '<b>PDF 통페이지 노트</b>와 <b>일반 캡처(문제 카드) 노트</b>는 화면 좌표 방식이 달라 한 번에 묶어 열 수 없습니다.<br>같은 방식의 노트끼리 선택해 주세요.',
-          isDanger: false
-        });
-      } else {
-        this.showToast('⚠️ PDF 통페이지 노트와 일반 캡처 노트는 함께 묶어 열 수 없습니다.');
-      }
-      return true;
+    _checkAndBlockMixedLessonModeSlides(_slidesArray) {
+      // 영역캡처(문제 카드) 슬라이드와 통 PDF 페이지 슬라이드의 자유 혼합을 허용 (슬라이드별 독립 렌더링 · 뷰어 맞춤 지원)
+      return false;
     }
 
     async bundleSelectedLibraryItemsToFile() {
@@ -22396,7 +22383,7 @@
         hasPrimaryProblem ||
         hasExtraProblems ||
         hasGraphCards ||
-        Boolean(this.pdfPageBoardData)
+        Boolean(this.pdfPageBoardData || (this._suspendedPdfBoardState && this._suspendedPdfBoardState.pdfPageBoardData))
       );
     }
 
@@ -25340,11 +25327,9 @@
       const selCount = selectedSet.size;
 
       const isPurePageMode = Boolean(
-        !isViewer && (
-          this.lessonTeachingMode === 'page' ||
-          this.pdfPageBoardData ||
-          (total > 0 && slides.every(s => Boolean(s && s.pdfPageBoardData)))
-        )
+        !isViewer &&
+        total > 0 &&
+        slides.every(s => this._slideUsesPdfPageBoardMode(s))
       );
 
       const lblTitle = document.getElementById('lblSlideOverviewTitle');
@@ -26565,7 +26550,7 @@
       );
       const isPdfPageMode = Boolean(
         this.pdfPageBoardData ||
-        (this.lessonTeachingMode === 'page' && !this.hasActiveProblemCard())
+        (this._suspendedPdfBoardState && this._suspendedPdfBoardState.pdfPageBoardData)
       );
       if (!hasOpenPdf) {
         this._isAddSlideMenuOpen = false;
@@ -26651,12 +26636,10 @@
           : '다음 페이지';
       }
       if (iconMenuPickPdf) {
-        iconMenuPickPdf.innerHTML = isPdfPageMode
-          ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg>'
-          : '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/></svg>';
+        iconMenuPickPdf.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg>';
       }
       if (lblMenuPickPdf) {
-        lblMenuPickPdf.textContent = isPdfPageMode ? 'PDF 페이지 추가' : '다음 캡처';
+        lblMenuPickPdf.textContent = 'PDF에서 추가';
       }
       const btnMenuAppendCurrent = document.getElementById('btnAddSlideMenuAppendCurrent');
       if (btnMenuAppendCurrent) {

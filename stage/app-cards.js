@@ -1573,10 +1573,6 @@
 
     async loadImagesOnePerSlide(imageFiles) {
       if (!Array.isArray(imageFiles) || imageFiles.length === 0) return;
-      if (this.lessonTeachingMode === 'page') {
-        this.showToast('⚠️ 페이지 모드 수업 중에는 이미지 카드를 추가할 수 없습니다.');
-        return;
-      }
       if (typeof this._preparePdfModalCloseBeforeImageImport === 'function') {
         this._preparePdfModalCloseBeforeImageImport();
       }
@@ -1676,7 +1672,8 @@
       const appendToCurrent = Boolean(
         this._appendToCurrentSlideOnNextCrop &&
         !this.isAudioRecording &&
-        !this.pdfPageBoardData
+        !this.pdfPageBoardData &&
+        !(this._suspendedPdfBoardState && this._suspendedPdfBoardState.pdfPageBoardData)
       );
       this._appendToCurrentSlideOnNextCrop = false;
 
