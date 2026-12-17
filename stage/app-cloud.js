@@ -29144,6 +29144,13 @@
       if (this._viewerPkg && (this._viewerPkg._isRefPlaylistPointer || this._viewerPkg._hasPerSlideRefAudio)) {
         this._pendingViewerAudioSlideIdx = nextIdx;
         await this._ensureRefPlaylistAudioAndVisualLoaded(this._viewerPkg, nextIdx);
+        const liveNextSl = (this.isLessonPlaylistActive && Array.isArray(this.lessonPlaylistSlides))
+          ? this.lessonPlaylistSlides[nextIdx]
+          : (this._viewerPkg.playlistSlides ? this._viewerPkg.playlistSlides[nextIdx] : null);
+        if (!liveNextSl || !liveNextSl.audioSyncData || liveNextSl.audioSyncData._isLazyAudioStub) {
+          this.showToast('⚠️ 네트워크 연결을 확인한 뒤 다음 영상을 다시 재생해 주세요.');
+          return;
+        }
       }
       this.hideAudioLectureEndingOverlay();
       this._replayViewerZoom = 1.0;
@@ -37465,6 +37472,9 @@
         delete slide.viewerGraphHotspots;
         delete slide.viewerStickerHotspots;
         delete slide.viewerSmartBounds;
+        delete slide._refEntryIdx;
+        delete slide._refLocalSlideIdx;
+        delete slide._needsRefVisualHydration;
 
         if (isProblemOnly) {
           // 흰색 해설 필기가 제거되므로 어두운 칠판 배경이 남지 않도록 깔끔한 라이트 기본 배경으로 정합화
@@ -40020,9 +40030,9 @@
             sl.audioSyncData._refEntryIdx = entryIdx;
             sl.audioSyncData._lazySlideIdx = localIdx;
           }
-          this._setNonEnumProp(sl, '_refEntryIdx', entryIdx);
-          this._setNonEnumProp(sl, '_refLocalSlideIdx', localIdx);
-          this._setNonEnumProp(sl, '_needsRefVisualHydration', true);
+          sl._refEntryIdx = entryIdx;
+          sl._refLocalSlideIdx = localIdx;
+          sl._needsRefVisualHydration = true;
           allSlides.push(sl);
         });
 
@@ -40045,8 +40055,32 @@
         return { ...pointerPkg, _vaultOriginDeleted: true, playlistSlides: [] };
       }
 
+      const runtimeKey = String(
+        pointerPkg.playlistVaultKey ||
+        pointerPkg.id ||
+        ('pl_rt_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7))
+      );
+      if (!(this._refPlaylistRuntimeMap instanceof Map)) {
+        this._refPlaylistRuntimeMap = new Map();
+      }
+      if (this._refPlaylistRuntimeMap.has(runtimeKey)) {
+        this._refPlaylistRuntimeMap.delete(runtimeKey);
+      } else if (this._refPlaylistRuntimeMap.size >= 8) {
+        const oldestKey = this._refPlaylistRuntimeMap.keys().next().value;
+        if (oldestKey !== undefined) this._refPlaylistRuntimeMap.delete(oldestKey);
+      }
+      const runtimeContainer = {
+        _refRuntimeKey: runtimeKey,
+        _refRuntimeEntries: runtimeEntries,
+        _refVisualPromises: new Map(),
+        _refAudioPromises: new Map(),
+        playlistSlides: allSlides
+      };
+      this._refPlaylistRuntimeMap.set(runtimeKey, runtimeContainer);
+
       const assembled = {
         ...pointerPkg,
+        _refRuntimeKey: runtimeKey,
         title: plManifest.title || pointerPkg.title || '공유 플레이리스트',
         promoBanner: latestPromoBanner,
         playlistSlides: allSlides,
@@ -40059,8 +40093,8 @@
         _lazyAudioLoaded: !hasAnyAudioStub
       };
       this._setNonEnumProp(assembled, '_refRuntimeEntries', runtimeEntries);
-      this._setNonEnumProp(assembled, '_refVisualPromises', new Map());
-      this._setNonEnumProp(assembled, '_refAudioPromises', new Map());
+      this._setNonEnumProp(assembled, '_refVisualPromises', runtimeContainer._refVisualPromises);
+      this._setNonEnumProp(assembled, '_refAudioPromises', runtimeContainer._refAudioPromises);
 
       // 2단계: 첫 화면(0번 참조 항목)의 시각 레이어만 즉시 조립하여 ~0.2초 내 뷰어 오픈! (최신 skStamp 대조로 미수정 원본은 IDB 0ms 로드)
       await this._hydrateSinglePlaylistRefEntryVisual(assembled, 0, false);
@@ -40068,51 +40102,105 @@
     }
 
     _getSharedRefRuntimeContainer(pkg) {
-      if (pkg && Array.isArray(pkg._refRuntimeEntries)) return pkg;
-      if (this._viewerPkg && Array.isArray(this._viewerPkg._refRuntimeEntries)) return this._viewerPkg;
-      if (this._initialSharedCloudPkg && Array.isArray(this._initialSharedCloudPkg._refRuntimeEntries)) return this._initialSharedCloudPkg;
+      const candidatePkgs = [pkg, this._viewerPkg, this._initialSharedCloudPkg, this._originSharedViewerPkg];
+      if (this._refPlaylistRuntimeMap instanceof Map) {
+        for (let i = 0; i < candidatePkgs.length; i++) {
+          const p = candidatePkgs[i];
+          const key = p && (p._refRuntimeKey || p.playlistVaultKey || (p._isRefPlaylistPointer ? p.id : ''));
+          if (key && this._refPlaylistRuntimeMap.has(String(key))) {
+            return this._refPlaylistRuntimeMap.get(String(key));
+          }
+        }
+      }
+      for (let i = 0; i < candidatePkgs.length; i++) {
+        const p = candidatePkgs[i];
+        if (p && Array.isArray(p._refRuntimeEntries)) return p;
+      }
       return null;
     }
 
-    _syncHydratedRefSlidesAcrossLivePackages(masterPkg, globalStartIdx, hydratedSlides) {
+    _syncHydratedRefSlidesAcrossLivePackages(masterPkg, callerPkg, globalStartIdx, hydratedSlides) {
+      const totalLen = (masterPkg && Array.isArray(masterPkg.playlistSlides)) ? masterPkg.playlistSlides.length : 0;
+      const runtimeKey = masterPkg && masterPkg._refRuntimeKey;
+      const matchesMaster = (p) => Boolean(
+        p && Array.isArray(p.playlistSlides) &&
+        (!totalLen || p.playlistSlides.length === totalLen) &&
+        (!runtimeKey || !p._refRuntimeKey || p._refRuntimeKey === runtimeKey)
+      );
+
       const candidateArrays = [];
-      if (masterPkg && Array.isArray(masterPkg.playlistSlides)) candidateArrays.push(masterPkg.playlistSlides);
-      if (this._viewerPkg && Array.isArray(this._viewerPkg.playlistSlides) && !candidateArrays.includes(this._viewerPkg.playlistSlides)) {
-        candidateArrays.push(this._viewerPkg.playlistSlides);
-      }
-      if (this._initialSharedCloudPkg && Array.isArray(this._initialSharedCloudPkg.playlistSlides) && !candidateArrays.includes(this._initialSharedCloudPkg.playlistSlides)) {
-        candidateArrays.push(this._initialSharedCloudPkg.playlistSlides);
-      }
+      const pushUniqueArr = (arr) => {
+        if (Array.isArray(arr) && !candidateArrays.includes(arr)) candidateArrays.push(arr);
+      };
+
+      if (masterPkg && Array.isArray(masterPkg.playlistSlides)) pushUniqueArr(masterPkg.playlistSlides);
+      if (matchesMaster(callerPkg)) pushUniqueArr(callerPkg.playlistSlides);
+      if (matchesMaster(this._viewerPkg)) pushUniqueArr(this._viewerPkg.playlistSlides);
+      if (matchesMaster(this._initialSharedCloudPkg)) pushUniqueArr(this._initialSharedCloudPkg.playlistSlides);
+      if (matchesMaster(this._originSharedViewerPkg)) pushUniqueArr(this._originSharedViewerPkg.playlistSlides);
       if (
-        this._isPureSharedViewerSession &&
         this.isLessonPlaylistActive &&
         Array.isArray(this.lessonPlaylistSlides) &&
-        masterPkg &&
-        this.lessonPlaylistSlides.length === masterPkg.playlistSlides.length &&
-        !candidateArrays.includes(this.lessonPlaylistSlides)
+        totalLen > 0 &&
+        this.lessonPlaylistSlides.length === totalLen &&
+        (
+          this._isPureSharedViewerSession ||
+          this.isStudentAudioVideoOnlyMode ||
+          Boolean(this._viewerPkg && this._viewerPkg._isRefPlaylistPointer)
+        )
       ) {
-        candidateArrays.push(this.lessonPlaylistSlides);
+        pushUniqueArr(this.lessonPlaylistSlides);
       }
 
-      candidateArrays.forEach((arr, arrIdx) => {
-        for (let localIdx = 0; localIdx < hydratedSlides.length; localIdx++) {
-          const gIdx = globalStartIdx + localIdx;
-          if (!arr[gIdx]) continue;
-          const prevSlide = arr[gIdx];
-          const srcSlide = (arrIdx === 0)
-            ? hydratedSlides[localIdx]
-            : this._fastCloneSlideValue(hydratedSlides[localIdx]);
-          if (prevSlide.audioSyncData && !prevSlide.audioSyncData._isLazyAudioStub) {
-            srcSlide.audioSyncData = (arrIdx === 0)
-              ? prevSlide.audioSyncData
-              : this._fastCloneSlideValue(prevSlide.audioSyncData);
+      for (let localIdx = 0; localIdx < hydratedSlides.length; localIdx++) {
+        const gIdx = globalStartIdx + localIdx;
+        const baseHydrated = hydratedSlides[localIdx];
+        if (!baseHydrated) continue;
+        const mutatedSlideObjs = new WeakSet();
+        let usedPrimaryInstance = false;
+
+        for (let aIdx = 0; aIdx < candidateArrays.length; aIdx++) {
+          const arr = candidateArrays[aIdx];
+          const targetSlide = arr[gIdx];
+          if (!targetSlide || typeof targetSlide !== 'object') continue;
+          if (mutatedSlideObjs.has(targetSlide)) continue;
+          mutatedSlideObjs.add(targetSlide);
+
+          const preservedAudio = (targetSlide.audioSyncData && !targetSlide.audioSyncData._isLazyAudioStub)
+            ? targetSlide.audioSyncData
+            : null;
+
+          if (typeof this._revokeSlideViewerBlobUrl === 'function') {
+            this._revokeSlideViewerBlobUrl(targetSlide);
           }
-          this._setNonEnumProp(srcSlide, '_refEntryIdx', prevSlide._refEntryIdx);
-          this._setNonEnumProp(srcSlide, '_refLocalSlideIdx', localIdx);
-          this._setNonEnumProp(srcSlide, '_needsRefVisualHydration', false);
-          arr[gIdx] = srcSlide;
+          if (typeof this._setSlideViewerPaperCanvas === 'function') {
+            this._setSlideViewerPaperCanvas(targetSlide, null);
+          }
+          targetSlide._viewerUsesVectorInk = false;
+          targetSlide._viewerPaperRenderPromise = null;
+          targetSlide._viewerHiResRendered = false;
+
+          const usePrimary = !usedPrimaryInstance && targetSlide !== baseHydrated;
+          if (usePrimary) usedPrimaryInstance = true;
+          const srcSlide = usePrimary
+            ? baseHydrated
+            : this._fastCloneSlideValue(baseHydrated);
+
+          Object.keys(targetSlide).forEach((k) => {
+            delete targetSlide[k];
+          });
+          Object.assign(targetSlide, srcSlide);
+
+          if (preservedAudio) {
+            targetSlide.audioSyncData = usePrimary
+              ? preservedAudio
+              : this._fastCloneSlideValue(preservedAudio);
+          }
+          targetSlide._refEntryIdx = baseHydrated._refEntryIdx;
+          targetSlide._refLocalSlideIdx = localIdx;
+          delete targetSlide._needsRefVisualHydration;
         }
-      });
+      }
     }
 
     async _hydrateSinglePlaylistRefEntryVisual(pkg, entryIdx, forceNetwork = false) {
@@ -40121,10 +40209,18 @@
       const entries = master._refRuntimeEntries;
       const entry = entries[entryIdx];
       if (!entry) return false;
-      if (entry.visualHydrated) return true;
+      const checkSlides = (pkg && Array.isArray(pkg.playlistSlides))
+        ? pkg.playlistSlides
+        : ((this._viewerPkg && Array.isArray(this._viewerPkg.playlistSlides)) ? this._viewerPkg.playlistSlides : null);
+      const pkgStillNeedsVisual = Boolean(
+        checkSlides &&
+        checkSlides[entry.globalStartIdx] &&
+        checkSlides[entry.globalStartIdx]._needsRefVisualHydration
+      );
+      if (entry.visualHydrated && !pkgStillNeedsVisual && !forceNetwork) return true;
 
       if (!(master._refVisualPromises instanceof Map)) {
-        this._setNonEnumProp(master, '_refVisualPromises', new Map());
+        master._refVisualPromises = new Map();
       }
       if (master._refVisualPromises.has(entryIdx)) {
         return await master._refVisualPromises.get(entryIdx);
@@ -40163,9 +40259,9 @@
               sl.audioSyncData._refEntryIdx = entryIdx;
               sl.audioSyncData._lazySlideIdx = localIdx;
             }
-            this._setNonEnumProp(sl, '_refEntryIdx', entryIdx);
-            this._setNonEnumProp(sl, '_refLocalSlideIdx', localIdx);
-            this._setNonEnumProp(sl, '_needsRefVisualHydration', false);
+            sl._refEntryIdx = entryIdx;
+            sl._refLocalSlideIdx = localIdx;
+            delete sl._needsRefVisualHydration;
           });
 
           if (typeof this._extractAndQueueEmbeddedPdfFromSlidesSync === 'function') {
@@ -40175,7 +40271,7 @@
             await this._mountEmbeddedPdfFromSlidesIfPresent(cleanSlides);
           }
 
-          this._syncHydratedRefSlidesAcrossLivePackages(master, entry.globalStartIdx, cleanSlides);
+          this._syncHydratedRefSlidesAcrossLivePackages(master, pkg, entry.globalStartIdx, cleanSlides);
           entry.visualHydrated = true;
           return true;
         } catch (_) {
@@ -40202,7 +40298,7 @@
         }
       }
       if (entryIdx < 0) return true;
-      return await this._hydrateSinglePlaylistRefEntryVisual(master, entryIdx, false);
+      return await this._hydrateSinglePlaylistRefEntryVisual(pkg || master, entryIdx, false);
     }
 
     _prefetchAdjacentPlaylistRefEntries(pkg, slideIdx) {
@@ -40214,7 +40310,7 @@
       const candidates = [curEntry.entryIdx + 1, curEntry.entryIdx - 1];
       candidates.forEach(eIdx => {
         if (eIdx >= 0 && eIdx < entries.length && !entries[eIdx].visualHydrated) {
-          this._hydrateSinglePlaylistRefEntryVisual(master, eIdx, false).catch(() => { });
+          this._hydrateSinglePlaylistRefEntryVisual(pkg || master, eIdx, false).catch(() => { });
         }
       });
     }
@@ -40222,12 +40318,16 @@
     async _ensureAllPlaylistRefVisualLayersHydrated(pkg) {
       const master = this._getSharedRefRuntimeContainer(pkg);
       if (!master) return;
-      const pending = master._refRuntimeEntries.filter(e => e && !e.visualHydrated);
+      const pkgSlides = (pkg && Array.isArray(pkg.playlistSlides)) ? pkg.playlistSlides : null;
+      const pending = master._refRuntimeEntries.filter(e => e && (
+        !e.visualHydrated ||
+        Boolean(pkgSlides && pkgSlides[e.globalStartIdx] && pkgSlides[e.globalStartIdx]._needsRefVisualHydration)
+      ));
       if (!pending.length) return;
       const BATCH = 4;
       for (let i = 0; i < pending.length; i += BATCH) {
         const slice = pending.slice(i, i + BATCH);
-        await Promise.all(slice.map(e => this._hydrateSinglePlaylistRefEntryVisual(master, e.entryIdx, false)));
+        await Promise.all(slice.map(e => this._hydrateSinglePlaylistRefEntryVisual(pkg || master, e.entryIdx, false)));
       }
     }
 
@@ -40254,15 +40354,22 @@
       if (!entry) return pkg;
 
       // 1) 대상 항목의 시각 레이어 & 서브셋 PDF 마운트 먼저 보장 (진입 게이트 Np 직행 및 3초 자동 넘김 백지 원천 차단)
-      await this._hydrateSinglePlaylistRefEntryVisual(master, entry.entryIdx, false);
+      await this._hydrateSinglePlaylistRefEntryVisual(pkg || master, entry.entryIdx, false);
 
       const audioKey = entry.vaultRefs && entry.vaultRefs.audioKey;
-      if (!audioKey || !entry.entryFilter.includeAudio || entry.audioHydrated) {
+      const checkSlides = (pkg && Array.isArray(pkg.playlistSlides))
+        ? pkg.playlistSlides
+        : ((this._viewerPkg && Array.isArray(this._viewerPkg.playlistSlides)) ? this._viewerPkg.playlistSlides : slides);
+      const slideStillAudioStub = Boolean(
+        (checkSlides && checkSlides[targetIdx] && checkSlides[targetIdx].audioSyncData && checkSlides[targetIdx].audioSyncData._isLazyAudioStub) ||
+        (this.isLessonPlaylistActive && Array.isArray(this.lessonPlaylistSlides) && this.lessonPlaylistSlides[targetIdx] && this.lessonPlaylistSlides[targetIdx].audioSyncData && this.lessonPlaylistSlides[targetIdx].audioSyncData._isLazyAudioStub)
+      );
+      if (!audioKey || !entry.entryFilter.includeAudio || (entry.audioHydrated && !slideStillAudioStub)) {
         return pkg;
       }
 
       if (!(master._refAudioPromises instanceof Map)) {
-        this._setNonEnumProp(master, '_refAudioPromises', new Map());
+        master._refAudioPromises = new Map();
       }
       if (master._refAudioPromises.has(entry.entryIdx)) {
         await master._refAudioPromises.get(entry.entryIdx);
@@ -40315,22 +40422,55 @@
             entryAudioByLocalIdx.set(localIdx, audClone);
           }
 
+          const totalLen = Array.isArray(master.playlistSlides) ? master.playlistSlides.length : 0;
+          const runtimeKey = master._refRuntimeKey;
+          const matchesMaster = (p) => Boolean(
+            p && Array.isArray(p.playlistSlides) &&
+            (!totalLen || p.playlistSlides.length === totalLen) &&
+            (!runtimeKey || !p._refRuntimeKey || p._refRuntimeKey === runtimeKey)
+          );
           const targetArrays = [];
-          if (Array.isArray(master.playlistSlides)) targetArrays.push(master.playlistSlides);
-          if (pkg && Array.isArray(pkg.playlistSlides) && !targetArrays.includes(pkg.playlistSlides)) targetArrays.push(pkg.playlistSlides);
-          if (this._viewerPkg && Array.isArray(this._viewerPkg.playlistSlides) && !targetArrays.includes(this._viewerPkg.playlistSlides)) targetArrays.push(this._viewerPkg.playlistSlides);
-          if (this._initialSharedCloudPkg && Array.isArray(this._initialSharedCloudPkg.playlistSlides) && !targetArrays.includes(this._initialSharedCloudPkg.playlistSlides)) targetArrays.push(this._initialSharedCloudPkg.playlistSlides);
-          if (this.isLessonPlaylistActive && Array.isArray(this.lessonPlaylistSlides) && this.lessonPlaylistSlides.length === master.playlistSlides.length && !targetArrays.includes(this.lessonPlaylistSlides)) {
-            targetArrays.push(this.lessonPlaylistSlides);
+          const pushUniqueArr = (arr) => {
+            if (Array.isArray(arr) && !targetArrays.includes(arr)) targetArrays.push(arr);
+          };
+          if (Array.isArray(master.playlistSlides)) pushUniqueArr(master.playlistSlides);
+          if (matchesMaster(pkg)) pushUniqueArr(pkg.playlistSlides);
+          if (matchesMaster(this._viewerPkg)) pushUniqueArr(this._viewerPkg.playlistSlides);
+          if (matchesMaster(this._initialSharedCloudPkg)) pushUniqueArr(this._initialSharedCloudPkg.playlistSlides);
+          if (matchesMaster(this._originSharedViewerPkg)) pushUniqueArr(this._originSharedViewerPkg.playlistSlides);
+          if (
+            this.isLessonPlaylistActive &&
+            Array.isArray(this.lessonPlaylistSlides) &&
+            totalLen > 0 &&
+            this.lessonPlaylistSlides.length === totalLen &&
+            (
+              this._isPureSharedViewerSession ||
+              this.isStudentAudioVideoOnlyMode ||
+              Boolean(this._viewerPkg && this._viewerPkg._isRefPlaylistPointer)
+            )
+          ) {
+            pushUniqueArr(this.lessonPlaylistSlides);
           }
 
-          targetArrays.forEach((arr, aIdx) => {
-            entryAudioByLocalIdx.forEach((audObj, localIdx) => {
-              const gIdx = entry.globalStartIdx + localIdx;
-              if (arr[gIdx]) {
-                arr[gIdx].audioSyncData = (aIdx === 0) ? audObj : this._fastCloneSlideValue(audObj);
+          entryAudioByLocalIdx.forEach((audObj, localIdx) => {
+            const gIdx = entry.globalStartIdx + localIdx;
+            const mutatedAudSlides = new WeakSet();
+            let usedPrimaryAud = false;
+            for (let aIdx = 0; aIdx < targetArrays.length; aIdx++) {
+              const arr = targetArrays[aIdx];
+              const slObj = arr[gIdx];
+              if (!slObj || mutatedAudSlides.has(slObj)) continue;
+              mutatedAudSlides.add(slObj);
+              if (!usedPrimaryAud) {
+                usedPrimaryAud = true;
+                slObj.audioSyncData = audObj;
+              } else {
+                slObj.audioSyncData = this._fastCloneSlideValue(audObj);
               }
-            });
+            }
+          });
+
+          targetArrays.forEach((arr) => {
             if (typeof this._extractAndQueueEmbeddedPdfFromSlidesSync === 'function') {
               const entrySlice = arr.slice(entry.globalStartIdx, entry.globalStartIdx + entry.slideCount);
               this._extractAndQueueEmbeddedPdfFromSlidesSync(entrySlice);
@@ -40345,7 +40485,7 @@
           entry.audioHydrated = true;
           const allAudDone = master._refRuntimeEntries.every(e => e.audioHydrated);
           if (allAudDone) {
-            [master, pkg, this._viewerPkg, this._initialSharedCloudPkg].forEach(p => {
+            [master, pkg, this._viewerPkg, this._initialSharedCloudPkg, this._originSharedViewerPkg].forEach(p => {
               if (p) {
                 p._hasLazyAudio = false;
                 p._lazyAudioLoaded = true;
