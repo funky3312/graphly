@@ -37477,3 +37477,441 @@ body:not(.theme-light) #modalQuickGuide .btn-qguide-close-primary:hover {
     width: 100%;
   }
 }
+
+/* 4) 첫 방문자 전용 '주소창 없이 넓게 사용하기' 초간단 미니 팝업 (#modalFirstWidePrompt) */
+#modalFirstWidePrompt.fwp-modal-backdrop {
+  z-index: 14950;
+  background: rgba(15, 23, 42, 0.14) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  padding: 16px;
+}
+
+body:not(.theme-light) #modalFirstWidePrompt.fwp-modal-backdrop {
+  background: rgba(2, 6, 23, 0.38) !important;
+}
+
+#modalFirstWidePrompt .fwp-modal-card {
+  width: 100% !important;
+  max-width: 348px !important;
+  background: #ffffff !important;
+  border: 1px solid rgba(15, 23, 42, 0.11) !important;
+  border-radius: 15px !important;
+  box-shadow: 0 20px 44px -10px rgba(15, 23, 42, 0.20), 0 4px 14px -2px rgba(15, 23, 42, 0.08) !important;
+  padding: 16px 16px 15px !important;
+  color: #0f172a !important;
+  overflow: visible !important;
+  word-break: keep-all;
+}
+
+body:not(.theme-light) #modalFirstWidePrompt .fwp-modal-card {
+  background: #131c2b !important;
+  border-color: rgba(148, 163, 184, 0.22) !important;
+  box-shadow: 0 24px 52px rgba(0, 0, 0, 0.65), 0 4px 14px rgba(0, 0, 0, 0.35) !important;
+  color: #f8fafc !important;
+}
+
+#modalFirstWidePrompt .fwp-modal-card.is-detail-mode {
+  max-width: 396px !important;
+  padding: 15px 17px 16px !important;
+}
+
+#modalFirstWidePrompt .fwp-step-compact {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+
+#modalFirstWidePrompt .fwp-modal-card.is-detail-mode .fwp-step-compact {
+  display: none;
+}
+
+#modalFirstWidePrompt .fwp-compact-headline {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 700;
+  line-height: 1.35;
+  letter-spacing: -0.02em;
+  color: inherit;
+  text-align: center;
+}
+
+#modalFirstWidePrompt .fwp-compact-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+#modalFirstWidePrompt .fwp-btn {
+  height: 35px;
+  padding: 0 10px;
+  border-radius: 8.5px;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4.5px;
+  white-space: nowrap;
+  transition: background 0.13s ease, border-color 0.13s ease, color 0.13s ease, transform 0.1s ease;
+}
+
+#modalFirstWidePrompt .fwp-btn:active {
+  transform: scale(0.985);
+}
+
+#modalFirstWidePrompt .fwp-btn-primary {
+  flex: 1.08;
+  background: #0f172a;
+  color: #ffffff;
+  border: 1px solid #0f172a;
+}
+
+#modalFirstWidePrompt .fwp-btn-primary:hover {
+  background: #1e293b;
+  border-color: #1e293b;
+}
+
+body:not(.theme-light) #modalFirstWidePrompt .fwp-btn-primary {
+  background: #f8fafc;
+  color: #0f172a;
+  border-color: #f8fafc;
+}
+
+body:not(.theme-light) #modalFirstWidePrompt .fwp-btn-primary:hover {
+  background: #e2e8f0;
+  border-color: #e2e8f0;
+}
+
+#modalFirstWidePrompt .fwp-btn-secondary {
+  flex: 1.18;
+  background: #f8fafc;
+  color: #0f172a;
+  border: 1px solid #dbe3ee;
+}
+
+#modalFirstWidePrompt .fwp-btn-secondary:hover {
+  background: #f1f5f9;
+  border-color: #0f172a;
+}
+
+body:not(.theme-light) #modalFirstWidePrompt .fwp-btn-secondary {
+  background: rgba(30, 41, 59, 0.75);
+  color: #f8fafc;
+  border-color: rgba(148, 163, 184, 0.26);
+}
+
+body:not(.theme-light) #modalFirstWidePrompt .fwp-btn-secondary:hover {
+  background: rgba(51, 65, 85, 0.85);
+  border-color: rgba(248, 250, 252, 0.65);
+}
+
+#modalFirstWidePrompt .fwp-btn-close {
+  flex: 0.68;
+  background: transparent;
+  color: #64748b;
+  border: 1px solid transparent;
+}
+
+#modalFirstWidePrompt .fwp-btn-close:hover {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+
+body:not(.theme-light) #modalFirstWidePrompt .fwp-btn-close {
+  color: #94a3b8;
+}
+
+body:not(.theme-light) #modalFirstWidePrompt .fwp-btn-close:hover {
+  background: rgba(51, 65, 85, 0.55);
+  color: #f8fafc;
+}
+
+/* 2단계 상세 뷰 */
+#modalFirstWidePrompt .fwp-step-detail {
+  display: none;
+  flex-direction: column;
+  gap: 11px;
+}
+
+#modalFirstWidePrompt .fwp-modal-card.is-detail-mode .fwp-step-detail {
+  display: flex;
+}
+
+#modalFirstWidePrompt .fwp-detail-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+#modalFirstWidePrompt .fwp-detail-back-btn {
+  border: none;
+  background: transparent;
+  color: #475569;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 3px 6px 3px 2px;
+  border-radius: 6px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  transition: background 0.13s ease, color 0.13s ease;
+}
+
+#modalFirstWidePrompt .fwp-detail-back-btn:hover {
+  color: #0f172a;
+  background: #f1f5f9;
+}
+
+body:not(.theme-light) #modalFirstWidePrompt .fwp-detail-back-btn {
+  color: #cbd5e1;
+}
+
+body:not(.theme-light) #modalFirstWidePrompt .fwp-detail-back-btn:hover {
+  color: #f8fafc;
+  background: rgba(51, 65, 85, 0.55);
+}
+
+#modalFirstWidePrompt .fwp-detail-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: inherit;
+  letter-spacing: -0.01em;
+}
+
+#modalFirstWidePrompt .fwp-detail-x-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  border: none;
+  background: transparent;
+  color: #64748b;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.13s ease, color 0.13s ease;
+}
+
+#modalFirstWidePrompt .fwp-detail-x-btn:hover {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+
+body:not(.theme-light) #modalFirstWidePrompt .fwp-detail-x-btn {
+  color: #94a3b8;
+}
+
+body:not(.theme-light) #modalFirstWidePrompt .fwp-detail-x-btn:hover {
+  background: rgba(51, 65, 85, 0.55);
+  color: #f8fafc;
+}
+
+#modalFirstWidePrompt .fwp-detail-inset-list {
+  display: flex;
+  flex-direction: column;
+  border-radius: 11px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  overflow: hidden;
+}
+
+body:not(.theme-light) #modalFirstWidePrompt .fwp-detail-inset-list {
+  background: rgba(30, 41, 59, 0.52);
+  border-color: rgba(148, 163, 184, 0.20);
+}
+
+#modalFirstWidePrompt .fwp-detail-item {
+  padding: 12px 13px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+body:not(.theme-light) #modalFirstWidePrompt .fwp-detail-item {
+  border-bottom-color: rgba(148, 163, 184, 0.16);
+}
+
+#modalFirstWidePrompt .fwp-detail-item:last-child {
+  border-bottom: none;
+}
+
+#modalFirstWidePrompt .fwp-detail-item-left {
+  display: flex;
+  align-items: flex-start;
+  gap: 9.5px;
+  min-width: 0;
+}
+
+#modalFirstWidePrompt .fwp-detail-icon-box {
+  width: 26px;
+  height: 26px;
+  min-width: 26px;
+  border-radius: 7px;
+  background: rgba(15, 23, 42, 0.07);
+  color: #0f172a;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 1px;
+  flex-shrink: 0;
+}
+
+body:not(.theme-light) #modalFirstWidePrompt .fwp-detail-icon-box {
+  background: rgba(248, 250, 252, 0.12);
+  color: #f8fafc;
+}
+
+#modalFirstWidePrompt .fwp-detail-text-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2.5px;
+  min-width: 0;
+}
+
+#modalFirstWidePrompt .fwp-detail-item-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: inherit;
+  letter-spacing: -0.01em;
+}
+
+#modalFirstWidePrompt .fwp-detail-item-desc {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: #475569;
+  line-height: 1.42;
+}
+
+body:not(.theme-light) #modalFirstWidePrompt .fwp-detail-item-desc {
+  color: #cbd5e1;
+}
+
+#modalFirstWidePrompt .fwp-detail-item-desc strong {
+  font-weight: 700;
+  color: #0f172a;
+}
+
+body:not(.theme-light) #modalFirstWidePrompt .fwp-detail-item-desc strong {
+  color: #f8fafc;
+}
+
+#modalFirstWidePrompt .fwp-detail-mini-btn {
+  height: 28px;
+  padding: 0 10.5px;
+  border-radius: 7px;
+  border: 1px solid #0f172a;
+  background: #0f172a;
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.13s ease, border-color 0.13s ease;
+}
+
+#modalFirstWidePrompt .fwp-detail-mini-btn:hover {
+  background: #1e293b;
+  border-color: #1e293b;
+}
+
+body:not(.theme-light) #modalFirstWidePrompt .fwp-detail-mini-btn {
+  background: #f8fafc;
+  color: #0f172a;
+  border-color: #f8fafc;
+}
+
+body:not(.theme-light) #modalFirstWidePrompt .fwp-detail-mini-btn:hover {
+  background: #e2e8f0;
+  border-color: #e2e8f0;
+}
+
+#modalFirstWidePrompt .fwp-detail-blog-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12.5px;
+  border-radius: 10px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  text-decoration: none;
+  color: #0f172a;
+  transition: background 0.13s ease, border-color 0.13s ease;
+}
+
+#modalFirstWidePrompt .fwp-detail-blog-link:hover {
+  background: #f1f5f9;
+  border-color: #03C75A;
+}
+
+body:not(.theme-light) #modalFirstWidePrompt .fwp-detail-blog-link {
+  background: rgba(30, 41, 59, 0.52);
+  border-color: rgba(148, 163, 184, 0.20);
+  color: #f8fafc;
+}
+
+body:not(.theme-light) #modalFirstWidePrompt .fwp-detail-blog-link:hover {
+  background: rgba(51, 65, 85, 0.58);
+  border-color: #03C75A;
+}
+
+#modalFirstWidePrompt .fwp-blog-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8.5px;
+  font-size: 12.5px;
+  font-weight: 600;
+  min-width: 0;
+}
+
+#modalFirstWidePrompt .fwp-naver-badge {
+  width: 24px;
+  height: 24px;
+  min-width: 24px;
+  border-radius: 6px;
+  background: #03C75A;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+#modalFirstWidePrompt .fwp-blog-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #64748b;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+body:not(.theme-light) #modalFirstWidePrompt .fwp-blog-right {
+  color: #94a3b8;
+}
+
+@media (max-width: 374px) {
+  #modalFirstWidePrompt .fwp-modal-card {
+    padding: 14px 12px 13px !important;
+  }
+  #modalFirstWidePrompt .fwp-btn {
+    padding: 0 7px;
+    font-size: 12px;
+  }
+}

@@ -38,7 +38,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=STIX+Two+Text:ital,wght@0,400..700;1,400..700&family=Gaegu:wght@700&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261220_377_stage">
+  <link rel="stylesheet" href="style.css?v=20261220_378_stage">
   <script>
     (function () {
       try {
@@ -4623,15 +4623,15 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js" defer></script>
-  <script src="engine.js?v=20261220_377_stage"></script>
-  <script src="app-core.js?v=20261220_377_stage"></script>
-  <script src="app-ink.js?v=20261220_377_stage"></script>
-  <script src="app-pdf.js?v=20261220_377_stage"></script>
-  <script src="app-cards.js?v=20261220_377_stage"></script>
-  <script src="app-cloud.js?v=20261220_377_stage"></script>
-  <script src="app-canvas.js?v=20261220_377_stage"></script>
-  <script src="app-toolkit.js?v=20261220_377_stage"></script>
-  <script src="app.js?v=20261220_377_stage"></script>
+  <script src="engine.js?v=20261220_378_stage"></script>
+  <script src="app-core.js?v=20261220_378_stage"></script>
+  <script src="app-ink.js?v=20261220_378_stage"></script>
+  <script src="app-pdf.js?v=20261220_378_stage"></script>
+  <script src="app-cards.js?v=20261220_378_stage"></script>
+  <script src="app-cloud.js?v=20261220_378_stage"></script>
+  <script src="app-canvas.js?v=20261220_378_stage"></script>
+  <script src="app-toolkit.js?v=20261220_378_stage"></script>
+  <script src="app.js?v=20261220_378_stage"></script>
 
   <!-- [📐 수학 시각화 도구 선택 모달 (하위 호환 숨김 유지용 DOM — 좌측 서랍 #panelToolkit으로 일원화됨)] -->
   <div id="modalMathToolkitLauncher" class="n-axis-studio-backdrop math-toolkit-backdrop" style="display: none;">
@@ -4888,8 +4888,101 @@
       </div>
     </div>
   </div>
-  <script src="app-intro.js?v=20261220_377_stage"></script>
-  <script src="app-telemetry.js?v=20261220_377_stage" defer></script>
+
+  <!-- [⛶ 첫 방문자 전용 '주소창 없이 넓게 사용하기' 초간단 미니 팝업 — 최초 1회 노출 · 코어 무간섭] -->
+  <div id="modalFirstWidePrompt" class="smart-modal-backdrop fwp-modal-backdrop" aria-hidden="true">
+    <div class="smart-modal-card fwp-modal-card" id="fwpModalCard" role="dialog" aria-modal="true" aria-labelledby="fwpCompactHeadline">
+      <!-- [1단계] 1줄 헤드라인 + 3버튼 (전체화면 · 웹앱/PC버전 · 닫기) -->
+      <div class="fwp-step-compact">
+        <p class="fwp-compact-headline" id="fwpCompactHeadline">주소창 없이 넓게 사용하기</p>
+        <div class="fwp-compact-actions">
+          <button type="button" class="fwp-btn fwp-btn-primary" id="btnFwpFullscreen">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"></path>
+            </svg>
+            <span>전체화면</span>
+          </button>
+          <button type="button" class="fwp-btn fwp-btn-secondary" id="btnFwpOpenDetail">
+            <span>웹앱 · PC버전</span>
+          </button>
+          <button type="button" class="fwp-btn fwp-btn-close" id="btnFwpClose">
+            <span>닫기</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- [2단계] [웹앱 · PC버전] 클릭 시 펼쳐지는 안내 + 공식 블로그 연결 -->
+      <div class="fwp-step-detail">
+        <div class="fwp-detail-top-row">
+          <button type="button" class="fwp-detail-back-btn" id="btnFwpBack">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="15 18 9 12 15 6"></polyline>
+            </svg>
+            <span>이전</span>
+          </button>
+          <span class="fwp-detail-title">웹앱 · PC 버전 안내</span>
+          <button type="button" class="fwp-detail-x-btn" id="btnFwpDetailClose" title="닫기 (ESC)" aria-label="닫기">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+          </button>
+        </div>
+
+        <div class="fwp-detail-inset-list">
+          <div class="fwp-detail-item">
+            <div class="fwp-detail-item-left">
+              <span class="fwp-detail-icon-box" aria-hidden="true">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="5" y="2" width="14" height="20" rx="2"></rect>
+                  <line x1="12" y1="18" x2="12.01" y2="18"></line>
+                </svg>
+              </span>
+              <div class="fwp-detail-text-group">
+                <span class="fwp-detail-item-title">웹앱으로 실행 (아이패드 · 태블릿 · PC)</span>
+                <span class="fwp-detail-item-desc">Safari <strong>홈 화면에 추가</strong> 또는 주소줄 우측 <strong>앱 설치</strong></span>
+              </div>
+            </div>
+          </div>
+
+          <div class="fwp-detail-item">
+            <div class="fwp-detail-item-left">
+              <span class="fwp-detail-icon-box" aria-hidden="true">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="2" y="3" width="20" height="14" rx="2"></rect>
+                  <line x1="8" y1="21" x2="16" y2="21"></line>
+                  <line x1="12" y1="17" x2="12" y2="21"></line>
+                </svg>
+              </span>
+              <div class="fwp-detail-text-group">
+                <span class="fwp-detail-item-title">Windows 설치 버전</span>
+                <span class="fwp-detail-item-desc">추가 기능 : 스크린 판서, 빠른 캡처</span>
+              </div>
+            </div>
+            <button type="button" class="fwp-detail-mini-btn" id="btnFwpDownloadWin">다운로드</button>
+          </div>
+        </div>
+
+        <a href="https://blog.naver.com/cubiolab" target="_blank" rel="noopener noreferrer" id="linkFwpBlogGuide" class="fwp-detail-blog-link">
+          <span class="fwp-blog-left">
+            <span class="fwp-naver-badge" aria-hidden="true">
+              <svg width="21" height="21" viewBox="0 0 38 38" fill="none">
+                <rect x="6.5" y="7" width="25" height="19.8" rx="6.5" fill="#FFFFFF"></rect>
+                <path d="M 14.8 25.8 L 13.2 31.0 C 13.0 31.6 13.65 32.0 14.15 31.55 L 19.8 26.5 Z" fill="#FFFFFF"></path>
+                <rect x="14.3" y="10.5" width="2.7" height="12.3" rx="1.15" fill="#03C75A"></rect>
+                <circle cx="19.1" cy="18.4" r="4.4" fill="#03C75A"></circle>
+                <circle cx="19.1" cy="18.4" r="2.05" fill="#FFFFFF"></circle>
+              </svg>
+            </span>
+            <span>활용법 · 매뉴얼 자세히 보기</span>
+          </span>
+          <span class="fwp-blog-right">공식 블로그 <span class="fwp-blog-arrow" aria-hidden="true">↗</span></span>
+        </a>
+      </div>
+    </div>
+  </div>
+  <script src="app-intro.js?v=20261220_378_stage"></script>
+  <script src="app-telemetry.js?v=20261220_378_stage" defer></script>
 
   <script>
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
