@@ -290,6 +290,14 @@ class GraphApp {
       else if (savedPinchZoomPref === 'false') this.enableTwoFingerPinchZoom = false;
     } catch (err) { }
 
+    // 🍩 빠른 도넛 팔레트 (600ms 제자리 홀드 소형 2단 도넛 다이얼, 초기 기본값 ON)
+    this.enableQuickDonutPalette = true;
+    try {
+      const savedQuickDonutPref = localStorage.getItem('graphly_quick_donut_palette_v1');
+      if (savedQuickDonutPref === 'true') this.enableQuickDonutPalette = true;
+      else if (savedQuickDonutPref === 'false') this.enableQuickDonutPalette = false;
+    } catch (err) { }
+
     // 👁️ 메뉴 숨김(H) 시 화면에 유지할 UI 옵션 (기본 둘 다 OFF = 100% 전체 숨김)
     this.keepInkBarOnHide = false;
     this.keepSlideBarOnHide = false;
@@ -517,6 +525,9 @@ class GraphApp {
   }
 
   initDOM() {
+    if (typeof window !== 'undefined' && !window.app) {
+      window.app = this;
+    }
     this.renderLayerList();
     this.renderFuncList();
     this.bindControls();
@@ -529,6 +540,9 @@ class GraphApp {
     this.initTextLabelControls();
     this.initMonochromeControls();
     this.initInkControls();
+    if (typeof this.initQuickDonutPaletteUI === 'function') {
+      this.initQuickDonutPaletteUI();
+    }
     this.initLassoActionBar();
     this.initBoardPaperControls();
     this.initAudioSyncControls();
@@ -554,6 +568,7 @@ class GraphApp {
       '.canvas-quick-toolbar',
       '.ink-floating-toolbar',
       '.lasso-action-floating-bar',
+      '.quick-donut-palette-overlay',
       '.quick-pill-remote',
       '.curve-context-bar',
       '.problem-card-header',
@@ -1325,6 +1340,9 @@ class GraphApp {
 
   _restoreFullWorkspaceSnapshot(wsSnap) {
     if (!wsSnap) return;
+    if (!this.isHistoryProcessing && typeof this.closeQuickDonutPalette === 'function') {
+      this.closeQuickDonutPalette();
+    }
     if (typeof this.clearCardLassoSelection === 'function') {
       this.clearCardLassoSelection(true);
     }
@@ -2554,6 +2572,9 @@ class GraphApp {
   restoreHistorySnapshot(jsonStr, skipRender = false) {
     try {
       if (!jsonStr) return;
+      if (!this.isHistoryProcessing && typeof this.closeQuickDonutPalette === 'function') {
+        this.closeQuickDonutPalette();
+      }
       const isParsedFromJson = (typeof jsonStr === 'string');
       const data = isParsedFromJson ? JSON.parse(jsonStr) : jsonStr;
       this.graphs = Array.isArray(data.graphs)
@@ -3209,6 +3230,9 @@ class GraphApp {
 
   // --- [🗑️ 1. 그래프만 지우기 (필기 & 떠 있는 문제 카드는 그대로 보존)] ---
   clearAllGraphs() {
+    if (typeof this.closeQuickDonutPalette === 'function') {
+      this.closeQuickDonutPalette();
+    }
     if (this.isGraphCovered) {
       const hasPipCards = Boolean(this._hasPrimaryGraphCard || (this.extraGraphCards && this.extraGraphCards.length > 0));
       if (!hasPipCards) {
@@ -3323,6 +3347,9 @@ class GraphApp {
 
   // --- [🧹 3. 새 캔버스 (전체 초기화: 그래프 + 경계선 + 필기 + 떠 있는 문제/보관 카드 전부 초기화)] ---
   resetNewCanvas() {
+    if (typeof this.closeQuickDonutPalette === 'function') {
+      this.closeQuickDonutPalette();
+    }
     const pWidget = document.getElementById('problemCardWidget');
     const hasPrimaryProblem = Boolean(pWidget && this.problemCardData && !this._retainedPdfAudioProbCard);
     const hasExtraProblems = Boolean(this.extraProblemCards && this.extraProblemCards.length > 0);
@@ -3856,6 +3883,8 @@ class GraphApp {
     if (chkStylus) chkStylus.checked = Boolean(this.showVirtualStylus);
     const chkPinchZoom = document.getElementById('chkTwoFingerPinchZoom');
     if (chkPinchZoom) chkPinchZoom.checked = (this.enableTwoFingerPinchZoom !== false);
+    const chkQuickDonut = document.getElementById('chkQuickDonutPalette');
+    if (chkQuickDonut) chkQuickDonut.checked = (this.enableQuickDonutPalette !== false);
     const chkSnap = document.getElementById('chkMagneticSnap');
     if (chkSnap) chkSnap.checked = Boolean(this.useMagneticSnap);
     if (typeof document !== 'undefined' && document.body) {
@@ -4595,6 +4624,15 @@ class GraphApp {
       chkPinchZoom.checked = (this.enableTwoFingerPinchZoom !== false);
       chkPinchZoom.onchange = (e) => {
         this.toggleTwoFingerPinchZoom(Boolean(e.target.checked));
+      };
+    }
+
+    // 빠른 도넛 팔레트 토글 (기기별 영구 로컬 설정: 0.6초 제자리 홀드 도구·색상 다이얼, 기본 ON)
+    const chkQuickDonut = document.getElementById('chkQuickDonutPalette');
+    if (chkQuickDonut) {
+      chkQuickDonut.checked = (this.enableQuickDonutPalette !== false);
+      chkQuickDonut.onchange = (e) => {
+        this.setQuickDonutPaletteEnabled(Boolean(e.target.checked));
       };
     }
 
@@ -5499,6 +5537,29 @@ class GraphApp {
     }
   }
 
+  setQuickDonutPaletteEnabled(forceState) {
+    const current = (this.enableQuickDonutPalette !== false);
+    this.enableQuickDonutPalette = typeof forceState === 'boolean' ? forceState : !current;
+    try {
+      localStorage.setItem('graphly_quick_donut_palette_v1', String(this.enableQuickDonutPalette));
+    } catch (err) { }
+
+    const chkQuickDonut = document.getElementById('chkQuickDonutPalette');
+    if (chkQuickDonut) {
+      chkQuickDonut.checked = Boolean(this.enableQuickDonutPalette);
+    }
+
+    if (!this.enableQuickDonutPalette && typeof this.closeQuickDonutPalette === 'function') {
+      this.closeQuickDonutPalette();
+    }
+
+    if (this.enableQuickDonutPalette) {
+      this.showToast('🍩 빠른 도넛 팔레트 켜짐 (0.6초 길게 누르기)');
+    } else {
+      this.showToast('🔒 빠른 도넛 팔레트 꺼짐');
+    }
+  }
+
   syncHideUiKeepUI() {
     const keepInk = Boolean(this.keepInkBarOnHide);
     const keepSlide = Boolean(this.keepSlideBarOnHide);
@@ -6077,6 +6138,9 @@ class GraphApp {
     }
 
     this.openDrawer = (panelId) => {
+      if (typeof this.closeQuickDonutPalette === 'function') {
+        this.closeQuickDonutPalette();
+      }
       if (typeof this.closeRailResetPopover === 'function') {
         this.closeRailResetPopover();
       }
@@ -7924,6 +7988,9 @@ class GraphApp {
 
     if (typeof this._applyCurrentToolColorUI === 'function' && this.currentInkColor) {
       this._applyCurrentToolColorUI(this.currentInkColor);
+    }
+    if (this.isQuickDonutPaletteOpen && typeof this.refreshQuickDonutPaletteUI === 'function') {
+      this.refreshQuickDonutPaletteUI();
     }
   }
 

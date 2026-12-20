@@ -1152,7 +1152,7 @@
         target.tagName === 'SELECT' ||
         target.tagName === 'LABEL' ||
         target.tagName === 'A' ||
-        (target.closest && target.closest('button, .rail-btn, .quick-fab-btn, .rail-dock, .sidebar-rail, .canvas-quick-toolbar, .curve-context-bar, .pw-region-popover, .drawer-panel, .rail-drawer, .modal, .smart-modal-backdrop, .smart-modal-card, .pdf-modal-backdrop, .pdf-modal-container, .n-axis-studio-backdrop, .n-axis-studio-card, .smart-note-viewer-overlay, .viewer-graph-touch-bar, .pdf-board-nav-bar, .lesson-playlist-nav-bar, .top-slide-bar-mini-tab, .quick-pill-remote, .ink-dock, .problem-card-widget, .graph-card-widget, .graph-snap-floating-bar, .ink-floating-toolbar, .lasso-action-floating-bar, .audio-rec-side-menu, .stealth-rec-dot-wrap'))
+        (target.closest && target.closest('button, .rail-btn, .quick-fab-btn, .rail-dock, .sidebar-rail, .canvas-quick-toolbar, .curve-context-bar, .pw-region-popover, .drawer-panel, .rail-drawer, .modal, .smart-modal-backdrop, .smart-modal-card, .pdf-modal-backdrop, .pdf-modal-container, .n-axis-studio-backdrop, .n-axis-studio-card, .smart-note-viewer-overlay, .viewer-graph-touch-bar, .pdf-board-nav-bar, .lesson-playlist-nav-bar, .top-slide-bar-mini-tab, .quick-pill-remote, .ink-dock, .problem-card-widget, .graph-card-widget, .graph-snap-floating-bar, .ink-floating-toolbar, .lasso-action-floating-bar, .audio-rec-side-menu, .stealth-rec-dot-wrap, #quickDonutPaletteOverlay'))
       );
     };
 
@@ -1972,6 +1972,19 @@
           this.panStart = { x: pos.x - this.panX, y: pos.y - this.panY };
         }
         this.canvas.style.cursor = 'move';
+        if (
+          typeof this.canStartQuickDonutHold === 'function' &&
+          this.canStartQuickDonutHold(e, {
+            pos,
+            isFingerOrPalmTouch,
+            isMouseNonPrimary,
+            isStylusEraser,
+            isForceSpaceOrWheelPan,
+            isExplicitPan
+          })
+        ) {
+          this.startQuickDonutHoldWatch(e, pos);
+        }
         return;
       }
 
@@ -2222,6 +2235,12 @@
                 try { this._recordAudioWorkspaceStateIfNeeded(true); } catch (_) { }
               }
               this.render();
+              if (
+                typeof this.canStartQuickDonutHold === 'function' &&
+                this.canStartQuickDonutHold(e, { pos, isFingerOrPalmTouch, isMouseNonPrimary, isStylusEraser })
+              ) {
+                this.startQuickDonutHoldWatch(e, pos);
+              }
               return;
             }
           }
@@ -2312,6 +2331,12 @@
             try { this._recordAudioWorkspaceStateIfNeeded(true); } catch (_) { }
           }
           this.render();
+          if (
+            typeof this.canStartQuickDonutHold === 'function' &&
+            this.canStartQuickDonutHold(e, { pos, isFingerOrPalmTouch, isMouseNonPrimary, isStylusEraser })
+          ) {
+            this.startQuickDonutHoldWatch(e, pos);
+          }
           return;
         }
 
@@ -2346,7 +2371,16 @@
           this._lastEraserScreenPos = { x: pos.x, y: pos.y };
           if (this.virtualStylusEl) this.virtualStylusEl.classList.add('drawing');
           this.updateStylusPenPosition(pos.x, pos.y, e);
-          this.eraseInkAtPoint(pos.x, pos.y, null, true);
+          if (
+            typeof this.canStartQuickDonutHold === 'function' &&
+            this.canStartQuickDonutHold(e, { pos, isFingerOrPalmTouch, isMouseNonPrimary, isStylusEraser })
+          ) {
+            this._pendingEraserDownPos = { x: pos.x, y: pos.y };
+            this.startQuickDonutHoldWatch(e, pos);
+          } else {
+            this._pendingEraserDownPos = null;
+            this.eraseInkAtPoint(pos.x, pos.y, null, true);
+          }
           return;
         }
 
@@ -2400,6 +2434,12 @@
           };
           this.mainLaserStrokes.push(this.currentMainLaserStroke);
           this._ensureMainLaserLoop();
+          if (
+            typeof this.canStartQuickDonutHold === 'function' &&
+            this.canStartQuickDonutHold(e, { pos, isFingerOrPalmTouch, isMouseNonPrimary, isStylusEraser })
+          ) {
+            this.startQuickDonutHoldWatch(e, pos);
+          }
           return;
         }
 
@@ -2598,6 +2638,12 @@
           this.render();
         } else if (typeof this.drawLiveEntryCap === 'function' && this._liveBezierScreenPts && this._liveBezierScreenPts[0]) {
           this.drawLiveEntryCap(this._liveBezierScreenPts[0], this.currentInkStroke);
+        }
+        if (
+          typeof this.canStartQuickDonutHold === 'function' &&
+          this.canStartQuickDonutHold(e, { pos, isFingerOrPalmTouch, isMouseNonPrimary, isStylusEraser })
+        ) {
+          this.startQuickDonutHoldWatch(e, pos);
         }
         return;
       }
@@ -2858,6 +2904,9 @@
         if (e.buttons !== 0) return;
       }
       const pos = getPos(e);
+      if (typeof this.notifyQuickDonutPointerMove === 'function' && this.notifyQuickDonutPointerMove(e, pos)) {
+        return;
+      }
 
       // 🌟 [✂️ PDF 문제 스샷 후 그래프 모드 진입 드래그 중: 자동 스크롤/패닝 없이 한 화면에서 안정적 캡처] 🌟
       if (this.isPdfToGraphCropMode) {
@@ -4342,6 +4391,12 @@
 
     const handleUp = (e) => {
       if (e && typeof e.altKey === 'boolean') this.isAltPressed = e.altKey;
+      const _qdUpPos = (e && e.type !== 'pointercancel')
+        ? getPos(e.touches ? (e.changedTouches ? e.changedTouches[0] : e.touches[0]) : e)
+        : null;
+      if (typeof this.finishQuickDonutSwipeOrPendingOnUp === 'function' && this.finishQuickDonutSwipeOrPendingOnUp(e, _qdUpPos)) {
+        return;
+      }
       // 🌟 [호/곡선(B) 가운데 곡률 핸들(●) 드래그 종료 마감] 🌟
       if (this._isDraggingArcEditHandle) {
         this._isDraggingArcEditHandle = false;
@@ -5821,10 +5876,10 @@
         if (e.target === this.canvas && e.cancelable !== false) {
           e.preventDefault();
         }
-        // 🌟 [활성 펜 필기 중 0.001ms 직통 패스트패스]:
-        // 현재 드로잉 중인 펜의 pointerId와 일치하는 이벤트는 메뉴/UI DOM 히트테스트를 100% 생략하고 즉시 handleMove로 직행합니다!
+        // 🌟 [활성 펜 필기·도넛 스와이프 중 0.001ms 직통 패스트패스]:
+        // 현재 드로잉/스와이프 중인 펜의 pointerId와 일치하는 이벤트는 메뉴/UI DOM 히트테스트를 100% 생략하고 즉시 handleMove로 직행합니다!
         if (
-          (this.isDrawingInk || this.isStylusDrawing) &&
+          (this.isDrawingInk || this.isStylusDrawing || (this.isQuickDonutPaletteOpen && this._quickDonutIsSwipeSelecting)) &&
           this._activeDrawingPointerId !== null &&
           this._activeDrawingPointerId !== undefined &&
           e.pointerId === this._activeDrawingPointerId
@@ -8500,6 +8555,7 @@
     return Boolean(
       this.isDrawingInk ||
       this.isStylusDrawing ||
+      (this.isQuickDonutPaletteOpen && this._quickDonutIsSwipeSelecting) ||
       this._isDraggingArcEditHandle ||
       this.isLassoSelecting ||
       this.isDraggingLassoSelection ||
@@ -8523,6 +8579,10 @@
     if (this._activeDrawingPointerType === 'pen' || this._activeDrawingPointerType === 'mouse') {
       return false;
     }
+    if (typeof this._stopQuickDonutHoldWatch === 'function') {
+      this._stopQuickDonutHoldWatch();
+    }
+    this._pendingEraserDownPos = null;
     const nowT = Date.now();
     let firstPt = null;
     if (this.activePointers) {
@@ -8682,6 +8742,10 @@
     ) {
       return;
     }
+    if (typeof this._stopQuickDonutHoldWatch === 'function') {
+      this._stopQuickDonutHoldWatch();
+    }
+    this._pendingEraserDownPos = null;
     this.draggedHandleIdx = null;
     this.isDraggingCurve = false;
     this._curveDragEligible = false;

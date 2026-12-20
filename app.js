@@ -945,6 +945,37 @@
             );
             return;
           }
+          // 🌟 [빠른 도넛 팔레트(#quickDonutPaletteOverlay) 원동작 스와이프 & 탭 고정 포인터 단일 기록]
+          if (
+            this.isQuickDonutPaletteOpen &&
+            (this._quickDonutIsSwipeSelecting || (tEl && tEl.closest && tEl.closest('#quickDonutPaletteOverlay')))
+          ) {
+            const qdCenter = this._quickDonutCenter;
+            const unx = qdCenter ? Math.round(((e.clientX - (qdCenter.x - 104)) / 208) * 10000) / 10000 : undefined;
+            const uny = qdCenter ? Math.round(((e.clientY - (qdCenter.y - 104)) / 208) * 10000) / 10000 : undefined;
+            const isDownQd = isPointerUp
+              ? false
+              : Boolean(this._quickDonutIsSwipeSelecting || forceClickDown || (typeof e.buttons === 'number' && e.buttons > 0));
+            const qdHit = (typeof this.hitTestQuickDonutPaletteAt === 'function')
+              ? this.hitTestQuickDonutPaletteAt(e.clientX, e.clientY)
+              : null;
+            this.recordAudioCursorPoint(
+              cPos.x,
+              cPos.y,
+              this.currentInkColor || '#00d2d3',
+              isDownQd,
+              {
+                uiBarId: 'quickDonutPaletteOverlay',
+                unx,
+                uny,
+                cursorKind: (this._quickDonutIsSwipeSelecting || qdHit) ? 'pointer' : 'arrow',
+                uiScreen: true,
+                isRelease: isPointerUp,
+                pointerType: rawPointerType
+              }
+            );
+            return;
+          }
           // 🌟 [리플레이 표준 규격 등록 시각화 도구 모달(#modalNAxisStudio 등) 내부 정규화 커서 기록]:
           // 모달 박스(.n-axis-studio-card 등) 기준 정규화 좌표(tkNx, tkNy) 및 내부 시맨틱 버튼(uiBtnKey)을 함께 기록하여
           // PC·아이패드·스마트폰 어떤 해상도에서 시청하든 핸들 드래그·슬라이더·버튼 클릭 위치가 0.00px 오차로 정확히 일치!
@@ -4267,6 +4298,9 @@
       const inkSizeFlyoutOpen = Boolean(inkSizeFlyoutEl && inkSizeFlyoutEl.style.display !== 'none');
       const inkShapesPopOpen = Boolean(inkShapesPopEl && inkShapesPopEl.style.display !== 'none');
       const quickShapeMode = this.quickShapeMode || null;
+      const quickDonutPalette = (typeof this._getQuickDonutAudioKeyframeState === 'function')
+        ? this._getQuickDonutAudioKeyframeState()
+        : null;
       const quickThemeOpen = Boolean(quickThemeEl && (quickThemeEl.classList.contains('open') || quickThemeEl.style.display === 'block' || quickThemeEl.style.display === 'flex'));
       const unrenderedPopupKind = this._detectActiveUnrenderedPopupKind();
       const railAddTargetPop = (railAddPopEl && railAddPopEl.style.display !== 'none')
@@ -4390,6 +4424,7 @@
         inkSizeFlyoutOpen,
         inkShapesPopOpen,
         quickShapeMode,
+        quickDonutPalette,
         quickThemeOpen,
         unrenderedPopupKind,
         railAddTargetPop,
@@ -6138,6 +6173,9 @@
         if (!this.isGraphCovered) {
           this.updateIntersections();
         }
+        if (typeof this.applyReplayQuickDonutKeyframe === 'function') {
+          this.applyReplayQuickDonutKeyframe(kf.quickDonutPalette || null);
+        }
         if (typeof this._applyReplayToolkitModalKeyframe === 'function') {
           this._applyReplayToolkitModalKeyframe(kf);
         }
@@ -6198,7 +6236,10 @@
       const inkSizeFlyoutEl = document.getElementById('inkSizeFlyout');
       const inkShapesPopEl = document.getElementById('inkShapesPopover');
       const quickThemeEl = document.getElementById('panelQuickTheme');
-      const popBits = `${Boolean(ctxSymPopEl && ctxSymPopEl.style.display !== 'none') ? 1 : 0}${Boolean(ctxAbsPopEl && ctxAbsPopEl.style.display !== 'none') ? 1 : 0}${Boolean(railAddPopEl && railAddPopEl.style.display !== 'none') ? 1 : 0}${Boolean(railResetPopEl && railResetPopEl.style.display !== 'none') ? 1 : 0}${Boolean(inkSizeFlyoutEl && inkSizeFlyoutEl.style.display !== 'none') ? 1 : 0}${Boolean(inkShapesPopEl && inkShapesPopEl.style.display !== 'none') ? 1 : 0}${Boolean(quickThemeEl && (quickThemeEl.classList.contains('open') || quickThemeEl.style.display === 'block' || quickThemeEl.style.display === 'flex')) ? 1 : 0}:${this._detectActiveUnrenderedPopupKind() || ''}`;
+      const quickDonutSig = this.isQuickDonutPaletteOpen
+        ? `1:${this._quickDonutHoveredAction ? `${this._quickDonutHoveredAction.kind}:${this._quickDonutHoveredAction.id ?? this._quickDonutHoveredAction.index ?? ''}` : ''}`
+        : '0';
+      const popBits = `${Boolean(ctxSymPopEl && ctxSymPopEl.style.display !== 'none') ? 1 : 0}${Boolean(ctxAbsPopEl && ctxAbsPopEl.style.display !== 'none') ? 1 : 0}${Boolean(railAddPopEl && railAddPopEl.style.display !== 'none') ? 1 : 0}${Boolean(railResetPopEl && railResetPopEl.style.display !== 'none') ? 1 : 0}${Boolean(inkSizeFlyoutEl && inkSizeFlyoutEl.style.display !== 'none') ? 1 : 0}${Boolean(inkShapesPopEl && inkShapesPopEl.style.display !== 'none') ? 1 : 0}${Boolean(quickThemeEl && (quickThemeEl.classList.contains('open') || quickThemeEl.style.display === 'block' || quickThemeEl.style.display === 'flex')) ? 1 : 0}:${quickDonutSig}:${this._detectActiveUnrenderedPopupKind() || ''}`;
       const activeToolkitModalSig = this._activeToolkitModalId || (this.isNAxisStudioOpen ? 'n_axis_composite' : '');
       const uiDiscreteSig = `${Boolean(this.isGraphCovered)}|${Boolean(this.isAllUIHidden)}|${Boolean(this.keepInkBarOnHide)}|${Boolean(this.keepSlideBarOnHide)}|${this.currentThemeKey || ''}|${this.boardPaperType || ''}|${Boolean(this.isMonochromeMode)}|${curDrawerOpen}|${this.activeDrawerPanel || ''}|${this._currentCat || ''}|${Boolean(this.isInkMode)}|${Boolean(this.isBottomInkBarHidden)}|${this.inkDockPosition || 'bottom'}|${this.activeInkTool || ''}|${this.quickShapeMode || ''}|${Boolean(this.isPenDashed)}|${this.inkPenStyle || ''}|${Boolean(this.isQuickPillRemoteOpen)}|${Boolean(this.isGraphSnapMode)}|${Boolean(this.isPdfToGraphCropMode)}|${Boolean(this._isPdfCropChoiceMenuOpen)}|${Boolean(this.isCurveSelected)}|${Boolean(this.useIntersectionDetector)}|${Boolean(this.showGridNumbers)}|${Boolean(this.showInverseGuide)}|${this._openPwRegionIdx ?? ''}|${popBits}|${hasLassoSel}|${Boolean(this.isLassoSelecting)}|${Boolean(this.isDraggingLassoSelection)}|${Boolean(this.isResizingLassoSelection)}|${Boolean(this.isRotatingLassoSelection)}|${Boolean(this._lassoFlipAnim)}|${activeToolkitModalSig}`;
       const uiDiscreteChanged = (uiDiscreteSig !== this._lastRecordedUiDiscreteSig);
@@ -6270,6 +6311,7 @@
         kf.inkSizeFlyoutOpen,
         kf.inkShapesPopOpen,
         kf.quickShapeMode,
+        kf.quickDonutPalette,
         kf.quickThemeOpen,
         kf.unrenderedPopupKind,
         kf.railAddTargetPop,
@@ -10566,6 +10608,7 @@
           const barIdStr = typeof ev.uiBarId === 'string' ? ev.uiBarId : '';
           const isTransientContextBar = (
             Boolean(ev.tkModalId) ||
+            barIdStr === 'quickDonutPaletteOverlay' ||
             barIdStr === 'lassoActionFloatingBar' ||
             barIdStr === 'curveContextBar' ||
             barIdStr === 'ctxSymmetryPopover' ||
@@ -12332,6 +12375,7 @@
 
       if (typeof this.closeInkShapesPopover === 'function') this.closeInkShapesPopover();
       if (typeof this.closeInkClipsPopover === 'function') this.closeInkClipsPopover();
+      if (typeof this.closeQuickDonutPalette === 'function') this.closeQuickDonutPalette();
       this._isAudioSyncPlayerVisible = true;
       this._isAudioReplayActive = true;
       this.isAudioPlaying = true;
@@ -12634,6 +12678,9 @@
           popEl._replayShapesForcedOpen = false;
         }
       });
+      if (typeof this.applyReplayQuickDonutKeyframe === 'function') {
+        this.applyReplayQuickDonutKeyframe(null);
+      }
       const sidebarRailReplayEl = document.getElementById('sidebarRail');
       if (sidebarRailReplayEl) sidebarRailReplayEl.classList.remove('has-add-target-popover');
       const btnShapes = document.getElementById('btnInkShapes');
@@ -12923,6 +12970,7 @@
       }
       if (typeof this.closeInkShapesPopover === 'function') this.closeInkShapesPopover();
       if (typeof this.closeInkClipsPopover === 'function') this.closeInkClipsPopover();
+      if (!this._isAudioReplayActive && typeof this.closeQuickDonutPalette === 'function') this.closeQuickDonutPalette();
       this._isAudioReplayActive = true;
       document.body.classList.add('audio-replay-active');
       this._syncReplayFixedStageLayout();

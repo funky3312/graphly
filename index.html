@@ -37,7 +37,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=STIX+Two+Text:ital,wght@0,400..700;1,400..700&family=Gaegu:wght@700&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261220_378">
+  <link rel="stylesheet" href="style.css?v=20261221_383">
   <script>
     (function () {
       try {
@@ -547,6 +547,15 @@
                   <span class="setting-name">두 손가락 확대·축소</span>
                   <label class="vf-toggle-wrap">
                     <input type="checkbox" id="chkTwoFingerPinchZoom" checked>
+                    <span class="vf-toggle-slider"></span>
+                  </label>
+                </label>
+
+                <!-- 섹션 0-3: 빠른 도넛 팔레트 (0.6초 제자리 홀드 도구·색상 다이얼, 기본 ON) -->
+                <label class="setting-toggle-item is-compact-cell setting-inline-single-row" title="칠판을 펜으로 길게 눌러(0.6초) 제자리 도구·색상 팔레트를 엽니다">
+                  <span class="setting-name">빠른 도넛 팔레트</span>
+                  <label class="vf-toggle-wrap">
+                    <input type="checkbox" id="chkQuickDonutPalette" checked>
                     <span class="vf-toggle-slider"></span>
                   </label>
                 </label>
@@ -2070,6 +2079,20 @@
             <polygon points="12 4 21 19.5 3 19.5" />
           </svg>
         </button>
+      </div>
+
+      <!-- 🍩 600ms 제자리 홀드 후반부(300~600ms) 프로스티드 미니 차오름 링 & Style D 소형 2단 도넛 퀵 팔레트 -->
+      <div id="quickDonutHoldRing" class="quick-donut-hold-ring" style="display: none;" aria-hidden="true">
+        <svg width="28" height="28" viewBox="0 0 28 28">
+          <circle class="qdp-hold-ring-track" cx="14" cy="14" r="10" fill="none" stroke-width="2.4" />
+          <circle id="quickDonutHoldRingArc" class="qdp-hold-ring-arc" cx="14" cy="14" r="10" fill="none"
+            stroke-width="2.5" stroke-linecap="round" stroke-dasharray="62.83" stroke-dashoffset="62.83"
+            transform="rotate(-90 14 14)" />
+        </svg>
+      </div>
+      <div id="quickDonutPaletteOverlay" class="quick-donut-palette-overlay" style="display: none;" role="toolbar"
+        aria-label="빠른 도넛 팔레트">
+        <div id="quickDonutPaletteMount" class="quick-donut-palette-mount"></div>
       </div>
 
       <!-- 📎 내 클립(My Ink Clips) 초경량 4슬롯 스탬프 팝오버 -->
@@ -4622,15 +4645,15 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js" defer></script>
-  <script src="engine.js?v=20261220_378"></script>
-  <script src="app-core.js?v=20261220_378"></script>
-  <script src="app-ink.js?v=20261220_378"></script>
-  <script src="app-pdf.js?v=20261220_378"></script>
-  <script src="app-cards.js?v=20261220_378"></script>
-  <script src="app-cloud.js?v=20261220_378"></script>
-  <script src="app-canvas.js?v=20261220_378"></script>
-  <script src="app-toolkit.js?v=20261220_378"></script>
-  <script src="app.js?v=20261220_378"></script>
+  <script src="engine.js?v=20261221_383"></script>
+  <script src="app-core.js?v=20261221_383"></script>
+  <script src="app-ink.js?v=20261221_383"></script>
+  <script src="app-pdf.js?v=20261221_383"></script>
+  <script src="app-cards.js?v=20261221_383"></script>
+  <script src="app-cloud.js?v=20261221_383"></script>
+  <script src="app-canvas.js?v=20261221_383"></script>
+  <script src="app-toolkit.js?v=20261221_383"></script>
+  <script src="app.js?v=20261221_383"></script>
 
   <!-- [📐 수학 시각화 도구 선택 모달 (하위 호환 숨김 유지용 DOM — 좌측 서랍 #panelToolkit으로 일원화됨)] -->
   <div id="modalMathToolkitLauncher" class="n-axis-studio-backdrop math-toolkit-backdrop" style="display: none;">
@@ -4980,8 +5003,8 @@
       </div>
     </div>
   </div>
-  <script src="app-intro.js?v=20261220_378"></script>
-  <script src="app-telemetry.js?v=20261220_378" defer></script>
+  <script src="app-intro.js?v=20261221_383"></script>
+  <script src="app-telemetry.js?v=20261221_383" defer></script>
 
   <script>
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
