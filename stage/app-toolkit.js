@@ -758,16 +758,17 @@
         container.appendChild(currentGrid);
       }
 
+      const displayTitle = tool.drawerTitle || tool.title || '';
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'func-btn toolkit-tool-btn';
       btn.dataset.toolId = tool.id;
-      if (tool.desc || tool.title) {
-        btn.title = tool.title || '';
+      if (tool.desc || displayTitle) {
+        btn.title = displayTitle;
       }
       btn.innerHTML = `
         <span class="func-icon-wrap">${tool.iconSvg || defaultIconSvg}</span>
-        <span class="func-name-text">${tool.title || ''}</span>
+        <span class="func-name-text">${displayTitle}</span>
         <span class="toolkit-open-chevron" aria-hidden="true">${chevronSvg}</span>
       `;
       btn.onclick = () => {
@@ -778,6 +779,70 @@
       };
       currentGrid.appendChild(btn);
     });
+
+    const upcomingItems = [
+      {
+        title: '정규분포 · 표준화',
+        iconSvg: `<svg viewBox="0 0 24 20" class="mini-func-icon" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.2 16.2C6.4 16.2 8.2 3.6 12 3.6c3.8 0 5.6 12.6 9.8 12.6"/><path d="M2 16.2h20"/><path d="M12 3.6v12.6" stroke-dasharray="2 2.2"/></svg>`
+      },
+      {
+        title: '삼각함수 단위원',
+        iconSvg: `<svg viewBox="0 0 24 20" class="mini-func-icon" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round"><circle cx="6.8" cy="10" r="4.6"/><path d="M6.8 10L10 6.8"/><path d="M13.2 10c1.3-4.6 3-4.6 4.3 0s3 4.6 4.3 0"/></svg>`
+      },
+      {
+        title: '교점 개수 그래프',
+        iconSvg: `<svg viewBox="0 0 24 20" class="mini-func-icon" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.4 14.8C5.4 3.2 8.8 3.2 12 10c3.2 6.8 6.6 6.8 9.6-4.8"/><path d="M2 10h20" stroke-width="1.6" stroke-dasharray="2.2 2.2"/></svg>`
+      },
+      {
+        title: '입체도형 · 전개도',
+        iconSvg: `<svg viewBox="0 0 24 20" class="mini-func-icon" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2.4 19.5 14.6 12 17.6 4.5 14.6"/><path d="M12 2.4v15.2"/><path d="M4.5 14.6h15" stroke-dasharray="2 2.2"/></svg>`
+      }
+    ];
+
+    const upcomingDivider = document.createElement('div');
+    upcomingDivider.className = 'func-block-divider';
+    container.appendChild(upcomingDivider);
+
+    const upcomingGrid = document.createElement('div');
+    upcomingGrid.className = 'func-cat-grid cols-1';
+    upcomingItems.forEach((item) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'func-btn toolkit-tool-btn is-upcoming';
+      btn.disabled = true;
+      btn.innerHTML = `
+        <span class="func-icon-wrap">${item.iconSvg}</span>
+        <span class="func-name-text">${item.title}</span>
+      `;
+      upcomingGrid.appendChild(btn);
+    });
+    container.appendChild(upcomingGrid);
+
+    const suggestDivider = document.createElement('div');
+    suggestDivider.className = 'func-block-divider';
+    container.appendChild(suggestDivider);
+
+    const suggestLink = document.createElement('a');
+    suggestLink.href = 'https://pf.kakao.com/_qNxgNX/chat';
+    suggestLink.target = '_blank';
+    suggestLink.rel = 'noopener noreferrer';
+    suggestLink.id = 'btnToolkitSuggestKakao';
+    suggestLink.className = 'toolkit-suggest-kakao-link';
+    suggestLink.title = '카카오톡 채널로 시각화 도구 제안하기';
+    suggestLink.innerHTML = `
+      <span class="toolkit-kakao-mini-dot" aria-hidden="true">
+        <svg width="10.5" height="10.5" viewBox="0 0 24 24" fill="none">
+          <ellipse cx="12" cy="11.3" rx="9.2" ry="7.4" fill="#3C1E1E"/>
+          <path d="M7.2 16.2L6.0 20.3C5.9 20.7 6.3 20.9 6.7 20.6L10.5 17.6Z" fill="#3C1E1E"/>
+        </svg>
+      </span>
+      <span class="func-name-text">시각화 도구 제안하기</span>
+      <svg class="toolkit-suggest-ext-arrow" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <line x1="7" y1="17" x2="17" y2="7"/>
+        <polyline points="7 7 17 7 17 17"/>
+      </svg>
+    `;
+    container.appendChild(suggestLink);
   };
 
   GraphApp.prototype.initMathToolkitHub = function () {
@@ -794,6 +859,7 @@
     this.registerMathToolkitTool({
       id: 'n_axis_composite',
       title: '합성함수 스튜디오',
+      drawerTitle: '합성함수 그래프',
       desc: '캔버스의 두 그래프(#1, #2)를 연동해 합성함수 개형을 관찰하고 카드로 삽입합니다.',
       cardAspect: 740 / 1040,
       supportsReplay: true,
@@ -859,6 +925,7 @@
     this.registerMathToolkitTool({
       id: 'block_studio_3d',
       title: '쌓기나무 스튜디오',
+      drawerTitle: '쌓기나무',
       desc: '클릭으로 블록을 쌓고 돌려보며 위·앞·옆에서 본 모양을 확인하고 칠판 카드로 삽입합니다.',
       cardAspect: 680 / 1040,
       supportsReplay: true,

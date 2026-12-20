@@ -25544,6 +25544,118 @@ body:not(.theme-light) #panelToolkit .toolkit-open-chevron {
   color: #f8fafc !important;
 }
 
+#panelToolkit .toolkit-tool-btn.is-upcoming,
+#panelToolkit .toolkit-tool-btn.is-upcoming:hover {
+  background: #f8fafc !important;
+  border-color: #e2e8f0 !important;
+  color: #94a3b8 !important;
+  cursor: default !important;
+  opacity: 1 !important;
+}
+
+#panelToolkit .toolkit-tool-btn.is-upcoming .func-name-text,
+#panelToolkit .toolkit-tool-btn.is-upcoming .func-icon-wrap,
+#panelToolkit .toolkit-tool-btn.is-upcoming .mini-func-icon {
+  color: #94a3b8 !important;
+}
+
+body:not(.theme-light) #panelToolkit .toolkit-tool-btn.is-upcoming,
+body:not(.theme-light) #panelToolkit .toolkit-tool-btn.is-upcoming:hover {
+  background: rgba(15, 23, 42, 0.36) !important;
+  border-color: rgba(148, 163, 184, 0.13) !important;
+  color: #64748b !important;
+}
+
+body:not(.theme-light) #panelToolkit .toolkit-tool-btn.is-upcoming .func-name-text,
+body:not(.theme-light) #panelToolkit .toolkit-tool-btn.is-upcoming .func-icon-wrap,
+body:not(.theme-light) #panelToolkit .toolkit-tool-btn.is-upcoming .mini-func-icon {
+  color: #64748b !important;
+}
+
+#panelToolkit .toolkit-suggest-kakao-link {
+  width: 100%;
+  min-height: 31px;
+  padding: 5px 9px;
+  gap: 7px;
+  border-radius: 7px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  text-decoration: none;
+  cursor: pointer;
+  touch-action: manipulation;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  color: #0f172a;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+#panelToolkit .toolkit-suggest-kakao-link * {
+  pointer-events: none;
+}
+
+#panelToolkit .toolkit-suggest-kakao-link .func-name-text {
+  flex: 1;
+  text-align: left;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #0f172a;
+}
+
+#panelToolkit .toolkit-suggest-kakao-link:hover {
+  background: #f8fafc;
+  border-color: #0f172a;
+  color: #0f172a;
+}
+
+#panelToolkit .toolkit-kakao-mini-dot {
+  width: 16px;
+  height: 16px;
+  border-radius: 4.8px;
+  background: #FEE500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+#panelToolkit .toolkit-suggest-ext-arrow {
+  margin-left: auto;
+  flex-shrink: 0;
+  color: #0f172a;
+  opacity: 0.45;
+  transition: transform 0.14s ease, opacity 0.14s ease;
+}
+
+#panelToolkit .toolkit-suggest-kakao-link:hover .toolkit-suggest-ext-arrow {
+  opacity: 0.92;
+  transform: translate(1px, -1px);
+}
+
+body:not(.theme-light) #panelToolkit .toolkit-suggest-kakao-link {
+  background: rgba(30, 41, 59, 0.55);
+  border-color: rgba(148, 163, 184, 0.22);
+  color: #f8fafc;
+}
+
+body:not(.theme-light) #panelToolkit .toolkit-suggest-kakao-link .func-name-text {
+  color: #f8fafc;
+}
+
+body:not(.theme-light) #panelToolkit .toolkit-suggest-kakao-link:hover {
+  background: rgba(51, 65, 85, 0.75);
+  border-color: #f8fafc;
+  color: #ffffff;
+}
+
+body:not(.theme-light) #panelToolkit .toolkit-suggest-kakao-link:hover .func-name-text {
+  color: #ffffff;
+}
+
+body:not(.theme-light) #panelToolkit .toolkit-suggest-ext-arrow {
+  color: #f8fafc;
+}
+
 #panelTransform #btnToggleInverseLink {
   border-color: #dc2626 !important;
   color: #b91c1c !important;
