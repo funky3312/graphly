@@ -9,7 +9,10 @@
 
   try {
     const HELP_ICON_HIDDEN_KEY = 'graphly_help_icon_hidden_v1';
-    const ASSET_VER = '20261220_376_stage';
+    const styleLinkEl = document.querySelector('link[href*="style.css?v="]');
+    const styleHref = styleLinkEl ? (styleLinkEl.getAttribute('href') || '') : '';
+    const styleVerMatch = styleHref.match(/[?&]v=([^"'&\s]+)/);
+    const ASSET_VER = (styleVerMatch && styleVerMatch[1]) ? styleVerMatch[1] : '20261220_377';
     const REMOTE_GUIDE_BASE = /_stage$/i.test(ASSET_VER)
       ? 'https://graphly.net/stage/assets/guide/'
       : 'https://graphly.net/assets/guide/';

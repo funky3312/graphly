@@ -3714,7 +3714,7 @@ class GraphApp {
     }
     if (resolvedCard && typeof this._getMutablePipCardSnapshot === 'function') {
       const snap = this._getMutablePipCardSnapshot(resolvedCard);
-      if (snap && !snap.isNAxisStudioCard && Array.isArray(snap.graphs) && snap.graphs.length > 0) {
+      if (snap && !this._isToolkitCard(snap) && Array.isArray(snap.graphs) && snap.graphs.length > 0) {
         if (typeof this._pushWorkspaceUndoSnapshot === 'function') {
           this._pushWorkspaceUndoSnapshot('↺ 그래프 색상이 이전 상태로 복원되었습니다', '↻ 그래프 색상 변경 다시 실행됨');
         }
@@ -3730,6 +3730,48 @@ class GraphApp {
         }
       }
     }
+  }
+
+  _getToolkitCardMeta(snapOrObj) {
+    if (!snapOrObj) return null;
+    let obj = snapOrObj;
+    if (typeof obj === 'string') {
+      try { obj = JSON.parse(obj); } catch (_) { return null; }
+    }
+    if (!obj || typeof obj !== 'object') return null;
+    if (obj.toolkitCard && typeof obj.toolkitCard === 'object' && typeof obj.toolkitCard.toolId === 'string' && obj.toolkitCard.toolId) {
+      return {
+        toolId: obj.toolkitCard.toolId,
+        state: (obj.toolkitCard.state !== undefined) ? obj.toolkitCard.state : (obj.nAxisStudioState || null),
+        title: obj.toolkitCard.title || ''
+      };
+    }
+    if (obj.isNAxisStudioCard || (obj.nAxisStudioState && typeof obj.nAxisStudioState === 'object')) {
+      return {
+        toolId: 'n_axis_composite',
+        state: obj.nAxisStudioState || null,
+        title: '합성함수 스튜디오'
+      };
+    }
+    if (obj.isToolkitCard) {
+      return {
+        toolId: (typeof obj.toolId === 'string' && obj.toolId) ? obj.toolId : 'custom_toolkit_modal',
+        state: obj.toolkitState || null,
+        title: obj.toolkitTitle || ''
+      };
+    }
+    return null;
+  }
+
+  _isToolkitCard(snapOrObj) {
+    if (!snapOrObj) return false;
+    if (typeof snapOrObj === 'object') {
+      if (snapOrObj.isToolkitCard || snapOrObj.isNAxisStudioCard) return true;
+      if (snapOrObj.toolkitCard && typeof snapOrObj.toolkitCard === 'object' && snapOrObj.toolkitCard.toolId) return true;
+      if (snapOrObj.nAxisStudioState && typeof snapOrObj.nAxisStudioState === 'object') return true;
+      return false;
+    }
+    return Boolean(this._getToolkitCardMeta(snapOrObj));
   }
 
   syncControls() {
@@ -3875,7 +3917,7 @@ class GraphApp {
       return { g: null, isBoardPip: true, cardRef: null, snap: null, widget: null };
     }
     const snap = this._getMutablePipCardSnapshot(resolvedCard);
-    if (!snap || snap.isNAxisStudioCard || !Array.isArray(snap.graphs) || snap.graphs.length === 0) {
+    if (!snap || this._isToolkitCard(snap) || !Array.isArray(snap.graphs) || snap.graphs.length === 0) {
       return { g: null, isBoardPip: true, cardRef: resolvedCard, snap: null, widget: null };
     }
     const idx = (typeof snap.activeGraphIdx === 'number' && snap.activeGraphIdx >= 0 && snap.activeGraphIdx < snap.graphs.length)

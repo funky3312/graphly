@@ -11252,7 +11252,11 @@
         this.audioInitialState = null;
         this.audioFinalState = null;
 
-        if (this.isNAxisStudioOpen && typeof this.closeNAxisStudioModal === 'function') this.closeNAxisStudioModal();
+        if (typeof this.closeAnyOpenToolkitModal === 'function') {
+          this.closeAnyOpenToolkitModal();
+        } else if (this.isNAxisStudioOpen && typeof this.closeNAxisStudioModal === 'function') {
+          this.closeNAxisStudioModal();
+        }
         if (typeof this.closeNAxisSetupNoticeModal === 'function') this.closeNAxisSetupNoticeModal();
         if (this.isMathToolkitOpen && typeof this.closeMathToolkitHub === 'function') this.closeMathToolkitHub();
         this._returnToShareModalAfterCloudSave = false;
@@ -12247,6 +12251,8 @@
             if (typeof cEv.by === 'number') cEv.by = r1(cEv.by);
             if (typeof cEv.nx === 'number') cEv.nx = r4(cEv.nx);
             if (typeof cEv.ny === 'number') cEv.ny = r4(cEv.ny);
+            if (typeof cEv.tkNx === 'number') cEv.tkNx = r4(cEv.tkNx);
+            if (typeof cEv.tkNy === 'number') cEv.tkNy = r4(cEv.tkNy);
             if (cEv.isBoard && typeof cEv.bx === 'number' && typeof cEv.x === 'number' && Math.abs(cEv.bx - cEv.x) < 0.05 && Math.abs(cEv.by - cEv.y) < 0.05) {
               delete cEv.bx;
               delete cEv.by;
@@ -12477,7 +12483,7 @@
       if (typeof snapRaw === 'string') {
         try { parsed = JSON.parse(snapRaw); } catch (_) { return false; }
       }
-      return Boolean(parsed && typeof parsed === 'object' && !parsed.isNAxisStudioCard && Array.isArray(parsed.graphs) && parsed.graphs.length > 0);
+      return Boolean(parsed && typeof parsed === 'object' && !this._isToolkitCard(parsed) && Array.isArray(parsed.graphs) && parsed.graphs.length > 0);
     }
 
     _getOrCreateSlideProblemImageCached(safeSrc) {
@@ -12803,6 +12809,15 @@
         }
         mixDropLines(ps.dropLines);
         mixTextLabels(ps.textLabels);
+        if (this._isToolkitCard(ps)) {
+          const tkMeta = this._getToolkitCardMeta(ps);
+          if (tkMeta) {
+            mixStrFull(tkMeta.toolId || '');
+            if (tkMeta.state) {
+              try { mixStrFull(JSON.stringify(tkMeta.state)); } catch (_) { }
+            }
+          }
+        }
       };
       mix(this.isGraphCovered ? 1 : 0);
       mixStr(this.currentThemeKey || '');
@@ -18371,6 +18386,13 @@
         obj.dropLines,
         obj.textLabels
       );
+      if (typeof this._isToolkitCard === 'function' && this._isToolkitCard(obj) && typeof this._getToolkitCardMeta === 'function') {
+        const tkMeta = this._getToolkitCardMeta(obj);
+        hasher.mixStr(tkMeta ? (tkMeta.toolId || 'tk') : 'tk');
+        if (tkMeta && tkMeta.state) {
+          try { hasher.mixStr(JSON.stringify(tkMeta.state)); } catch (_) { }
+        }
+      }
     }
 
     _mixPureCropRefIntoHasher(hasher, ref) {
@@ -27490,6 +27512,9 @@
           kf.extraGraphsCount = 0;
           kf.extraGraphStates = [];
           kf.graphCardStickers = [];
+          kf.toolkitModalId = null;
+          kf.toolkitStatic = null;
+          kf.toolkitDyn = null;
         }
         if (!incInk) {
           kf.lassoState = null;
@@ -31142,7 +31167,7 @@
         if (typeof this.isSlideOverviewModalOpen === 'function' && this.isSlideOverviewModalOpen()) return;
         if (document.body.classList.contains('viewer-graph-touch-mode')) return;
         const nAxisModal = document.getElementById('modalNAxisStudio');
-        if (this.isNAxisStudioOpen || (nAxisModal && nAxisModal.style.display !== 'none')) return;
+        if (this.isNAxisStudioOpen || this._activeToolkitModalId || (nAxisModal && nAxisModal.style.display !== 'none')) return;
         if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.isContentEditable)) return;
         if (e.ctrlKey || e.metaKey || e.altKey) return;
         if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
@@ -32041,7 +32066,7 @@
       const gridPopover = (typeof document !== 'undefined') ? document.getElementById('viewerSlideGridPopover') : null;
       if (gridPopover && gridPopover.style.display !== 'none') return true;
       const nAxisModal = (typeof document !== 'undefined') ? document.getElementById('modalNAxisStudio') : null;
-      if (this.isNAxisStudioOpen || (nAxisModal && nAxisModal.style.display !== 'none')) return true;
+      if (this.isNAxisStudioOpen || this._activeToolkitModalId || (nAxisModal && nAxisModal.style.display !== 'none')) return true;
       if (this._isHoveringSmartViewerControls === true) return true;
       if ((this._viewerActivePointerCount || 0) > 0 || this._isViewerPinching) return true;
       if ((this._viewerAutoHideHoldCount || 0) > 0) return true;
@@ -36768,11 +36793,14 @@
       if (this._viewerPkg) this._viewerPkg._didMutateLiveWorkspace = true;
       try {
         const parsed = typeof hotspot.graphSnapshot === 'string' ? JSON.parse(hotspot.graphSnapshot) : hotspot.graphSnapshot;
-        if (parsed && parsed.isNAxisStudioCard && parsed.nAxisStudioState) {
-          if (typeof this.openNAxisStudioModal === 'function') {
-            this.openNAxisStudioModal(parsed.nAxisStudioState);
+        if (parsed && this._isToolkitCard(parsed)) {
+          if (typeof this._openToolkitCardModal === 'function' && this._openToolkitCardModal(parsed, { silent: true })) {
+            return;
           }
-          return;
+          if (parsed.nAxisStudioState && typeof this.openNAxisStudioModal === 'function') {
+            this.openNAxisStudioModal(parsed.nAxisStudioState);
+            return;
+          }
         }
       } catch (_) { }
       this._activeViewerHotspot = hotspot;

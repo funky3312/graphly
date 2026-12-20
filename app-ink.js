@@ -5629,296 +5629,45 @@
       return null;
     }
 
-    // 🌟 [도형 자동완성 실측 굵기 매칭]: 입필 삐침(0~18%)과 정지 홀드 떨림(82~100%)을 제외한
-    // 실제 획 몸통 구간의 거리 가중 중앙값 필압(Trimmed Arc-Length Weighted Median Pressure) 추출
+    // 🌟 [도형 전면 균일 굵기 표준]: 모든 기하 도형(도형 도구 Q·B·F·W·R, Shift 직선, Draw & Hold 자동보정, 카드 도형)은
+    // 펜 스타일(볼펜·납작펜·만년필·붓펜)·드래그 속도·필압과 무관하게 현재 설정된 펜 굵기(stroke.size) 기준 100% 일정한 두께로 고정!
     _computeRepresentativeShapePressure(points, penStyle = 'ballpen', options = {}) {
-      if (!penStyle || penStyle === 'ballpen' || penStyle === 'flat') return 0.5;
-      if (options.isShiftLine) {
-        if (options.hasHwP && typeof options.initialHwPressure === 'number' && options.initialHwPressure > 0) {
-          const boosted = Math.pow(Math.max(0, options.initialHwPressure - 0.03) / 0.73, penStyle === 'brush' ? 0.80 : 0.88);
-          return Math.round(Math.max(0.18, Math.min(0.95, boosted)) * 1000) / 1000;
-        }
-        return penStyle === 'brush' ? 0.58 : 0.60;
-      }
-      if (!Array.isArray(points) || points.length === 0) return 0.48;
-      const L = points.length;
-      if (L === 1) return 0.48;
-
-      const cardW = options.cardW || 0;
-      const cardH = options.cardH || 0;
-      const toScreen = typeof options.toScreen === 'function' ? options.toScreen : null;
-      const coords = new Array(L);
-      for (let i = 0; i < L; i++) {
-        const pt = points[i] || {};
-        let sx = 0, sy = 0;
-        if (cardW > 0 && cardH > 0 && pt.nx !== undefined) {
-          sx = pt.nx * cardW;
-          sy = pt.ny * cardH;
-        } else if (toScreen && pt.x !== undefined) {
-          const s = toScreen(pt);
-          sx = s.x;
-          sy = s.y;
-        } else {
-          sx = pt.x !== undefined ? pt.x : (pt.nx || 0) * 480;
-          sy = pt.y !== undefined ? pt.y : (pt.ny || 0) * 360;
-        }
-        coords[i] = {
-          x: sx,
-          y: sy,
-          p: (typeof pt.p === 'number' && !isNaN(pt.p)) ? pt.p : 0.48
-        };
-      }
-
-      const segLens = new Array(L - 1);
-      let totalLen = 0;
-      for (let i = 0; i < L - 1; i++) {
-        const d = Math.hypot(coords[i + 1].x - coords[i].x, coords[i + 1].y - coords[i].y);
-        segLens[i] = d;
-        totalLen += d;
-      }
-      if (totalLen < 1e-3) {
-        return Math.round(Math.max(0.08, Math.min(0.98, coords[L - 1].p)) * 1000) / 1000;
-      }
-
-      const loDist = totalLen * 0.18;
-      const hiDist = totalLen * 0.82;
-      const samples = [];
-      let cum = 0;
-      for (let i = 0; i < L - 1; i++) {
-        const ds = segLens[i];
-        const d0 = cum;
-        const d1 = cum + ds;
-        cum = d1;
-        if (ds < 1e-5) continue;
-        const ov0 = Math.max(d0, loDist);
-        const ov1 = Math.min(d1, hiDist);
-        if (ov1 <= ov0) continue;
-        const pA = coords[i].p;
-        const pB = coords[i + 1].p;
-        let pSeg;
-        if (i === 0) {
-          // 첫 점(pointerdown)의 인위적 입필 감쇠가 짧은 2~3점 분수선을 가늘게 만들지 않도록 보정
-          pSeg = (!options.hasHwP && L <= 3) ? Math.max(pB, 0.45) : pB;
-        } else {
-          const u = (((ov0 + ov1) * 0.5) - d0) / ds;
-          pSeg = pA + (pB - pA) * u;
-          if (!options.hasHwP && L <= 3) {
-            pSeg = Math.max(pSeg, 0.45);
-          }
-        }
-        samples.push({ p: pSeg, w: ov1 - ov0 });
-      }
-
-      if (samples.length === 0) {
-        const fallbackP = (!options.hasHwP && L <= 3) ? Math.max(coords[L - 1].p, 0.45) : coords[L >> 1].p;
-        return Math.round(Math.max(0.08, Math.min(0.98, fallbackP)) * 1000) / 1000;
-      }
-
-      samples.sort((a, b) => a.p - b.p);
-      let totalW = 0;
-      for (let i = 0; i < samples.length; i++) totalW += samples[i].w;
-      const halfW = totalW * 0.5;
-      let accW = 0;
-      let medP = samples[samples.length - 1].p;
-      for (let i = 0; i < samples.length; i++) {
-        accW += samples[i].w;
-        if (accW >= halfW) {
-          medP = samples[i].p;
-          break;
-        }
-      }
-      return Math.round(Math.max(0.08, Math.min(0.98, medP)) * 1000) / 1000;
+      return 0.5;
     }
 
     getRecognizedShapePressure(stroke) {
-      if (!stroke) return 0.5;
-      const penStyle = stroke.isHighlighter ? 'ballpen' : (stroke.penStyle || 'ballpen');
-      if (penStyle === 'ballpen' || penStyle === 'flat') return 0.5;
-      if (typeof stroke.shapePressure === 'number' && !isNaN(stroke.shapePressure)) {
-        return stroke.shapePressure;
-      }
-      if (stroke.shape && typeof stroke.shape.p === 'number' && !isNaN(stroke.shape.p)) {
-        return stroke.shape.p;
-      }
-      if (stroke.cardShape && typeof stroke.cardShape.p === 'number' && !isNaN(stroke.cardShape.p)) {
-        return stroke.cardShape.p;
-      }
-      const isInstantShift = Boolean(
-        stroke._isShiftLine ||
-        (typeof stroke.shapeSnapAt === 'number' && typeof stroke.tStart === 'number' && stroke.shapeSnapAt <= stroke.tStart + 1)
-      );
-      if (isInstantShift) return penStyle === 'brush' ? 0.58 : 0.60;
-      return this._computeRepresentativeShapePressure(stroke.points, penStyle, { hasHwP: Boolean(stroke._hasHwP) });
+      return 0.5;
     }
 
-    // 🌟 [Shift + 드래그 직선 실측 굵기 1:1 매칭 전용 격리 헬퍼]:
-    // 일반 필기 전역 상태를 전혀 건드리지 않고, 해당 Shift 스트로크의 비열거(_shiftTrack) 로컬 버퍼에서만
-    // computeDynamicStrokePressure + _computeRepresentativeShapePressure(몸통 18~82% 가중 중앙값)를 수행합니다.
+    // 🌟 [Shift + 드래그 직선 & 단축키 즉시 도형 균일 굵기 헬퍼]:
+    // 드래그 속도·필압에 따른 실시간 두께 변동을 차단하고 항상 중립 표준값(0.5 -> 현재 펜 굵기)을 유지하며,
+    // 제자리 클릭(< 2.5~3.0px)으로 점(Dot) 폴백될 때만 하드웨어 펜 감지 플래그(_hasHwP) 보존 및 shapePressure 해제를 수행합니다.
     _initShiftLinePressure(stroke, e, startScreenX, startScreenY, hasHwP = false) {
       if (!stroke) return 0.5;
-      try {
-        const penStyle = stroke.isHighlighter ? 'ballpen' : (stroke.penStyle || 'ballpen');
-        if (penStyle === 'ballpen' || penStyle === 'flat') return 0.5;
-        const rawP = (e && typeof e.pressure === 'number' && Number.isFinite(e.pressure) && e.pressure > 0)
-          ? e.pressure
-          : 0.5;
-        const realHw = Boolean(hasHwP || (rawP > 0 && Math.abs(rawP - 0.5) > 0.01));
-        if (realHw) stroke._hasHwP = true;
-        const entryP = this._mapInitialStrokePressure(rawP, penStyle, realHw);
-        const initialShapeP = this._computeRepresentativeShapePressure(
-          null,
-          penStyle,
-          { isShiftLine: true, hasHwP: realHw, initialHwPressure: rawP }
-        );
-        const sx = Number.isFinite(startScreenX) ? startScreenX : 0;
-        const sy = Number.isFinite(startScreenY) ? startScreenY : 0;
-        const evTs = (e && typeof e.timeStamp === 'number' && Number.isFinite(e.timeStamp) && e.timeStamp > 0)
-          ? e.timeStamp
-          : 0;
-        Object.defineProperty(stroke, '_shiftTrack', {
-          value: {
-            startX: sx,
-            startY: sy,
-            lastX: sx,
-            lastY: sy,
-            lastTs: evTs,
-            lastP: entryP,
-            hasHwP: realHw,
-            maxRadialDist: 0,
-            samples: [{ x: sx, y: sy, p: entryP }]
-          },
-          writable: true,
-          configurable: true,
-          enumerable: false
-        });
-        return initialShapeP;
-      } catch (_) {
-        return 0.5;
-      }
+      const rawP = (e && typeof e.pressure === 'number' && Number.isFinite(e.pressure) && e.pressure > 0)
+        ? e.pressure
+        : 0.5;
+      const realHw = Boolean(hasHwP || (rawP > 0 && Math.abs(rawP - 0.5) > 0.01));
+      if (realHw) stroke._hasHwP = true;
+      return 0.5;
     }
 
     _updateShiftLinePressure(stroke, e, curScreenX, curScreenY, eventToScreenFn = null) {
-      if (!stroke || !stroke._shiftTrack) return;
-      try {
-        const penStyle = stroke.isHighlighter ? 'ballpen' : (stroke.penStyle || 'ballpen');
-        if (penStyle === 'ballpen' || penStyle === 'flat') return;
-        const tr = stroke._shiftTrack;
-        if (!Array.isArray(tr.samples)) return;
-
-        let events = null;
-        if (typeof eventToScreenFn === 'function' && e && typeof e.getCoalescedEvents === 'function') {
-          const inkProfile = (typeof this.getDeviceInkProfile === 'function') ? this.getDeviceInkProfile() : null;
-          if (inkProfile && inkProfile.deviceType === 'pc' && typeof this._selectPcCoalescedEvents === 'function') {
-            events = this._selectPcCoalescedEvents(e, inkProfile);
-          } else if (inkProfile && inkProfile.useCoalescedEvents) {
-            const c = e.getCoalescedEvents();
-            if (c && c.length > 0) events = c;
-          }
-        }
-
-        let updatedSamples = false;
-        const pushStep = (ev, sx, sy) => {
-          if (!Number.isFinite(sx) || !Number.isFinite(sy)) return;
-          const stepDist = Math.hypot(sx - tr.lastX, sy - tr.lastY);
-          if (stepDist < 1.2) return;
-
-          const rawP = (ev && typeof ev.pressure === 'number' && Number.isFinite(ev.pressure) && ev.pressure > 0)
-            ? ev.pressure
-            : 0.5;
-          if (!tr.hasHwP && rawP > 0 && Math.abs(rawP - 0.5) > 0.01) {
-            tr.hasHwP = true;
-            stroke._hasHwP = true;
-          }
-          const evTs = (ev && typeof ev.timeStamp === 'number' && Number.isFinite(ev.timeStamp) && ev.timeStamp > 0)
-            ? ev.timeStamp
-            : 0;
-          const dtMs = (evTs > 0 && tr.lastTs > 0 && evTs > tr.lastTs) ? (evTs - tr.lastTs) : null;
-          tr.lastX = sx;
-          tr.lastY = sy;
-          if (evTs > 0) tr.lastTs = evTs;
-
-          let prevPForCalc = tr.lastP;
-          if (tr.hasHwP && tr.samples.length === 1 && rawP > 0) {
-            // 첫 접촉(pointerdown)의 미세 입필 압력이 본 드래그 압력보다 약할 때 짧은 분수선이 가늘어지지 않도록 정렬
-            const boostedFirstMove = Math.min(1.0, Math.max(0.04, Math.pow(Math.max(0, rawP - 0.03) / 0.73, penStyle === 'brush' ? 0.80 : 0.88)));
-            if (boostedFirstMove > prevPForCalc) {
-              prevPForCalc = boostedFirstMove;
-            }
-          }
-
-          const moveP = this.computeDynamicStrokePressure(
-            rawP,
-            tr.hasHwP,
-            stepDist,
-            penStyle,
-            prevPForCalc,
-            tr.samples.length,
-            0,
-            dtMs
-          );
-          tr.lastP = moveP;
-
-          const radialDist = Math.hypot(sx - tr.startX, sy - tr.startY);
-          // 선이 뻗어나가는 전진 확장 구간만 샘플링하여 끝점 스냅 미세 조준(저속 이동) 시 마우스 선 부풀림 원천 차단
-          if (radialDist > tr.maxRadialDist + 1.0 && tr.samples.length < 320) {
-            tr.maxRadialDist = radialDist;
-            tr.samples.push({ x: sx, y: sy, p: moveP });
-            updatedSamples = true;
-          }
-        };
-
-        if (events && events.length > 1 && typeof eventToScreenFn === 'function') {
-          for (let i = 0; i < events.length; i++) {
-            const ev = events[i];
-            const sp = (i === events.length - 1 && Number.isFinite(curScreenX) && Number.isFinite(curScreenY))
-              ? { x: curScreenX, y: curScreenY }
-              : eventToScreenFn(ev);
-            if (sp) pushStep(ev, sp.x, sp.y);
-          }
-        } else {
-          pushStep(e, curScreenX, curScreenY);
-        }
-
-        if (updatedSamples && tr.samples.length >= 2) {
-          const nextShapeP = this._computeRepresentativeShapePressure(
-            tr.samples,
-            penStyle,
-            { hasHwP: tr.hasHwP }
-          );
-          if (typeof nextShapeP === 'number' && Number.isFinite(nextShapeP)) {
-            stroke.shapePressure = nextShapeP;
-            if (stroke.shape) stroke.shape.p = nextShapeP;
-            if (stroke.cardShape) stroke.cardShape.p = nextShapeP;
-          }
-        }
-      } catch (_) { }
+      return;
     }
 
     _finalizeShiftLinePressure(stroke, e, endScreenX, endScreenY, isDotFallback = false) {
       if (!stroke) return;
-      try {
-        if (!isDotFallback && stroke._shiftTrack && Number.isFinite(endScreenX) && Number.isFinite(endScreenY)) {
-          if (stroke._shiftTrack.samples && stroke._shiftTrack.samples.length < 2) {
-            this._updateShiftLinePressure(stroke, e, endScreenX, endScreenY, null);
-          }
-        }
-        delete stroke._shiftTrack;
-        if (isDotFallback) {
-          delete stroke.shapePressure;
-          return;
-        }
-        const penStyle = stroke.isHighlighter ? 'ballpen' : (stroke.penStyle || 'ballpen');
-        if (penStyle !== 'ballpen' && penStyle !== 'flat') {
-          const finalP = this.getRecognizedShapePressure(stroke);
-          if (typeof finalP === 'number' && Number.isFinite(finalP)) {
-            stroke.shapePressure = finalP;
-            if (stroke.shape) stroke.shape.p = finalP;
-            if (stroke.cardShape) stroke.cardShape.p = finalP;
-          }
-        }
-      } catch (_) {
-        try { delete stroke._shiftTrack; } catch (__e) { }
+      if (stroke._shiftTrack) {
+        try { delete stroke._shiftTrack; } catch (_) { }
       }
+      if (isDotFallback) {
+        delete stroke.shapePressure;
+        return;
+      }
+      stroke.shapePressure = 0.5;
+      if (stroke.shape) stroke.shape.p = 0.5;
+      if (stroke.cardShape) stroke.cardShape.p = 0.5;
     }
 
     _createInkHoldTrackState(startX, startY) {
@@ -7492,20 +7241,20 @@
       if (!ctx || !stroke || !stroke.isShape || !stroke.cardShape) return false;
       const sh = stroke.cardShape;
       const isHighlighter = Boolean(stroke.isHighlighter);
-      const penStyle = isHighlighter ? 'ballpen' : (stroke.penStyle || 'ballpen');
+      // 🌟 도형은 펜 스타일(만년필·붓펜·납작펜)·필압·속도와 무관하게 현재 펜 굵기(baseSize) 기준 100% 균일 두께로 렌더링
+      const penStyle = 'ballpen';
       const blurVal = 0;
       const effBaseSize = baseSize;
       const dpr = (typeof this.getCanvasDpr === 'function') ? this.getCanvasDpr() : (window.devicePixelRatio || 1);
-      const isFlatNib = (!isHighlighter && penStyle === 'flat');
-      const nibX = isFlatNib ? 1.38 : 1.0;
-      const nibY = isFlatNib ? 0.68 : 1.0;
+      const isFlatNib = false;
+      const nibX = 1.0;
+      const nibY = 1.0;
 
       ctx.save();
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       if (!isHighlighter) {
-        const shapeP = this.getRecognizedShapePressure(stroke);
-        ctx.lineWidth = this.computePenStyleWidth(effBaseSize, shapeP, penStyle);
+        ctx.lineWidth = this.computePenStyleWidth(effBaseSize, 0.5, penStyle);
         if (blurVal > 0) {
           ctx.shadowColor = ctx.strokeStyle || '#1e293b';
           ctx.shadowBlur = blurVal * dpr * 0.65;
@@ -7523,17 +7272,20 @@
         this._applyPenDashToContext(ctx, ctx.lineWidth, nibX, nibY);
       }
 
-      if (sh.type === 'line' && sh.start && sh.end) {
+      const lineStart = sh.start || (typeof sh.x1 === 'number' && typeof sh.y1 === 'number' ? { nx: sh.x1, ny: sh.y1 } : null);
+      const lineEnd = sh.end || (typeof sh.x2 === 'number' && typeof sh.y2 === 'number' ? { nx: sh.x2, ny: sh.y2 } : null);
+      if ((sh.type === 'line' || sh.type === 'dashedLine' || sh.type === 'arrow') && lineStart && lineEnd) {
         ctx.beginPath();
-        ctx.moveTo((ox + sh.start.nx * w) / nibX, (oy + sh.start.ny * h) / nibY);
-        ctx.lineTo((ox + sh.end.nx * w) / nibX, (oy + sh.end.ny * h) / nibY);
+        ctx.moveTo((ox + lineStart.nx * w) / nibX, (oy + lineStart.ny * h) / nibY);
+        ctx.lineTo((ox + lineEnd.nx * w) / nibX, (oy + lineEnd.ny * h) / nibY);
         ctx.stroke();
         ctx.restore();
         return true;
       }
-      if ((sh.type === 'circle' || sh.type === 'ellipse') && sh.center) {
-        const cx = ox + sh.center.nx * w;
-        const cy = oy + sh.center.ny * h;
+      const circleCenter = sh.center || (typeof sh.cx === 'number' && typeof sh.cy === 'number' ? { nx: sh.cx, ny: sh.cy } : null);
+      if ((sh.type === 'circle' || sh.type === 'ellipse') && circleCenter) {
+        const cx = ox + circleCenter.nx * w;
+        const cy = oy + circleCenter.ny * h;
         const rx = Math.max(2, Math.abs((sh.rx || 0) * w));
         const ry = Math.max(2, Math.abs((sh.ry || sh.rx || 0) * h));
         ctx.beginPath();
@@ -14053,12 +13805,20 @@
         else hasGraph = true;
         if (s.isGraphStamp) {
           hasStamp = true;
-          if (s.graphStamp && s.graphStamp.kind === 'image') {
+          const canTkVec = Boolean(
+            s.graphStamp &&
+            !s.graphStamp.isProblemCard &&
+            typeof this._canRenderToolkitCardLiveVector === 'function' &&
+            this._canRenderToolkitCardLiveVector(s.graphStamp)
+          );
+          if (s.graphStamp && s.graphStamp.kind === 'image' && !canTkVec) {
             const c = s._stampCache;
             if (!c || !c.img || !c.img.complete || !(c.img.naturalWidth > 0)) {
               return '';
             }
             mix(c.img.naturalWidth);
+          } else if (canTkVec) {
+            mix(740);
           }
           mix(Array.isArray(s.graphStamp && s.graphStamp.cardStrokes) ? s.graphStamp.cardStrokes.length : 0);
         }
@@ -15060,6 +14820,7 @@
         let readyToCache = true;
         try {
           this.currentThemeKey = effThemeKey;
+          let renderedLiveToolkitStamp = false;
           if (gs.kind === 'vector' && gs.snap && typeof this._withPipCardGraphState === 'function') {
             if (Array.isArray(gs.snap.graphs) && typeof window !== 'undefined' && window.SafeMathCompiler) {
               gs.snap.graphs.forEach(g => {
@@ -15096,102 +14857,124 @@
               this.drawDropLines(sCtx, true);
               this.drawTextLabels(sCtx, true);
             });
-          } else if (gs.kind === 'image' && gs.dataUrl && typeof Image !== 'undefined') {
-            const bindStampImgDecodeTrigger = (targetImg) => {
-              if (!targetImg || targetImg._stampDecodeHooked) return;
-              targetImg._stampDecodeHooked = true;
-              let fired = false;
-              const onReady = () => {
-                if (fired || cache.img !== targetImg) return;
-                if (!targetImg.complete || !(targetImg.naturalWidth > 0)) return;
-                fired = true;
-                cache.key = '';
-                this._invalidateInkOverview();
-                this._inkBakeDirty = true;
-                this.requestRender();
-              };
-              if (typeof targetImg.addEventListener === 'function') {
-                targetImg.addEventListener('load', onReady, { once: true });
-              } else {
-                targetImg.onload = onReady;
-              }
-              if (typeof targetImg.decode === 'function') {
-                targetImg.decode().then(onReady).catch(() => { });
-              }
-            };
-            if (!cache.img || cache.imgUrl !== gs.dataUrl) {
-              const imgObj = new Image();
-              cache.img = imgObj;
-              cache.imgUrl = gs.dataUrl;
-              const safeUrl = (typeof this._sanitizeCardImageUrl === 'function')
-                ? this._sanitizeCardImageUrl(gs.dataUrl)
-                : gs.dataUrl;
-              if (safeUrl) {
-                imgObj.src = safeUrl;
-                bindStampImgDecodeTrigger(imgObj);
-              }
-            }
-            const decodedImgReady = Boolean(cache.img && cache.img.complete && cache.img.naturalWidth > 0);
-            if (!decodedImgReady && cache.img) {
-              bindStampImgDecodeTrigger(cache.img);
-            }
-            const liveFallbackReady = Boolean(
-              !decodedImgReady &&
-              cache.liveDrawable &&
-              ((cache.liveDrawable.tagName === 'CANVAS' && !cache.liveDrawable._evicted && cache.liveDrawable.width > 4) ||
-                (cache.liveDrawable.complete && cache.liveDrawable.naturalWidth > 0 &&
-                  (!cache.liveDrawableSrc || cache.liveDrawable.src === cache.liveDrawableSrc ||
-                    (typeof cache.liveDrawable.getAttribute === 'function' && cache.liveDrawable.getAttribute('src') === cache.liveDrawableSrc))))
-            );
-            const drawSrc = decodedImgReady ? cache.img : (liveFallbackReady ? cache.liveDrawable : null);
-            if (hasTempStampOverride) {
+          } else {
+            if (
+              !gs.isProblemCard &&
+              !hasTempStampOverride &&
+              typeof this._isToolkitCard === 'function' &&
+              this._isToolkitCard(gs) &&
+              typeof this._canRenderToolkitCardLiveVector === 'function' &&
+              this._canRenderToolkitCardLiveVector(gs) &&
+              typeof this._renderToolkitCardOnCanvas === 'function'
+            ) {
               sCtx.save();
-              if (gs.isProblemCard) {
-                sCtx.fillStyle = '#ffffff';
-                sCtx.fillRect(0, 0, logicalW, logicalH);
-              }
               if (this.isMonochromeMode) {
                 sCtx.filter = 'grayscale(100%) contrast(108%)';
               }
-              sCtx.imageSmoothingEnabled = true;
-              try { sCtx.imageSmoothingQuality = 'high'; } catch (_) { }
-              const ovCv = stroke._exportHiResStampCanvas;
-              const sr = ovCv._subRect || null;
-              if (sr) {
-                if (drawSrc) {
-                  sCtx.drawImage(drawSrc, 0, 0, logicalW, logicalH);
-                }
-                sCtx.drawImage(ovCv, sr.uL * logicalW, sr.uT * logicalH, sr.uW * logicalW, sr.uH * logicalH);
-              } else {
-                sCtx.drawImage(ovCv, 0, 0, logicalW, logicalH);
-              }
+              renderedLiveToolkitStamp = Boolean(this._renderToolkitCardOnCanvas(sCtx, gs, logicalW, logicalH));
               sCtx.restore();
-            } else if (drawSrc) {
-              sCtx.save();
-              if (gs.isProblemCard) {
-                sCtx.fillStyle = '#ffffff';
-                sCtx.fillRect(0, 0, logicalW, logicalH);
-              }
-              if (this.isMonochromeMode) {
-                sCtx.filter = 'grayscale(100%) contrast(108%)';
-              }
-              sCtx.imageSmoothingEnabled = true;
-              try { sCtx.imageSmoothingQuality = 'high'; } catch (_) { }
-              sCtx.drawImage(drawSrc, 0, 0, logicalW, logicalH);
-              sCtx.restore();
-              if (!decodedImgReady) {
-                readyToCache = false;
-              } else {
+              if (renderedLiveToolkitStamp) {
                 cache.liveDrawable = null;
               }
-            } else {
-              readyToCache = false;
+            }
+            if (!renderedLiveToolkitStamp && gs.kind === 'image' && gs.dataUrl && typeof Image !== 'undefined') {
+              const bindStampImgDecodeTrigger = (targetImg) => {
+                if (!targetImg || targetImg._stampDecodeHooked) return;
+                targetImg._stampDecodeHooked = true;
+                let fired = false;
+                const onReady = () => {
+                  if (fired || cache.img !== targetImg) return;
+                  if (!targetImg.complete || !(targetImg.naturalWidth > 0)) return;
+                  fired = true;
+                  cache.key = '';
+                  this._invalidateInkOverview();
+                  this._inkBakeDirty = true;
+                  this.requestRender();
+                };
+                if (typeof targetImg.addEventListener === 'function') {
+                  targetImg.addEventListener('load', onReady, { once: true });
+                } else {
+                  targetImg.onload = onReady;
+                }
+                if (typeof targetImg.decode === 'function') {
+                  targetImg.decode().then(onReady).catch(() => { });
+                }
+              };
+              if (!cache.img || cache.imgUrl !== gs.dataUrl) {
+                const imgObj = new Image();
+                cache.img = imgObj;
+                cache.imgUrl = gs.dataUrl;
+                const safeUrl = (typeof this._sanitizeCardImageUrl === 'function')
+                  ? this._sanitizeCardImageUrl(gs.dataUrl)
+                  : gs.dataUrl;
+                if (safeUrl) {
+                  imgObj.src = safeUrl;
+                  bindStampImgDecodeTrigger(imgObj);
+                }
+              }
+              const decodedImgReady = Boolean(cache.img && cache.img.complete && cache.img.naturalWidth > 0);
+              if (!decodedImgReady && cache.img) {
+                bindStampImgDecodeTrigger(cache.img);
+              }
+              const liveFallbackReady = Boolean(
+                !decodedImgReady &&
+                cache.liveDrawable &&
+                ((cache.liveDrawable.tagName === 'CANVAS' && !cache.liveDrawable._evicted && cache.liveDrawable.width > 4) ||
+                  (cache.liveDrawable.complete && cache.liveDrawable.naturalWidth > 0 &&
+                    (!cache.liveDrawableSrc || cache.liveDrawable.src === cache.liveDrawableSrc ||
+                      (typeof cache.liveDrawable.getAttribute === 'function' && cache.liveDrawable.getAttribute('src') === cache.liveDrawableSrc))))
+              );
+              const drawSrc = decodedImgReady ? cache.img : (liveFallbackReady ? cache.liveDrawable : null);
+              if (hasTempStampOverride) {
+                sCtx.save();
+                if (gs.isProblemCard) {
+                  sCtx.fillStyle = '#ffffff';
+                  sCtx.fillRect(0, 0, logicalW, logicalH);
+                }
+                if (this.isMonochromeMode) {
+                  sCtx.filter = 'grayscale(100%) contrast(108%)';
+                }
+                sCtx.imageSmoothingEnabled = true;
+                try { sCtx.imageSmoothingQuality = 'high'; } catch (_) { }
+                const ovCv = stroke._exportHiResStampCanvas;
+                const sr = ovCv._subRect || null;
+                if (sr) {
+                  if (drawSrc) {
+                    sCtx.drawImage(drawSrc, 0, 0, logicalW, logicalH);
+                  }
+                  sCtx.drawImage(ovCv, sr.uL * logicalW, sr.uT * logicalH, sr.uW * logicalW, sr.uH * logicalH);
+                } else {
+                  sCtx.drawImage(ovCv, 0, 0, logicalW, logicalH);
+                }
+                sCtx.restore();
+              } else if (drawSrc) {
+                sCtx.save();
+                if (gs.isProblemCard) {
+                  sCtx.fillStyle = '#ffffff';
+                  sCtx.fillRect(0, 0, logicalW, logicalH);
+                }
+                if (this.isMonochromeMode) {
+                  sCtx.filter = 'grayscale(100%) contrast(108%)';
+                }
+                sCtx.imageSmoothingEnabled = true;
+                try { sCtx.imageSmoothingQuality = 'high'; } catch (_) { }
+                sCtx.drawImage(drawSrc, 0, 0, logicalW, logicalH);
+                sCtx.restore();
+                if (!decodedImgReady) {
+                  readyToCache = false;
+                } else {
+                  cache.liveDrawable = null;
+                }
+              } else {
+                readyToCache = false;
+              }
             }
           }
 
           if (!omitStampCardInk && Array.isArray(gs.cardStrokes) && gs.cardStrokes.length > 0 && typeof this._renderSingleCardInkStroke === 'function') {
             const isProbCardStamp = Boolean(gs.isProblemCard);
             const isVectorGraphStamp = Boolean(!isProbCardStamp && gs.kind === 'vector');
+            const shouldAdaptNeutralStampInk = Boolean(isVectorGraphStamp || renderedLiveToolkitStamp);
             const sizeScale = isProbCardStamp
               ? Math.max(0.6, logicalW / (Number(gs.refCardW) || 520))
               : ((typeof this.getPipCardFinePenScale === 'function')
@@ -15206,7 +14989,7 @@
                 }
                 return cs;
               }
-              if (!isVectorGraphStamp) {
+              if (!shouldAdaptNeutralStampInk) {
                 return cs;
               }
               if (effIsLight && (cLow === '#ffffff' || cLow === '#fff' || cLow === '#f8fafc')) {
@@ -15390,15 +15173,15 @@
       // 🌟 Draw & Hold 기하 도형 & 수학 곡선 렌더링 (직선, 정원, 타원, 직사각형, 삼각형, 이차함수 포물선, 삼차/삼각 개형) 🌟
       if (stroke.shape) {
         const shapeBaseSize = (stroke.size || 4.2) * zoomRatio;
-        const shapePenStyle = stroke.isHighlighter ? 'ballpen' : (stroke.penStyle || 'ballpen');
+        // 🌟 도형은 펜 스타일(만년필·붓펜·납작펜)·필압·속도와 무관하게 현재 펜 굵기(stroke.size) 기준 100% 균일 두께로 렌더링
+        const shapePenStyle = 'ballpen';
         const blurVal = 0;
         const effShapeBase = shapeBaseSize;
         const dpr = (typeof this.getCanvasDpr === 'function') ? this.getCanvasDpr() : (window.devicePixelRatio || 1);
         const hlShapeBase = stroke.highlighterSize ? (stroke.highlighterSize * zoomRatio) : Math.max(8, shapeBaseSize * 2.5);
-        const shapeP = stroke.isHighlighter ? 0.5 : this.getRecognizedShapePressure(stroke);
         targetCtx.lineWidth = stroke.isHighlighter
           ? Math.max(4, hlShapeBase)
-          : this.computePenStyleWidth(effShapeBase, shapeP, shapePenStyle);
+          : this.computePenStyleWidth(effShapeBase, 0.5, shapePenStyle);
         targetCtx.strokeStyle = strokeColor;
         if (blurVal > 0) {
           targetCtx.shadowColor = strokeColor;
@@ -15408,9 +15191,9 @@
         } else {
           targetCtx.shadowBlur = 0;
         }
-        const isFlatNib = (!stroke.isHighlighter && shapePenStyle === 'flat');
-        const nibX = isFlatNib ? 1.38 : 1.0;
-        const nibY = isFlatNib ? 0.68 : 1.0;
+        const isFlatNib = false;
+        const nibX = 1.0;
+        const nibY = 1.0;
         if (isFlatNib) {
           targetCtx.scale(nibX, nibY);
         }
