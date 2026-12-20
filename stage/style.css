@@ -38174,3 +38174,609 @@ body:not(.theme-light) #quickDonutPaletteOverlay .qdp-color-wedge-group[data-ind
   stroke-linecap: round;
   pointer-events: none;
 }
+
+/* ==========================================================================
+   🧊 쌓기나무 3D 블록 스튜디오 (#modalBlockStudio) — 좌·우 대칭 독 & 라이트/다크 대응
+   ========================================================================== */
+#modalBlockStudio button {
+  touch-action: manipulation !important;
+  font-family: inherit;
+}
+
+#modalBlockStudio button > canvas {
+  pointer-events: none !important;
+}
+
+#modalBlockStudio.n-axis-studio-backdrop,
+body.theme-light #modalBlockStudio.n-axis-studio-backdrop {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  padding: 12px;
+}
+
+body.theme-light #modalBlockStudio.n-axis-studio-backdrop {
+  background: rgba(15, 23, 42, 0.38);
+}
+
+body:not(.theme-light) #modalBlockStudio.n-axis-studio-backdrop {
+  background: rgba(4, 8, 16, 0.74);
+}
+
+#modalBlockStudio .n-axis-studio-card,
+body.ios-top-guard-active #modalBlockStudio .n-axis-studio-card {
+  flex: 0 0 auto;
+  width: fit-content;
+  height: fit-content;
+  max-width: none !important;
+  max-height: none !important;
+  border-radius: 16px;
+}
+
+body.theme-light #modalBlockStudio .n-axis-studio-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 24px 56px rgba(15, 23, 42, 0.15), 0 0 0 1px rgba(15, 23, 42, 0.03);
+}
+
+body:not(.theme-light) #modalBlockStudio .n-axis-studio-card {
+  background: #0b1120;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  box-shadow: 0 26px 64px rgba(0, 0, 0, 0.62);
+}
+
+#modalBlockStudio .n-axis-studio-header {
+  flex-shrink: 0;
+  height: 48px;
+  padding: 0 18px;
+}
+
+body.theme-light #modalBlockStudio .n-axis-studio-header {
+  background: #ffffff;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+body:not(.theme-light) #modalBlockStudio .n-axis-studio-header {
+  background: #0b1120;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+#modalBlockStudio .n-axis-header-title {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+#modalBlockStudio .n-axis-logo {
+  width: 27px;
+  height: 27px;
+  border-radius: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  color: #e2e8f0;
+}
+
+body.theme-light #modalBlockStudio .n-axis-logo {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  color: #0f172a;
+}
+
+#modalBlockStudio .n-axis-title-text {
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: #f8fafc;
+}
+
+body.theme-light #modalBlockStudio .n-axis-title-text {
+  color: #0f172a;
+}
+
+#modalBlockStudio .btn-n-axis-archive {
+  height: 32px;
+  padding: 0 13px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(203, 213, 225, 0.24);
+  color: #f1f5f9;
+  box-shadow: none;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease, transform 0.1s ease;
+}
+
+#modalBlockStudio .btn-n-axis-archive:hover,
+#modalBlockStudio .btn-n-axis-archive.replay-ui-btn-hover {
+  background: rgba(255, 255, 255, 0.13);
+  border-color: rgba(226, 232, 240, 0.42);
+  color: #ffffff;
+  transform: none;
+  box-shadow: none;
+}
+
+#modalBlockStudio .btn-n-axis-archive:active,
+#modalBlockStudio .btn-n-axis-archive.replay-ui-btn-active {
+  transform: scale(0.985);
+}
+
+body.theme-light #modalBlockStudio .btn-n-axis-archive {
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  color: #0f172a;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+}
+
+body.theme-light #modalBlockStudio .btn-n-axis-archive:hover,
+body.theme-light #modalBlockStudio .btn-n-axis-archive.replay-ui-btn-hover {
+  background: #f1f5f9;
+  border-color: #94a3b8;
+  color: #0f172a;
+}
+
+#modalBlockStudio .btn-n-axis-close {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: 1px solid transparent;
+  color: #94a3b8;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+#modalBlockStudio .btn-n-axis-close:hover,
+#modalBlockStudio .btn-n-axis-close.replay-ui-btn-hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(148, 163, 184, 0.2);
+  color: #f8fafc;
+  transform: none;
+}
+
+body.theme-light #modalBlockStudio .btn-n-axis-close {
+  color: #64748b;
+}
+
+body.theme-light #modalBlockStudio .btn-n-axis-close:hover,
+body.theme-light #modalBlockStudio .btn-n-axis-close.replay-ui-btn-hover {
+  background: #f1f5f9;
+  border-color: transparent;
+  color: #0f172a;
+}
+
+#modalBlockStudio .block-studio-body {
+  --block-st-scale: 1;
+  position: relative;
+  width: min(1140px, 95vw);
+  height: min(680px, calc(93dvh - var(--app-top-chrome-offset, 0px) - 50px));
+  flex: 0 0 auto;
+  min-height: 0;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  background: #0f172a;
+}
+
+body.theme-light #modalBlockStudio .block-studio-body {
+  background: #f3f6fb;
+}
+
+#modalBlockStudio #blockStudioCanvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: pointer;
+}
+
+#modalBlockStudio #blockStudioCanvas.dragging-orbit {
+  cursor: grabbing;
+}
+
+#modalBlockStudio .block-st-vec-icon {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  display: inline-block;
+  vertical-align: middle;
+}
+
+/* 좌측 도구 독 (1140x680 논리 좌표계 기준 --block-st-scale 1:1 정비례 축소) */
+#modalBlockStudio .block-st-left-dock {
+  position: absolute;
+  left: calc(16px * var(--block-st-scale, 1));
+  top: 50%;
+  transform: translateY(-50%) scale(var(--block-st-scale, 1));
+  transform-origin: left center;
+  width: 118px;
+  background: #1e293b;
+  border: 1.5px solid rgba(148, 163, 184, 0.26);
+  border-radius: 20px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.36);
+  z-index: 20;
+}
+
+body.theme-light #modalBlockStudio .block-st-left-dock {
+  background: #ffffff;
+  border-color: #cbd5e1;
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.09);
+}
+
+#modalBlockStudio .block-st-mode-stack {
+  display: flex;
+  flex-direction: column;
+  background: #0f172a;
+  border: 1.5px solid rgba(148, 163, 184, 0.22);
+  border-radius: 14px;
+  padding: 4px;
+  gap: 4px;
+}
+
+body.theme-light #modalBlockStudio .block-st-mode-stack {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+}
+
+#modalBlockStudio .block-st-seg-btn {
+  border: 1.5px solid rgba(148, 163, 184, 0.18);
+  background: #1e293b;
+  color: #cbd5e1;
+  font-size: 14px;
+  font-weight: 800;
+  padding: 10px 8px;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: all 0.12s ease;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+body.theme-light #modalBlockStudio .block-st-seg-btn {
+  background: #ffffff;
+  color: #475569;
+  border-color: #e2e8f0;
+}
+
+#modalBlockStudio .block-st-seg-btn:hover,
+#modalBlockStudio .block-st-seg-btn.replay-ui-btn-hover {
+  border-color: #94a3b8;
+}
+
+#modalBlockStudio .block-st-seg-btn.on-add {
+  background: #2563eb;
+  border-color: #1d4ed8;
+  color: #ffffff;
+  box-shadow: 0 2px 6px rgba(37, 99, 235, 0.32);
+}
+
+#modalBlockStudio .block-st-seg-btn.on-remove {
+  background: #ef4444;
+  border-color: #dc2626;
+  color: #ffffff;
+  box-shadow: 0 2px 6px rgba(239, 68, 68, 0.32);
+}
+
+#modalBlockStudio .block-st-dock-divider {
+  height: 1px;
+  background: rgba(148, 163, 184, 0.2);
+  margin: 1px 2px;
+}
+
+body.theme-light #modalBlockStudio .block-st-dock-divider {
+  background: #e2e8f0;
+}
+
+#modalBlockStudio .block-st-tool-btn {
+  width: 100%;
+  border: 1.5px solid rgba(148, 163, 184, 0.28);
+  border-bottom-width: 3px;
+  background: #0f172a;
+  color: #f1f5f9;
+  font-size: 13.5px;
+  font-weight: 800;
+  padding: 9px 8px;
+  border-radius: 12px;
+  cursor: pointer;
+  transition: all 0.12s ease;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+body.theme-light #modalBlockStudio .block-st-tool-btn {
+  border-color: #cbd5e1;
+  background: #ffffff;
+  color: #0f172a;
+}
+
+#modalBlockStudio .block-st-tool-btn:hover,
+#modalBlockStudio .block-st-tool-btn.replay-ui-btn-hover {
+  background: #334155;
+  border-color: #94a3b8;
+}
+
+body.theme-light #modalBlockStudio .block-st-tool-btn:hover,
+body.theme-light #modalBlockStudio .block-st-tool-btn.replay-ui-btn-hover {
+  background: #f8fafc;
+  border-color: #94a3b8;
+}
+
+#modalBlockStudio .block-st-tool-btn:active,
+#modalBlockStudio .block-st-tool-btn.replay-ui-btn-active {
+  transform: translateY(1px) scale(0.97);
+}
+
+#modalBlockStudio .block-st-tool-btn.is-on {
+  border-color: #3b82f6;
+  background: rgba(37, 99, 235, 0.22);
+  color: #93c5fd;
+}
+
+body.theme-light #modalBlockStudio .block-st-tool-btn.is-on {
+  border-color: #2563eb;
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+#modalBlockStudio .block-st-count-tag {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #94a3b8;
+  text-align: center;
+  padding: 2px 0 0;
+}
+
+body.theme-light #modalBlockStudio .block-st-count-tag {
+  color: #64748b;
+}
+
+/* 우측 방향뷰 독 (입체 보기 + 4면도 박스 카드, --block-st-scale 1:1 정비례 축소) */
+#modalBlockStudio .block-st-views-dock {
+  position: absolute;
+  right: calc(16px * var(--block-st-scale, 1));
+  top: 50%;
+  transform: translateY(-50%) scale(var(--block-st-scale, 1));
+  transform-origin: right center;
+  width: 186px;
+  background: #1e293b;
+  border: 1.5px solid rgba(148, 163, 184, 0.26);
+  border-radius: 20px;
+  padding: 10px;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.36);
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+body.theme-light #modalBlockStudio .block-st-views-dock {
+  background: #ffffff;
+  border-color: #cbd5e1;
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.09);
+}
+
+#modalBlockStudio .block-st-views-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px;
+}
+
+#modalBlockStudio .block-st-view-card {
+  background: #0f172a;
+  border: 1.5px solid rgba(148, 163, 184, 0.26);
+  border-bottom: 3px solid rgba(148, 163, 184, 0.42);
+  border-radius: 13px;
+  padding: 6px 5px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  cursor: pointer;
+  transition: all 0.12s ease;
+}
+
+body.theme-light #modalBlockStudio .block-st-view-card {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+  border-bottom-color: #94a3b8;
+}
+
+#modalBlockStudio .block-st-view-card:hover,
+#modalBlockStudio .block-st-view-card.replay-ui-btn-hover {
+  background: #334155;
+  border-color: #94a3b8;
+}
+
+body.theme-light #modalBlockStudio .block-st-view-card:hover,
+body.theme-light #modalBlockStudio .block-st-view-card.replay-ui-btn-hover {
+  background: #ffffff;
+  border-color: #64748b;
+}
+
+#modalBlockStudio .block-st-view-card:active,
+#modalBlockStudio .block-st-view-card.replay-ui-btn-active {
+  transform: translateY(1px) scale(0.97);
+}
+
+#modalBlockStudio .block-st-view-card.active {
+  background: rgba(37, 99, 235, 0.22);
+  border-color: #3b82f6;
+  border-bottom-color: #2563eb;
+}
+
+body.theme-light #modalBlockStudio .block-st-view-card.active {
+  background: #eff6ff;
+  border-color: #2563eb;
+  border-bottom-color: #1d4ed8;
+}
+
+#modalBlockStudio .block-st-view-card-iso {
+  flex-direction: row;
+  justify-content: center;
+  gap: 10px;
+  padding: 7px 10px;
+}
+
+#modalBlockStudio .block-st-iso-title {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: #f1f5f9;
+  white-space: nowrap;
+}
+
+body.theme-light #modalBlockStudio .block-st-iso-title {
+  color: #0f172a;
+}
+
+#modalBlockStudio .block-st-view-card.active .block-st-iso-title {
+  color: #93c5fd;
+}
+
+body.theme-light #modalBlockStudio .block-st-view-card.active .block-st-iso-title {
+  color: #1d4ed8;
+}
+
+#modalBlockStudio .block-st-view-label {
+  font-size: 12px;
+  font-weight: 800;
+  color: #f1f5f9;
+  margin-bottom: 4px;
+}
+
+body.theme-light #modalBlockStudio .block-st-view-label {
+  color: #0f172a;
+}
+
+#modalBlockStudio .block-st-view-card.active .block-st-view-label {
+  color: #93c5fd;
+}
+
+body.theme-light #modalBlockStudio .block-st-view-card.active .block-st-view-label {
+  color: #1d4ed8;
+}
+
+#modalBlockStudio .block-st-mini-canvas {
+  width: 66px;
+  height: 66px;
+  display: block;
+  background: #0b1120;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+}
+
+body.theme-light #modalBlockStudio .block-st-mini-canvas {
+  background: #ffffff;
+  border-color: #cbd5e1;
+}
+
+#modalBlockStudio .block-st-mini-canvas-iso {
+  width: 46px;
+  height: 46px;
+  flex-shrink: 0;
+}
+
+/* 세로형 모바일·좁은 컨테이너 대응 (440x640 논리 좌표계 --block-st-scale 정비례) */
+#modalBlockStudio .block-studio-body.is-portrait-compact .block-st-left-dock {
+  top: calc(10px * var(--block-st-scale, 1));
+  left: calc(10px * var(--block-st-scale, 1));
+  right: auto;
+  transform-origin: top left;
+  transform: scale(var(--block-st-scale, 1));
+  width: 420px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 8px;
+  border-radius: 16px;
+}
+
+#modalBlockStudio .block-studio-body.is-portrait-compact .block-st-mode-stack {
+  flex-direction: row;
+  border-radius: 11px;
+  padding: 3px;
+  gap: 3px;
+}
+
+#modalBlockStudio .block-studio-body.is-portrait-compact .block-st-seg-btn {
+  padding: 7px 10px;
+  font-size: 13px;
+}
+
+#modalBlockStudio .block-studio-body.is-portrait-compact .block-st-dock-divider {
+  display: none;
+}
+
+#modalBlockStudio .block-studio-body.is-portrait-compact .block-st-tool-btn {
+  width: auto;
+  padding: 7px 10px;
+  font-size: 12.5px;
+}
+
+#modalBlockStudio .block-studio-body.is-portrait-compact .block-st-count-tag {
+  padding: 0 4px;
+}
+
+#modalBlockStudio .block-studio-body.is-portrait-compact .block-st-views-dock {
+  top: auto;
+  bottom: calc(10px * var(--block-st-scale, 1));
+  left: calc(10px * var(--block-st-scale, 1));
+  right: auto;
+  transform-origin: bottom left;
+  transform: scale(var(--block-st-scale, 1));
+  width: 420px;
+  padding: 7px;
+  border-radius: 17px;
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 5px;
+}
+
+#modalBlockStudio .block-studio-body.is-portrait-compact .block-st-views-grid {
+  display: contents;
+}
+
+#modalBlockStudio .block-studio-body.is-portrait-compact .block-st-view-card {
+  padding: 5px 3px;
+}
+
+#modalBlockStudio .block-studio-body.is-portrait-compact .block-st-view-card-iso {
+  flex-direction: column;
+  gap: 0;
+  padding: 5px 3px;
+}
+
+#modalBlockStudio .block-studio-body.is-portrait-compact .block-st-iso-title {
+  order: -1;
+  font-size: 11.5px;
+  margin-bottom: 4px;
+}
+
+#modalBlockStudio .block-studio-body.is-portrait-compact .block-st-view-label {
+  font-size: 11.5px;
+  margin-bottom: 4px;
+}
+
+#modalBlockStudio .block-studio-body.is-portrait-compact .block-st-mini-canvas,
+#modalBlockStudio .block-studio-body.is-portrait-compact .block-st-mini-canvas-iso {
+  width: 44px;
+  height: 44px;
+}
