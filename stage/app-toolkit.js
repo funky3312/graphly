@@ -5847,9 +5847,8 @@
     const initStarterBlocks = () => {
       blocks.clear();
       spawnAnims.clear();
-      setHeight(0, 0, 2);
-      setHeight(1, 0, 1);
-      setHeight(0, 1, 1);
+      columnsStructureDirty = true;
+      hitTableDirty = true;
       buildMode = 'add';
       tempStylusEraserActive = false;
       showTopNumbers = false;
