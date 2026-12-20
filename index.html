@@ -37,7 +37,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=STIX+Two+Text:ital,wght@0,400..700;1,400..700&family=Gaegu:wght@700&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261221_383">
+  <link rel="stylesheet" href="style.css?v=20261221_388">
   <script>
     (function () {
       try {
@@ -4645,15 +4645,15 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js" defer></script>
-  <script src="engine.js?v=20261221_383"></script>
-  <script src="app-core.js?v=20261221_383"></script>
-  <script src="app-ink.js?v=20261221_383"></script>
-  <script src="app-pdf.js?v=20261221_383"></script>
-  <script src="app-cards.js?v=20261221_383"></script>
-  <script src="app-cloud.js?v=20261221_383"></script>
-  <script src="app-canvas.js?v=20261221_383"></script>
-  <script src="app-toolkit.js?v=20261221_383"></script>
-  <script src="app.js?v=20261221_383"></script>
+  <script src="engine.js?v=20261221_388"></script>
+  <script src="app-core.js?v=20261221_388"></script>
+  <script src="app-ink.js?v=20261221_388"></script>
+  <script src="app-pdf.js?v=20261221_388"></script>
+  <script src="app-cards.js?v=20261221_388"></script>
+  <script src="app-cloud.js?v=20261221_388"></script>
+  <script src="app-canvas.js?v=20261221_388"></script>
+  <script src="app-toolkit.js?v=20261221_388"></script>
+  <script src="app.js?v=20261221_388"></script>
 
   <!-- [📐 수학 시각화 도구 선택 모달 (하위 호환 숨김 유지용 DOM — 좌측 서랍 #panelToolkit으로 일원화됨)] -->
   <div id="modalMathToolkitLauncher" class="n-axis-studio-backdrop math-toolkit-backdrop" style="display: none;">
@@ -4834,6 +4834,112 @@
     </div>
   </div>
 
+  <!-- [🧊 100% 순수 벡터 3D 쌓기나무 스튜디오 모달] -->
+  <div id="modalBlockStudio" class="n-axis-studio-backdrop block-studio-backdrop" data-toolkit-replay-modal="block_studio_3d" style="display: none;">
+    <div class="n-axis-studio-card block-studio-card">
+      <div class="n-axis-studio-header block-studio-header">
+        <div class="n-axis-header-title">
+          <span class="n-axis-logo"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 2.5L20 7v10l-8 4.5L4 17V7l8-4.5z" />
+              <path d="M12 12L20 7" />
+              <path d="M12 12L4 7" />
+              <path d="M12 12v9.5" />
+            </svg></span>
+          <span class="n-axis-title-text">쌓기나무 스튜디오</span>
+        </div>
+        <div class="n-axis-header-actions" style="display:flex; align-items:center; gap:8px;">
+          <button type="button" id="btnBlockArchiveToBoard" class="btn-n-axis-archive">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"
+              stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="7 10 12 15 17 10" />
+              <line x1="12" y1="15" x2="12" y2="3" />
+            </svg>
+            <span>캔버스 삽입</span>
+          </button>
+          <button type="button" id="btnCloseBlockStudio" class="btn-n-axis-close" title="닫기 (Esc)"><svg width="15"
+              height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"
+              stroke-linecap="round" stroke-linejoin="round">
+              <line x1="18" y1="6" x2="6" y2="18" />
+              <line x1="6" y1="6" x2="18" y2="18" />
+            </svg></button>
+        </div>
+      </div>
+
+      <div class="n-axis-studio-body block-studio-body">
+        <canvas id="blockStudioCanvas"></canvas>
+
+        <!-- 좌측 도구 독 -->
+        <aside class="block-st-left-dock">
+          <div class="block-st-mode-stack">
+            <button type="button" id="btnBlockModeAdd" class="block-st-seg-btn on-add">
+              <svg class="block-st-vec-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.5"
+                stroke-linecap="round">
+                <line x1="10" y1="4" x2="10" y2="16"></line>
+                <line x1="4" y1="10" x2="16" y2="10"></line>
+              </svg>
+              <span>쌓기</span>
+            </button>
+            <button type="button" id="btnBlockModeRemove" class="block-st-seg-btn">
+              <svg class="block-st-vec-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.5"
+                stroke-linecap="round">
+                <line x1="4.5" y1="10" x2="15.5" y2="10"></line>
+              </svg>
+              <span>빼기</span>
+            </button>
+          </div>
+          <div class="block-st-dock-divider"></div>
+          <button type="button" id="btnBlockTopNum" class="block-st-tool-btn">
+            <svg class="block-st-vec-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.9"
+              stroke-linecap="round" stroke-linejoin="round">
+              <rect x="2.5" y="2.5" width="15" height="15" rx="3.5"></rect>
+              <path d="M8.5 7.5L10.5 6V14M8.5 14H12.5"></path>
+            </svg>
+            <span>숫자</span>
+          </button>
+          <button type="button" id="btnBlockClear" class="block-st-tool-btn">
+            <svg class="block-st-vec-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.9"
+              stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 6H16"></path>
+              <path d="M7.5 6V4.2C7.5 3.6 8 3.2 8.6 3.2H11.4C12 3.2 12.5 3.6 12.5 4.2V6"></path>
+              <path d="M5.8 6L6.6 15.6C6.7 16.4 7.3 17 8.1 17H11.9C12.7 17 13.3 16.4 13.4 15.6L14.2 6"></path>
+            </svg>
+            <span>비우기</span>
+          </button>
+          <div id="lblBlockCountTag" class="block-st-count-tag">0개</div>
+        </aside>
+
+        <!-- 우측 방향뷰 독 (입체 보기 + 위·앞·왼쪽·오른쪽 4면도) -->
+        <aside class="block-st-views-dock">
+          <button type="button" id="btnBlockViewIso" class="block-st-view-card block-st-view-card-iso active">
+            <canvas id="blockMiniIso" class="block-st-mini-canvas block-st-mini-canvas-iso"></canvas>
+            <span class="block-st-iso-title">입체 보기</span>
+          </button>
+
+          <div class="block-st-views-grid">
+            <button type="button" id="btnBlockViewTop" class="block-st-view-card">
+              <span class="block-st-view-label">위</span>
+              <canvas id="blockMiniTop" class="block-st-mini-canvas"></canvas>
+            </button>
+            <button type="button" id="btnBlockViewFront" class="block-st-view-card">
+              <span class="block-st-view-label">앞</span>
+              <canvas id="blockMiniFront" class="block-st-mini-canvas"></canvas>
+            </button>
+            <button type="button" id="btnBlockViewLeft" class="block-st-view-card">
+              <span class="block-st-view-label">왼쪽</span>
+              <canvas id="blockMiniLeft" class="block-st-mini-canvas"></canvas>
+            </button>
+            <button type="button" id="btnBlockViewRight" class="block-st-view-card">
+              <span class="block-st-view-label">오른쪽</span>
+              <canvas id="blockMiniRight" class="block-st-mini-canvas"></canvas>
+            </button>
+          </div>
+        </aside>
+      </div>
+    </div>
+  </div>
+
   <!-- [❓ 사용법 안내 5탭 와이드 모달 — 하단 5탭 · 온디맨드 지연 로드 · 코어 무간섭] -->
   <div id="modalQuickGuide" class="smart-modal-backdrop qguide-modal-backdrop" aria-hidden="true">
     <div class="smart-modal-card qguide-modal-card" id="qguideModalCard" role="dialog" aria-modal="true" aria-labelledby="qguideModalTitle">
@@ -5003,8 +5109,8 @@
       </div>
     </div>
   </div>
-  <script src="app-intro.js?v=20261221_383"></script>
-  <script src="app-telemetry.js?v=20261221_383" defer></script>
+  <script src="app-intro.js?v=20261221_388"></script>
+  <script src="app-telemetry.js?v=20261221_388" defer></script>
 
   <script>
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
