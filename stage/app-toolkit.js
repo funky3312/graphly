@@ -6839,8 +6839,24 @@
         }
 
         const segDefs = [
-          { el: btnAdd, onCls: 'on-add', onBg: '#2563eb', onBd: '#1d4ed8', icon: 'plus', txt: '쌓기' },
-          { el: btnRemove, onCls: 'on-remove', onBg: '#ef4444', onBd: '#dc2626', icon: 'minus', txt: '빼기' }
+          {
+            el: btnAdd,
+            onCls: 'on-add',
+            onBg: isLight ? '#ffffff' : '#334155',
+            onBd: isLight ? '#0f172a' : '#f8fafc',
+            onFg: isLight ? '#0f172a' : '#ffffff',
+            icon: 'plus',
+            txt: '쌓기'
+          },
+          {
+            el: btnRemove,
+            onCls: 'on-remove',
+            onBg: isLight ? '#fff1f2' : 'rgba(239, 68, 68, 0.18)',
+            onBd: isLight ? '#dc2626' : '#f87171',
+            onFg: isLight ? '#dc2626' : '#fecaca',
+            icon: 'minus',
+            txt: '빼기'
+          }
         ];
         for (let i = 0; i < segDefs.length; i++) {
           const sd = segDefs[i];
@@ -6854,7 +6870,7 @@
           outCtx.strokeStyle = isOn ? sd.onBd : (hov ? '#94a3b8' : (isLight ? '#e2e8f0' : 'rgba(148, 163, 184, 0.18)'));
           outCtx.lineWidth = Math.max(1, 1.5 * uiScale);
           outCtx.stroke();
-          const fg = isOn ? '#ffffff' : (isLight ? '#475569' : '#cbd5e1');
+          const fg = isOn ? sd.onFg : (isLight ? '#475569' : '#cbd5e1');
           drawBtnIconAndText(sd.el, br, sd.icon, sd.txt, fg, 800, 14);
         }
 
@@ -6875,7 +6891,7 @@
           if (!br) continue;
           const isOn = Boolean(td.el && td.el.classList.contains('is-on'));
           const hov = isBtnHighlighted(td.el);
-          const bdCol = isOn ? (isLight ? '#2563eb' : '#3b82f6') : (hov ? '#94a3b8' : (isLight ? '#cbd5e1' : 'rgba(148, 163, 184, 0.28)'));
+          const bdCol = isOn ? (isLight ? '#0f172a' : '#f8fafc') : (hov ? '#94a3b8' : (isLight ? '#cbd5e1' : 'rgba(148, 163, 184, 0.28)'));
           drawRoundBox(br.x, br.y, br.w, br.h, 12 * uiScale);
           outCtx.fillStyle = bdCol;
           outCtx.fill();
@@ -6883,14 +6899,14 @@
           const lipH = Math.max(1, 1.8 * uiScale);
           drawRoundBox(br.x, br.y, br.w, Math.max(4, br.h - lipH), 12 * uiScale);
           outCtx.fillStyle = isOn
-            ? (isLight ? '#eff6ff' : 'rgba(37, 99, 235, 0.22)')
+            ? (isLight ? '#f1f5f9' : '#334155')
             : (hov ? (isLight ? '#f8fafc' : '#334155') : (isLight ? '#ffffff' : '#0f172a'));
           outCtx.fill();
           outCtx.strokeStyle = bdCol;
           outCtx.lineWidth = Math.max(1, 1.5 * uiScale);
           outCtx.stroke();
 
-          const fg = isOn ? (isLight ? '#1d4ed8' : '#93c5fd') : (isLight ? '#0f172a' : '#f1f5f9');
+          const fg = isOn ? (isLight ? '#0f172a' : '#ffffff') : (isLight ? '#0f172a' : '#f1f5f9');
           drawBtnIconAndText(td.el, br, td.icon, td.txt, fg, 800, 13.5);
         }
 
@@ -6936,10 +6952,10 @@
           const act = Boolean(vc.btn && vc.btn.classList.contains('active'));
           const hov = isBtnHighlighted(vc.btn);
           const bdCol = act
-            ? (isLight ? '#2563eb' : '#3b82f6')
+            ? (isLight ? '#0f172a' : '#f8fafc')
             : (hov ? (isLight ? '#64748b' : '#94a3b8') : (isLight ? '#cbd5e1' : 'rgba(148, 163, 184, 0.26)'));
           const lipCol = act
-            ? (isLight ? '#1d4ed8' : '#2563eb')
+            ? (isLight ? '#0f172a' : '#e2e8f0')
             : (isLight ? '#94a3b8' : 'rgba(148, 163, 184, 0.42)');
 
           drawRoundBox(br.x, br.y, br.w, br.h, 13 * uiScale);
@@ -6949,7 +6965,7 @@
           const lipH = Math.max(1, 1.8 * uiScale);
           drawRoundBox(br.x, br.y, br.w, Math.max(4, br.h - lipH), 13 * uiScale);
           outCtx.fillStyle = act
-            ? (isLight ? '#eff6ff' : 'rgba(37, 99, 235, 0.22)')
+            ? (isLight ? '#f1f5f9' : '#334155')
             : (hov ? (isLight ? '#ffffff' : '#334155') : (isLight ? '#f8fafc' : '#0f172a'));
           outCtx.fill();
           outCtx.strokeStyle = bdCol;
@@ -6979,7 +6995,7 @@
           const lr = toOutRect(lblEl);
           if (lr) {
             outCtx.fillStyle = act
-              ? (isLight ? '#1d4ed8' : '#93c5fd')
+              ? (isLight ? '#0f172a' : '#ffffff')
               : (isLight ? '#0f172a' : '#f1f5f9');
             outCtx.font = `800 ${Math.max(7.5, Math.round(vc.fontPx * uiScale))}px "Pretendard", sans-serif`;
             outCtx.textAlign = 'center';
