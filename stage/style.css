@@ -4488,6 +4488,8 @@ body.pdf-modal-open #curveContextBar,
 body.pdf-modal-open #lassoActionFloatingBar,
 body.pdf-modal-open #inkClipsPopover,
 body.pdf-modal-open #inkShapesPopover,
+body.pdf-modal-open #quickDonutHoldRing,
+body.pdf-modal-open #quickDonutPaletteOverlay,
 body.pdf-modal-open #pwRegionPopover {
   visibility: hidden !important;
   pointer-events: none !important;
@@ -13471,6 +13473,14 @@ body.student-audio-video-only #inkShapesPopover,
 body.student-audio-video-only #inkShapesPopover *,
 body.audio-replay-active #inkShapesPopover,
 body.audio-replay-active #inkShapesPopover *,
+body.student-audio-video-only #quickDonutHoldRing,
+body.student-audio-video-only #quickDonutHoldRing *,
+body.audio-replay-active #quickDonutHoldRing,
+body.audio-replay-active #quickDonutHoldRing *,
+body.student-audio-video-only #quickDonutPaletteOverlay,
+body.student-audio-video-only #quickDonutPaletteOverlay *,
+body.audio-replay-active #quickDonutPaletteOverlay,
+body.audio-replay-active #quickDonutPaletteOverlay *,
 body.student-audio-video-only #inkClipsPopover,
 body.student-audio-video-only #inkClipsPopover *,
 body.audio-replay-active #inkClipsPopover,
@@ -37914,4 +37924,248 @@ body:not(.theme-light) #modalFirstWidePrompt .fwp-blog-right {
     padding: 0 7px;
     font-size: 12px;
   }
+}
+
+/* ============================================================================
+   🍩 Stitch Style D — 600ms 제자리 홀드 소형 2단 무유격 일체형 도넛 퀵 팔레트 (~196px Ø)
+   - 후반부(300~600ms) 전용 36×36px 프로스티드 미니 차오름 링 (#quickDonutHoldRing)
+   - 바깥 8방위 도구 링(R=54~96) + 안쪽 5색 링(R=18~54) + 정중앙 허브(R=18) 무유격 결합
+   - 5종 칠판 배경 테마(화이트·노트 / 초록칠판·다크차콜·딥블랙) & 리플레이/MP4 무트랜지션 대응
+   ============================================================================ */
+#quickDonutHoldRing,
+#quickDonutPaletteOverlay {
+  /* 기본: 어두운 배경 테마 (다크 차콜 · 딥 블랙) */
+  --qdp-surface: rgba(26, 32, 44, 0.96);
+  --qdp-hub-fill: #1e2432;
+  --qdp-border: rgba(248, 250, 252, 0.16);
+  --qdp-hairline: rgba(248, 250, 252, 0.12);
+  --qdp-color-sep: #1e2432;
+  --qdp-hover-fill: rgba(96, 165, 250, 0.20);
+  --qdp-hover-stroke: #60a5fa;
+  --qdp-active-fill: rgba(96, 165, 250, 0.15);
+  --qdp-icon: #f8fafc;
+  --qdp-icon-active: #60a5fa;
+  --qdp-hub-x: #94a3b8;
+  --qdp-ring-track: rgba(248, 250, 252, 0.18);
+  --qdp-ring-arc: #60a5fa;
+}
+
+/* 초록 칠판(chalkboard) 테마 미세 톤 조화 */
+#quickDonutHoldRing[data-board-theme="chalkboard"],
+#quickDonutPaletteOverlay[data-board-theme="chalkboard"] {
+  --qdp-surface: rgba(14, 46, 44, 0.96);
+  --qdp-hub-fill: #0e2e2c;
+  --qdp-color-sep: #0e2e2c;
+  --qdp-border: rgba(248, 250, 252, 0.17);
+  --qdp-hairline: rgba(248, 250, 252, 0.12);
+}
+
+/* 밝은 배경 테마 (화이트 페이퍼 · 포스트잇 노트) */
+body.theme-light #quickDonutHoldRing,
+body.theme-light #quickDonutPaletteOverlay {
+  --qdp-surface: rgba(255, 255, 255, 0.96);
+  --qdp-hub-fill: #ffffff;
+  --qdp-border: #cbd5e1;
+  --qdp-hairline: #e2e8f0;
+  --qdp-color-sep: #ffffff;
+  --qdp-hover-fill: rgba(37, 99, 235, 0.12);
+  --qdp-hover-stroke: #2563eb;
+  --qdp-active-fill: rgba(37, 99, 235, 0.09);
+  --qdp-icon: #0f172a;
+  --qdp-icon-active: #2563eb;
+  --qdp-hub-x: #64748b;
+  --qdp-ring-track: #e2e8f0;
+  --qdp-ring-arc: #2563eb;
+}
+
+#quickDonutHoldRing.quick-donut-hold-ring {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--qdp-surface);
+  border: 1px solid var(--qdp-border);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.14);
+  pointer-events: none !important;
+  z-index: 545;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  transform: translate(-50%, -50%);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+#quickDonutHoldRing .qdp-hold-ring-track {
+  stroke: var(--qdp-ring-track);
+}
+
+#quickDonutHoldRing .qdp-hold-ring-arc {
+  stroke: var(--qdp-ring-arc);
+}
+
+#quickDonutPaletteOverlay.quick-donut-palette-overlay {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 550;
+  display: none;
+  transform: translate(-50%, -50%) scale(0.92);
+  opacity: 0;
+  transition: transform 0.11s cubic-bezier(0.2, 0.9, 0.3, 1.06), opacity 0.09s ease-out;
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+#quickDonutPaletteOverlay.quick-donut-palette-overlay.open {
+  transform: translate(-50%, -50%) scale(1);
+  opacity: 1;
+}
+
+/* 리플레이 스테이지(.main-workspace) 마운트 및 MP4 변환기(transition:none) 무누락 고정 클래스 */
+#quickDonutHoldRing.is-replay-driven,
+body.audio-replay-active #quickDonutHoldRing.quick-donut-hold-ring {
+  position: absolute !important;
+  transition: none !important;
+  pointer-events: none !important;
+}
+
+#quickDonutPaletteOverlay.is-replay-driven,
+body.audio-replay-active #quickDonutPaletteOverlay.quick-donut-palette-overlay {
+  position: absolute !important;
+  transition: none !important;
+  pointer-events: none !important;
+}
+
+#quickDonutPaletteOverlay.is-replay-driven.open,
+body.audio-replay-active #quickDonutPaletteOverlay.quick-donut-palette-overlay.open {
+  opacity: 1 !important;
+  transform: translate(-50%, -50%) scale(1) !important;
+}
+
+#quickDonutPaletteOverlay .qdp-svg {
+  display: block;
+  overflow: visible;
+  color: var(--qdp-icon);
+  filter: drop-shadow(0 16px 34px rgba(0, 0, 0, 0.50)) drop-shadow(0 3px 10px rgba(0, 0, 0, 0.30));
+}
+
+body.theme-light #quickDonutPaletteOverlay .qdp-svg {
+  filter: drop-shadow(0 14px 30px rgba(15, 23, 42, 0.13)) drop-shadow(0 3px 8px rgba(15, 23, 42, 0.06));
+}
+
+#quickDonutPaletteOverlay .qdp-outer-disc {
+  fill: var(--qdp-surface);
+  stroke: var(--qdp-border);
+  stroke-width: 1.2;
+}
+
+#quickDonutPaletteOverlay .qdp-hairlines {
+  stroke: var(--qdp-hairline);
+  stroke-width: 1;
+  pointer-events: none;
+}
+
+#quickDonutPaletteOverlay .qdp-sector {
+  fill: transparent;
+  stroke: transparent;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  cursor: pointer;
+  transition: fill 0.07s ease, stroke 0.07s ease;
+}
+
+#quickDonutPaletteOverlay .qdp-wedge-group.current-active .qdp-sector {
+  fill: var(--qdp-active-fill);
+}
+
+#quickDonutPaletteOverlay .qdp-wedge-group.hovered .qdp-sector {
+  fill: var(--qdp-hover-fill);
+  stroke: var(--qdp-hover-stroke);
+}
+
+#quickDonutPaletteOverlay .qdp-wedge-icon-wrap {
+  pointer-events: none;
+  color: var(--qdp-icon);
+  transition: color 0.07s ease;
+}
+
+#quickDonutPaletteOverlay .qdp-wedge-group.current-active .qdp-wedge-icon-wrap,
+#quickDonutPaletteOverlay .qdp-wedge-group.hovered .qdp-wedge-icon-wrap {
+  color: var(--qdp-icon-active);
+}
+
+#quickDonutPaletteOverlay .qdp-color-seg {
+  cursor: pointer;
+  transition: filter 0.08s ease;
+}
+
+#quickDonutPaletteOverlay .qdp-color-wedge-group.hovered .qdp-color-seg {
+  filter: brightness(1.12);
+}
+
+#quickDonutPaletteOverlay .qdp-color-hover-outline {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 2.2;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+#quickDonutPaletteOverlay .qdp-color-wedge-group.hovered .qdp-color-hover-outline {
+  stroke: #ffffff;
+}
+
+#quickDonutPaletteOverlay .qdp-color-wedge-group.is-light-fill-seg.hovered .qdp-color-hover-outline {
+  stroke: #0f172a;
+}
+
+body:not(.theme-light) #quickDonutPaletteOverlay .qdp-color-wedge-group[data-index="0"].hovered .qdp-color-hover-outline {
+  stroke: var(--qdp-hover-stroke);
+}
+
+#quickDonutPaletteOverlay .qdp-color-check-dot {
+  opacity: 0;
+  pointer-events: none;
+}
+
+#quickDonutPaletteOverlay .qdp-color-wedge-group.current-color .qdp-color-check-dot {
+  opacity: 1;
+}
+
+#quickDonutPaletteOverlay .qdp-color-dividers {
+  stroke: var(--qdp-color-sep);
+  stroke-width: 1.5;
+  pointer-events: none;
+}
+
+#quickDonutPaletteOverlay .qdp-mid-ring-border {
+  fill: none;
+  stroke: var(--qdp-border);
+  stroke-width: 1;
+  pointer-events: none;
+}
+
+#quickDonutPaletteOverlay .qdp-center-hub {
+  fill: var(--qdp-hub-fill);
+  stroke: var(--qdp-border);
+  stroke-width: 1.1;
+  cursor: pointer;
+  transition: fill 0.07s ease;
+}
+
+#quickDonutPaletteOverlay .qdp-hub-group:hover .qdp-center-hub,
+#quickDonutPaletteOverlay .qdp-hub-group.hovered .qdp-center-hub {
+  fill: var(--qdp-hover-fill);
+}
+
+#quickDonutPaletteOverlay .qdp-hub-x-icon {
+  stroke: var(--qdp-hub-x);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  pointer-events: none;
 }

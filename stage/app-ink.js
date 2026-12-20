@@ -398,6 +398,7 @@
         '#inkFloatingToolbar',
         '#lassoActionFloatingBar',
         '#inkShapesPopover',
+        '#quickDonutPaletteOverlay',
         '#inkClipsPopover',
         '#modalSaveInkClip',
         '#quickPillRemote',
@@ -508,6 +509,8 @@
         el.closest('#lassoActionFloatingBar') ||
         el.closest('.ink-shapes-popover') ||
         el.closest('#inkShapesPopover') ||
+        el.closest('.quick-donut-palette-overlay') ||
+        el.closest('#quickDonutPaletteOverlay') ||
         el.closest('.ink-clips-popover') ||
         el.closest('#inkClipsPopover') ||
         el.closest('.ink-clip-save-backdrop') ||
@@ -3554,6 +3557,9 @@
     }
 
     clearAllInk() {
+      if (typeof this.closeQuickDonutPalette === 'function') {
+        this.closeQuickDonutPalette();
+      }
       const hasCardInk = Boolean(
         (this.problemInkStrokes && this.problemInkStrokes.length > 0) ||
         (this.graphInkStrokes && this.graphInkStrokes.length > 0) ||
@@ -10107,6 +10113,7 @@
     }
 
     switchToQuickPillRemote(opts = {}) {
+      if (typeof this.closeQuickDonutPalette === 'function') this.closeQuickDonutPalette();
       if (typeof this.closeInkShapesPopover === 'function') this.closeInkShapesPopover();
       if (!this.isInkClipsPinned && typeof this.closeInkClipsPopover === 'function') this.closeInkClipsPopover();
       this.preferredInkUiMode = 'pill';
@@ -16249,6 +16256,9 @@
       const pop = document.getElementById('inkShapesPopover');
       if (!pop) return;
       if (this._isPenInteractionBlockedByReplay && this._isPenInteractionBlockedByReplay()) return;
+      if (typeof this.closeQuickDonutPalette === 'function') {
+        this.closeQuickDonutPalette();
+      }
 
       if (!this.isInkClipsPinned && typeof this.closeInkClipsPopover === 'function') {
         this.closeInkClipsPopover();
@@ -16803,6 +16813,9 @@
       const pop = document.getElementById('inkClipsPopover');
       if (!pop) return;
 
+      if (typeof this.closeQuickDonutPalette === 'function') {
+        this.closeQuickDonutPalette();
+      }
       if (typeof this.closeInkShapesPopover === 'function') {
         this.closeInkShapesPopover();
       }
@@ -17848,6 +17861,604 @@
       this._invalidateInkOverview();
       this._inkBakeDirty = true;
       this.render();
+    }
+
+    // ============================================================================
+    // 🍩 [로드맵 5순위: 600ms 제자리 홀드 Stitch Style D 소형 2단 도넛 퀵 팔레트 엔진]
+    // - 외경 196px (뷰박스 208×208 · R_OUT=96, R_MID=54, R_HUB=18) 무유격 일체형 다이얼
+    // - 바깥 8방위 도구 링(12:00 실선 · 01:30 점선 · 03:00 형광펜 · 04:30 레이저 · 06:00 지우개 · 07:30 취소 · 09:00 올가미 · 10:30 선택)
+    // - 안쪽 5색 파이(12시 0°부터 시계방향 72°씩 · .ink-color-dot 실시간 테마 팔레트 1:1 연동)
+    // ============================================================================
+    _getQuickDonutToolSlots() {
+      if (this._quickDonutToolSlotsCache) return this._quickDonutToolSlotsCache;
+      this._quickDonutToolSlotsCache = [
+        {
+          id: 'pen_solid',
+          label: '실선 펜',
+          icon: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg>'
+        },
+        {
+          id: 'pen_dashed',
+          label: '점선 펜',
+          icon: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M18 2.5a2.5 2.5 0 1 1 3.5 3.5L10.5 17 6 18l1-4.5Z"/><line x1="2.5" y1="21.5" x2="6.2" y2="21.5" stroke-width="2.25"/><line x1="10.1" y1="21.5" x2="13.9" y2="21.5" stroke-width="2.25"/><line x1="17.8" y1="21.5" x2="21.5" y2="21.5" stroke-width="2.25"/></svg>'
+        },
+        {
+          id: 'highlighter',
+          label: '형광펜',
+          icon: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m9 11-6 6v3h3l6-6"/><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/></svg>'
+        },
+        {
+          id: 'laser',
+          label: '레이저 포인터',
+          icon: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#ef4444" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.3" fill="#ef4444"/><circle cx="12" cy="12" r="7.4" stroke-dasharray="2.4 2.4"/><line x1="12" y1="1.8" x2="12" y2="4.6"/><line x1="12" y1="19.4" x2="12" y2="22.2"/><line x1="1.8" y1="12" x2="4.6" y2="12"/><line x1="19.4" y1="12" x2="22.2" y2="12"/></svg>'
+        },
+        {
+          id: 'eraser',
+          label: '지우개',
+          icon: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21Z"/><path d="m8.5 8.5 7 7"/><path d="M13 21h8"/></svg>'
+        },
+        {
+          id: 'undo',
+          label: '실행취소 (↩)',
+          keepOpenOnTap: true,
+          icon: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/></svg>'
+        },
+        {
+          id: 'lasso',
+          label: '올가미',
+          icon: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M7 22a5 5 0 0 1-2-4"/><path d="M3.3 14A6.8 6.8 0 0 1 2 10c0-4.4 4.5-8 10-8s10 3.6 10 8c0 4.1-3.8 7.5-8.8 7.9"/><path d="M14 21a2 2 0 0 1-4 0c0-1.7 2-3 2-5"/></svg>'
+        },
+        {
+          id: 'select',
+          label: '선택 / 이동 (↖)',
+          icon: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M5.8 3.6c0-.8.9-1.1 1.5-.6l11.6 10.6c.6.6.3 1.6-.6 1.7l-6.7.5-4.3 4.2c-.6.6-1.5.2-1.5-.6V3.6z"/></svg>'
+        }
+      ];
+      return this._quickDonutToolSlotsCache;
+    }
+
+    _getQuickDonutThemeContext() {
+      const themeKey = this.currentThemeKey || 'white_paper';
+      const curTheme = (this.canvasThemes && this.canvasThemes[themeKey]) || { isLight: true };
+      const isLight = Boolean(curTheme.isLight);
+      const rawPalette = isLight
+        ? (Array.isArray(this.lightInkPalette) && this.lightInkPalette.length >= 5
+            ? this.lightInkPalette.slice(0, 5)
+            : ['#1e293b', '#2563eb', '#dc2626', '#16a34a', '#7c3aed'])
+        : (Array.isArray(this.darkInkPalette) && this.darkInkPalette.length >= 5
+            ? this.darkInkPalette.slice(0, 5)
+            : ['#ffffff', '#feca57', '#ff6b6b', '#54a0ff', '#00d2d3']);
+      return { themeKey, isLight, rawPalette };
+    }
+
+    _syncQuickDonutThemeDataset() {
+      const { themeKey } = this._getQuickDonutThemeContext();
+      const overlay = document.getElementById('quickDonutPaletteOverlay');
+      const holdRing = document.getElementById('quickDonutHoldRing');
+      if (overlay) overlay.dataset.boardTheme = themeKey;
+      if (holdRing) holdRing.dataset.boardTheme = themeKey;
+    }
+
+    _getQuickDonutActiveState() {
+      const { isLight, rawPalette } = this._getQuickDonutThemeContext();
+      let activeToolId = 'select';
+      if (this.isInkMode) {
+        if (this.activeInkTool === 'pen') {
+          activeToolId = this.quickShapeMode ? '' : (this.isPenDashed ? 'pen_dashed' : 'pen_solid');
+        } else if (this.activeInkTool === 'highlighter') {
+          activeToolId = this.quickShapeMode ? '' : 'highlighter';
+        } else if (this.activeInkTool === 'laser') {
+          activeToolId = 'laser';
+        } else if (this.activeInkTool === 'eraser') {
+          activeToolId = 'eraser';
+        } else if (this.activeInkTool === 'lasso') {
+          activeToolId = 'lasso';
+        } else if (this.activeInkTool === 'select') {
+          activeToolId = 'select';
+        } else {
+          activeToolId = '';
+        }
+      }
+
+      const curColLower = String(this.currentInkColor || rawPalette[0] || '').trim().toLowerCase();
+      let activeColorIdx = rawPalette.findIndex(c => String(c || '').trim().toLowerCase() === curColLower);
+      if (activeColorIdx < 0) {
+        if (!isLight && (curColLower === '#f8fafc' || curColLower === '#ffffff' || curColLower === '#fff' || curColLower === '#1e293b')) {
+          activeColorIdx = 0;
+        } else if (isLight && (curColLower === '#0f172a' || curColLower === '#1e293b' || curColLower === '#000000' || curColLower === '#ffffff')) {
+          activeColorIdx = 0;
+        } else {
+          activeColorIdx = 0;
+        }
+      }
+      return { activeToolId, activeColorIdx, isLight, rawPalette };
+    }
+
+    _quickDonutPolarToXY(r, degFromTopClockwise) {
+      const rad = ((degFromTopClockwise - 90) * Math.PI) / 180;
+      return { x: r * Math.cos(rad), y: r * Math.sin(rad) };
+    }
+
+    _buildQuickDonutAnnularSectorPath(rIn, rOut, startDeg, endDeg) {
+      const pOut0 = this._quickDonutPolarToXY(rOut, startDeg);
+      const pOut1 = this._quickDonutPolarToXY(rOut, endDeg);
+      const pIn1 = this._quickDonutPolarToXY(rIn, endDeg);
+      const pIn0 = this._quickDonutPolarToXY(rIn, startDeg);
+      const largeArc = (endDeg - startDeg) > 180 ? 1 : 0;
+      return [
+        `M ${pOut0.x.toFixed(2)} ${pOut0.y.toFixed(2)}`,
+        `A ${rOut} ${rOut} 0 ${largeArc} 1 ${pOut1.x.toFixed(2)} ${pOut1.y.toFixed(2)}`,
+        `L ${pIn1.x.toFixed(2)} ${pIn1.y.toFixed(2)}`,
+        `A ${rIn} ${rIn} 0 ${largeArc} 0 ${pIn0.x.toFixed(2)} ${pIn0.y.toFixed(2)}`,
+        'Z'
+      ].join(' ');
+    }
+
+    buildQuickDonutPaletteSVG(overrideState = null) {
+      const SIZE = 208;
+      const HALF = SIZE * 0.5;
+      const RD_HUB = 18;
+      const RD_MID = 54;
+      const RD_OUT = 96;
+      const tools = this._getQuickDonutToolSlots();
+      const baseState = this._getQuickDonutActiveState();
+      const activeToolId = (overrideState && typeof overrideState.activeToolId === 'string')
+        ? overrideState.activeToolId
+        : baseState.activeToolId;
+      const activeColorIdx = (overrideState && typeof overrideState.activeColorIdx === 'number')
+        ? overrideState.activeColorIdx
+        : baseState.activeColorIdx;
+      const isLight = (overrideState && typeof overrideState.isLight === 'boolean')
+        ? overrideState.isLight
+        : baseState.isLight;
+      const rawPalette = (overrideState && Array.isArray(overrideState.rawPalette) && overrideState.rawPalette.length >= 5)
+        ? overrideState.rawPalette
+        : baseState.rawPalette;
+      const isHighlighterActive = (activeToolId === 'highlighter') || Boolean(!overrideState && this.isInkMode && this.activeInkTool === 'highlighter');
+
+      let svg = `<svg class="qdp-svg" xmlns="http://www.w3.org/2000/svg" width="${SIZE}" height="${SIZE}" viewBox="${-HALF} ${-HALF} ${SIZE} ${SIZE}">`;
+      // 1) 단일 일체형 프로스티드 외곽 원판 (R=96, 외경 192px + 그림자/테두리 ~196px)
+      svg += `<circle class="qdp-outer-disc" cx="0" cy="0" r="${RD_OUT}"></circle>`;
+
+      // 2) 바깥 도구 링 8방위 1px 방사형 헤어라인 (22.5°, 67.5°, ..., 337.5°)
+      svg += '<g class="qdp-hairlines">';
+      for (let i = 0; i < 8; i++) {
+        const bDeg = i * 45 + 22.5;
+        const p0 = this._quickDonutPolarToXY(RD_MID, bDeg);
+        const p1 = this._quickDonutPolarToXY(RD_OUT, bDeg);
+        svg += `<line x1="${p0.x.toFixed(2)}" y1="${p0.y.toFixed(2)}" x2="${p1.x.toFixed(2)}" y2="${p1.y.toFixed(2)}"></line>`;
+      }
+      svg += '</g>';
+
+      // 3) 바깥 8방위 도구 부채꼴 섹터 (R = 54 ~ 96, gap = 0, 아이콘 광학 중심 R = 75)
+      for (let idx = 0; idx < tools.length; idx++) {
+        const tool = tools[idx];
+        const centerDeg = idx * 45;
+        const d = this._buildQuickDonutAnnularSectorPath(RD_MID, RD_OUT, centerDeg - 22.5, centerDeg + 22.5);
+        const iconPos = this._quickDonutPolarToXY((RD_MID + RD_OUT) * 0.5, centerDeg);
+        const isCur = Boolean(activeToolId && activeToolId === tool.id && tool.id !== 'undo');
+        svg += `<g class="qdp-wedge-group${isCur ? ' current-active' : ''}" data-kind="tool" data-index="${idx}" data-id="${tool.id}" data-label="${tool.label}">`;
+        svg += `<path class="qdp-sector" d="${d}"></path>`;
+        svg += `<g class="qdp-wedge-icon-wrap" transform="translate(${(iconPos.x - 8.5).toFixed(1)}, ${(iconPos.y - 8.5).toFixed(1)})">${tool.icon}</g>`;
+        svg += '</g>';
+      }
+
+      // 4) 안쪽 5색 링 (R = 18 ~ 54, 12시 0°부터 시계방향 72°씩 무유격 결합)
+      const lightColorNames = ['기본(검정)', '파랑', '빨강', '초록', '보라'];
+      const darkColorNames = ['기본(흰색)', '노랑', '빨강', '파랑', '민트'];
+      for (let idx = 0; idx < 5; idx++) {
+        const sDeg = idx * 72;
+        const eDeg = sDeg + 72;
+        const cDeg = sDeg + 36;
+        const d = this._buildQuickDonutAnnularSectorPath(RD_HUB, RD_MID, sDeg, eDeg);
+        const rawHex = rawPalette[idx] || rawPalette[0];
+        let displayFill = rawHex;
+        if (isHighlighterActive && typeof this.resolveHighlighterStrokeColor === 'function') {
+          displayFill = this.resolveHighlighterStrokeColor(rawHex, isLight);
+        } else if (!isLight && idx === 0) {
+          displayFill = '#f8fafc';
+        }
+        const midPos = this._quickDonutPolarToXY((RD_HUB + RD_MID) * 0.5, cDeg);
+        const isCurColor = (activeColorIdx === idx);
+        const fillLower = String(displayFill || '').toLowerCase();
+        const needDarkDot = (
+          fillLower === '#ffffff' ||
+          fillLower === '#fff' ||
+          fillLower === '#f8fafc' ||
+          fillLower === '#feca57' ||
+          fillLower === '#facc15' ||
+          fillLower === '#ffc300' ||
+          fillLower === '#22ff66'
+        );
+        const checkFill = needDarkDot ? '#0f172a' : '#ffffff';
+        const labelText = isLight ? lightColorNames[idx] : darkColorNames[idx];
+        svg += `<g class="qdp-color-wedge-group${isCurColor ? ' current-color' : ''}${needDarkDot ? ' is-light-fill-seg' : ''}" data-kind="color" data-index="${idx}" data-color="${rawHex}" data-label="${labelText}">`;
+        svg += `<path class="qdp-color-seg" d="${d}" fill="${displayFill}"></path>`;
+        svg += `<circle class="qdp-color-check-dot" cx="${midPos.x.toFixed(1)}" cy="${midPos.y.toFixed(1)}" r="2.6" fill="${checkFill}"></circle>`;
+        svg += `<path class="qdp-color-hover-outline" d="${d}"></path>`;
+        svg += '</g>';
+      }
+
+      // 5) 안쪽 5색 사이 1.5px 표면색 방사형 구분선 5줄 + R=54 내외경 경계 원
+      svg += '<g class="qdp-color-dividers">';
+      for (let i = 0; i < 5; i++) {
+        const sDeg = i * 72;
+        const p0 = this._quickDonutPolarToXY(RD_HUB, sDeg);
+        const p1 = this._quickDonutPolarToXY(RD_MID, sDeg);
+        svg += `<line x1="${p0.x.toFixed(2)}" y1="${p0.y.toFixed(2)}" x2="${p1.x.toFixed(2)}" y2="${p1.y.toFixed(2)}"></line>`;
+      }
+      svg += '</g>';
+      svg += `<circle class="qdp-mid-ring-border" cx="0" cy="0" r="${RD_MID}"></circle>`;
+
+      // 6) 정중앙 허브 (R=18) + 중앙 미세 × 닫기 아이콘
+      svg += '<g class="qdp-hub-group" data-kind="close" data-label="닫기">';
+      svg += `<circle class="qdp-center-hub" cx="0" cy="0" r="${RD_HUB}"></circle>`;
+      svg += '<line class="qdp-hub-x-icon" x1="-4.2" y1="-4.2" x2="4.2" y2="4.2"></line>';
+      svg += '<line class="qdp-hub-x-icon" x1="4.2" y1="-4.2" x2="-4.2" y2="4.2"></line>';
+      svg += '</g>';
+      svg += '</svg>';
+      return svg;
+    }
+
+    refreshQuickDonutPaletteUI(overrideState = null) {
+      const mount = document.getElementById('quickDonutPaletteMount');
+      if (!mount) return;
+      this._syncQuickDonutThemeDataset();
+      mount.innerHTML = this.buildQuickDonutPaletteSVG(overrideState);
+      if (this._quickDonutHoveredAction) {
+        this.highlightQuickDonutHover(this._quickDonutHoveredAction);
+      }
+    }
+
+    _clampQuickDonutPosition(clientX, clientY) {
+      const vw = Math.max(260, (typeof window !== 'undefined' && window.innerWidth) || this.screenWidth || 1280);
+      const vh = Math.max(260, (typeof window !== 'undefined' && window.innerHeight) || this.screenHeight || 720);
+      const topGuard = (typeof this._getIosTopGuardPx === 'function') ? this._getIosTopGuardPx() : 0;
+      const headerEl = (typeof document !== 'undefined') ? document.querySelector('header') : null;
+      let headerBottom = topGuard;
+      if (
+        headerEl &&
+        document.body &&
+        !document.body.classList.contains('header-collapsed') &&
+        !document.body.classList.contains('fullscreen-mode') &&
+        !document.body.classList.contains('ui-all-hidden-mode')
+      ) {
+        const hRect = headerEl.getBoundingClientRect();
+        if (hRect && hRect.height > 0 && hRect.bottom > headerBottom) {
+          headerBottom = hRect.bottom;
+        }
+      }
+      const margin = 106; // R_OUT(96) + 그림자·여유(10)
+      const minX = margin;
+      const maxX = Math.max(minX, vw - margin);
+      const minY = Math.min(Math.max(margin, headerBottom + margin - 6), Math.max(margin, vh * 0.5));
+      const maxY = Math.max(minY, vh - margin);
+      return {
+        cx: Math.round(Math.max(minX, Math.min(maxX, clientX))),
+        cy: Math.round(Math.max(minY, Math.min(maxY, clientY)))
+      };
+    }
+
+    updateQuickDonutHoldRing(clientX, clientY, ratio0to1) {
+      const ring = document.getElementById('quickDonutHoldRing');
+      const arc = document.getElementById('quickDonutHoldRingArc');
+      if (!ring || !arc) return;
+      this._syncQuickDonutThemeDataset();
+      const clampedRatio = Math.max(0, Math.min(1, Number(ratio0to1) || 0));
+      const CIRCUM = 62.83;
+      ring.style.left = `${Math.round(clientX)}px`;
+      ring.style.top = `${Math.round(clientY)}px`;
+      ring.style.display = 'flex';
+      arc.style.strokeDashoffset = (CIRCUM * (1 - clampedRatio)).toFixed(2);
+    }
+
+    hideQuickDonutHoldRing() {
+      const ring = document.getElementById('quickDonutHoldRing');
+      const arc = document.getElementById('quickDonutHoldRingArc');
+      if (ring) ring.style.display = 'none';
+      if (arc) arc.style.strokeDashoffset = '62.83';
+    }
+
+    openQuickDonutPalette(clientX, clientY, opts = {}) {
+      const overlay = document.getElementById('quickDonutPaletteOverlay');
+      const mount = document.getElementById('quickDonutPaletteMount');
+      if (!overlay || !mount) return false;
+      if (!opts.forceIgnoreEnabled && this.enableQuickDonutPalette === false && opts.fromSwipeHold) {
+        return false;
+      }
+
+      this.hideQuickDonutHoldRing();
+      if (typeof this.closeInkShapesPopover === 'function') {
+        this.closeInkShapesPopover();
+      }
+      if (!this.isInkClipsPinned && typeof this.closeInkClipsPopover === 'function') {
+        this.closeInkClipsPopover();
+      }
+
+      const vw = (typeof window !== 'undefined' && window.innerWidth) || this.screenWidth || 1280;
+      const vh = (typeof window !== 'undefined' && window.innerHeight) || this.screenHeight || 720;
+      const rawX = Number.isFinite(Number(clientX)) ? Number(clientX) : Math.round(vw * 0.5);
+      const rawY = Number.isFinite(Number(clientY)) ? Number(clientY) : Math.round(vh * 0.5);
+      const { cx, cy } = opts.skipClamp
+        ? { cx: Math.round(rawX), cy: Math.round(rawY) }
+        : this._clampQuickDonutPosition(rawX, rawY);
+
+      this.isQuickDonutPaletteOpen = true;
+      this._quickDonutCenter = { x: cx, y: cy };
+      this._quickDonutOpenPointer = { x: rawX, y: rawY };
+      this._quickDonutHasMovedAfterOpen = false;
+      this._quickDonutOpenedAtMs = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+      this._quickDonutIsSwipeSelecting = Boolean(opts && opts.fromSwipeHold);
+      this._quickDonutHoveredAction = null;
+
+      this._syncQuickDonutThemeDataset();
+      mount.innerHTML = this.buildQuickDonutPaletteSVG(opts.overrideState || null);
+
+      if (this.virtualStylusEl && !this.isAudioPlaying && !this._isAudioReplayActive) {
+        this.virtualStylusEl.style.display = 'none';
+      }
+
+      overlay.classList.toggle('is-replay-driven', Boolean(opts && opts.replayDriven));
+      overlay.style.left = `${cx}px`;
+      overlay.style.top = `${cy}px`;
+      overlay.style.display = 'block';
+      if (opts && opts.replayDriven) {
+        overlay.classList.add('open');
+      } else {
+        // transition(scale 0.92 -> 1.0)이 매끄럽게 발동하도록 강제 리플로우 후 .open 부여
+        void overlay.offsetWidth;
+        overlay.classList.add('open');
+      }
+      return true;
+    }
+
+    closeQuickDonutPalette() {
+      this.hideQuickDonutHoldRing();
+      this.isQuickDonutPaletteOpen = false;
+      this._quickDonutIsSwipeSelecting = false;
+      this._quickDonutHasMovedAfterOpen = false;
+      this._quickDonutHoveredAction = null;
+      const overlay = document.getElementById('quickDonutPaletteOverlay');
+      if (overlay) {
+        overlay.classList.remove('open', 'is-replay-driven');
+        overlay.style.display = 'none';
+      }
+    }
+
+    hitTestQuickDonutPaletteAt(clientX, clientY) {
+      if (!this.isQuickDonutPaletteOpen || !this._quickDonutCenter) return null;
+      const dx = Number(clientX) - this._quickDonutCenter.x;
+      const dy = Number(clientY) - this._quickDonutCenter.y;
+      if (!Number.isFinite(dx) || !Number.isFinite(dy)) return null;
+      const dist = Math.hypot(dx, dy);
+      let deg = (Math.atan2(dy, dx) * 180) / Math.PI + 90;
+      if (deg < 0) deg += 360;
+
+      if (dist < 18.5) {
+        return { kind: 'close', label: '닫기' };
+      }
+      if (dist >= 18.5 && dist < 54) {
+        const idx = Math.min(4, Math.floor((deg % 360) / 72));
+        const { isLight, rawPalette } = this._getQuickDonutThemeContext();
+        const names = isLight
+          ? ['기본(검정)', '파랑', '빨강', '초록', '보라']
+          : ['기본(흰색)', '노랑', '빨강', '파랑', '민트'];
+        return {
+          kind: 'color',
+          index: idx,
+          color: rawPalette[idx] || rawPalette[0],
+          label: names[idx] || `색상 ${idx + 1}`
+        };
+      }
+      if (dist >= 54 && dist <= 220) {
+        const tools = this._getQuickDonutToolSlots();
+        const idx = Math.floor(((deg + 22.5) % 360) / 45) % tools.length;
+        const tool = tools[idx];
+        return {
+          kind: 'tool',
+          index: idx,
+          id: tool.id,
+          keepOpenOnTap: Boolean(tool.keepOpenOnTap),
+          label: tool.label
+        };
+      }
+      return null;
+    }
+
+    highlightQuickDonutHover(action) {
+      this._quickDonutHoveredAction = action || null;
+      const mount = document.getElementById('quickDonutPaletteMount');
+      if (!mount) return;
+      mount.querySelectorAll('.hovered').forEach(el => el.classList.remove('hovered'));
+      if (!action) return;
+
+      if (action.kind === 'close') {
+        const hub = mount.querySelector('.qdp-hub-group');
+        if (hub) hub.classList.add('hovered');
+        return;
+      }
+
+      const sel = (action.kind === 'color')
+        ? mount.querySelector(`.qdp-color-wedge-group[data-index="${action.index}"]`)
+        : mount.querySelector(`.qdp-wedge-group[data-id="${action.id}"]`);
+      if (sel) {
+        sel.classList.add('hovered');
+        // Style D: 호버된 45° 도구 부채꼴의 1.5px 블루 테두리가 양옆 1px 헤어라인 위로 선명히 올라오도록 Z-순서 상향
+        if (action.kind === 'tool' && sel.parentNode) {
+          const firstColorGroup = sel.parentNode.querySelector('.qdp-color-wedge-group');
+          if (firstColorGroup) {
+            sel.parentNode.insertBefore(sel, firstColorGroup);
+          }
+        }
+      }
+    }
+
+    applyQuickDonutAction(action, viaMethod = 'tap') {
+      if (!action) return false;
+      if (this._isPenInteractionBlockedByReplay && this._isPenInteractionBlockedByReplay()) {
+        this.closeQuickDonutPalette();
+        return false;
+      }
+
+      if (action.kind === 'close') {
+        this.closeQuickDonutPalette();
+        return true;
+      }
+
+      if (action.kind === 'color') {
+        const { rawPalette } = this._getQuickDonutThemeContext();
+        const idx = Math.max(0, Math.min(4, Number(action.index) || 0));
+        const targetColor = rawPalette[idx] || rawPalette[0];
+
+        // 확정 규칙: 실선 펜 · 점선 펜 · 형광펜 사용 중(isInkMode === true)이면 현재 펜 종류는 그대로 유지하고 색상만 변경!
+        // 지우개 · 올가미 · 레이저 · 스티커 · 선택(↖) 또는 비필기(!isInkMode) 상태에서는 실선 펜 + 선택한 색상으로 즉시 전환!
+        const keepCurrentBrush = Boolean(
+          this.isInkMode &&
+          (this.activeInkTool === 'pen' || this.activeInkTool === 'highlighter')
+        );
+        if (!keepCurrentBrush) {
+          this.handlePenToolTrigger();
+        }
+        this.setInkColor(targetColor);
+        if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+          try { this._recordAudioWorkspaceStateIfNeeded(true); } catch (_) { }
+        }
+        this.closeQuickDonutPalette();
+        return true;
+      }
+
+      if (action.kind === 'tool') {
+        const toolId = action.id;
+        if (toolId === 'undo') {
+          this.undo();
+          if (viaMethod === 'swipe') {
+            this.closeQuickDonutPalette();
+          } else if (this.isQuickDonutPaletteOpen) {
+            this.refreshQuickDonutPaletteUI();
+            this.highlightQuickDonutHover(action);
+          }
+          return true;
+        }
+
+        if (toolId === 'pen_solid') {
+          this.handlePenToolTrigger();
+        } else if (toolId === 'pen_dashed') {
+          if (this.quickShapeMode) {
+            this.setQuickShapeMode(null);
+          }
+          this.handleDashedPenToolTrigger(true);
+        } else if (toolId === 'highlighter') {
+          if (!this.isInkMode) this.toggleInkMode(true);
+          this.setActiveInkTool('highlighter');
+        } else if (toolId === 'laser') {
+          if (!this.isInkMode) this.toggleInkMode(true);
+          this.setActiveInkTool('laser');
+        } else if (toolId === 'eraser') {
+          if (!this.isInkMode) this.toggleInkMode(true);
+          this.setActiveInkTool('eraser');
+        } else if (toolId === 'lasso') {
+          if (!this.isInkMode) this.toggleInkMode(true);
+          this.setActiveInkTool('lasso');
+        } else if (toolId === 'select') {
+          if (!this.isInkMode) this.toggleInkMode(true);
+          this.setActiveInkTool('select');
+        }
+
+        if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+          try { this._recordAudioWorkspaceStateIfNeeded(true); } catch (_) { }
+        }
+        this.closeQuickDonutPalette();
+        return true;
+      }
+      return false;
+    }
+
+    initQuickDonutPaletteUI() {
+      if (this._quickDonutUiBound) return;
+      this._quickDonutUiBound = true;
+
+      this.isQuickDonutPaletteOpen = false;
+      this._quickDonutCenter = { x: 0, y: 0 };
+      this._quickDonutOpenPointer = { x: 0, y: 0 };
+      this._quickDonutHasMovedAfterOpen = false;
+      this._quickDonutIsSwipeSelecting = false;
+      this._quickDonutHoveredAction = null;
+
+      const overlay = document.getElementById('quickDonutPaletteOverlay');
+      if (!overlay) return;
+
+      overlay.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      });
+
+      overlay.addEventListener('pointerdown', (e) => {
+        if (!this.isQuickDonutPaletteOpen || this._isAudioReplayActive) return;
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const act = this.hitTestQuickDonutPaletteAt(e.clientX, e.clientY);
+        this.highlightQuickDonutHover(act);
+        if (act) {
+          this.applyQuickDonutAction(act, 'tap');
+        } else {
+          this.closeQuickDonutPalette();
+        }
+      });
+
+      overlay.addEventListener('pointermove', (e) => {
+        if (!this.isQuickDonutPaletteOpen || this._quickDonutIsSwipeSelecting || this._isAudioReplayActive) return;
+        const act = this.hitTestQuickDonutPaletteAt(e.clientX, e.clientY);
+        this.highlightQuickDonutHover(act);
+      });
+
+      overlay.addEventListener('pointerleave', () => {
+        if (!this.isQuickDonutPaletteOpen || this._quickDonutIsSwipeSelecting || this._isAudioReplayActive) return;
+        this.highlightQuickDonutHover(null);
+      });
+
+      // 탭 고정 상태에서 도넛 바깥(빈 칠판·타 메뉴·모달·슬라이드바) 터치 시 첫 획 유실 없이(Passthrough) 즉시 닫기
+      window.addEventListener('pointerdown', (e) => {
+        if (!this.isQuickDonutPaletteOpen || this._quickDonutIsSwipeSelecting || this._isAudioReplayActive) return;
+        const t = e.target;
+        if (t && typeof t.closest === 'function' && t.closest('#quickDonutPaletteOverlay')) return;
+        this.closeQuickDonutPalette();
+      }, { capture: true, passive: true });
+
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && this.isQuickDonutPaletteOpen && !this._isAudioReplayActive) {
+          e.preventDefault();
+          e.stopPropagation();
+          e.stopImmediatePropagation();
+          this.closeQuickDonutPalette();
+        }
+      }, { capture: true });
+
+      window.addEventListener('resize', () => {
+        if (!this.isQuickDonutPaletteOpen || this._isAudioReplayActive || !this._quickDonutCenter) return;
+        const { cx, cy } = this._clampQuickDonutPosition(this._quickDonutCenter.x, this._quickDonutCenter.y);
+        this._quickDonutCenter = { x: cx, y: cy };
+        overlay.style.left = `${cx}px`;
+        overlay.style.top = `${cy}px`;
+      });
+
+      window.addEventListener('blur', () => {
+        if (this.isQuickDonutPaletteOpen && !this._isAudioReplayActive) {
+          this.closeQuickDonutPalette();
+        } else {
+          this.hideQuickDonutHoldRing();
+        }
+      });
+
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) {
+          if (this.isQuickDonutPaletteOpen && !this._isAudioReplayActive) {
+            this.closeQuickDonutPalette();
+          } else {
+            this.hideQuickDonutHoldRing();
+          }
+        }
+      });
     }
   }.prototype);
   delete _desc.constructor;
