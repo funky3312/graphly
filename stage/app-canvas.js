@@ -1983,7 +1983,7 @@
             isExplicitPan
           })
         ) {
-          this.startQuickDonutHoldWatch(e, pos, 'pan');
+          this.startQuickDonutHoldWatch(e, pos);
         }
         return;
       }
@@ -2239,7 +2239,7 @@
                 typeof this.canStartQuickDonutHold === 'function' &&
                 this.canStartQuickDonutHold(e, { pos, isFingerOrPalmTouch, isMouseNonPrimary, isStylusEraser })
               ) {
-                this.startQuickDonutHoldWatch(e, pos, 'lasso');
+                this.startQuickDonutHoldWatch(e, pos);
               }
               return;
             }
@@ -2335,7 +2335,7 @@
             typeof this.canStartQuickDonutHold === 'function' &&
             this.canStartQuickDonutHold(e, { pos, isFingerOrPalmTouch, isMouseNonPrimary, isStylusEraser })
           ) {
-            this.startQuickDonutHoldWatch(e, pos, 'lasso');
+            this.startQuickDonutHoldWatch(e, pos);
           }
           return;
         }
@@ -2376,7 +2376,7 @@
             this.canStartQuickDonutHold(e, { pos, isFingerOrPalmTouch, isMouseNonPrimary, isStylusEraser })
           ) {
             this._pendingEraserDownPos = { x: pos.x, y: pos.y };
-            this.startQuickDonutHoldWatch(e, pos, 'eraser');
+            this.startQuickDonutHoldWatch(e, pos);
           } else {
             this._pendingEraserDownPos = null;
             this.eraseInkAtPoint(pos.x, pos.y, null, true);
@@ -2438,7 +2438,7 @@
             typeof this.canStartQuickDonutHold === 'function' &&
             this.canStartQuickDonutHold(e, { pos, isFingerOrPalmTouch, isMouseNonPrimary, isStylusEraser })
           ) {
-            this.startQuickDonutHoldWatch(e, pos, 'laser');
+            this.startQuickDonutHoldWatch(e, pos);
           }
           return;
         }
@@ -2643,7 +2643,7 @@
           typeof this.canStartQuickDonutHold === 'function' &&
           this.canStartQuickDonutHold(e, { pos, isFingerOrPalmTouch, isMouseNonPrimary, isStylusEraser })
         ) {
-          this.startQuickDonutHoldWatch(e, pos, 'ink');
+          this.startQuickDonutHoldWatch(e, pos);
         }
         return;
       }
@@ -2850,19 +2850,6 @@
           this.panStart = { x: pos.x - this.panX, y: pos.y - this.panY };
           this.canvas.style.cursor = 'move';
         }
-        if (
-          typeof this.canStartQuickDonutHold === 'function' &&
-          this.canStartQuickDonutHold(e, {
-            pos,
-            isFingerOrPalmTouch,
-            isMouseNonPrimary,
-            isStylusEraser,
-            isForceSpaceOrWheelPan,
-            isExplicitPan
-          })
-        ) {
-          this.startQuickDonutHoldWatch(e, pos, 'pan');
-        }
       }
     };
 
@@ -2891,13 +2878,7 @@
         this._activeDrawingPointerId = null;
         this._activeDrawingPointerType = null;
         this._activePenHadContactSignal = false;
-        handleUp({
-          type: 'pointercancel',
-          _fromPenLiftSelfHeal: true,
-          pointerType: 'pen',
-          clientX: (e && typeof e.clientX === 'number') ? e.clientX : 0,
-          clientY: (e && typeof e.clientY === 'number') ? e.clientY : 0
-        });
+        handleUp({ type: 'pointercancel', pointerType: 'pen', clientX: 0, clientY: 0 });
         return;
       }
       const isMouseMoveEvt = Boolean(
@@ -5919,13 +5900,7 @@
             this._activeDrawingPointerId = null;
             this._activeDrawingPointerType = null;
             this._activePenHadContactSignal = false;
-            handleUp({
-              type: 'pointercancel',
-              _fromPenLiftSelfHeal: true,
-              pointerType: 'pen',
-              clientX: (e && typeof e.clientX === 'number') ? e.clientX : 0,
-              clientY: (e && typeof e.clientY === 'number') ? e.clientY : 0
-            });
+            handleUp({ type: 'pointercancel', pointerType: 'pen', clientX: 0, clientY: 0 });
             return;
           }
           if (e.pointerType === 'touch' && this.activePointers && this.activePointers.has(e.pointerId)) {
