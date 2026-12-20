@@ -38015,7 +38015,7 @@ body.theme-light #quickDonutPaletteOverlay {
   transform: translate(-50%, -50%) scale(0.92);
   opacity: 0;
   transition: transform 0.11s cubic-bezier(0.2, 0.9, 0.3, 1.06), opacity 0.09s ease-out;
-  pointer-events: auto;
+  pointer-events: none;
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
@@ -38050,6 +38050,7 @@ body.audio-replay-active #quickDonutPaletteOverlay.quick-donut-palette-overlay.o
 #quickDonutPaletteOverlay .qdp-svg {
   display: block;
   overflow: visible;
+  pointer-events: none;
   color: var(--qdp-icon);
   filter: drop-shadow(0 16px 34px rgba(0, 0, 0, 0.50)) drop-shadow(0 3px 10px rgba(0, 0, 0, 0.30));
 }
@@ -38062,6 +38063,7 @@ body.theme-light #quickDonutPaletteOverlay .qdp-svg {
   fill: var(--qdp-surface);
   stroke: var(--qdp-border);
   stroke-width: 1.2;
+  pointer-events: visible;
 }
 
 #quickDonutPaletteOverlay .qdp-hairlines {
@@ -38076,6 +38078,7 @@ body.theme-light #quickDonutPaletteOverlay .qdp-svg {
   stroke-width: 1.5;
   stroke-linejoin: round;
   cursor: pointer;
+  pointer-events: visible;
   transition: fill 0.07s ease, stroke 0.07s ease;
 }
 
@@ -38101,6 +38104,7 @@ body.theme-light #quickDonutPaletteOverlay .qdp-svg {
 
 #quickDonutPaletteOverlay .qdp-color-seg {
   cursor: pointer;
+  pointer-events: visible;
   transition: filter 0.08s ease;
 }
 
@@ -38155,6 +38159,7 @@ body:not(.theme-light) #quickDonutPaletteOverlay .qdp-color-wedge-group[data-ind
   stroke: var(--qdp-border);
   stroke-width: 1.1;
   cursor: pointer;
+  pointer-events: visible;
   transition: fill 0.07s ease;
 }
 

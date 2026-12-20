@@ -18360,7 +18360,7 @@
       overlay.style.display = 'block';
     }
 
-    hitTestQuickDonutPaletteAt(clientX, clientY) {
+    hitTestQuickDonutPaletteAt(clientX, clientY, maxOuterRadius = 220) {
       if (!this.isQuickDonutPaletteOpen || !this._quickDonutCenter) return null;
       const dx = Number(clientX) - this._quickDonutCenter.x;
       const dy = Number(clientY) - this._quickDonutCenter.y;
@@ -18385,7 +18385,8 @@
           label: names[idx] || `색상 ${idx + 1}`
         };
       }
-      if (dist >= 54 && dist <= 220) {
+      const outerMax = (typeof maxOuterRadius === 'number' && maxOuterRadius > 54) ? maxOuterRadius : 220;
+      if (dist >= 54 && dist <= outerMax) {
         const tools = this._getQuickDonutToolSlots();
         const idx = Math.floor(((deg + 22.5) % 360) / 45) % tools.length;
         const tool = tools[idx];
@@ -18506,6 +18507,16 @@
           if (!this.isInkMode) this.toggleInkMode(true);
           this.setActiveInkTool('lasso');
         } else if (toolId === 'select') {
+          if (
+            typeof window !== 'undefined' &&
+            window.__GRAPHLY_DESKTOP__ &&
+            window.__GRAPHLY_DESKTOP__.isIsolatedSaCanvas &&
+            typeof window.__GRAPHLY_DESKTOP__._onRemoteCommand === 'function'
+          ) {
+            this.closeQuickDonutPalette();
+            window.__GRAPHLY_DESKTOP__._onRemoteCommand({ cmd: 'park_to_glass' });
+            return true;
+          }
           if (!this.isInkMode) this.toggleInkMode(true);
           this.setActiveInkTool('select');
         }
@@ -18534,6 +18545,13 @@
     }
 
     canStartQuickDonutHold(e, gateCtx = null) {
+      if (this.isScreenAnnotateMode) {
+        try {
+          const rawQuickDonutPref = localStorage.getItem('graphly_quick_donut_palette_v1');
+          if (rawQuickDonutPref === 'true') this.enableQuickDonutPalette = true;
+          else if (rawQuickDonutPref === 'false') this.enableQuickDonutPalette = false;
+        } catch (_) { }
+      }
       if (this.enableQuickDonutPalette === false) return false;
       if (this.isQuickDonutPaletteOpen) return false;
       if (this.isStudentAudioVideoOnlyMode || this._isAudioReplayActive || this.isAudioPlaying) return false;
@@ -18948,7 +18966,7 @@
         if (e.pointerType === 'mouse' && e.button !== 0) return;
         e.preventDefault();
         e.stopPropagation();
-        const act = this.hitTestQuickDonutPaletteAt(e.clientX, e.clientY);
+        const act = this.hitTestQuickDonutPaletteAt(e.clientX, e.clientY, 96.5);
         this.highlightQuickDonutHover(act);
         if (act) {
           this.applyQuickDonutAction(act, 'tap');
@@ -18959,8 +18977,15 @@
 
       overlay.addEventListener('pointermove', (e) => {
         if (!this.isQuickDonutPaletteOpen || this._quickDonutIsSwipeSelecting || this._isAudioReplayActive) return;
-        const act = this.hitTestQuickDonutPaletteAt(e.clientX, e.clientY);
+        const act = this.hitTestQuickDonutPaletteAt(e.clientX, e.clientY, 96.5);
         this.highlightQuickDonutHover(act);
+      });
+
+      overlay.addEventListener('pointerout', (e) => {
+        if (!this.isQuickDonutPaletteOpen || this._quickDonutIsSwipeSelecting || this._isAudioReplayActive) return;
+        const rel = e.relatedTarget;
+        if (rel && typeof overlay.contains === 'function' && overlay.contains(rel)) return;
+        this.highlightQuickDonutHover(null);
       });
 
       overlay.addEventListener('pointerleave', () => {
