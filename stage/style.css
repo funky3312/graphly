@@ -36634,7 +36634,133 @@ body:not(.theme-light) .playlist-btn-primary-save:hover:not(:disabled) {
    ❓ [좌측 독 사용법 안내 (?) 아이콘 & 초미니멀 사용법·문의 (#modalGuideNotice) & 5탭 사용법 안내 (#modalQuickGuide)]
    ============================================================================ */
 
-/* 1) 좌측 독 (?) 아이콘: 숨김 설정 · 공유 뷰어 · 학생/리플레이(MP4 추출) · 스크린 판서 모드 자동 숨김 */
+/* 1) 좌측 독 (?) 아이콘: 스타일 A (순수 GPU 컬러 그라데이션 숨쉬기 원 + 차콜/화이트 하단 [사용법] 꼬리표 + 일체형 터치 브릿지) */
+#btnRailUsageGuide,
+body.theme-light #btnRailUsageGuide,
+#btnRailUsageGuide.is-hovered,
+body.theme-light #btnRailUsageGuide.is-hovered {
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  color: #ffffff !important;
+  overflow: visible !important;
+  transform: none !important;
+  z-index: 2;
+}
+
+/* 원형 아이콘부터 7px 간격·하단 [사용법] 꼬리표까지 단일 <button> 타겟으로 묶어주는 투명 히트박스 (펜 미끄러짐 클릭 씹힘 0%) */
+#btnRailUsageGuide::after {
+  content: '';
+  position: absolute;
+  top: -1px;
+  bottom: -28px;
+  left: -5px;
+  right: -5px;
+  background: transparent;
+  pointer-events: auto;
+  z-index: 4;
+}
+
+#btnRailUsageGuide > .rail-usage-orb {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  overflow: hidden;
+  box-shadow: 0 5px 15px rgba(37, 99, 235, 0.40);
+  pointer-events: none !important;
+  z-index: 0;
+  will-change: transform;
+  animation: qguideOrbBreathe 2.1s ease-in-out infinite;
+}
+
+#btnRailUsageGuide > .rail-usage-orb::before {
+  content: '';
+  position: absolute;
+  top: -110%;
+  left: 0;
+  width: 320%;
+  height: 320%;
+  background: linear-gradient(135deg, #2563eb 0%, #06b6d4 26%, #7c3aed 54%, #ec4899 78%, #2563eb 100%);
+  pointer-events: none !important;
+  will-change: transform;
+  animation: qguideOrbColorSlide 4.2s ease-in-out infinite;
+}
+
+#btnRailUsageGuide.is-hovered > .rail-usage-orb {
+  filter: brightness(1.08);
+  box-shadow: 0 6px 18px rgba(37, 99, 235, 0.52);
+}
+
+#btnRailUsageGuide > .rail-icon {
+  position: relative;
+  z-index: 2;
+  color: #ffffff !important;
+}
+
+#btnRailUsageGuide > .rail-usage-bottom-tag {
+  position: absolute;
+  top: calc(100% + 7px);
+  left: 50%;
+  transform: translate3d(-50%, 0, 0);
+  padding: 3px 6.5px;
+  border-radius: 6px;
+  font-size: 10.5px;
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+  background: #0f172a;
+  color: #ffffff;
+  box-shadow: 0 4px 10px rgba(15, 23, 42, 0.24);
+  pointer-events: none !important;
+  z-index: 3;
+  will-change: transform;
+  animation: qguideTagBob 2.1s ease-in-out infinite;
+}
+
+#btnRailUsageGuide > .rail-usage-bottom-tag::before {
+  content: '';
+  position: absolute;
+  top: -4px;
+  left: 50%;
+  transform: translateX(-50%);
+  border-width: 0 4px 4.5px 4px;
+  border-style: solid;
+  border-color: transparent transparent #0f172a transparent;
+}
+
+body:not(.theme-light) #btnRailUsageGuide > .rail-usage-bottom-tag {
+  background: #f8fafc;
+  color: #0f172a;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.48);
+}
+
+body:not(.theme-light) #btnRailUsageGuide > .rail-usage-bottom-tag::before {
+  border-color: transparent transparent #f8fafc transparent;
+}
+
+body:has(#modalQuickGuide.show) #btnRailUsageGuide > .rail-usage-orb,
+body:has(#modalQuickGuide.show) #btnRailUsageGuide > .rail-usage-orb::before,
+body:has(#modalQuickGuide.show) #btnRailUsageGuide > .rail-usage-bottom-tag {
+  animation-play-state: paused;
+}
+
+@keyframes qguideOrbColorSlide {
+  0%, 100% { transform: translate3d(0%, 0%, 0); }
+  50% { transform: translate3d(-66%, 0%, 0); }
+}
+
+@keyframes qguideOrbBreathe {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.09); }
+}
+
+@keyframes qguideTagBob {
+  0%, 100% { transform: translate3d(-50%, 0, 0); }
+  50% { transform: translate3d(-50%, 2.5px, 0); }
+}
+
+/* 숨김 설정 · 공유 뷰어 · 학생/리플레이(MP4 추출) · 스크린 판서 모드 자동 숨김 */
 html.help-icon-hidden #btnRailUsageGuide,
 html.shared-viewer-booting #btnRailUsageGuide,
 body.student-mode #btnRailUsageGuide,

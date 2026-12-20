@@ -9,7 +9,7 @@
 
   try {
     const HELP_ICON_HIDDEN_KEY = 'graphly_help_icon_hidden_v1';
-    const ASSET_VER = '20261219_375_stage';
+    const ASSET_VER = '20261220_376_stage';
     const REMOTE_GUIDE_BASE = /_stage$/i.test(ASSET_VER)
       ? 'https://graphly.net/stage/assets/guide/'
       : 'https://graphly.net/assets/guide/';
