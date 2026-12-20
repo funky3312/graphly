@@ -18202,6 +18202,17 @@
       this.isQuickDonutPaletteOpen = true;
       this._quickDonutCenter = { x: cx, y: cy };
       this._quickDonutOpenPointer = { x: rawX, y: rawY };
+      if (!(opts && opts.replayDriven)) {
+        const stagePos = (typeof this._clientToStageCanvasPos === 'function')
+          ? this._clientToStageCanvasPos(cx, cy)
+          : { x: cx, y: cy };
+        const stageW = Math.max(1, this.screenWidth || vw);
+        const stageH = Math.max(1, this.screenHeight || vh);
+        this._quickDonutNormCenter = {
+          nx: Math.round((stagePos.x / stageW) * 10000) / 10000,
+          ny: Math.round((stagePos.y / stageH) * 10000) / 10000
+        };
+      }
       this._quickDonutHasMovedAfterOpen = false;
       this._quickDonutOpenedAtMs = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
       this._quickDonutIsSwipeSelecting = Boolean(opts && opts.fromSwipeHold);
@@ -18227,17 +18238,46 @@
         // transition(scale 0.92 -> 1.0)이 매끄럽게 발동하도록 강제 리플로우 후 .open 부여
         void overlay.offsetWidth;
         overlay.classList.add('open');
+        if (this.isAudioRecording && !this._isApplyingAudioTimelineState) {
+          if (typeof this.recordAudioCursorPoint === 'function') {
+            const ptrPos = (typeof this._clientToStageCanvasPos === 'function')
+              ? this._clientToStageCanvasPos(rawX, rawY)
+              : { x: rawX, y: rawY };
+            const unx = Math.round(((rawX - (cx - 104)) / 208) * 10000) / 10000;
+            const uny = Math.round(((rawY - (cy - 104)) / 208) * 10000) / 10000;
+            this.recordAudioCursorPoint(
+              ptrPos.x,
+              ptrPos.y,
+              this.currentInkColor || '#00d2d3',
+              Boolean(opts && opts.fromSwipeHold),
+              {
+                uiBarId: 'quickDonutPaletteOverlay',
+                unx,
+                uny,
+                cursorKind: 'pointer',
+                uiScreen: true,
+                pointerType: (opts && opts.pointerType) || this._activeDrawingPointerType || 'pen'
+              }
+            );
+          }
+          if (typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+            try { this._recordAudioWorkspaceStateIfNeeded(true); } catch (_) { }
+          }
+        }
       }
       return true;
     }
 
     closeQuickDonutPalette() {
+      const wasOpen = Boolean(this.isQuickDonutPaletteOpen);
       if (typeof this._stopQuickDonutHoldWatch === 'function') {
         this._stopQuickDonutHoldWatch();
       } else {
         this.hideQuickDonutHoldRing();
       }
       this.isQuickDonutPaletteOpen = false;
+      this._quickDonutNormCenter = null;
+      this._lastReplayQuickDonutSvgSig = '';
       this._quickDonutIsSwipeSelecting = false;
       this._quickDonutSwipePointerId = null;
       this._quickDonutHasMovedAfterOpen = false;
@@ -18247,6 +18287,77 @@
         overlay.classList.remove('open', 'is-replay-driven');
         overlay.style.display = 'none';
       }
+      if (wasOpen && this.isAudioRecording && !this._isApplyingAudioTimelineState && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+        try { this._recordAudioWorkspaceStateIfNeeded(true); } catch (_) { }
+      }
+    }
+
+    _getQuickDonutAudioKeyframeState() {
+      if (!this.isQuickDonutPaletteOpen) return null;
+      let norm = this._quickDonutNormCenter;
+      if (!norm && this._quickDonutCenter) {
+        const stagePos = (typeof this._clientToStageCanvasPos === 'function')
+          ? this._clientToStageCanvasPos(this._quickDonutCenter.x, this._quickDonutCenter.y)
+          : this._quickDonutCenter;
+        const sw = Math.max(1, this.screenWidth || (typeof window !== 'undefined' && window.innerWidth) || 1280);
+        const sh = Math.max(1, this.screenHeight || (typeof window !== 'undefined' && window.innerHeight) || 720);
+        norm = {
+          nx: Math.round((stagePos.x / sw) * 10000) / 10000,
+          ny: Math.round((stagePos.y / sh) * 10000) / 10000
+        };
+      }
+      if (!norm) return null;
+      const { activeToolId, activeColorIdx } = this._getQuickDonutActiveState();
+      const hov = this._quickDonutHoveredAction;
+      return {
+        nx: norm.nx,
+        ny: norm.ny,
+        activeToolId: activeToolId || '',
+        activeColorIdx: typeof activeColorIdx === 'number' ? activeColorIdx : 0,
+        hoverKind: hov ? (hov.kind || '') : '',
+        hoverIdx: (hov && typeof hov.index === 'number') ? hov.index : -1,
+        hoverToolId: (hov && hov.id) ? hov.id : ''
+      };
+    }
+
+    applyReplayQuickDonutKeyframe(qd) {
+      const overlay = document.getElementById('quickDonutPaletteOverlay');
+      const mount = document.getElementById('quickDonutPaletteMount');
+      if (!overlay || !mount) return;
+      if (!qd || typeof qd.nx !== 'number' || typeof qd.ny !== 'number' || !this._isAudioReplayActive) {
+        this._lastReplayQuickDonutSvgSig = '';
+        this._quickDonutHoveredAction = null;
+        overlay.classList.remove('open', 'is-replay-driven');
+        overlay.style.display = 'none';
+        return;
+      }
+      const sw = Math.max(1, this.screenWidth || (typeof window !== 'undefined' && window.innerWidth) || 1280);
+      const sh = Math.max(1, this.screenHeight || (typeof window !== 'undefined' && window.innerHeight) || 720);
+      const cx = Math.round(qd.nx * sw * 10) / 10;
+      const cy = Math.round(qd.ny * sh * 10) / 10;
+      this._syncQuickDonutThemeDataset();
+      const { themeKey } = this._getQuickDonutThemeContext();
+      const svgSig = `${themeKey}|${qd.activeToolId || ''}|${typeof qd.activeColorIdx === 'number' ? qd.activeColorIdx : ''}`;
+      if (this._lastReplayQuickDonutSvgSig !== svgSig || !mount.firstChild) {
+        this._lastReplayQuickDonutSvgSig = svgSig;
+        mount.innerHTML = this.buildQuickDonutPaletteSVG({
+          activeToolId: typeof qd.activeToolId === 'string' ? qd.activeToolId : undefined,
+          activeColorIdx: typeof qd.activeColorIdx === 'number' ? qd.activeColorIdx : undefined
+        });
+      }
+      let hovAct = null;
+      if (qd.hoverKind === 'close') {
+        hovAct = { kind: 'close' };
+      } else if (qd.hoverKind === 'color' && typeof qd.hoverIdx === 'number' && qd.hoverIdx >= 0) {
+        hovAct = { kind: 'color', index: qd.hoverIdx };
+      } else if (qd.hoverKind === 'tool' && qd.hoverToolId) {
+        hovAct = { kind: 'tool', id: qd.hoverToolId, index: qd.hoverIdx };
+      }
+      this.highlightQuickDonutHover(hovAct);
+      overlay.classList.add('is-replay-driven', 'open');
+      overlay.style.left = `${cx}px`;
+      overlay.style.top = `${cy}px`;
+      overlay.style.display = 'block';
     }
 
     hitTestQuickDonutPaletteAt(clientX, clientY) {
@@ -18290,30 +18401,41 @@
     }
 
     highlightQuickDonutHover(action) {
+      const prevAct = this._quickDonutHoveredAction;
+      const prevSig = prevAct ? `${prevAct.kind}:${prevAct.id ?? prevAct.index ?? ''}` : '';
+      const nextSig = action ? `${action.kind}:${action.id ?? action.index ?? ''}` : '';
       this._quickDonutHoveredAction = action || null;
       const mount = document.getElementById('quickDonutPaletteMount');
       if (!mount) return;
       mount.querySelectorAll('.hovered').forEach(el => el.classList.remove('hovered'));
-      if (!action) return;
-
-      if (action.kind === 'close') {
-        const hub = mount.querySelector('.qdp-hub-group');
-        if (hub) hub.classList.add('hovered');
-        return;
-      }
-
-      const sel = (action.kind === 'color')
-        ? mount.querySelector(`.qdp-color-wedge-group[data-index="${action.index}"]`)
-        : mount.querySelector(`.qdp-wedge-group[data-id="${action.id}"]`);
-      if (sel) {
-        sel.classList.add('hovered');
-        // Style D: 호버된 45° 도구 부채꼴의 1.5px 블루 테두리가 양옆 1px 헤어라인 위로 선명히 올라오도록 Z-순서 상향
-        if (action.kind === 'tool' && sel.parentNode) {
-          const firstColorGroup = sel.parentNode.querySelector('.qdp-color-wedge-group');
-          if (firstColorGroup) {
-            sel.parentNode.insertBefore(sel, firstColorGroup);
+      if (action) {
+        if (action.kind === 'close') {
+          const hub = mount.querySelector('.qdp-hub-group');
+          if (hub) hub.classList.add('hovered');
+        } else {
+          const sel = (action.kind === 'color')
+            ? mount.querySelector(`.qdp-color-wedge-group[data-index="${action.index}"]`)
+            : mount.querySelector(`.qdp-wedge-group[data-id="${action.id}"]`);
+          if (sel) {
+            sel.classList.add('hovered');
+            // Style D: 호버된 45° 도구 부채꼴의 1.5px 블루 테두리가 양옆 1px 헤어라인 위로 선명히 올라오도록 Z-순서 상향
+            if (action.kind === 'tool' && sel.parentNode) {
+              const firstColorGroup = sel.parentNode.querySelector('.qdp-color-wedge-group');
+              if (firstColorGroup) {
+                sel.parentNode.insertBefore(sel, firstColorGroup);
+              }
+            }
           }
         }
+      }
+      if (
+        prevSig !== nextSig &&
+        this.isQuickDonutPaletteOpen &&
+        this.isAudioRecording &&
+        !this._isApplyingAudioTimelineState &&
+        typeof this._recordAudioWorkspaceStateIfNeeded === 'function'
+      ) {
+        try { this._recordAudioWorkspaceStateIfNeeded(true); } catch (_) { }
       }
     }
 
@@ -18631,6 +18753,7 @@
       const holdState = {
         active: true,
         pointerId: (e && e.pointerId !== undefined) ? e.pointerId : null,
+        pointerType: (e && typeof e.pointerType === 'string' && e.pointerType) ? e.pointerType : 'mouse',
         downClientX: clientX,
         downClientY: clientY,
         downCanvasX: pos ? pos.x : 0,
@@ -18679,11 +18802,13 @@
           const openX = st.downClientX;
           const openY = st.downClientY;
           const ptrId = st.pointerId;
+          const ptrType = st.pointerType;
           this._stopQuickDonutHoldWatch();
           this.abortInProgressGestureForQuickDonut(st);
           this.openQuickDonutPalette(openX, openY, {
             fromSwipeHold: true,
-            swipePointerId: ptrId
+            swipePointerId: ptrId,
+            pointerType: ptrType
           });
           return;
         }

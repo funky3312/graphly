@@ -1130,6 +1130,7 @@
     '#inkFloatingToolbar',
     '#lassoActionFloatingBar',
     '#inkShapesPopover',
+    '#quickDonutPaletteOverlay',
     '#inkSizeFlyout',
     '#quickPillRemote',
     '#graphSnapFloatingBar',
