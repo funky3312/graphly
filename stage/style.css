@@ -39913,20 +39913,7 @@ body:not(.ui-all-hidden-mode) .stealth-rec-dot-wrap {
 .settings-dual-open-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 5px;
-}
-
-.settings-dual-open-grid .settings-shortcut-open-btn {
-  padding-left: 9px !important;
-  padding-right: 8px !important;
-  min-width: 0;
-}
-
-.settings-dual-open-grid .settings-shortcut-open-left {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  gap: 4px;
 }
 
 #modalToolbarIcons.smart-modal-backdrop {

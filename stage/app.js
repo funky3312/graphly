@@ -15423,19 +15423,7 @@
     }
 
     syncToolbarIconsSettingBadgeUI() {
-      const badgeEl = typeof document !== 'undefined' ? document.getElementById('badgeToolbarIconsStatus') : null;
-      if (!badgeEl) return;
-      const isDesktop = this._isDesktopAppForToolbarSettings();
-      const hidden = this._sanitizeHiddenToolbarTokens(this.userHiddenToolbarTools).filter(tk => {
-        if (tk === 'btnScreenAnnotate' && !isDesktop) return false;
-        return true;
-      });
-      const chevronSvg = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" style="pointer-events:none;"><polyline points="9 18 15 12 9 6" /></svg>';
-      if (hidden.length > 0) {
-        badgeEl.innerHTML = `<span class="settings-shortcut-count-text">${hidden.length}개 숨김</span>${chevronSvg}`;
-      } else {
-        badgeEl.innerHTML = chevronSvg;
-      }
+      // 환경 설정 패널 1줄 2열 버튼은 변경 개수 배지 없이 깔끔하게 이름만 표시
     }
 
     _getToolbarItemShortcutBadgeText(item, effMap) {
@@ -16371,18 +16359,10 @@
       const eff = this._getEffectiveShortcutsMap(this.customShortcuts);
       const defs = this.getShortcutDefinitions();
 
-      // 1. 환경설정 패널의 [단축키 설정] 배지 업데이트
-      const customCount = defs.filter(d => {
-        const cur = String(eff[d.id] ?? '').trim();
-        const def = String(d.defaultKey || '').trim();
-        return cur !== def;
-      }).length;
+      // 1. 환경설정 패널의 [단축키 설정] 버튼은 변경 개수 배지 없이 깔끔하게 이름만 표시
       const badgeSettings = document.getElementById('badgeShortcutCustomStatus');
       if (badgeSettings) {
-        const chevronSvg = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" style="pointer-events:none;"><polyline points="9 18 15 12 9 6"/></svg>';
-        badgeSettings.innerHTML = customCount > 0
-          ? `<span class="settings-shortcut-count-text">${customCount}개 변경</span>${chevronSvg}`
-          : chevronSvg;
+        badgeSettings.textContent = '';
       }
 
       // 2. 툴바/메뉴 버튼의 마우스오버 툴팁(title)에 현재 단축키 실시간 반영
