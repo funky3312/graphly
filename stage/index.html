@@ -38,14 +38,14 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=STIX+Two+Text:ital,wght@0,400..700;1,400..700&family=Gaegu:wght@700&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261222_392_stage">
+  <link rel="stylesheet" href="style.css?v=20261222_393_stage">
   <script>
     (function () {
       try {
         var h = window.location.hash || '';
         var q = window.location.search || '';
         var hasHashShare = /(?:#|&)(?:cloud|share|student)=/.test(h);
-        var hasQueryShare = /(?:\?|&)(?:s|cloud)=[A-Za-z0-9_-]{6,64}(?:&|$)/.test(q) || /(?:\?|&)(?:share|student)=[^&]+/.test(q);
+        var hasQueryShare = /(?:\?|&)(?:s|cloud)=[A-Za-z0-9_-]{6,64}(?:&|$)/.test(q) || /(?:\?|&)(?:share|student)=[^&]+/.test(q) || /(?:\?|&)live=lv_[A-Za-z0-9_-]{16,64}(?:&|$)/.test(q);
         if (hasHashShare || hasQueryShare) {
           document.documentElement.classList.add('shared-viewer-booting');
           var mt = document.querySelector('meta[name="theme-color"]');
@@ -2761,6 +2761,26 @@
               <span id="lblBtnDownloadQr">QR 저장</span>
             </button>
           </div>
+          <button type="button" id="btnStartLiveBoardLink" class="settings-clean-btn c4-live-board-btn">
+            <span class="share-hero-main-line c4-live-main-line">
+              <svg class="share-action-svg c4-live-icon-broadcast" width="14" height="14" viewBox="0 0 24 24" fill="none"
+                stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="2.1" fill="currentColor" stroke="none" />
+                <path d="M8.46 15.54a5 5 0 0 1 0-7.07" />
+                <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                <path d="M5.64 18.36a9 9 0 0 1 0-12.73" />
+                <path d="M18.36 5.64a9 9 0 0 1 0 12.73" />
+              </svg>
+              <svg class="share-action-svg c4-live-icon-link" width="14" height="14" viewBox="0 0 24 24" fill="none"
+                stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"
+                style="display: none;">
+                <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+                <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+              </svg>
+              <span id="lblBtnStartLiveBoardLink">실시간 칠판 링크 복사</span>
+            </span>
+            <span id="lblBtnStartLiveSubMeta" class="share-btn-sub-meta c4-quota-pill">15분 · 1명</span>
+          </button>
           <div class="c4-share-jump-grid">
             <button type="button" id="btnShareNoticeOpenVault" class="settings-clean-btn c4-sub-jump-btn">
               <svg class="share-action-svg" width="13.5" height="13.5" viewBox="0 0 24 24" fill="none"
@@ -4708,6 +4728,47 @@
     </div>
   </div>
 
+  <!-- 📡 [무음 실시간 벡터 칠판 중계 최상위 상태 알약 & 현장 미니 QR 팝오버 — .main-workspace 바깥 body 직속 HUD] -->
+  <div id="liveBroadcastStatusPill" class="live-broadcast-status-pill" style="display: none;" role="region" aria-label="실시간 칠판 중계 상태">
+    <div class="live-pill-status-group" id="livePillStatusGroup">
+      <span class="live-pill-dot" aria-hidden="true"></span>
+      <span class="live-pill-badge-text" id="lblLivePillBadge">LIVE</span>
+      <span class="live-pill-sep-dot" id="lblLivePillMidDot" aria-hidden="true">·</span>
+      <span class="live-pill-viewers" id="lblLivePillViewers">0명 시청</span>
+      <span class="live-pill-timer" id="lblLivePillTimer" style="display: none;">15:00</span>
+    </div>
+    <span class="live-pill-v-sep" aria-hidden="true"></span>
+    <button type="button" id="btnLivePillCopyLink" class="live-pill-action-btn live-pill-copy-btn" title="실시간 칠판 링크 다시 복사" aria-label="실시간 칠판 링크 복사">
+      <svg class="live-pill-ico-link" width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+        <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+      </svg>
+      <svg class="live-pill-ico-check" width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display: none;">
+        <polyline points="20 6 9 17 4 12" />
+      </svg>
+    </button>
+    <button type="button" id="btnLivePillToggleQr" class="live-pill-action-btn live-pill-qr-btn" title="현장 입장용 미니 QR 코드" aria-expanded="false">
+      <span>QR</span>
+    </button>
+    <span class="live-pill-v-sep" aria-hidden="true"></span>
+    <button type="button" id="btnLivePillStop" class="live-pill-action-btn live-pill-stop-btn" title="실시간 칠판 중계 즉시 종료">
+      <svg width="11.5" height="11.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <line x1="18" y1="6" x2="6" y2="18" />
+        <line x1="6" y1="6" x2="18" y2="18" />
+      </svg>
+      <span>종료</span>
+    </button>
+
+    <!-- 현장 카메라 스캔 1초 입장용 미니 QR 팝오버 -->
+    <div id="liveBroadcastQrPopover" class="live-broadcast-qr-popover" style="display: none;" role="dialog" aria-label="실시간 칠판 입장 QR 코드">
+      <div class="live-qr-canvas-frame">
+        <canvas id="liveBroadcastQrCanvas" width="180" height="180"></canvas>
+      </div>
+      <div class="live-qr-caption-title">카메라로 스캔해 실시간 입장</div>
+      <div class="live-qr-caption-sub" id="lblLiveQrPopoverMeta">동시 최대 1명 시청 가능</div>
+    </div>
+  </div>
+
   <div id="toastMsg" class="toast-msg"></div>
 
   <!-- 스크립트 로드 (http/https 정식 환경에서는 PDF.js 전용 백그라운드 Web Worker 분리 구동 · file: 로컬 실행 시에만 인라인 폴백) -->
@@ -4723,15 +4784,16 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js" defer></script>
-  <script src="engine.js?v=20261222_392_stage"></script>
-  <script src="app-core.js?v=20261222_392_stage"></script>
-  <script src="app-ink.js?v=20261222_392_stage"></script>
-  <script src="app-pdf.js?v=20261222_392_stage"></script>
-  <script src="app-cards.js?v=20261222_392_stage"></script>
-  <script src="app-cloud.js?v=20261222_392_stage"></script>
-  <script src="app-canvas.js?v=20261222_392_stage"></script>
-  <script src="app-toolkit.js?v=20261222_392_stage"></script>
-  <script src="app.js?v=20261222_392_stage"></script>
+  <script src="engine.js?v=20261222_393_stage"></script>
+  <script src="app-core.js?v=20261222_393_stage"></script>
+  <script src="app-ink.js?v=20261222_393_stage"></script>
+  <script src="app-pdf.js?v=20261222_393_stage"></script>
+  <script src="app-cards.js?v=20261222_393_stage"></script>
+  <script src="app-cloud.js?v=20261222_393_stage"></script>
+  <script src="app-canvas.js?v=20261222_393_stage"></script>
+  <script src="app-toolkit.js?v=20261222_393_stage"></script>
+  <script src="app.js?v=20261222_393_stage"></script>
+  <script src="app-live.js?v=20261222_393_stage"></script>
 
   <!-- [📐 수학 시각화 도구 선택 모달 (하위 호환 숨김 유지용 DOM — 좌측 서랍 #panelToolkit으로 일원화됨)] -->
   <div id="modalMathToolkitLauncher" class="n-axis-studio-backdrop math-toolkit-backdrop" style="display: none;">
@@ -5522,8 +5584,8 @@
       </div>
     </div>
   </div>
-  <script src="app-intro.js?v=20261222_392_stage"></script>
-  <script src="app-telemetry.js?v=20261222_392_stage" defer></script>
+  <script src="app-intro.js?v=20261222_393_stage"></script>
+  <script src="app-telemetry.js?v=20261222_393_stage" defer></script>
 
   <script>
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {

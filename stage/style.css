@@ -40279,3 +40279,467 @@ body:not(.theme-light) #modalToolbarIcons .toolbar-icon-toggle-row:not(.is-hidde
     grid-template-columns: 1fr;
   }
 }
+
+/* ==========================================================================
+   📡 [무음 실시간 벡터 칠판 링크 (#btnStartLiveBoardLink & body 직속 #liveBroadcastStatusPill)]
+   - 평소 LIVE OFF 시 화면 노출 0%, 중계 중일 때만 최상위 HUD 알약 표시
+   - 5종 칠판 테마(화이트·노트 / 초록칠판·다크차콜·딥블랙) & PC 타이틀바·iOS 상단 가드 완벽 호환
+   ========================================================================== */
+#modalShare #btnStartLiveBoardLink.c4-live-board-btn {
+  width: 100% !important;
+  min-height: 34px !important;
+  height: 34px !important;
+  padding: 0 9px 0 10px !important;
+  border-radius: 8px !important;
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 6px !important;
+  background: #ffffff !important;
+  border: 1px solid #dbe3ec !important;
+  color: #1e293b !important;
+  box-shadow: none !important;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+#modalShare #btnStartLiveBoardLink.c4-live-board-btn:hover {
+  background: #f8fafc !important;
+  border-color: #cbd5e1 !important;
+  color: #0f172a !important;
+}
+
+body:not(.theme-light) #modalShare #btnStartLiveBoardLink.c4-live-board-btn {
+  background: rgba(30, 41, 59, 0.68) !important;
+  border-color: rgba(148, 163, 184, 0.24) !important;
+  color: #f1f5f9 !important;
+}
+
+body:not(.theme-light) #modalShare #btnStartLiveBoardLink.c4-live-board-btn:hover {
+  background: rgba(51, 65, 85, 0.85) !important;
+  border-color: rgba(203, 213, 225, 0.42) !important;
+  color: #ffffff !important;
+}
+
+#modalShare #btnStartLiveBoardLink.c4-live-board-btn .c4-live-main-line {
+  display: inline-flex !important;
+  align-items: center !important;
+  font-size: 12.3px !important;
+  font-weight: 650 !important;
+  gap: 5.5px !important;
+  white-space: nowrap !important;
+  min-width: 0;
+}
+
+#modalShare #btnStartLiveBoardLink.c4-live-board-btn .c4-live-icon-broadcast {
+  color: #dc2626;
+  flex-shrink: 0;
+}
+
+body:not(.theme-light) #modalShare #btnStartLiveBoardLink.c4-live-board-btn .c4-live-icon-broadcast {
+  color: #f87171;
+}
+
+#modalShare #btnStartLiveBoardLink.c4-live-board-btn .c4-quota-pill {
+  display: inline-flex !important;
+  align-items: center !important;
+  font-size: 10.5px !important;
+  font-weight: 650 !important;
+  line-height: 1 !important;
+  padding: 3px 5.5px !important;
+  border-radius: 5px !important;
+  background: #f1f5f9 !important;
+  color: #64748b !important;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap !important;
+  flex-shrink: 0;
+}
+
+body:not(.theme-light) #modalShare #btnStartLiveBoardLink.c4-live-board-btn .c4-quota-pill {
+  background: rgba(15, 23, 42, 0.6) !important;
+  color: #94a3b8 !important;
+}
+
+#modalShare #btnStartLiveBoardLink.c4-live-board-btn.is-live-active {
+  background: #fff1f2 !important;
+  border-color: #fecdd3 !important;
+  color: #9f1239 !important;
+}
+
+#modalShare #btnStartLiveBoardLink.c4-live-board-btn.is-live-active:hover {
+  background: #ffe4e6 !important;
+  border-color: #fda4af !important;
+  color: #881337 !important;
+}
+
+body:not(.theme-light) #modalShare #btnStartLiveBoardLink.c4-live-board-btn.is-live-active {
+  background: rgba(190, 24, 93, 0.2) !important;
+  border-color: rgba(251, 113, 133, 0.42) !important;
+  color: #ffe4e6 !important;
+}
+
+body:not(.theme-light) #modalShare #btnStartLiveBoardLink.c4-live-board-btn.is-live-active:hover {
+  background: rgba(190, 24, 93, 0.3) !important;
+  border-color: rgba(251, 113, 133, 0.62) !important;
+  color: #ffffff !important;
+}
+
+#modalShare #btnStartLiveBoardLink.c4-live-board-btn.is-live-active .c4-quota-pill {
+  background: rgba(225, 29, 72, 0.12) !important;
+  color: #be123c !important;
+}
+
+body:not(.theme-light) #modalShare #btnStartLiveBoardLink.c4-live-board-btn.is-live-active .c4-quota-pill {
+  background: rgba(15, 23, 42, 0.55) !important;
+  color: #fda4af !important;
+}
+
+#modalShare #btnStartLiveBoardLink.c4-live-board-btn.is-generating-link {
+  justify-content: center !important;
+  pointer-events: none !important;
+  opacity: 0.85 !important;
+}
+
+#modalShare #btnStartLiveBoardLink.c4-live-board-btn.is-generating-link #lblBtnStartLiveSubMeta {
+  display: none !important;
+}
+
+@media (max-width: 420px) {
+  #modalShare #btnStartLiveBoardLink.c4-live-board-btn {
+    padding: 0 8px !important;
+  }
+  #modalShare #btnStartLiveBoardLink.c4-live-board-btn .c4-live-main-line {
+    font-size: 11.8px !important;
+  }
+  #modalShare #btnStartLiveBoardLink.c4-live-board-btn .c4-quota-pill {
+    font-size: 10px !important;
+    padding: 2.5px 4.5px !important;
+  }
+}
+
+/* 최상단 body 직속 실시간 중계 상태 알약 (#liveBroadcastStatusPill) */
+#liveBroadcastStatusPill:not(.is-active) {
+  display: none !important;
+}
+
+#liveBroadcastStatusPill.live-broadcast-status-pill {
+  position: fixed;
+  top: 14px;
+  right: 192px;
+  z-index: 630;
+  height: 30px;
+  padding: 0 4px 0 10px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  box-sizing: border-box;
+  background: rgba(15, 23, 42, 0.94);
+  border: 1px solid rgba(248, 113, 113, 0.36);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.34), 0 1px 4px rgba(0, 0, 0, 0.18);
+  color: #f8fafc;
+  font-size: 11.8px;
+  font-weight: 650;
+  line-height: 1;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+}
+
+#liveBroadcastStatusPill.live-broadcast-status-pill[data-board-theme="chalkboard"] {
+  background: rgba(12, 40, 38, 0.95);
+  border-color: rgba(248, 113, 113, 0.38);
+}
+
+body.theme-light #liveBroadcastStatusPill.live-broadcast-status-pill {
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid #cbd5e1;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.08), 0 1px 3px rgba(15, 23, 42, 0.04);
+  color: #0f172a;
+}
+
+/* H 전체 숨김 모드에서도 body 직속 알약은 우상단 안전 위치(스텔스 녹화 점 왼쪽)에 유지 */
+body.ui-all-hidden-mode #liveBroadcastStatusPill.live-broadcast-status-pill {
+  top: 10px;
+  right: 40px;
+}
+
+body.ios-top-guard-active #liveBroadcastStatusPill.live-broadcast-status-pill {
+  top: calc(14px + var(--ios-top-safe-guard, 36px));
+}
+
+body.ios-top-guard-active.ui-all-hidden-mode #liveBroadcastStatusPill.live-broadcast-status-pill {
+  top: calc(10px + var(--ios-top-safe-guard, 36px));
+}
+
+body.graphly-desktop-app:not(.fullscreen-mode):not(.screen-annotate-mode):not(.gdesk-sa-isolated-canvas) #liveBroadcastStatusPill.live-broadcast-status-pill {
+  top: calc(14px + var(--app-top-chrome-offset, 32px));
+}
+
+body.graphly-desktop-app.ui-all-hidden-mode:not(.fullscreen-mode):not(.screen-annotate-mode):not(.gdesk-sa-isolated-canvas) #liveBroadcastStatusPill.live-broadcast-status-pill {
+  top: calc(10px + var(--app-top-chrome-offset, 32px));
+}
+
+#liveBroadcastStatusPill .live-pill-status-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+#liveBroadcastStatusPill .live-pill-dot {
+  width: 7.5px;
+  height: 7.5px;
+  border-radius: 50%;
+  background: #ef4444;
+  box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.55);
+  flex-shrink: 0;
+  animation: liveBroadcastPulse 1.8s ease-out infinite;
+}
+
+@keyframes liveBroadcastPulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.55);
+  }
+  70% {
+    box-shadow: 0 0 0 5px rgba(239, 68, 68, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(239, 68, 68, 0);
+  }
+}
+
+#liveBroadcastStatusPill .live-pill-badge-text {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  color: #f87171;
+}
+
+body.theme-light #liveBroadcastStatusPill .live-pill-badge-text {
+  color: #dc2626;
+}
+
+#liveBroadcastStatusPill .live-pill-sep-dot {
+  opacity: 0.45;
+  font-weight: 700;
+}
+
+#liveBroadcastStatusPill .live-pill-viewers {
+  font-size: 11.6px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+#liveBroadcastStatusPill .live-pill-timer {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 5px;
+  margin-left: 1px;
+  border-radius: 5px;
+  font-size: 10.6px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  background: rgba(248, 250, 252, 0.12);
+  color: #cbd5e1;
+}
+
+body.theme-light #liveBroadcastStatusPill .live-pill-timer {
+  background: #f1f5f9;
+  color: #475569;
+}
+
+#liveBroadcastStatusPill .live-pill-timer.is-expiring-soon {
+  background: rgba(239, 68, 68, 0.22);
+  color: #fca5a5;
+}
+
+body.theme-light #liveBroadcastStatusPill .live-pill-timer.is-expiring-soon {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+/* 와이파이 순단 감지 (.is-reconnecting ➔ 🟠 재연결 중...) */
+#liveBroadcastStatusPill.is-reconnecting {
+  border-color: rgba(245, 158, 11, 0.65);
+}
+
+body.theme-light #liveBroadcastStatusPill.is-reconnecting {
+  border-color: #f59e0b;
+  background: #fffbeb;
+}
+
+#liveBroadcastStatusPill.is-reconnecting .live-pill-dot {
+  background: #f59e0b;
+  animation: none;
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.24);
+}
+
+#liveBroadcastStatusPill.is-reconnecting .live-pill-badge-text {
+  color: #fbbf24;
+  letter-spacing: -0.01em;
+}
+
+body.theme-light #liveBroadcastStatusPill.is-reconnecting .live-pill-badge-text {
+  color: #b45309;
+}
+
+#liveBroadcastStatusPill.is-reconnecting .live-pill-sep-dot,
+#liveBroadcastStatusPill.is-reconnecting .live-pill-viewers {
+  display: none !important;
+}
+
+#liveBroadcastStatusPill .live-pill-v-sep {
+  width: 1px;
+  height: 14px;
+  background: rgba(148, 163, 184, 0.26);
+  flex-shrink: 0;
+}
+
+body.theme-light #liveBroadcastStatusPill .live-pill-v-sep {
+  background: #e2e8f0;
+}
+
+#liveBroadcastStatusPill .live-pill-action-btn {
+  height: 22px;
+  min-width: 24px;
+  padding: 0 6px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+#liveBroadcastStatusPill .live-pill-action-btn:hover {
+  background: rgba(248, 250, 252, 0.14);
+}
+
+body.theme-light #liveBroadcastStatusPill .live-pill-action-btn:hover {
+  background: #f1f5f9;
+}
+
+#liveBroadcastStatusPill .live-pill-action-btn.is-copied {
+  color: #34d399;
+}
+
+body.theme-light #liveBroadcastStatusPill .live-pill-action-btn.is-copied {
+  color: #059669;
+}
+
+#liveBroadcastStatusPill .live-pill-qr-btn.is-open {
+  background: rgba(248, 250, 252, 0.2);
+  color: #ffffff;
+}
+
+body.theme-light #liveBroadcastStatusPill .live-pill-qr-btn.is-open {
+  background: #0f172a;
+  color: #ffffff;
+}
+
+#liveBroadcastStatusPill .live-pill-stop-btn {
+  padding: 0 8px 0 6px;
+  color: #fda4af;
+}
+
+#liveBroadcastStatusPill .live-pill-stop-btn:hover {
+  background: rgba(239, 68, 68, 0.22);
+  color: #fecdd3;
+}
+
+body.theme-light #liveBroadcastStatusPill .live-pill-stop-btn {
+  color: #dc2626;
+}
+
+body.theme-light #liveBroadcastStatusPill .live-pill-stop-btn:hover {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+/* 현장 입장용 미니 QR 팝오버 (#liveBroadcastQrPopover) */
+#liveBroadcastQrPopover.live-broadcast-qr-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: 204px;
+  padding: 12px;
+  border-radius: 14px;
+  box-sizing: border-box;
+  background: rgba(15, 23, 42, 0.97);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.42), 0 2px 8px rgba(0, 0, 0, 0.22);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 6px;
+  z-index: 635;
+}
+
+body.theme-light #liveBroadcastQrPopover.live-broadcast-qr-popover {
+  background: #ffffff;
+  border-color: #cbd5e1;
+  box-shadow: 0 14px 32px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.06);
+}
+
+#liveBroadcastQrPopover .live-qr-canvas-frame {
+  width: 180px;
+  height: 180px;
+  border-radius: 10px;
+  background: #ffffff;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border: 1px solid rgba(226, 232, 240, 0.9);
+}
+
+#liveBroadcastQrPopover #liveBroadcastQrCanvas {
+  width: 180px;
+  height: 180px;
+  display: block;
+}
+
+#liveBroadcastQrPopover .live-qr-caption-title {
+  margin-top: 2px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #f8fafc;
+  line-height: 1.3;
+}
+
+body.theme-light #liveBroadcastQrPopover .live-qr-caption-title {
+  color: #0f172a;
+}
+
+#liveBroadcastQrPopover .live-qr-caption-sub {
+  font-size: 11px;
+  font-weight: 500;
+  color: #94a3b8;
+  line-height: 1.25;
+}
+
+body.theme-light #liveBroadcastQrPopover .live-qr-caption-sub {
+  color: #64748b;
+}
+
+@media (max-width: 640px) {
+  #liveBroadcastStatusPill.live-broadcast-status-pill {
+    top: 50px;
+    right: 60px;
+  }
+  body.ios-top-guard-active #liveBroadcastStatusPill.live-broadcast-status-pill {
+    top: calc(50px + var(--ios-top-safe-guard, 36px));
+  }
+}
