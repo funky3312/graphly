@@ -3,6 +3,7 @@
  * Phase 1: On-Demand Firebase RTDB (asia-southeast1), Tier Room Lifecycle, #modalShare Entry & Top HUD LIVE Pill (🔗 · QR · Reconnect Guard)
  * Phase 2: 60fps Progressive Vector Broadcaster (Main + Card Ink O(1) Key-Map Sync, 5-Layer Cost Defense) & ?live= Student Silent Viewer
  * Phase 3: Real-Device Edge-Case Hardening (Call/Kakao In-App Resume, Orientation Settle, Simultaneous Audio Recording, Desktop Screen-Annotate Guard & 60m+ Zero-Leak)
+ * Phase 4 (/x Audit Pinpoint Hardening): Student Camera Pan/Zoom Ink Re-bake & 60fps GPU Blit, Lasso/Arc 50Hz Burst Guard, Idempotent Cumulative dynKf, RTDB ServerTimeOffset Clock-Skew Defense
  */
 {
   const LIVE_RTDB_URL = 'https://graphly-net-default-rtdb.asia-southeast1.firebasedatabase.app';
@@ -177,6 +178,10 @@
       this._liveSessionTickTimer = null;
       this._liveRtdbSdkLoadPromise = null;
       this._liveActiveRtdb = null;
+      this._liveServerTimeOffsetMs = 0;
+      this._liveHasServerOffsetSample = false;
+      this._liveServerOffsetRef = null;
+      this._liveServerOffsetHandler = null;
       this._liveRoomRef = null;
       this._livePresenceRef = null;
       this._liveConnectedRef = null;
@@ -225,7 +230,7 @@
       this._hostPointerUpBound = null;
       this._hostPointerLeaveBound = null;
       this._hostBaseKfFieldJson = new Map();
-      this._hostDirtyDynKfPatch = null;
+      this._hostDirtyDynKfState = null;
       this._hostLastHiddenToolsJson = '';
       this._hostFullSnapshotInFlight = false;
       this._hostPendingFullSnapshotReason = '';
@@ -274,6 +279,8 @@
       this._studentLiveTargetKf = null;
       this._studentLivePendingNumericLerp = false;
       this._studentLivePendingToolkitLerp = false;
+      this._studentLastInkCameraSig = '';
+      this._studentLiveWasCameraLerping = false;
       this._studentLiveRafId = null;
       this._studentLiveLastRafMs = 0;
 
@@ -553,6 +560,24 @@
         };
         wrappedLasso._liveViewerWrapped = true;
         this.drawLassoOverlay = wrappedLasso;
+      }
+
+      const origSyncLassoBar = this.syncLassoActionBarUI;
+      if (typeof origSyncLassoBar === 'function' && !origSyncLassoBar._liveViewerWrapped) {
+        const wrappedSyncLassoBar = function (...args) {
+          if (this._isStudentLiveViewerActive) {
+            const prevFlag = this._isAudioReplayActive;
+            this._isAudioReplayActive = true;
+            try {
+              return origSyncLassoBar.apply(this, args);
+            } finally {
+              this._isAudioReplayActive = prevFlag;
+            }
+          }
+          return origSyncLassoBar.apply(this, args);
+        };
+        wrappedSyncLassoBar._liveViewerWrapped = true;
+        this.syncLassoActionBarUI = wrappedSyncLassoBar;
       }
     }
 
@@ -879,8 +904,35 @@
           rtdb.goOnline();
         }
       } catch (_) { }
+      if (!this._liveServerOffsetHandler) {
+        try {
+          const offsetRef = rtdb.ref('.info/serverTimeOffset');
+          this._liveServerOffsetRef = offsetRef;
+          this._liveServerOffsetHandler = (snap) => {
+            const v = snap ? Number(snap.val()) : 0;
+            if (Number.isFinite(v)) {
+              this._liveServerTimeOffsetMs = Math.round(v);
+              this._liveHasServerOffsetSample = true;
+            }
+          };
+          offsetRef.on('value', this._liveServerOffsetHandler);
+        } catch (_) { }
+      }
       this._liveActiveRtdb = rtdb;
       return rtdb;
+    }
+
+    _getLiveServerNowMs() {
+      const off = Number(this._liveServerTimeOffsetMs);
+      return Date.now() + (Number.isFinite(off) ? Math.round(off) : 0);
+    }
+
+    _detachLiveServerOffsetListener() {
+      if (this._liveServerOffsetRef && this._liveServerOffsetHandler) {
+        try { this._liveServerOffsetRef.off('value', this._liveServerOffsetHandler); } catch (_) { }
+      }
+      this._liveServerOffsetRef = null;
+      this._liveServerOffsetHandler = null;
     }
 
     async _postCreateLiveBoardRoomRequest(idToken, prevRoomId = '') {
@@ -1081,18 +1133,22 @@
 
       const rtdb = await this._getLiveRtdbInstance(true);
       const roomId = String(roomMeta.roomId || '').trim();
-      const nowMs = Date.now();
+      const localNowMs = Date.now();
+      if (!this._liveHasServerOffsetSample && Number(roomMeta.createdAt) > 0) {
+        this._liveServerTimeOffsetMs = Math.round(Number(roomMeta.createdAt) - localNowMs);
+      }
+      const serverNowMs = Number(roomMeta.createdAt) || this._getLiveServerNowMs();
 
       this.isLiveBroadcasting = true;
       this._liveRoomId = roomId;
       this._liveRoomUrl = liveUrl;
       this._liveRoomTier = (roomMeta.tier === 'premium' || roomMeta.tier === 'pro') ? roomMeta.tier : 'free';
       this._liveMaxViewers = Math.max(1, Number(roomMeta.maxViewers) || 1);
-      this._liveCreatedAtMs = Number(roomMeta.createdAt) || nowMs;
-      this._liveExpireAtMs = Number(roomMeta.expireAt) || (nowMs + 15 * 60 * 1000);
+      this._liveCreatedAtMs = serverNowMs;
+      this._liveExpireAtMs = Number(roomMeta.expireAt) || (serverNowMs + 15 * 60 * 1000);
       this._liveViewerCount = 0;
       this._livePresenceRawMap = null;
-      this._liveLastHostInputAtMs = nowMs;
+      this._liveLastHostInputAtMs = localNowMs;
       this._liveIdleWarnShown = false;
       this._liveFreeExpiryWarnShown = false;
       this._liveExtendInFlight = false;
@@ -1179,7 +1235,7 @@
       try {
         const metaSnap = await roomRef.child('meta').once('value');
         const meta = metaSnap && metaSnap.exists() ? (metaSnap.val() || null) : null;
-        if (!meta || meta.status !== 'live' || Number(meta.expireAt) <= Date.now()) {
+        if (!meta || meta.status !== 'live' || Number(meta.expireAt) <= this._getLiveServerNowMs()) {
           await this.stopLiveBoardBroadcast({ silent: true, skipRemoteRemove: true, reason: 'expired_during_disconnect' });
           if (typeof this.showToast === 'function') {
             this.showToast('⚠️ 네트워크 연결이 오래 끊겨 실시간 중계가 안전하게 종료되었습니다. 다시 링크를 복사해 주세요.', { important: true, durationMs: 4200 });
@@ -1197,7 +1253,7 @@
       const raw = this._livePresenceRawMap;
       let count = 0;
       if (raw && typeof raw === 'object') {
-        const nowMs = Date.now();
+        const nowMs = this._getLiveServerNowMs();
         const maxSlots = Math.max(1, Number(this._liveMaxViewers) || 1);
         for (let slot = 0; slot < maxSlots; slot++) {
           const entry = raw[slot] || raw[String(slot)];
@@ -1264,7 +1320,7 @@
 
       if (lblTimer) {
         if (this._liveRoomTier === 'free' && this._liveExpireAtMs > 0) {
-          const remMs = Math.max(0, this._liveExpireAtMs - Date.now());
+          const remMs = Math.max(0, this._liveExpireAtMs - this._getLiveServerNowMs());
           lblTimer.style.display = 'inline-flex';
           lblTimer.textContent = this._formatLiveCountdownMmSs(remMs);
           lblTimer.classList.toggle('is-expiring-soon', remMs <= 60000);
@@ -1395,6 +1451,7 @@
         if (!this.isLiveBroadcasting) return;
         tickCounter++;
         const nowMs = Date.now();
+        const serverNowMs = this._getLiveServerNowMs();
 
         this._installDesktopScreenAnnotateBridgeHooks();
         if (tickCounter % 2 === 0 || Boolean(this.isScreenAnnotateMode) !== Boolean(this._hostInScreenAnnotatePause)) {
@@ -1402,7 +1459,7 @@
         }
 
         if (this._liveRoomTier === 'free' && this._liveExpireAtMs > 0) {
-          const remainMs = this._liveExpireAtMs - nowMs;
+          const remainMs = this._liveExpireAtMs - serverNowMs;
           if (remainMs <= 0) {
             this.stopLiveBoardBroadcast({ silent: true, reason: 'free_time_limit' });
             if (typeof this.showToast === 'function') {
@@ -1417,7 +1474,7 @@
             }
           }
         } else if ((this._liveRoomTier === 'pro' || this._liveRoomTier === 'premium') && this._liveExpireAtMs > 0) {
-          const remainTicketMs = this._liveExpireAtMs - nowMs;
+          const remainTicketMs = this._liveExpireAtMs - serverNowMs;
           if (
             remainTicketMs <= LIVE_PRO_AUTO_EXTEND_THRESHOLD_MS &&
             !this._liveExtendInFlight &&
@@ -1602,6 +1659,7 @@
         this._liveActiveRtdb &&
         typeof this._liveActiveRtdb.goOffline === 'function'
       ) {
+        this._detachLiveServerOffsetListener();
         try { this._liveActiveRtdb.goOffline(); } catch (_) { }
       }
 
@@ -1674,7 +1732,7 @@
       this._hostStreamSeq = 0;
       this._hostCommittedSigs = { main: new Map(), prob: new Map(), graph: new Map(), extraByUid: new Map() };
       this._hostBaseKfFieldJson = new Map();
-      this._hostDirtyDynKfPatch = null;
+      this._hostDirtyDynKfState = null;
       this._hostLastLiveStrokeSig = '';
       this._hostHadLiveStrokeOnWire = false;
       this._hostLastCursorSig = '';
@@ -1783,7 +1841,7 @@
       if (this._hostRawUrlToAssetHash) this._hostRawUrlToAssetHash.clear();
       this._hostCommittedSigs = { main: new Map(), prob: new Map(), graph: new Map(), extraByUid: new Map() };
       this._hostBaseKfFieldJson = new Map();
-      this._hostDirtyDynKfPatch = null;
+      this._hostDirtyDynKfState = null;
       this._hostFullSnapshotInFlight = false;
       this._hostPendingFullSnapshotReason = '';
     }
@@ -2530,7 +2588,7 @@
           clearTimeout(this._hostDynKfCommitIdleTimer);
           this._hostDynKfCommitIdleTimer = null;
         }
-        this._hostDirtyDynKfPatch = null;
+        this._hostDirtyDynKfState = null;
 
         const idInfo = this._getCurrentHostSlideIdentity();
         this._hostActiveSlideUid = idInfo.slideUid;
@@ -2586,6 +2644,23 @@
           this._pushHostFullLiveSnapshot(nextReason).catch(() => { });
         }
       }
+    }
+
+    _isHostActivelyTransformingCommittedStrokes() {
+      if (
+        this.isDraggingLassoSelection ||
+        this.isResizingLassoSelection ||
+        this.isRotatingLassoSelection ||
+        this._lassoFlipAnim ||
+        this._isDraggingArcEditHandle
+      ) {
+        return true;
+      }
+      const cl = this._activeCardLasso;
+      if (cl && (cl.isDragging || cl.isResizing || cl.isRotating || cl.flipAnim)) {
+        return true;
+      }
+      return false;
     }
 
     // O(1) 단건 획 증분 커밋 (배열 전체 재전송 0% — 추가/변형/지우개 삭제 엔트리만 멀티패스 update)
@@ -2822,7 +2897,14 @@
       const activeInfo = this._detectHostActiveUncommittedStroke();
 
       // Track A-1: 확정 획 추가 · 지우개 · 올가미 · Undo/Redo 즉시 O(1) 증분 커밋
-      this._syncHostCommittedInksIncremental(activeInfo);
+      // (단, 올가미 드래그/리사이즈/회전/플립 및 호 곡률 핸들 연속 조작 중에는 50Hz 다중 획 재직렬화 폭주를 막고 조작 종료 즉시 1회 커밋)
+      if (!this._isHostActivelyTransformingCommittedStrokes()) {
+        this._syncHostCommittedInksIncremental(activeInfo);
+      } else if (!activeInfo && this._hostHadLiveStrokeOnWire) {
+        this._hostHadLiveStrokeOnWire = false;
+        this._hostLastLiveStrokeSig = '';
+        this._liveRoomRef.child('stream/liveStroke').set(null).catch(() => { });
+      }
 
       // Track A-2: 진행 중 펜 획 (메인 + 문제/그래프 카드 통합, 도형 800ms 홀드 자동보정 즉시 반영)
       if (activeInfo && (nowMs - this._hostLastSentStrokeAtMs >= cadence.strokeMs)) {
@@ -2919,11 +3001,9 @@
         }).catch(() => { });
       }
 
-      const patch = {};
-      const emptyArrs = [];
-      const nullKeys = [];
       let totalChanges = 0;
       const keys = Object.keys(cleanKf);
+      let dirtyState = this._hostDirtyDynKfState;
       for (let i = 0; i < keys.length; i++) {
         const k = keys[i];
         const val = cleanKf[k];
@@ -2932,34 +3012,40 @@
         if (nextJson !== prevJson) {
           this._hostBaseKfFieldJson.set(k, nextJson);
           totalChanges++;
+          if (!dirtyState) {
+            dirtyState = { patch: {}, emptyArrs: new Set(), nullKeys: new Set() };
+            this._hostDirtyDynKfState = dirtyState;
+          }
           if (val === null) {
-            nullKeys.push(k);
+            delete dirtyState.patch[k];
+            dirtyState.emptyArrs.delete(k);
+            dirtyState.nullKeys.add(k);
           } else if (Array.isArray(val) && val.length === 0) {
-            emptyArrs.push(k);
+            delete dirtyState.patch[k];
+            dirtyState.nullKeys.delete(k);
+            dirtyState.emptyArrs.add(k);
           } else {
-            patch[k] = val;
+            dirtyState.nullKeys.delete(k);
+            dirtyState.emptyArrs.delete(k);
+            dirtyState.patch[k] = val;
           }
         }
       }
 
-      if (totalChanges === 0) return;
+      if (totalChanges === 0 || !dirtyState) return;
 
-      if (!this._hostDirtyDynKfPatch) this._hostDirtyDynKfPatch = {};
-      Object.assign(this._hostDirtyDynKfPatch, patch);
-      for (let i = 0; i < emptyArrs.length; i++) {
-        this._hostDirtyDynKfPatch[emptyArrs[i]] = null;
-      }
-      for (let i = 0; i < nullKeys.length; i++) {
-        this._hostDirtyDynKfPatch[nullKeys[i]] = null;
-      }
+      // 360ms snapshot/kf 병합 확정 전까지 누적된 미확정 변경분 전체를 멱등(Idempotent) 송출하여 패킷 병합·지각 입장 누락을 0%로 차단
+      const cumPatchKeys = Object.keys(dirtyState.patch);
+      const cumEmptyArrs = Array.from(dirtyState.emptyArrs);
+      const cumNullKeys = Array.from(dirtyState.nullKeys);
 
       const dynPayload = {
         seq: ++this._hostStreamSeq,
         slideUid: String(slideUid || '')
       };
-      if (Object.keys(patch).length > 0) dynPayload.patch = patch;
-      if (emptyArrs.length > 0) dynPayload.emptyArrs = emptyArrs;
-      if (nullKeys.length > 0) dynPayload.nullKeys = nullKeys;
+      if (cumPatchKeys.length > 0) dynPayload.patch = { ...dirtyState.patch };
+      if (cumEmptyArrs.length > 0) dynPayload.emptyArrs = cumEmptyArrs;
+      if (cumNullKeys.length > 0) dynPayload.nullKeys = cumNullKeys;
 
       this._liveRoomRef.child('stream/dynKf').set(dynPayload).catch(() => { });
 
@@ -2969,16 +3055,26 @@
       }
       this._hostDynKfCommitIdleTimer = setTimeout(() => {
         this._hostDynKfCommitIdleTimer = null;
-        if (!this.isLiveBroadcasting || !this._liveRoomRef || !this._hostDirtyDynKfPatch) return;
-        const dirty = this._hostDirtyDynKfPatch;
-        this._hostDirtyDynKfPatch = null;
+        if (!this.isLiveBroadcasting || !this._liveRoomRef || !this._hostDirtyDynKfState) return;
+        const settled = this._hostDirtyDynKfState;
+        this._hostDirtyDynKfState = null;
         const kfUpdates = {};
-        const dKeys = Object.keys(dirty);
-        if (dKeys.length === 0) return;
-        for (let i = 0; i < dKeys.length; i++) {
-          const dk = dKeys[i];
-          kfUpdates[`snapshot/kf/${dk}`] = dirty[dk];
+        let writeKeyCount = 0;
+        const pKeys = Object.keys(settled.patch);
+        for (let i = 0; i < pKeys.length; i++) {
+          const dk = pKeys[i];
+          kfUpdates[`snapshot/kf/${dk}`] = settled.patch[dk];
+          writeKeyCount++;
         }
+        for (const ek of settled.emptyArrs) {
+          kfUpdates[`snapshot/kf/${ek}`] = null;
+          writeKeyCount++;
+        }
+        for (const nk of settled.nullKeys) {
+          kfUpdates[`snapshot/kf/${nk}`] = null;
+          writeKeyCount++;
+        }
+        if (writeKeyCount === 0) return;
         kfUpdates['snapshot/seq'] = ++this._hostSnapshotSeq;
         kfUpdates['stream/dynKf'] = null;
         this._liveRoomRef.update(kfUpdates).catch(() => { });
@@ -3024,10 +3120,10 @@
       const presenceRoomRef = rtdb.ref(`live_presence/${cleanRoomId}`);
       this._studentLiveRoomRef = roomRef;
 
-      // 1) 방 메타 유효성 확인
+      // 1) 방 메타 유효성 확인 (기기 시계 오차 무관 RTDB 서버 시각 기준)
       const metaSnap = await roomRef.child('meta').once('value');
       const meta = (metaSnap && metaSnap.exists()) ? (metaSnap.val() || null) : null;
-      if (!meta || meta.status !== 'live' || Number(meta.expireAt) <= Date.now()) {
+      if (!meta || meta.status !== 'live' || Number(meta.expireAt) <= this._getLiveServerNowMs()) {
         this._handleStudentLiveSessionTerminated('ended');
         return;
       }
@@ -3044,6 +3140,7 @@
           '빈 자리가 나면 링크를 다시 열어 입장할 수 있습니다.'
         );
         this._releaseSharedViewerBootVeilSafe();
+        this._detachLiveServerOffsetListener();
         try { if (typeof rtdb.goOffline === 'function') rtdb.goOffline(); } catch (_) { }
         return;
       }
@@ -3076,7 +3173,7 @@
         existingMap = (pSnap && pSnap.exists()) ? (pSnap.val() || {}) : {};
       } catch (_) { }
 
-      const nowMs = Date.now();
+      const nowMs = this._getLiveServerNowMs();
       const emptySlots = [];
       const zombieSlots = [];
       const otherSlots = [];
@@ -3102,8 +3199,8 @@
         const slot = candidateOrder[idx];
         const slotRef = presenceRoomRef.child(String(slot));
         try {
-          const txNow = Date.now();
           const result = await slotRef.transaction((current) => {
+            const txNow = this._getLiveServerNowMs();
             if (current && typeof current === 'object' && current.sessionId && current.sessionId !== this._studentLiveSessionId) {
               const seen = Number(current.lastSeenAt) || Number(current.joinedAt) || 0;
               if (txNow - seen <= LIVE_VIEWER_ZOMBIE_TAKEOVER_MS) {
@@ -3140,7 +3237,7 @@
       const sid = this._studentLiveSessionId;
       try { this._studentLiveSlotRef.onDisconnect().remove().catch(() => { }); } catch (_) { }
       return this._studentLiveSlotRef.transaction((cur) => {
-        const nowMs = Date.now();
+        const nowMs = this._getLiveServerNowMs();
         if (!cur || cur.sessionId === sid || (nowMs - (Number(cur.lastSeenAt) || 0) > LIVE_VIEWER_ZOMBIE_TAKEOVER_MS)) {
           return {
             slot,
@@ -3158,7 +3255,7 @@
       try {
         const metaSnap = await this._studentLiveRoomRef.child('meta').once('value');
         const meta = (metaSnap && metaSnap.exists()) ? metaSnap.val() : null;
-        if (!meta || meta.status !== 'live' || Number(meta.expireAt) <= Date.now()) {
+        if (!meta || meta.status !== 'live' || Number(meta.expireAt) <= this._getLiveServerNowMs()) {
           this._handleStudentLiveSessionTerminated('ended');
           return false;
         }
@@ -3177,7 +3274,7 @@
       }
       this._studentLiveHeartbeatTimer = setInterval(() => {
         if (!this._isStudentLiveViewerActive || this._studentLiveEnded) return;
-        if (this._studentLiveExpireAtMs > 0 && Date.now() > (this._studentLiveExpireAtMs + 2500)) {
+        if (this._studentLiveExpireAtMs > 0 && this._getLiveServerNowMs() > (this._studentLiveExpireAtMs + 2500)) {
           this._checkStudentRoomMetaStillLive().then((alive) => {
             if (alive) this._touchStudentLivePresenceHeartbeatNow();
           });
@@ -3383,7 +3480,7 @@
       this._registerStudentRtdbListener(roomRef.child('meta'), 'value', (snap) => {
         if (!this._isStudentLiveViewerActive || this._studentLiveEnded) return;
         const meta = (snap && snap.exists()) ? snap.val() : null;
-        if (!meta || meta.status !== 'live' || Number(meta.expireAt) <= Date.now()) {
+        if (!meta || meta.status !== 'live' || Number(meta.expireAt) <= this._getLiveServerNowMs()) {
           this._handleStudentLiveSessionTerminated('ended');
           return;
         }
@@ -3540,7 +3637,7 @@
       try {
         const metaSnap = await roomRef.child('meta').once('value');
         const meta = (metaSnap && metaSnap.exists()) ? metaSnap.val() : null;
-        if (!meta || meta.status !== 'live' || Number(meta.expireAt) <= Date.now()) {
+        if (!meta || meta.status !== 'live' || Number(meta.expireAt) <= this._getLiveServerNowMs()) {
           this._handleStudentLiveSessionTerminated('ended');
           return;
         }
@@ -3992,11 +4089,29 @@
         if (typeof pl.mh === 'number' && pl.mh > 0) pbd.mathH = pl.mh;
       }
 
+      const plForSig = kf.pdfBoardLayout || null;
+      const nextInkCamSig = [
+        Boolean(kf.isGraphCovered) ? 1 : 0,
+        String(kf.themeKey || ''),
+        Boolean(kf.isMonochromeMode) ? 1 : 0,
+        r3(kf.panX || 0), r3(kf.panY || 0), r4(kf.zoomLevel || 1),
+        r4(kf.xSpan || 8.5), r4(kf.ySpan || 6.0),
+        r3(kf.boardPanX || 0), r3(kf.boardPanY || 0), r4(kf.boardZoom || 1),
+        r3(kf.boardZoomOffsetX || 0), r3(kf.boardZoomOffsetY || 0),
+        plForSig ? `${plForSig.pageNum || 1}:${r4(plForSig.cx || 0)},${r4(plForSig.cy || 0)},${r4(plForSig.mw || 0)},${r4(plForSig.mh || 0)}` : 'nopdf'
+      ].join('|');
+      const inkCamChanged = (this._studentLastInkCameraSig !== nextInkCamSig);
+      this._studentLastInkCameraSig = nextInkCamSig;
+
       const prevProbW = this._studentLastProbCardW || 0;
       const prevGraphW = this._studentLastGraphCardW || 0;
 
       // _syncReplayProblemCardsFromStamps 간섭을 막기 위해 본체는 _isAudioReplayActive = false 상태로 실행
       this._applyAudioWorkspaceKeyframe(kf);
+
+      if (inkCamChanged) {
+        this._inkBakeDirty = true;
+      }
 
       if (typeof kf.probCardW === 'number' && Math.abs(kf.probCardW - prevProbW) >= 1) {
         this._studentLastProbCardW = kf.probCardW;
@@ -4099,6 +4214,11 @@
       this._studentLiveTargetKf = JSON.parse(JSON.stringify(normKf));
       this._studentLivePendingNumericLerp = false;
       this._studentLivePendingToolkitLerp = false;
+      if (this._studentLiveWasCameraLerping) {
+        this._studentLiveWasCameraLerping = false;
+        this._isZoomAnimating = false;
+      }
+      this._studentLastInkCameraSig = '';
 
       this._applyStudentKeyframeWithFullUiExtensions(this._studentLiveDisplayKf);
       this._rebuildAndRenderStudentInkBucket('main', '');
@@ -4734,6 +4854,7 @@
         const targ = this._studentLiveTargetKf;
 
         if (this._studentLivePendingNumericLerp) {
+          let cameraMovingNow = false;
           for (let i = 0; i < CONTINUOUS_NUMERIC_KF_KEYS.length; i++) {
             const k = CONTINUOUS_NUMERIC_KF_KEYS[i];
             if (typeof disp[k] === 'number' && typeof targ[k] === 'number') {
@@ -4745,6 +4866,12 @@
               } else {
                 disp[k] += diff * alpha;
                 stillMovingKf = true;
+                if (
+                  k === 'panX' || k === 'panY' || k === 'zoomLevel' || k === 'xSpan' || k === 'ySpan' ||
+                  k === 'boardPanX' || k === 'boardPanY' || k === 'boardZoom' || k === 'boardZoomOffsetX' || k === 'boardZoomOffsetY'
+                ) {
+                  cameraMovingNow = true;
+                }
               }
             }
           }
@@ -4768,7 +4895,20 @@
               });
             }
           });
+
+          if (cameraMovingNow) {
+            this._studentLiveWasCameraLerping = true;
+            this._isZoomAnimating = true;
+          } else if (this._studentLiveWasCameraLerping) {
+            this._studentLiveWasCameraLerping = false;
+            this._isZoomAnimating = false;
+            this._inkBakeDirty = true;
+          }
           this._studentLivePendingNumericLerp = stillMovingKf;
+        } else if (this._studentLiveWasCameraLerping) {
+          this._studentLiveWasCameraLerping = false;
+          this._isZoomAnimating = false;
+          this._inkBakeDirty = true;
         }
 
         if (this._studentLivePendingToolkitLerp) {
@@ -4970,6 +5110,15 @@
         this._studentLiveActiveStroke = null;
         this._studentLiveDisplayKf = null;
         this._studentLiveTargetKf = null;
+        this._studentLastInkCameraSig = '';
+        if (this._studentLiveWasCameraLerping) {
+          this._studentLiveWasCameraLerping = false;
+          this._isZoomAnimating = false;
+        }
+        this._currentAppliedAudioKeyframe = null;
+        if (typeof this.syncLassoActionBarUI === 'function') {
+          this.syncLassoActionBarUI();
+        }
 
         this.isDrawingInk = false;
         this.currentInkStroke = null;
@@ -5025,6 +5174,7 @@
       } catch (_) { }
 
       // 유휴 소켓 연결 비용 0원 회수
+      this._detachLiveServerOffsetListener();
       if (this._liveActiveRtdb && typeof this._liveActiveRtdb.goOffline === 'function') {
         try { this._liveActiveRtdb.goOffline(); } catch (_) { }
       }
