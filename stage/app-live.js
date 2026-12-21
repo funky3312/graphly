@@ -2,6 +2,7 @@
  * Graphly - Silent Real-Time Vector Blackboard Link & Live Mirroring Module (app-live.js)
  * Phase 1: On-Demand Firebase RTDB (asia-southeast1), Tier Room Lifecycle, #modalShare Entry & Top HUD LIVE Pill (🔗 · QR · Reconnect Guard)
  * Phase 2: 60fps Progressive Vector Broadcaster (Main + Card Ink O(1) Key-Map Sync, 5-Layer Cost Defense) & ?live= Student Silent Viewer
+ * Phase 3: Real-Device Edge-Case Hardening (Call/Kakao In-App Resume, Orientation Settle, Simultaneous Audio Recording, Desktop Screen-Annotate Guard & 60m+ Zero-Leak)
  */
 {
   const LIVE_RTDB_URL = 'https://graphly-net-default-rtdb.asia-southeast1.firebasedatabase.app';
@@ -18,7 +19,23 @@
   const LIVE_RECONNECT_BADGE_DELAY_MS = 350;
   const LIVE_SLIDE_SWITCH_DEBOUNCE_MS = 220;
   const LIVE_ASSET_MAX_CHARS = 295000; // database.rules.json (<= 320,000) 안전 마진
+  const LIVE_HOST_ASSET_HASH_CACHE_MAX = 160;
+  const LIVE_STUDENT_ASSET_CACHE_MAX = 36;
   const LIVE_TRANSPARENT_1PX_GIF = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+
+  function defineNonEnumProp(obj, prop, val) {
+    if (!obj || (typeof obj !== 'object' && typeof obj !== 'function')) return;
+    try {
+      Object.defineProperty(obj, prop, {
+        value: val,
+        writable: true,
+        configurable: true,
+        enumerable: false
+      });
+    } catch (_) {
+      obj[prop] = val;
+    }
+  }
 
   const r1 = (v) => Math.round((Number(v) || 0) * 10) / 10;
   const r3 = (v) => Math.round((Number(v) || 0) * 1000) / 1000;
@@ -127,6 +144,16 @@
       if (this._liveBoardModuleInitialized) return;
       this._liveBoardModuleInitialized = true;
 
+      // PC 데스크톱 백그라운드 투명 스크린 판서 보조창(?sa_isolated=1)에서는 라이브 모듈 완전 격리(리스너·옵저버 0개)
+      if (typeof window !== 'undefined') {
+        if (window.__GRAPHLY_DESKTOP__ && window.__GRAPHLY_DESKTOP__.isIsolatedSaCanvas) return;
+        const rawSearch = (window.location && typeof window.location.search === 'string') ? window.location.search : '';
+        if (/[?&](?:sa_isolated|gdesk_isolated)=1(?:&|$)/i.test(rawSearch)) return;
+      }
+      if (typeof this._isIsolatedScreenAnnotateWindow === 'function' && this._isIsolatedScreenAnnotateWindow()) {
+        return;
+      }
+
       this.LIVE_RTDB_URL = LIVE_RTDB_URL;
       this.isLiveBroadcasting = false;
       this._isCreatingLiveRoom = false;
@@ -145,6 +172,7 @@
       this._liveLastExtendAttemptAtMs = 0;
       this._liveIsRtdbReconnecting = false;
       this._liveHasEverConnectedRtdb = false;
+      this._liveHadSocketDisconnect = false;
       this._liveReconnectDebounceTimer = null;
       this._liveSessionTickTimer = null;
       this._liveRtdbSdkLoadPromise = null;
@@ -156,11 +184,13 @@
       this._liveConnectedHandler = null;
       this._liveUnloadCleanupBound = null;
       this._liveActivityTrackerBound = null;
+      this._liveVisibilityResumeBound = null;
+      this._liveOnlineResumeBound = null;
       this._liveOutsideQrDismissBound = null;
       this._liveEscQrDismissBound = null;
       this._liveCopyBtnResetTimer = null;
 
-      // Phase 2 호스트 송신 상태
+      // Phase 2 & 3 호스트 송신 · 스크린 판서 일시 대기 상태
       this._hostLiveLoopTimer = null;
       this._hostSlideSwitchDebounceTimer = null;
       this._hostDynKfCommitIdleTimer = null;
@@ -173,8 +203,14 @@
       this._hostSnapshotSeq = 0;
       this._hostFullSyncSeq = 0;
       this._hostStreamSeq = 0;
+      this._hostWorkspaceMutationEpoch = 0;
       this._hostActiveSlideSig = '';
       this._hostActiveSlideUid = '';
+      this._hostLastCardTopologySig = '';
+      this._hostInScreenAnnotatePause = false;
+      this._hostScreenAnnotateToastShownAtMs = 0;
+      this._hostSaLastActivitySig = '';
+      this._hostSaPollInFlight = false;
       this._hostCommittedSigs = { main: new Map(), prob: new Map(), graph: new Map(), extraByUid: new Map() };
       this._hostLastSentStrokeAtMs = 0;
       this._hostLastSentCursorAtMs = 0;
@@ -183,7 +219,7 @@
       this._hostHadLiveStrokeOnWire = false;
       this._hostLastCursorSig = '';
       this._hostLastCursorPos = { x: -9999, y: -9999 };
-      this._hostPointerState = { x: -1, y: -1, pointerType: 'mouse', inside: false, down: false, updatedAt: 0 };
+      this._hostPointerState = { x: -1, y: -1, pointerType: 'mouse', inside: false, down: false, overLivePill: false, updatedAt: 0 };
       this._hostPointerMoveBound = null;
       this._hostPointerDownBound = null;
       this._hostPointerUpBound = null;
@@ -194,13 +230,14 @@
       this._hostFullSnapshotInFlight = false;
       this._hostPendingFullSnapshotReason = '';
 
-      // Phase 2 학생 라이브 뷰어 상태
+      // Phase 2 & 3 학생 라이브 뷰어 상태
       this._isStudentLiveViewerActive = Boolean(this._isStudentLiveViewerActive);
       this._liveViewerStageSize = this._liveViewerStageSize || { w: 1440, h: 900 };
       this._liveViewerHiddenTools = [];
       this._studentLiveRoomId = '';
       this._studentLiveSessionId = '';
       this._studentLiveSlotIdx = -1;
+      this._studentLiveExpireAtMs = 0;
       this._studentLiveRoomRef = null;
       this._studentLiveSlotRef = null;
       this._studentLiveConnectedRef = null;
@@ -209,14 +246,24 @@
       this._studentLiveVisibilityBound = null;
       this._studentLiveUnloadBound = null;
       this._studentLiveKeydownBound = null;
+      this._studentLiveOrientationBound = null;
+      this._studentLivePageshowBound = null;
+      this._studentLiveOnlineBound = null;
+      this._studentLiveViewportSettleTimers = [];
       this._studentLiveListeners = [];
       this._studentLiveAssetCache = new Map();
       this._studentLiveAssetInflight = new Map();
+      this._studentLiveAppliedSnapshotSeq = -1;
       this._studentLiveAppliedFullSyncSeq = -1;
       this._studentLiveCurrentSlideUid = '';
       this._studentLiveEnded = false;
+      this._studentLiveScreenPaused = false;
       this._studentLiveIsReconnecting = false;
       this._studentLiveHasEverConnected = false;
+      this._studentLiveHadSocketDisconnect = false;
+      this._studentLiveHiddenAtMs = 0;
+      this._studentLiveResyncInFlight = false;
+      this._studentLiveResyncPending = false;
       this._studentLiveReconnectTimer = null;
       this._studentLiveInksMaps = { main: new Map(), prob: new Map(), graph: new Map(), extraByUid: new Map() };
       this._studentLiveActiveStroke = null;
@@ -231,6 +278,7 @@
       this._studentLiveLastRafMs = 0;
 
       this._hookLiveBoardShareModalAndAuthLifecycle();
+      this._hookLiveBoardWorkspaceAndScreenLifecycle();
       this._hookStudentLiveLassoOverlay();
       this._bindLiveBoardDomControls();
       this._bindStudentLiveViewerDomControls();
@@ -283,7 +331,9 @@
           const cssLink = document.querySelector('link[rel="stylesheet"][href*="style.css"]');
           const href = cssLink ? String(cssLink.getAttribute('href') || '') : '';
           if (/_stage\b/i.test(href)) return true;
-          if (/\[STAGE\]/i.test(String(document.title || ''))) return true;
+          const docTitle = String(document.title || '');
+          if (/\[STAGE\]/i.test(docTitle)) return true;
+          if (/\bGraphly\b.*\bStage\b/i.test(docTitle)) return true;
         }
       } catch (_) { }
       return false;
@@ -315,6 +365,175 @@
       const cleanId = String(roomId || '').trim();
       if (!cleanId) return '';
       return `${this.getLiveBroadcastShareBaseUrl()}?live=${encodeURIComponent(cleanId)}`;
+    }
+
+    _hookLiveBoardWorkspaceAndScreenLifecycle() {
+      // 1) 학생 라이브 뷰어(?live=)에서는 F5 새로고침 차단 및 탭 닫기 beforeunload 경고·자동백업 폐기 원천 격리
+      const origUnsaved = this.hasUnsavedWorkToProtect;
+      if (typeof origUnsaved === 'function' && !origUnsaved._liveViewerWrapped) {
+        const wrappedUnsaved = function (...args) {
+          if (this._isStudentLiveViewerActive) return false;
+          return origUnsaved.apply(this, args);
+        };
+        wrappedUnsaved._liveViewerWrapped = true;
+        this.hasUnsavedWorkToProtect = wrappedUnsaved;
+      }
+
+      // 2) 전체 캔버스 초기화(resetNewCanvas) 및 슬라이드/파일 복원(deserializeFullSlideState) 시 에포크 갱신으로 풀 스냅샷 보장
+      for (const mutFnName of ['resetNewCanvas', 'deserializeFullSlideState']) {
+        const origMut = this[mutFnName];
+        if (typeof origMut === 'function' && !origMut._liveEpochWrapped) {
+          const wrappedMut = function (...args) {
+            const res = origMut.apply(this, args);
+            if (!this._isStudentLiveViewerActive && !this._isCapturingExportSnapshots) {
+              this._hostWorkspaceMutationEpoch = (Number(this._hostWorkspaceMutationEpoch) || 0) + 1;
+            }
+            return res;
+          };
+          wrappedMut._liveEpochWrapped = true;
+          this[mutFnName] = wrappedMut;
+        }
+      }
+
+      // 3) 웹 인라인 스크린 판서 진입/종료 및 데스크톱 네이티브 격리 스크린 판서 브릿지 연결
+      const origEnterSa = this.enterScreenAnnotateMode;
+      if (typeof origEnterSa === 'function' && !origEnterSa._liveSaWrapped) {
+        const wrappedEnterSa = async (...args) => {
+          const res = await origEnterSa.apply(this, args);
+          if (res !== false && this.isScreenAnnotateMode) {
+            this._setHostScreenAnnotatePauseState(true, 'enter_screen_annotate');
+          }
+          return res;
+        };
+        wrappedEnterSa._liveSaWrapped = true;
+        this.enterScreenAnnotateMode = wrappedEnterSa;
+      }
+
+      const origExitSa = this.exitScreenAnnotateMode;
+      if (typeof origExitSa === 'function' && !origExitSa._liveSaWrapped) {
+        const wrappedExitSa = async (...args) => {
+          const res = await origExitSa.apply(this, args);
+          if (!this.isScreenAnnotateMode) {
+            this._setHostScreenAnnotatePauseState(false, 'exit_screen_annotate');
+          }
+          return res;
+        };
+        wrappedExitSa._liveSaWrapped = true;
+        this.exitScreenAnnotateMode = wrappedExitSa;
+      }
+
+      this._installDesktopScreenAnnotateBridgeHooks();
+    }
+
+    _installDesktopScreenAnnotateBridgeHooks() {
+      if (typeof window === 'undefined') return;
+      const dBridge = window.__GRAPHLY_DESKTOP__;
+      if (!dBridge || !dBridge.isDesktopApp || dBridge.isIsolatedSaCanvas) return;
+
+      if (typeof dBridge.rpc === 'function' && !dBridge.rpc._liveSaRpcWrapped) {
+        const origRpc = dBridge.rpc;
+        const self = this;
+        const wrappedRpc = function (endpoint, ...rest) {
+          const ep = String(endpoint || '');
+          if (ep === 'screen_annotate_enter' && self.isLiveBroadcasting) {
+            self._setHostScreenAnnotatePauseState(true, 'desktop_rpc_enter');
+          }
+          const p = origRpc.call(this, endpoint, ...rest);
+          if (ep === 'screen_annotate_exit' && self.isLiveBroadcasting && p && typeof p.finally === 'function') {
+            p.finally(() => {
+              self._setHostScreenAnnotatePauseState(false, 'desktop_rpc_exit');
+            });
+          }
+          return p;
+        };
+        wrappedRpc._liveSaRpcWrapped = true;
+        dBridge.rpc = wrappedRpc;
+      }
+
+      if (typeof dBridge._onMainRestoredFromScreenAnnotate === 'function' && !dBridge._onMainRestoredFromScreenAnnotate._liveSaRestoredWrapped) {
+        const origRestored = dBridge._onMainRestoredFromScreenAnnotate;
+        const self = this;
+        const wrappedRestored = function (...args) {
+          const r = origRestored.apply(this, args);
+          if (self.isLiveBroadcasting) {
+            self._setHostScreenAnnotatePauseState(false, 'desktop_main_restored');
+          }
+          return r;
+        };
+        wrappedRestored._liveSaRestoredWrapped = true;
+        dBridge._onMainRestoredFromScreenAnnotate = wrappedRestored;
+      }
+    }
+
+    async _pollHostDesktopScreenAnnotateState() {
+      if (!this.isLiveBroadcasting || this._hostSaPollInFlight || typeof window === 'undefined') return;
+      const dBridge = window.__GRAPHLY_DESKTOP__;
+      if (!dBridge || !dBridge.isDesktopApp || dBridge.isIsolatedSaCanvas || typeof dBridge.rpc !== 'function') {
+        if (Boolean(this.isScreenAnnotateMode) !== Boolean(this._hostInScreenAnnotatePause)) {
+          this._setHostScreenAnnotatePauseState(Boolean(this.isScreenAnnotateMode), 'inline_sa_sync');
+        }
+        return;
+      }
+      this._hostSaPollInFlight = true;
+      try {
+        const st = await dBridge.rpc('screen_annotate_state');
+        if (!this.isLiveBroadcasting || !st || typeof st !== 'object' || !st.ok) return;
+        const isSaActive = Boolean(st.active || this.isScreenAnnotateMode);
+        if (isSaActive) {
+          const actSig = `${Boolean(st.passthrough)}|${Boolean(st.hasGlass)}|${Number(st.remoteX) || 0},${Number(st.remoteY) || 0}`;
+          if (this._hostSaLastActivitySig && this._hostSaLastActivitySig !== actSig) {
+            // 투명 스크린 판서에서 필기/리모컨 조작이 이루어지는 동안에는 수업 중이므로 무입력 종료 타이머 갱신
+            this._liveLastHostInputAtMs = Date.now();
+            this._liveIdleWarnShown = false;
+          }
+          this._hostSaLastActivitySig = actSig;
+        } else {
+          this._hostSaLastActivitySig = '';
+        }
+        if (isSaActive !== Boolean(this._hostInScreenAnnotatePause)) {
+          this._setHostScreenAnnotatePauseState(isSaActive, 'desktop_state_poll');
+        }
+      } catch (_) {
+      } finally {
+        this._hostSaPollInFlight = false;
+      }
+    }
+
+    _setHostScreenAnnotatePauseState(paused, reason = '') {
+      const nextPaused = Boolean(paused);
+      if (Boolean(this._hostInScreenAnnotatePause) === nextPaused) return;
+      this._hostInScreenAnnotatePause = nextPaused;
+      this._refreshLiveStatusPillDOM();
+
+      if (!this.isLiveBroadcasting || !this._liveRoomRef) return;
+
+      if (nextPaused) {
+        if (this._hostSlideSwitchDebounceTimer) {
+          clearTimeout(this._hostSlideSwitchDebounceTimer);
+          this._hostSlideSwitchDebounceTimer = null;
+        }
+        const nowMs = Date.now();
+        if (typeof this.showToast === 'function' && (nowMs - (this._hostScreenAnnotateToastShownAtMs || 0) > 2500)) {
+          this._hostScreenAnnotateToastShownAtMs = nowMs;
+          this.showToast('💻 투명 스크린 판서 중에는 외부 화면이 중계되지 않아 학생 칠판이 일시 대기 상태로 전환됩니다.', {
+            important: true,
+            durationMs: 3800
+          });
+        }
+        this._hostHadLiveStrokeOnWire = false;
+        this._hostLastLiveStrokeSig = '';
+        this._liveRoomRef.update({
+          'snapshot/screenAnnotatePaused': true,
+          'snapshot/seq': ++this._hostSnapshotSeq,
+          'snapshot/updatedAt': nowMs,
+          'stream/liveStroke': null,
+          'stream/cursor': null
+        }).catch(() => { });
+      } else {
+        this._liveLastHostInputAtMs = Date.now();
+        this._liveIdleWarnShown = false;
+        this._pushHostFullLiveSnapshot(reason || 'screen_annotate_resumed').catch(() => { });
+      }
     }
 
     _hookStudentLiveLassoOverlay() {
@@ -880,6 +1099,10 @@
       this._liveLastExtendAttemptAtMs = 0;
       this._liveIsRtdbReconnecting = false;
       this._liveHasEverConnectedRtdb = false;
+      this._liveHadSocketDisconnect = false;
+      this._hostInScreenAnnotatePause = Boolean(this.isScreenAnnotateMode);
+      this._hostSaLastActivitySig = '';
+      this._installDesktopScreenAnnotateBridgeHooks();
 
       const roomRef = rtdb.ref(`live_rooms/${roomId}`);
       const presenceRef = rtdb.ref(`live_presence/${roomId}`);
@@ -907,13 +1130,14 @@
       };
       presenceRef.on('value', this._livePresenceHandler);
 
-      // 와이파이 순단 감지 (.info/connected) 및 재연결 자동 복구
+      // 와이파이 순단 감지 (.info/connected) 및 재연결 자동 복구 (350ms 미만 초단기 순단도 100% 재송출 보장)
       this._liveConnectedHandler = (snap) => {
         if (!this.isLiveBroadcasting || this._liveRoomId !== roomId) return;
         const isConnected = Boolean(snap && snap.val() === true);
         if (isConnected) {
-          const wasReconnecting = this._liveHasEverConnectedRtdb && this._liveIsRtdbReconnecting;
+          const shouldRecover = this._liveHasEverConnectedRtdb && (this._liveHadSocketDisconnect || this._liveIsRtdbReconnecting);
           this._liveHasEverConnectedRtdb = true;
+          this._liveHadSocketDisconnect = false;
           if (this._liveReconnectDebounceTimer) {
             clearTimeout(this._liveReconnectDebounceTimer);
             this._liveReconnectDebounceTimer = null;
@@ -922,19 +1146,20 @@
             this._liveIsRtdbReconnecting = false;
             this._refreshLiveStatusPillDOM();
           }
-          if (wasReconnecting) {
+          if (shouldRecover) {
             this._handleHostLiveRtdbReconnected(roomId, roomRef, presenceRef);
           } else {
             armHostOnDisconnectCleanups();
           }
         } else if (this._liveHasEverConnectedRtdb) {
+          this._liveHadSocketDisconnect = true;
           if (!this._liveReconnectDebounceTimer && !this._liveIsRtdbReconnecting) {
             const delay = (typeof navigator !== 'undefined' && navigator.onLine === false)
               ? 0
               : LIVE_RECONNECT_BADGE_DELAY_MS;
             this._liveReconnectDebounceTimer = setTimeout(() => {
               this._liveReconnectDebounceTimer = null;
-              if (!this.isLiveBroadcasting || this._liveRoomId !== roomId) return;
+              if (!this.isLiveBroadcasting || this._liveRoomId !== roomId || !this._liveHadSocketDisconnect) return;
               this._liveIsRtdbReconnecting = true;
               this._refreshLiveStatusPillDOM();
             }, delay);
@@ -1009,7 +1234,7 @@
       if (!pill) return;
 
       if (!this.isLiveBroadcasting) {
-        pill.classList.remove('is-active', 'is-reconnecting');
+        pill.classList.remove('is-active', 'is-reconnecting', 'is-screen-paused');
         pill.style.display = 'none';
         return;
       }
@@ -1017,6 +1242,7 @@
       pill.style.display = 'inline-flex';
       pill.classList.add('is-active');
       pill.classList.toggle('is-reconnecting', Boolean(this._liveIsRtdbReconnecting));
+      pill.classList.toggle('is-screen-paused', Boolean(this._hostInScreenAnnotatePause && !this._liveIsRtdbReconnecting));
       this._syncLivePillBoardThemeAttr();
 
       const lblBadge = document.getElementById('lblLivePillBadge');
@@ -1025,7 +1251,9 @@
       const lblQrMeta = document.getElementById('lblLiveQrPopoverMeta');
 
       if (lblBadge) {
-        lblBadge.textContent = this._liveIsRtdbReconnecting ? '재연결 중...' : 'LIVE';
+        lblBadge.textContent = this._liveIsRtdbReconnecting
+          ? '재연결 중...'
+          : (this._hostInScreenAnnotatePause ? '일시 대기' : 'LIVE');
       }
       if (lblViewers) {
         lblViewers.textContent = `${this._liveViewerCount}명 시청`;
@@ -1101,13 +1329,38 @@
     _attachHostLiveSafetyTrackers() {
       if (typeof window === 'undefined' || typeof document === 'undefined') return;
 
+      // capture: true로 등록하여 문제 카드·시각화 모달 내부의 stopPropagation()에 가로막히지 않고 모든 수업 입력을 100% 감지
       this._liveActivityTrackerBound = () => {
         this._liveLastHostInputAtMs = Date.now();
         this._liveIdleWarnShown = false;
       };
-      window.addEventListener('pointerdown', this._liveActivityTrackerBound, { passive: true });
-      window.addEventListener('keydown', this._liveActivityTrackerBound, { passive: true });
-      window.addEventListener('wheel', this._liveActivityTrackerBound, { passive: true });
+      window.addEventListener('pointerdown', this._liveActivityTrackerBound, { capture: true, passive: true });
+      window.addEventListener('keydown', this._liveActivityTrackerBound, { capture: true, passive: true });
+      window.addEventListener('wheel', this._liveActivityTrackerBound, { capture: true, passive: true });
+      window.addEventListener('touchstart', this._liveActivityTrackerBound, { capture: true, passive: true });
+
+      // 아이패드 Safari / 태블릿 선생님이 전화·메신저 전환 후 복귀하거나 네트워크가 복구될 때 즉시 소켓 및 스냅샷 점검
+      const resumeHostOnWakeOrOnline = () => {
+        if (!this.isLiveBroadcasting || !this._liveRoomId || !this._liveRoomRef) return;
+        if (typeof document !== 'undefined' && document.hidden) return;
+        const nowWakeMs = Date.now();
+        if (nowWakeMs - (this._hostLastForegroundResumeAtMs || 0) < 1200) return;
+        this._hostLastForegroundResumeAtMs = nowWakeMs;
+        if (this._liveActiveRtdb && typeof this._liveActiveRtdb.goOnline === 'function') {
+          try { this._liveActiveRtdb.goOnline(); } catch (_) { }
+        }
+        this._pollHostDesktopScreenAnnotateState();
+        if (!this._hostInScreenAnnotatePause && (this._liveViewerCount || 0) > 0 && !this._liveIsRtdbReconnecting) {
+          this._pushHostFullLiveSnapshot('host_foreground_resume').catch(() => { });
+        }
+      };
+      this._liveVisibilityResumeBound = () => {
+        if (!document.hidden) resumeHostOnWakeOrOnline();
+      };
+      this._liveOnlineResumeBound = () => resumeHostOnWakeOrOnline();
+      document.addEventListener('visibilitychange', this._liveVisibilityResumeBound);
+      window.addEventListener('pageshow', this._liveOnlineResumeBound);
+      window.addEventListener('online', this._liveOnlineResumeBound);
 
       this._liveOutsideQrDismissBound = (ev) => {
         const pop = document.getElementById('liveBroadcastQrPopover');
@@ -1142,6 +1395,11 @@
         if (!this.isLiveBroadcasting) return;
         tickCounter++;
         const nowMs = Date.now();
+
+        this._installDesktopScreenAnnotateBridgeHooks();
+        if (tickCounter % 2 === 0 || Boolean(this.isScreenAnnotateMode) !== Boolean(this._hostInScreenAnnotatePause)) {
+          this._pollHostDesktopScreenAnnotateState();
+        }
 
         if (this._liveRoomTier === 'free' && this._liveExpireAtMs > 0) {
           const remainMs = this._liveExpireAtMs - nowMs;
@@ -1206,17 +1464,26 @@
         }
         if (!idToken) return;
 
-        const res = await fetch(LIVE_EXTEND_ROOM_ENDPOINT, {
+        const postExtend = (token) => fetch(LIVE_EXTEND_ROOM_ENDPOINT, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            'Authorization': `Bearer ${idToken}`
+            'Authorization': `Bearer ${token}`
           },
           body: JSON.stringify({
             roomId: targetRoomId,
             uid: (this.cloudUser && this.cloudUser.uid) ? String(this.cloudUser.uid) : ''
           })
         });
+
+        let res = await postExtend(idToken);
+        if (res.status === 401 && typeof this._getFirebaseIdTokenForRest === 'function') {
+          const refreshed = await this._getFirebaseIdTokenForRest(false, true);
+          if (refreshed) {
+            idToken = refreshed;
+            res = await postExtend(idToken);
+          }
+        }
         const data = await res.json().catch(() => null);
         if (res.ok && data && data.ok && this.isLiveBroadcasting && this._liveRoomId === targetRoomId) {
           if (Number(data.expireAt) > 0) {
@@ -1252,10 +1519,16 @@
 
       if (typeof window !== 'undefined') {
         if (this._liveActivityTrackerBound) {
-          window.removeEventListener('pointerdown', this._liveActivityTrackerBound);
-          window.removeEventListener('keydown', this._liveActivityTrackerBound);
-          window.removeEventListener('wheel', this._liveActivityTrackerBound);
+          window.removeEventListener('pointerdown', this._liveActivityTrackerBound, { capture: true });
+          window.removeEventListener('keydown', this._liveActivityTrackerBound, { capture: true });
+          window.removeEventListener('wheel', this._liveActivityTrackerBound, { capture: true });
+          window.removeEventListener('touchstart', this._liveActivityTrackerBound, { capture: true });
           this._liveActivityTrackerBound = null;
+        }
+        if (this._liveOnlineResumeBound) {
+          window.removeEventListener('pageshow', this._liveOnlineResumeBound);
+          window.removeEventListener('online', this._liveOnlineResumeBound);
+          this._liveOnlineResumeBound = null;
         }
         if (this._liveEscQrDismissBound) {
           window.removeEventListener('keydown', this._liveEscQrDismissBound, true);
@@ -1267,9 +1540,15 @@
           this._liveUnloadCleanupBound = null;
         }
       }
-      if (typeof document !== 'undefined' && this._liveOutsideQrDismissBound) {
-        document.removeEventListener('pointerdown', this._liveOutsideQrDismissBound, { capture: true });
-        this._liveOutsideQrDismissBound = null;
+      if (typeof document !== 'undefined') {
+        if (this._liveVisibilityResumeBound) {
+          document.removeEventListener('visibilitychange', this._liveVisibilityResumeBound);
+          this._liveVisibilityResumeBound = null;
+        }
+        if (this._liveOutsideQrDismissBound) {
+          document.removeEventListener('pointerdown', this._liveOutsideQrDismissBound, { capture: true });
+          this._liveOutsideQrDismissBound = null;
+        }
       }
     }
 
@@ -1287,6 +1566,9 @@
       this._liveExpireAtMs = 0;
       this._liveIsRtdbReconnecting = false;
       this._liveHasEverConnectedRtdb = false;
+      this._liveHadSocketDisconnect = false;
+      this._hostInScreenAnnotatePause = false;
+      this._hostSaLastActivitySig = '';
       this._liveRoomRef = null;
       this._livePresenceRef = null;
       this._liveConnectedRef = null;
@@ -1348,17 +1630,35 @@
     }
 
     _getCurrentHostSlideIdentity() {
-      const idx = (typeof this.currentSlideIndex === 'number' && this.currentSlideIndex >= 0) ? this.currentSlideIndex : 0;
-      const curSlide = (Array.isArray(this.lessonSlides) && this.lessonSlides[idx]) ? this.lessonSlides[idx] : null;
-      const rawUid = String((curSlide && curSlide.slideUid) || `sl_${idx}`).slice(0, 96);
+      const hasPlaylist = Boolean(this.isLessonPlaylistActive && Array.isArray(this.lessonPlaylistSlides) && this.lessonPlaylistSlides.length > 0);
+      const idx = hasPlaylist
+        ? Math.max(0, Math.min(this.lessonPlaylistSlides.length - 1, Number(this.lessonPlaylistIndex) || 0))
+        : 0;
+      const curSlide = hasPlaylist ? (this.lessonPlaylistSlides[idx] || null) : null;
+      const epoch = Number(this._hostWorkspaceMutationEpoch) || 0;
+      const rawUid = String((curSlide && curSlide.slideUid) || `sl_${idx}_e${epoch}`).slice(0, 96);
       const activePdf = this.pdfPageBoardData || (this._suspendedPdfBoardState && this._suspendedPdfBoardState.pdfPageBoardData) || null;
       const pdfPageTag = activePdf
         ? `pdf_${activePdf.pdfDocUid || ''}_${activePdf.pdfSourcePageNum || activePdf.pageNum || 1}`
         : 'nopdf';
       return {
         slideUid: rawUid,
-        slideSig: `${idx}|${rawUid}|${pdfPageTag}`
+        slideSig: `${epoch}|${hasPlaylist ? this.lessonPlaylistSlides.length : 1}|${idx}|${rawUid}|${pdfPageTag}`
       };
+    }
+
+    _computeCurrentHostCardTopologySig(kf) {
+      if (!kf || typeof kf !== 'object') return '';
+      const probTag = kf.probCardVisible ? `P:${kf.probCardUid || 'prob_primary'}` : 'P:0';
+      const graphTag = kf.graphCardVisible ? `G:${kf.graphCardUid || 'graph_primary'}` : 'G:0';
+      const epUids = Array.isArray(kf.extraProbStates)
+        ? kf.extraProbStates.map((s) => (s && s.uid) || '').join(',')
+        : '';
+      const egUids = Array.isArray(kf.extraGraphStates)
+        ? kf.extraGraphStates.map((s) => (s && s.uid) || '').join(',')
+        : '';
+      const pdfTag = kf.pdfBoardLayout ? `PDF:${kf.pdfBoardLayout.pageNum || 1}` : 'PDF:0';
+      return `${probTag}|${graphTag}|EP:${epUids}|EG:${egUids}|${pdfTag}`;
     }
 
     _startHostLiveStreamLoops() {
@@ -1380,6 +1680,7 @@
       this._hostLastCursorSig = '';
       this._hostLastCursorPos = { x: -9999, y: -9999 };
       this._hostLastHiddenToolsJson = '';
+      this._hostLastCardTopologySig = '';
       this._hostFullSnapshotInFlight = false;
       this._hostPendingFullSnapshotReason = '';
 
@@ -1387,7 +1688,7 @@
       this._hostActiveSlideUid = idInfo.slideUid;
       this._hostActiveSlideSig = idInfo.slideSig;
 
-      // 패시브 포인터 추적기 (필기 핸들러 무접촉 · 입필 지연 0.00ms)
+      // 패시브 캡처 포인터 추적기 (카드·시각화 모달 stopPropagation 우회 + 입필 지연 0.00ms)
       if (typeof window !== 'undefined') {
         const updatePtr = (ev, isDownOverride = null) => {
           if (!ev || typeof ev.clientX !== 'number' || typeof ev.clientY !== 'number') return;
@@ -1400,6 +1701,8 @@
               sy = ev.clientY - cRect.top;
             }
           }
+          const tEl = ev.target;
+          this._hostPointerState.overLivePill = Boolean(tEl && typeof tEl.closest === 'function' && tEl.closest('#liveBroadcastStatusPill'));
           this._hostPointerState.x = r1(sx);
           this._hostPointerState.y = r1(sy);
           this._hostPointerState.pointerType = String(ev.pointerType || 'mouse');
@@ -1421,12 +1724,13 @@
         this._hostPointerLeaveBound = () => {
           this._hostPointerState.inside = false;
           this._hostPointerState.down = false;
+          this._hostPointerState.overLivePill = false;
         };
 
-        window.addEventListener('pointermove', this._hostPointerMoveBound, { passive: true });
-        window.addEventListener('pointerdown', this._hostPointerDownBound, { passive: true });
-        window.addEventListener('pointerup', this._hostPointerUpBound, { passive: true });
-        window.addEventListener('pointercancel', this._hostPointerUpBound, { passive: true });
+        window.addEventListener('pointermove', this._hostPointerMoveBound, { capture: true, passive: true });
+        window.addEventListener('pointerdown', this._hostPointerDownBound, { capture: true, passive: true });
+        window.addEventListener('pointerup', this._hostPointerUpBound, { capture: true, passive: true });
+        window.addEventListener('pointercancel', this._hostPointerUpBound, { capture: true, passive: true });
         if (typeof document !== 'undefined') {
           document.addEventListener('pointerleave', this._hostPointerLeaveBound, { passive: true });
         }
@@ -1453,16 +1757,16 @@
       }
       if (typeof window !== 'undefined') {
         if (this._hostPointerMoveBound) {
-          window.removeEventListener('pointermove', this._hostPointerMoveBound);
+          window.removeEventListener('pointermove', this._hostPointerMoveBound, { capture: true });
           this._hostPointerMoveBound = null;
         }
         if (this._hostPointerDownBound) {
-          window.removeEventListener('pointerdown', this._hostPointerDownBound);
+          window.removeEventListener('pointerdown', this._hostPointerDownBound, { capture: true });
           this._hostPointerDownBound = null;
         }
         if (this._hostPointerUpBound) {
-          window.removeEventListener('pointerup', this._hostPointerUpBound);
-          window.removeEventListener('pointercancel', this._hostPointerUpBound);
+          window.removeEventListener('pointerup', this._hostPointerUpBound, { capture: true });
+          window.removeEventListener('pointercancel', this._hostPointerUpBound, { capture: true });
           this._hostPointerUpBound = null;
         }
       }
@@ -1591,9 +1895,13 @@
       if (!rawUrl || rawUrl === LIVE_TRANSPARENT_1PX_GIF || !rawUrl.startsWith('data:image/')) {
         return '';
       }
-      if (this._hostRawUrlToAssetHash.has(rawUrl)) {
-        const knownHash = this._hostRawUrlToAssetHash.get(rawUrl);
+      // 장시간(60분+) 수업 메모리 보호: 수 MB 원본 rawUrl 통째로 Map 키에 고정(Pinning)하지 않고 25자 지문 해시 키 + LRU 상한 사용
+      const rawUrlFingerprint = computeLiveAssetHash(rawUrl);
+      if (rawUrlFingerprint && this._hostRawUrlToAssetHash.has(rawUrlFingerprint)) {
+        const knownHash = this._hostRawUrlToAssetHash.get(rawUrlFingerprint);
         if (knownHash && this._hostUploadedAssetHashes.has(knownHash)) {
+          this._hostRawUrlToAssetHash.delete(rawUrlFingerprint);
+          this._hostRawUrlToAssetHash.set(rawUrlFingerprint, knownHash);
           return knownHash;
         }
       }
@@ -1618,7 +1926,13 @@
       const assetHash = computeLiveAssetHash(compressedUrl);
       if (!assetHash) return '';
 
-      this._hostRawUrlToAssetHash.set(rawUrl, assetHash);
+      if (rawUrlFingerprint) {
+        if (this._hostRawUrlToAssetHash.size >= LIVE_HOST_ASSET_HASH_CACHE_MAX) {
+          const oldestKey = this._hostRawUrlToAssetHash.keys().next().value;
+          if (oldestKey !== undefined) this._hostRawUrlToAssetHash.delete(oldestKey);
+        }
+        this._hostRawUrlToAssetHash.set(rawUrlFingerprint, assetHash);
+      }
       if (!this._hostUploadedAssetHashes.has(assetHash)) {
         await roomRef.child('assets').child(assetHash).set(compressedUrl);
         this._hostUploadedAssetHashes.add(assetHash);
@@ -2230,13 +2544,14 @@
           : {};
         const cleanKf = sanitizeForRtdb(rawKf) || {};
         this._cacheHostBaseKeyframeFields(cleanKf);
+        this._hostLastCardTopologySig = this._computeCurrentHostCardTopologySig(cleanKf);
 
         const hiddenTools = (typeof this._sanitizeHiddenToolbarTokens === 'function')
           ? this._sanitizeHiddenToolbarTokens(this.userHiddenToolbarTools)
           : [];
         this._hostLastHiddenToolsJson = JSON.stringify(hiddenTools);
 
-        const activeInfo = this._detectHostActiveUncommittedStroke();
+        const activeInfo = this._hostInScreenAnnotatePause ? null : this._detectHostActiveUncommittedStroke();
         const inksPayload = this._collectAllHostCommittedInksForFullSnapshot(activeInfo);
 
         const nextSeq = ++this._hostSnapshotSeq;
@@ -2247,6 +2562,7 @@
           fullSyncSeq: nextFullSyncSeq,
           reason: String(reason || 'sync').slice(0, 32),
           slideUid: String(idInfo.slideUid).slice(0, 120),
+          screenAnnotatePaused: Boolean(this._hostInScreenAnnotatePause),
           hiddenTools,
           cardAssetRefs,
           kf: cleanKf,
@@ -2376,7 +2692,7 @@
       if (this.currentMainLaserStroke && Array.isArray(this.currentMainLaserStroke.points) && this.currentMainLaserStroke.points.length > 0) {
         const ls = this.currentMainLaserStroke;
         if (!ls._liveLaserId) {
-          ls._liveLaserId = `ls_m_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+          defineNonEnumProp(ls, '_liveLaserId', `ls_m_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`);
         }
         const isBoard = Boolean(ls.isBoard);
         const rawPts = ls.points;
@@ -2406,7 +2722,7 @@
         }
         const cs = st.currentStroke;
         if (!cs._liveLaserId) {
-          cs._liveLaserId = `ls_c_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+          defineNonEnumProp(cs, '_liveLaserId', `ls_c_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`);
         }
         const rawPts = cs.points;
         const len = rawPts.length;
@@ -2455,6 +2771,7 @@
     _resolveHostCursorMode(activeInfo, laserInfo) {
       if (laserInfo) return 'laser';
       const ptr = this._hostPointerState;
+      if (ptr.overLivePill && !activeInfo) return 'hidden';
       if (!ptr.inside && !activeInfo) return 'hidden';
       if (ptr.pointerType === 'touch' && !ptr.down && !activeInfo) return 'hidden';
       if (this.isErasingInk || this._problemCardStylusEraser || this._nativeCursorTempEraser) return 'eraser';
@@ -2472,7 +2789,7 @@
     }
 
     _tickHostLiveBroadcaster() {
-      if (!this.isLiveBroadcasting || !this._liveRoomRef || this._liveIsRtdbReconnecting) return;
+      if (!this.isLiveBroadcasting || !this._liveRoomRef || this._liveIsRtdbReconnecting || this._hostInScreenAnnotatePause) return;
 
       // 💰 [서버비 방어 ①]: 시청자 0명 대기 중에는 스트림·스냅샷 네트워크 쓰기 100% 휴면 (0 Byte/s)
       if ((this._liveViewerCount || 0) <= 0) {
@@ -2589,22 +2906,10 @@
       const cleanKf = sanitizeForRtdb(rawKf);
       if (!cleanKf) return;
 
-      // 같은 슬라이드 안에서 새로 문제 카드/PDF 보드가 추가되었는지 확인하여 누락 에셋 자동 업로드
-      const prevProbUid = this._hostBaseKfFieldJson.get('probCardUid') || 'null';
-      const nextProbUid = JSON.stringify(cleanKf.probCardUid);
-      const prevExtraProbCnt = this._hostBaseKfFieldJson.get('extraProbsCount') || '0';
-      const nextExtraProbCnt = JSON.stringify(cleanKf.extraProbsCount);
-      const prevExtraGraphCnt = this._hostBaseKfFieldJson.get('extraGraphsCount') || '0';
-      const nextExtraGraphCnt = JSON.stringify(cleanKf.extraGraphsCount);
-      const prevPdfLayout = this._hostBaseKfFieldJson.get('pdfBoardLayout') || 'null';
-      const nextPdfLayout = JSON.stringify(cleanKf.pdfBoardLayout);
-
-      if (
-        (nextProbUid !== prevProbUid && cleanKf.probCardVisible) ||
-        Number(nextExtraProbCnt) > Number(prevExtraProbCnt) ||
-        Number(nextExtraGraphCnt) > Number(prevExtraGraphCnt) ||
-        (prevPdfLayout === 'null' && nextPdfLayout !== 'null')
-      ) {
+      // 같은 슬라이드 내 문제/그래프 카드·PDF 보드 추가, 교체, 닫기(삭제) 전 케이스 토폴로지 변경 감지 및 에셋 동기화
+      const nextTopoSig = this._computeCurrentHostCardTopologySig(cleanKf);
+      if (nextTopoSig !== this._hostLastCardTopologySig) {
+        this._hostLastCardTopologySig = nextTopoSig;
         this.syncLiveSlideAssets().then((refs) => {
           if (!this.isLiveBroadcasting || !this._liveRoomRef) return;
           this._liveRoomRef.update({
@@ -2727,6 +3032,7 @@
         return;
       }
 
+      this._studentLiveExpireAtMs = Number(meta.expireAt) || 0;
       const maxViewers = Math.max(1, Math.min(30, Number(meta.maxViewers) || 1));
 
       // 2) 슬롯형(0 .. maxViewers-1) 출석부 원자적 transaction 점유
@@ -2826,26 +3132,58 @@
       return -1;
     }
 
+    _touchStudentLivePresenceHeartbeatNow() {
+      if (!this._isStudentLiveViewerActive || this._studentLiveEnded || !this._studentLiveSlotRef || this._studentLiveSlotIdx < 0) {
+        return Promise.resolve(false);
+      }
+      const slot = this._studentLiveSlotIdx;
+      const sid = this._studentLiveSessionId;
+      try { this._studentLiveSlotRef.onDisconnect().remove().catch(() => { }); } catch (_) { }
+      return this._studentLiveSlotRef.transaction((cur) => {
+        const nowMs = Date.now();
+        if (!cur || cur.sessionId === sid || (nowMs - (Number(cur.lastSeenAt) || 0) > LIVE_VIEWER_ZOMBIE_TAKEOVER_MS)) {
+          return {
+            slot,
+            sessionId: sid,
+            joinedAt: (cur && cur.sessionId === sid && Number(cur.joinedAt)) ? Number(cur.joinedAt) : nowMs,
+            lastSeenAt: nowMs
+          };
+        }
+        return;
+      }, undefined, false).then((r) => Boolean(r && r.committed), () => false);
+    }
+
+    async _checkStudentRoomMetaStillLive() {
+      if (!this._isStudentLiveViewerActive || this._studentLiveEnded || !this._studentLiveRoomRef) return false;
+      try {
+        const metaSnap = await this._studentLiveRoomRef.child('meta').once('value');
+        const meta = (metaSnap && metaSnap.exists()) ? metaSnap.val() : null;
+        if (!meta || meta.status !== 'live' || Number(meta.expireAt) <= Date.now()) {
+          this._handleStudentLiveSessionTerminated('ended');
+          return false;
+        }
+        if (Number(meta.expireAt) > 0) {
+          this._studentLiveExpireAtMs = Number(meta.expireAt);
+        }
+        return true;
+      } catch (_) {
+        return true;
+      }
+    }
+
     _startStudentLiveHeartbeat() {
       if (this._studentLiveHeartbeatTimer) {
         clearInterval(this._studentLiveHeartbeatTimer);
       }
       this._studentLiveHeartbeatTimer = setInterval(() => {
-        if (!this._isStudentLiveViewerActive || this._studentLiveEnded || !this._studentLiveSlotRef || this._studentLiveSlotIdx < 0) return;
-        const slot = this._studentLiveSlotIdx;
-        const sid = this._studentLiveSessionId;
-        this._studentLiveSlotRef.transaction((cur) => {
-          const nowMs = Date.now();
-          if (!cur || cur.sessionId === sid || (nowMs - (Number(cur.lastSeenAt) || 0) > LIVE_VIEWER_ZOMBIE_TAKEOVER_MS)) {
-            return {
-              slot,
-              sessionId: sid,
-              joinedAt: (cur && Number(cur.joinedAt)) ? Number(cur.joinedAt) : nowMs,
-              lastSeenAt: nowMs
-            };
-          }
+        if (!this._isStudentLiveViewerActive || this._studentLiveEnded) return;
+        if (this._studentLiveExpireAtMs > 0 && Date.now() > (this._studentLiveExpireAtMs + 2500)) {
+          this._checkStudentRoomMetaStillLive().then((alive) => {
+            if (alive) this._touchStudentLivePresenceHeartbeatNow();
+          });
           return;
-        }, undefined, false).catch(() => { });
+        }
+        this._touchStudentLivePresenceHeartbeatNow();
       }, LIVE_VIEWER_HEARTBEAT_MS);
     }
 
@@ -2874,24 +3212,128 @@
       }
     }
 
+    _clearStudentViewportSettleTimers() {
+      if (Array.isArray(this._studentLiveViewportSettleTimers) && this._studentLiveViewportSettleTimers.length > 0) {
+        for (let i = 0; i < this._studentLiveViewportSettleTimers.length; i++) {
+          clearTimeout(this._studentLiveViewportSettleTimers[i]);
+        }
+        this._studentLiveViewportSettleTimers = [];
+      }
+    }
+
+    _syncStudentLiveStageAfterViewportChange() {
+      if (!this._isStudentLiveViewerActive || this._studentLiveEnded) return;
+      if (typeof this._syncReplayFixedStageLayout === 'function') {
+        this._syncReplayFixedStageLayout();
+      }
+      if (typeof this.updateCanvasRect === 'function') {
+        this.updateCanvasRect();
+      }
+      if (typeof this.syncProblemCardRectFromWidget === 'function') {
+        this.syncProblemCardRectFromWidget();
+      }
+      if (typeof this.syncGraphCardRectFromWidget === 'function') {
+        this.syncGraphCardRectFromWidget();
+      }
+      if (typeof this.renderProblemCardCanvas === 'function') {
+        this.renderProblemCardCanvas();
+      }
+      if (typeof this.renderGraphCardCanvas === 'function') {
+        this.renderGraphCardCanvas();
+      }
+      if (typeof this.render === 'function') {
+        this.render();
+      }
+    }
+
+    _scheduleStudentLiveViewportSettle() {
+      if (!this._isStudentLiveViewerActive || this._studentLiveEnded) return;
+      this._clearStudentViewportSettleTimers();
+      this._syncStudentLiveStageAfterViewportChange();
+      // 카톡 인앱브라우저 / iOS Safari 가로↔세로 회전 시 주소창·하단바 애니메이션 정착(80~450ms)까지 다단계 정렬
+      [90, 240, 450].forEach((ms) => {
+        const tid = setTimeout(() => {
+          this._syncStudentLiveStageAfterViewportChange();
+        }, ms);
+        this._studentLiveViewportSettleTimers.push(tid);
+      });
+    }
+
     _bindStudentLiveLifecycleAndZoomKeys(presenceRoomRef, maxViewers) {
       if (typeof window === 'undefined' || typeof document === 'undefined') return;
+
+      const handleForegroundResume = async (forceFullResync = false) => {
+        if (!this._isStudentLiveViewerActive || this._studentLiveEnded) return;
+        if (document.hidden) return;
+        const nowResumeMs = Date.now();
+        if (!forceFullResync && (nowResumeMs - (this._studentLastForegroundResumeAtMs || 0) < 900)) {
+          return;
+        }
+        this._studentLastForegroundResumeAtMs = nowResumeMs;
+
+        this._requestStudentLiveWakeLock();
+        if (this._liveActiveRtdb && typeof this._liveActiveRtdb.goOnline === 'function') {
+          try { this._liveActiveRtdb.goOnline(); } catch (_) { }
+        }
+        this._scheduleStudentLiveViewportSettle();
+
+        const hiddenDurMs = this._studentLiveHiddenAtMs > 0 ? (Date.now() - this._studentLiveHiddenAtMs) : 0;
+        this._studentLiveHiddenAtMs = 0;
+
+        const hbCommitted = await this._touchStudentLivePresenceHeartbeatNow();
+        if (!this._isStudentLiveViewerActive || this._studentLiveEnded || !this._studentLiveRoomRef) return;
+
+        if (forceFullResync || !hbCommitted || hiddenDurMs >= 8000 || this._studentLiveHadSocketDisconnect) {
+          this._studentLiveHadSocketDisconnect = false;
+          await this._resyncStudentAfterReconnect(this._studentLiveRoomRef, presenceRoomRef, maxViewers);
+          return;
+        }
+
+        // 짧은 스피커폰 통화/알림 전환 복귀 시에도 원격 snapshot/seq를 경량 대조해 놓친 획이 있으면 즉시 동기화
+        try {
+          const seqSnap = await this._studentLiveRoomRef.child('snapshot/seq').once('value');
+          const remoteSeq = Number(seqSnap && seqSnap.val());
+          if (Number.isFinite(remoteSeq) && remoteSeq >= 0 && remoteSeq !== this._studentLiveAppliedSnapshotSeq) {
+            await this._resyncStudentAfterReconnect(this._studentLiveRoomRef, presenceRoomRef, maxViewers);
+          }
+        } catch (_) { }
+      };
 
       if (!this._studentLiveVisibilityBound) {
         this._studentLiveVisibilityBound = () => {
           if (!this._isStudentLiveViewerActive || this._studentLiveEnded) return;
-          if (!document.hidden) {
-            this._requestStudentLiveWakeLock();
-            // 스마트폰 통화/카톡 전환 복귀 시 즉시 슬롯 하트비트 및 최신 스냅샷 점검
-            if (this._studentLiveSlotRef && this._studentLiveSlotIdx >= 0) {
-              try { this._studentLiveSlotRef.onDisconnect().remove().catch(() => { }); } catch (_) { }
-            }
-            if (typeof this._syncReplayFixedStageLayout === 'function') {
-              this._syncReplayFixedStageLayout();
-            }
+          if (document.hidden) {
+            this._studentLiveHiddenAtMs = Date.now();
+          } else {
+            handleForegroundResume(false).catch(() => { });
           }
         };
         document.addEventListener('visibilitychange', this._studentLiveVisibilityBound);
+      }
+
+      if (!this._studentLiveOrientationBound) {
+        this._studentLiveOrientationBound = () => {
+          this._scheduleStudentLiveViewportSettle();
+        };
+        window.addEventListener('orientationchange', this._studentLiveOrientationBound);
+      }
+
+      if (!this._studentLivePageshowBound) {
+        this._studentLivePageshowBound = (ev) => {
+          if (ev && ev.persisted) {
+            handleForegroundResume(true).catch(() => { });
+          } else {
+            this._scheduleStudentLiveViewportSettle();
+          }
+        };
+        window.addEventListener('pageshow', this._studentLivePageshowBound);
+      }
+
+      if (!this._studentLiveOnlineBound) {
+        this._studentLiveOnlineBound = () => {
+          handleForegroundResume(true).catch(() => { });
+        };
+        window.addEventListener('online', this._studentLiveOnlineBound);
       }
 
       if (!this._studentLiveUnloadBound) {
@@ -2937,24 +3379,29 @@
     }
 
     _attachStudentLiveRealtimeSubscriptions(rtdb, roomRef, presenceRoomRef, maxViewers) {
-      // 1) 호스트 종료(meta 삭제 / status !== 'live') 실시간 감지
+      // 1) 호스트 종료(meta 삭제 / status !== 'live' / 만료) 및 Pro·Premium 자동 연장(expireAt) 실시간 감지
       this._registerStudentRtdbListener(roomRef.child('meta'), 'value', (snap) => {
         if (!this._isStudentLiveViewerActive || this._studentLiveEnded) return;
         const meta = (snap && snap.exists()) ? snap.val() : null;
-        if (!meta || meta.status !== 'live') {
+        if (!meta || meta.status !== 'live' || Number(meta.expireAt) <= Date.now()) {
           this._handleStudentLiveSessionTerminated('ended');
+          return;
+        }
+        if (Number(meta.expireAt) > 0) {
+          this._studentLiveExpireAtMs = Number(meta.expireAt);
         }
       });
 
-      // 2) 와이파이 순단 감지 (.info/connected) 및 재연결 시 자동 전체 리싱크
+      // 2) 와이파이 순단 · 카톡 인앱 앱 전환 감지 (.info/connected) 및 재연결 시 자동 전체 리싱크 (350ms 미만 단절도 100% 포착)
       const connectedRef = rtdb.ref('.info/connected');
       this._studentLiveConnectedRef = connectedRef;
       this._registerStudentRtdbListener(connectedRef, 'value', (snap) => {
         if (!this._isStudentLiveViewerActive || this._studentLiveEnded) return;
         const isConn = Boolean(snap && snap.val() === true);
         if (isConn) {
-          const wasReconnecting = this._studentLiveHasEverConnected && this._studentLiveIsReconnecting;
+          const shouldResync = this._studentLiveHasEverConnected && (this._studentLiveHadSocketDisconnect || this._studentLiveIsReconnecting);
           this._studentLiveHasEverConnected = true;
+          this._studentLiveHadSocketDisconnect = false;
           if (this._studentLiveReconnectTimer) {
             clearTimeout(this._studentLiveReconnectTimer);
             this._studentLiveReconnectTimer = null;
@@ -2963,18 +3410,28 @@
             this._studentLiveIsReconnecting = false;
             this._setStudentLiveHudVisible(true, false);
           }
-          if (wasReconnecting) {
+          if (shouldResync) {
             this._resyncStudentAfterReconnect(roomRef, presenceRoomRef, maxViewers).catch(() => { });
           }
-        } else if (this._studentLiveHasEverConnected && !this._studentLiveReconnectTimer && !this._studentLiveIsReconnecting) {
-          const delay = (typeof navigator !== 'undefined' && navigator.onLine === false) ? 0 : LIVE_RECONNECT_BADGE_DELAY_MS;
-          this._studentLiveReconnectTimer = setTimeout(() => {
-            this._studentLiveReconnectTimer = null;
-            if (!this._isStudentLiveViewerActive || this._studentLiveEnded) return;
-            this._studentLiveIsReconnecting = true;
-            this._setStudentLiveHudVisible(true, true);
-          }, delay);
+        } else if (this._studentLiveHasEverConnected) {
+          this._studentLiveHadSocketDisconnect = true;
+          if (!this._studentLiveReconnectTimer && !this._studentLiveIsReconnecting) {
+            const delay = (typeof navigator !== 'undefined' && navigator.onLine === false) ? 0 : LIVE_RECONNECT_BADGE_DELAY_MS;
+            this._studentLiveReconnectTimer = setTimeout(() => {
+              this._studentLiveReconnectTimer = null;
+              if (!this._isStudentLiveViewerActive || this._studentLiveEnded || !this._studentLiveHadSocketDisconnect) return;
+              this._studentLiveIsReconnecting = true;
+              this._setStudentLiveHudVisible(true, true);
+            }, delay);
+          }
         }
+      });
+
+      // 2-b) 호스트 PC 투명 스크린 판서 진입/복귀 일시 대기 배너 실시간 반영
+      this._registerStudentRtdbListener(roomRef.child('snapshot/screenAnnotatePaused'), 'value', (snap) => {
+        if (!this._isStudentLiveViewerActive || this._studentLiveEnded) return;
+        const isPaused = Boolean(snap && snap.val() === true);
+        this._setStudentScreenAnnotatePauseBanner(isPaused);
       });
 
       // 3) 슬라이드 전환 / 호스트 재연결 / 첫 시청자 동기화 시 fullSyncSeq 변경 감지 -> 전체 스냅샷 리싱크
@@ -3075,16 +3532,42 @@
 
     async _resyncStudentAfterReconnect(roomRef, presenceRoomRef, maxViewers) {
       if (!this._isStudentLiveViewerActive || this._studentLiveEnded) return;
-      const metaSnap = await roomRef.child('meta').once('value');
-      const meta = (metaSnap && metaSnap.exists()) ? metaSnap.val() : null;
-      if (!meta || meta.status !== 'live' || Number(meta.expireAt) <= Date.now()) {
-        this._handleStudentLiveSessionTerminated('ended');
+      if (this._studentLiveResyncInFlight) {
+        this._studentLiveResyncPending = true;
         return;
       }
-      await this._claimStudentLivePresenceSlot(presenceRoomRef, maxViewers);
-      const fullSnap = await roomRef.child('snapshot').once('value');
-      if (fullSnap && fullSnap.exists()) {
-        await this._applyStudentFullSnapshotObject(fullSnap.val());
+      this._studentLiveResyncInFlight = true;
+      try {
+        const metaSnap = await roomRef.child('meta').once('value');
+        const meta = (metaSnap && metaSnap.exists()) ? metaSnap.val() : null;
+        if (!meta || meta.status !== 'live' || Number(meta.expireAt) <= Date.now()) {
+          this._handleStudentLiveSessionTerminated('ended');
+          return;
+        }
+        if (Number(meta.expireAt) > 0) {
+          this._studentLiveExpireAtMs = Number(meta.expireAt);
+        }
+        const effMaxViewers = Math.max(1, Math.min(30, Number(meta.maxViewers) || maxViewers || 1));
+        const slot = await this._claimStudentLivePresenceSlot(presenceRoomRef, effMaxViewers);
+        if (slot < 0 && this._isStudentLiveViewerActive && !this._studentLiveEnded) {
+          this._handleStudentLiveSessionTerminated(
+            'full',
+            `현재 실시간 칠판 시청 인원(${effMaxViewers}명)이 가득 찼습니다.`,
+            '빈 자리가 나면 링크를 다시 열어 입장할 수 있습니다.'
+          );
+          return;
+        }
+        const fullSnap = await roomRef.child('snapshot').once('value');
+        if (fullSnap && fullSnap.exists()) {
+          await this._applyStudentFullSnapshotObject(fullSnap.val());
+        }
+        this._syncStudentLiveStageAfterViewportChange();
+      } finally {
+        this._studentLiveResyncInFlight = false;
+        if (this._studentLiveResyncPending && this._isStudentLiveViewerActive && !this._studentLiveEnded) {
+          this._studentLiveResyncPending = false;
+          this._resyncStudentAfterReconnect(roomRef, presenceRoomRef, maxViewers).catch(() => { });
+        }
       }
     }
 
@@ -3092,7 +3575,10 @@
       const cleanHash = String(assetHash || '').trim();
       if (!cleanHash || !this._studentLiveRoomRef) return '';
       if (this._studentLiveAssetCache.has(cleanHash)) {
-        return this._studentLiveAssetCache.get(cleanHash) || '';
+        const hit = this._studentLiveAssetCache.get(cleanHash) || '';
+        this._studentLiveAssetCache.delete(cleanHash);
+        this._studentLiveAssetCache.set(cleanHash, hit);
+        return hit;
       }
       if (this._studentLiveAssetInflight.has(cleanHash)) {
         return await this._studentLiveAssetInflight.get(cleanHash);
@@ -3102,6 +3588,10 @@
           const snap = await this._studentLiveRoomRef.child('assets').child(cleanHash).once('value');
           const url = (snap && snap.exists() && typeof snap.val() === 'string') ? snap.val() : '';
           if (url) {
+            if (this._studentLiveAssetCache.size >= LIVE_STUDENT_ASSET_CACHE_MAX) {
+              const oldestKey = this._studentLiveAssetCache.keys().next().value;
+              if (oldestKey !== undefined) this._studentLiveAssetCache.delete(oldestKey);
+            }
             this._studentLiveAssetCache.set(cleanHash, url);
           }
           return url;
@@ -3113,6 +3603,24 @@
       })();
       this._studentLiveAssetInflight.set(cleanHash, p);
       return await p;
+    }
+
+    _disposeStudentRemovedCardElement(cardEl) {
+      if (!cardEl) return;
+      if (cardEl._liveCardLaserRaf) {
+        try { cancelAnimationFrame(cardEl._liveCardLaserRaf); } catch (_) { }
+        cardEl._liveCardLaserRaf = null;
+      }
+      if (typeof cardEl.querySelectorAll === 'function') {
+        cardEl.querySelectorAll('canvas').forEach((cv) => {
+          if (cv._bakeCanvas) {
+            try { cv._bakeCanvas.width = 0; cv._bakeCanvas.height = 0; } catch (_) { }
+            cv._bakeCanvas = null;
+          }
+          try { cv.width = 0; cv.height = 0; } catch (_) { }
+        });
+      }
+      try { cardEl.remove(); } catch (_) { }
     }
 
     async _bindStudentSlideCardAssets(cardAssetRefs, kf) {
@@ -3205,7 +3713,7 @@
           if (u && desiredUids.has(u)) {
             existingMap.set(u, c);
           } else if (c && c.el) {
-            c.el.remove();
+            this._disposeStudentRemovedCardElement(c.el);
           }
         });
         const nextArr = [];
@@ -3286,7 +3794,7 @@
           if (u && desiredGUids.has(u)) {
             existingGMap.set(u, c);
           } else if (c && c.el) {
-            c.el.remove();
+            this._disposeStudentRemovedCardElement(c.el);
           }
         });
         const nextGArr = [];
@@ -3525,9 +4033,13 @@
 
       this._hideStudentLiveStatusOverlay();
 
+      if (typeof snapObj.seq === 'number') {
+        this._studentLiveAppliedSnapshotSeq = snapObj.seq;
+      }
       if (typeof snapObj.fullSyncSeq === 'number') {
         this._studentLiveAppliedFullSyncSeq = snapObj.fullSyncSeq;
       }
+      this._setStudentScreenAnnotatePauseBanner(Boolean(snapObj.screenAnnotatePaused));
       const nextSlideUid = String(snapObj.slideUid || '');
       const slideChanged = (nextSlideUid !== this._studentLiveCurrentSlideUid);
       this._studentLiveCurrentSlideUid = nextSlideUid;
@@ -4322,6 +4834,28 @@
       }
     }
 
+    _setStudentScreenAnnotatePauseBanner(paused) {
+      const nextPaused = Boolean(paused && this._isStudentLiveViewerActive && !this._studentLiveEnded);
+      this._studentLiveScreenPaused = nextPaused;
+      if (nextPaused) {
+        this._clearStudentActiveLiveStrokeOverlay(true);
+        this._finalizeAllActiveStudentLasers();
+        if (this.virtualStylusEl) {
+          this.virtualStylusEl.style.display = 'none';
+        }
+      }
+      if (typeof document === 'undefined') return;
+      const banner = document.getElementById('liveStudentScreenPauseBanner');
+      if (!banner) return;
+      if (nextPaused) {
+        banner.style.display = 'inline-flex';
+        banner.classList.add('is-active');
+      } else {
+        banner.classList.remove('is-active');
+        banner.style.display = 'none';
+      }
+    }
+
     _setStudentLiveHudVisible(visible, isReconnecting = false) {
       if (typeof document === 'undefined') return;
       const hud = document.getElementById('liveStudentViewerHud');
@@ -4358,10 +4892,13 @@
       if (ov) ov.style.display = 'none';
     }
 
-    // 선생님이 [✕ 종료] 클릭 또는 세션 만료 시: 칠판 메모리 즉시 소거 + RTDB 소켓 goOffline() + 깔끔한 종료 화면 전환
-    _handleStudentLiveSessionTerminated(kind = 'ended') {
+    // 선생님이 [✕ 종료] 클릭 또는 세션 만료 시: 칠판 메모리·리스너 즉시 소거 + RTDB 소켓 goOffline() + 깔끔한 종료 화면 전환
+    _handleStudentLiveSessionTerminated(kind = 'ended', customTitle = '', customDesc = '') {
       if (this._studentLiveEnded) return;
       this._studentLiveEnded = true;
+
+      this._clearStudentViewportSettleTimers();
+      this._setStudentScreenAnnotatePauseBanner(false);
 
       if (this._studentLiveRafId) {
         cancelAnimationFrame(this._studentLiveRafId);
@@ -4374,6 +4911,35 @@
       if (this._studentLiveReconnectTimer) {
         clearTimeout(this._studentLiveReconnectTimer);
         this._studentLiveReconnectTimer = null;
+      }
+
+      // Window / Document 이벤트 리스너 100% 해제 (장시간·반복 열람 누수 0건)
+      if (typeof document !== 'undefined' && this._studentLiveVisibilityBound) {
+        document.removeEventListener('visibilitychange', this._studentLiveVisibilityBound);
+        this._studentLiveVisibilityBound = null;
+      }
+      if (typeof window !== 'undefined') {
+        if (this._studentLiveOrientationBound) {
+          window.removeEventListener('orientationchange', this._studentLiveOrientationBound);
+          this._studentLiveOrientationBound = null;
+        }
+        if (this._studentLivePageshowBound) {
+          window.removeEventListener('pageshow', this._studentLivePageshowBound);
+          this._studentLivePageshowBound = null;
+        }
+        if (this._studentLiveOnlineBound) {
+          window.removeEventListener('online', this._studentLiveOnlineBound);
+          this._studentLiveOnlineBound = null;
+        }
+        if (this._studentLiveUnloadBound) {
+          window.removeEventListener('pagehide', this._studentLiveUnloadBound);
+          window.removeEventListener('beforeunload', this._studentLiveUnloadBound);
+          this._studentLiveUnloadBound = null;
+        }
+        if (this._studentLiveKeydownBound) {
+          window.removeEventListener('keydown', this._studentLiveKeydownBound, true);
+          this._studentLiveKeydownBound = null;
+        }
       }
 
       // 등록된 모든 RTDB 리스너 해제
@@ -4395,10 +4961,12 @@
       // 사생활 및 메모리 보호: 화면에 남아 있던 칠판·문제 카드·PDF·시각화 모달 데이터를 즉시 메모리에서 소거
       try {
         this._studentLiveAssetCache.clear();
+        this._studentLiveAssetInflight.clear();
         this._studentLiveInksMaps.main.clear();
         this._studentLiveInksMaps.prob.clear();
         this._studentLiveInksMaps.graph.clear();
         this._studentLiveInksMaps.extraByUid.clear();
+        this._studentLiveLaserTracker.clear();
         this._studentLiveActiveStroke = null;
         this._studentLiveDisplayKf = null;
         this._studentLiveTargetKf = null;
@@ -4428,11 +4996,11 @@
           if (this.virtualStylusEl) this.virtualStylusEl.style.display = 'none';
         }
         if (Array.isArray(this.extraProblemCards)) {
-          this.extraProblemCards.forEach((c) => { if (c && c.el) c.el.remove(); });
+          this.extraProblemCards.forEach((c) => { if (c && c.el) this._disposeStudentRemovedCardElement(c.el); });
           this.extraProblemCards = [];
         }
         if (Array.isArray(this.extraGraphCards)) {
-          this.extraGraphCards.forEach((c) => { if (c && c.el) c.el.remove(); });
+          this.extraGraphCards.forEach((c) => { if (c && c.el) this._disposeStudentRemovedCardElement(c.el); });
           this.extraGraphCards = [];
         }
         if (typeof this._cleanupReplayToolkitModals === 'function') {
@@ -4463,8 +5031,8 @@
 
       this._showStudentLiveStatusOverlay(
         kind,
-        '실시간 칠판 중계가 종료되었습니다.',
-        '수업이 마무리되었거나 링크 유효 시간이 만료되었습니다.'
+        customTitle || '실시간 칠판 중계가 종료되었습니다.',
+        customDesc || '수업이 마무리되었거나 링크 유효 시간이 만료되었습니다.'
       );
       this._releaseSharedViewerBootVeilSafe();
     }

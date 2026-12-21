@@ -841,6 +841,7 @@
             tEl.closest('#wrapStealthRecordDot') ||
             tEl.closest('#btnStealthRecordDot') ||
             tEl.closest('#panelStealthRecordActions') ||
+            tEl.closest('#liveBroadcastStatusPill') ||
             tEl.closest('#btnQuickOpenViewer') ||
             tEl.closest('#btnQuickOriginSolution') ||
             tEl.closest('#btnExport') ||
@@ -8121,6 +8122,7 @@
         if (!target || typeof target.closest !== 'function') return false;
         return Boolean(
           target.closest('#liveStudentViewerHud') ||
+          target.closest('#liveStudentScreenPauseBanner') ||
           target.closest('#liveStudentStatusOverlay') ||
           target.closest('#liveBroadcastStatusPill') ||
           target.closest('#audioSyncFloatingBar') ||

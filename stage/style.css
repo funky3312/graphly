@@ -40589,6 +40589,36 @@ body.theme-light #liveBroadcastStatusPill.is-reconnecting .live-pill-badge-text 
   display: none !important;
 }
 
+/* PC 투명 스크린 판서 진입 시 호스트 일시 대기 표시 (.is-screen-paused) */
+#liveBroadcastStatusPill.is-screen-paused:not(.is-reconnecting) {
+  border-color: rgba(99, 102, 241, 0.52);
+}
+
+body.theme-light #liveBroadcastStatusPill.is-screen-paused:not(.is-reconnecting) {
+  border-color: #a5b4fc;
+  background: #eef2ff;
+}
+
+#liveBroadcastStatusPill.is-screen-paused:not(.is-reconnecting) .live-pill-dot {
+  background: #6366f1;
+  animation: none;
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.22);
+}
+
+#liveBroadcastStatusPill.is-screen-paused:not(.is-reconnecting) .live-pill-badge-text {
+  color: #a5b4fc;
+  letter-spacing: -0.01em;
+}
+
+body.theme-light #liveBroadcastStatusPill.is-screen-paused:not(.is-reconnecting) .live-pill-badge-text {
+  color: #4338ca;
+}
+
+/* H 전체 숨김 · 녹화 아이콘 숨김 모드에서 스텔스 녹화 제어 팝업(#panelStealthRecordActions)이 LIVE 알약 위로 열리도록 z-index 보장 */
+.stealth-rec-dot-wrap {
+  z-index: 645;
+}
+
 #liveBroadcastStatusPill .live-pill-v-sep {
   width: 1px;
   height: 14px;
@@ -40895,16 +40925,89 @@ body.theme-light #btnLiveStudentZoomReset.live-student-zoom-reset-btn {
 #liveStudentStatusOverlay.live-student-status-overlay {
   position: fixed;
   inset: 0;
+  min-height: 100dvh;
   z-index: 9800;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 24px;
+  padding: calc(24px + env(safe-area-inset-top, 0px)) calc(20px + env(safe-area-inset-right, 0px)) calc(24px + env(safe-area-inset-bottom, 0px)) calc(20px + env(safe-area-inset-left, 0px));
+  box-sizing: border-box;
   background: rgba(11, 15, 25, 0.88);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
   user-select: none;
   -webkit-user-select: none;
+}
+
+/* PC 투명 스크린 판서 중 학생 측 상단 일시 대기 배너 (기존 칠판 열람·핀치 줌 100% 보존) */
+#liveStudentScreenPauseBanner:not(.is-active) {
+  display: none !important;
+}
+
+#liveStudentScreenPauseBanner.live-student-screen-pause-banner {
+  position: fixed;
+  top: calc(12px + env(safe-area-inset-top, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 9610;
+  max-width: min(520px, calc(100vw - 24px));
+  min-height: 30px;
+  padding: 6px 13px;
+  border-radius: 999px;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  background: rgba(15, 23, 42, 0.90);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(129, 140, 248, 0.42);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.32);
+  color: #e2e8f0;
+  font-size: 11.8px;
+  font-weight: 650;
+  line-height: 1.35;
+  text-align: center;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+body.ios-top-guard-active #liveStudentScreenPauseBanner.live-student-screen-pause-banner {
+  top: calc(10px + var(--ios-top-safe-guard, 36px));
+}
+
+body.theme-light #liveStudentScreenPauseBanner.live-student-screen-pause-banner {
+  background: rgba(255, 255, 255, 0.95);
+  border-color: rgba(99, 102, 241, 0.34);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.10);
+  color: #1e293b;
+}
+
+#liveStudentScreenPauseBanner .live-student-pause-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #6366f1;
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.22);
+  flex-shrink: 0;
+}
+
+#liveStudentScreenPauseBanner .live-student-pause-text {
+  word-break: keep-all;
+}
+
+@media (max-width: 640px) {
+  #liveStudentScreenPauseBanner.live-student-screen-pause-banner {
+    top: calc(46px + env(safe-area-inset-top, 0px));
+    border-radius: 14px;
+    font-size: 11.3px;
+    padding: 6px 11px;
+  }
+  body.ios-top-guard-active #liveStudentScreenPauseBanner.live-student-screen-pause-banner {
+    top: calc(44px + var(--ios-top-safe-guard, 36px));
+  }
 }
 
 body.theme-light #liveStudentStatusOverlay.live-student-status-overlay {

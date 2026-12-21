@@ -10081,6 +10081,15 @@ class GraphApp {
     const search = window.location.search || '';
     if (!hash && !search) return;
 
+    if (search && /(?:\?|&)live=lv_[A-Za-z0-9_-]{16,64}(?:&|$)/.test(search)) {
+      // ?live=lv_... 실시간 칠판 학생 뷰어: 첫 스냅샷 적용 시점까지 부팅 베일(shared-viewer-booting)을 유지하고
+      // 생성자 동기 부팅 구간부터 편집·환경설정 덮어쓰기·새로고침/종료 경고를 원천 격리
+      this._isPureSharedViewerSession = true;
+      this._sharedEnteredEditCleanState = null;
+      this._isStudentLiveViewerActive = true;
+      return;
+    }
+
     if (search) {
       let queryShortId = '';
       let queryStudent = false;

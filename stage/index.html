@@ -38,7 +38,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=STIX+Two+Text:ital,wght@0,400..700;1,400..700&family=Gaegu:wght@700&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261222_394_stage">
+  <link rel="stylesheet" href="style.css?v=20261222_395_stage">
   <script>
     (function () {
       try {
@@ -4778,6 +4778,11 @@
     <button type="button" id="btnLiveStudentZoomReset" class="live-student-zoom-reset-btn" style="display: none;" title="기본 화면 크기(100%)로 복귀" aria-label="100% 배율로 복귀">100%</button>
   </div>
 
+  <div id="liveStudentScreenPauseBanner" class="live-student-screen-pause-banner" style="display: none;" role="status" aria-live="polite">
+    <span class="live-student-pause-dot" aria-hidden="true"></span>
+    <span class="live-student-pause-text" id="lblLiveStudentScreenPauseText">선생님이 외부 화면(스크린 판서)을 설명 중입니다 · 칠판 복귀 시 자동 재개</span>
+  </div>
+
   <div id="liveStudentStatusOverlay" class="live-student-status-overlay" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="lblLiveStudentOverlayTitle">
     <div class="live-student-status-card" id="liveStudentStatusCard">
       <div class="live-student-status-icon" id="icoLiveStudentOverlay" aria-hidden="true">
@@ -4806,16 +4811,16 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js" defer></script>
-  <script src="engine.js?v=20261222_394_stage"></script>
-  <script src="app-core.js?v=20261222_394_stage"></script>
-  <script src="app-ink.js?v=20261222_394_stage"></script>
-  <script src="app-pdf.js?v=20261222_394_stage"></script>
-  <script src="app-cards.js?v=20261222_394_stage"></script>
-  <script src="app-cloud.js?v=20261222_394_stage"></script>
-  <script src="app-canvas.js?v=20261222_394_stage"></script>
-  <script src="app-toolkit.js?v=20261222_394_stage"></script>
-  <script src="app.js?v=20261222_394_stage"></script>
-  <script src="app-live.js?v=20261222_394_stage"></script>
+  <script src="engine.js?v=20261222_395_stage"></script>
+  <script src="app-core.js?v=20261222_395_stage"></script>
+  <script src="app-ink.js?v=20261222_395_stage"></script>
+  <script src="app-pdf.js?v=20261222_395_stage"></script>
+  <script src="app-cards.js?v=20261222_395_stage"></script>
+  <script src="app-cloud.js?v=20261222_395_stage"></script>
+  <script src="app-canvas.js?v=20261222_395_stage"></script>
+  <script src="app-toolkit.js?v=20261222_395_stage"></script>
+  <script src="app.js?v=20261222_395_stage"></script>
+  <script src="app-live.js?v=20261222_395_stage"></script>
 
   <!-- [📐 수학 시각화 도구 선택 모달 (하위 호환 숨김 유지용 DOM — 좌측 서랍 #panelToolkit으로 일원화됨)] -->
   <div id="modalMathToolkitLauncher" class="n-axis-studio-backdrop math-toolkit-backdrop" style="display: none;">
@@ -5606,8 +5611,8 @@
       </div>
     </div>
   </div>
-  <script src="app-intro.js?v=20261222_394_stage"></script>
-  <script src="app-telemetry.js?v=20261222_394_stage" defer></script>
+  <script src="app-intro.js?v=20261222_395_stage"></script>
+  <script src="app-telemetry.js?v=20261222_395_stage" defer></script>
 
   <script>
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
