@@ -38906,3 +38906,302 @@ body.theme-light #modalBlockStudio .block-st-mini-canvas {
   width: 44px;
   height: 44px;
 }
+
+/* ==========================================================================
+   🔔 정규분포 그래프 스튜디오 (#modalNormalStudio) — 컴팩트 대칭 & 라이트/다크 대응
+   ========================================================================== */
+#modalNormalStudio button {
+  touch-action: manipulation !important;
+  font-family: inherit;
+}
+
+#modalNormalStudio.n-axis-studio-backdrop,
+body.theme-light #modalNormalStudio.n-axis-studio-backdrop {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  padding: 12px;
+}
+
+body.theme-light #modalNormalStudio.n-axis-studio-backdrop {
+  background: rgba(15, 23, 42, 0.38);
+}
+
+body:not(.theme-light) #modalNormalStudio.n-axis-studio-backdrop {
+  background: rgba(4, 8, 16, 0.74);
+}
+
+#modalNormalStudio .n-axis-studio-card,
+body.ios-top-guard-active #modalNormalStudio .n-axis-studio-card {
+  flex: 0 0 auto;
+  width: fit-content;
+  height: fit-content;
+  max-width: none !important;
+  max-height: none !important;
+  border-radius: 16px;
+}
+
+body.theme-light #modalNormalStudio .n-axis-studio-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 24px 56px rgba(15, 23, 42, 0.15), 0 0 0 1px rgba(15, 23, 42, 0.03);
+}
+
+body:not(.theme-light) #modalNormalStudio .n-axis-studio-card {
+  background: #0b1120;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  box-shadow: 0 26px 64px rgba(0, 0, 0, 0.62);
+}
+
+#modalNormalStudio .n-axis-studio-header {
+  flex-shrink: 0;
+  height: 46px;
+  padding: 0 16px;
+}
+
+body.theme-light #modalNormalStudio .n-axis-studio-header {
+  background: #ffffff;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+body:not(.theme-light) #modalNormalStudio .n-axis-studio-header {
+  background: #0b1120;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+#modalNormalStudio .n-axis-header-title {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+#modalNormalStudio .n-axis-logo {
+  width: 27px;
+  height: 27px;
+  border-radius: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  color: #e2e8f0;
+}
+
+body.theme-light #modalNormalStudio .n-axis-logo {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  color: #0f172a;
+}
+
+#modalNormalStudio .n-axis-title-text {
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: #f8fafc;
+}
+
+body.theme-light #modalNormalStudio .n-axis-title-text {
+  color: #0f172a;
+}
+
+#modalNormalStudio .btn-n-axis-archive {
+  height: 32px;
+  padding: 0 13px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(203, 213, 225, 0.24);
+  color: #f1f5f9;
+  box-shadow: none;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease, transform 0.1s ease;
+}
+
+#modalNormalStudio .btn-n-axis-archive:hover,
+#modalNormalStudio .btn-n-axis-archive.replay-ui-btn-hover {
+  background: rgba(255, 255, 255, 0.13);
+  border-color: rgba(226, 232, 240, 0.42);
+  color: #ffffff;
+  transform: none;
+  box-shadow: none;
+}
+
+#modalNormalStudio .btn-n-axis-archive:active,
+#modalNormalStudio .btn-n-axis-archive.replay-ui-btn-active {
+  transform: scale(0.985);
+}
+
+body.theme-light #modalNormalStudio .btn-n-axis-archive {
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  color: #0f172a;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+}
+
+body.theme-light #modalNormalStudio .btn-n-axis-archive:hover,
+body.theme-light #modalNormalStudio .btn-n-axis-archive.replay-ui-btn-hover {
+  background: #f1f5f9;
+  border-color: #94a3b8;
+  color: #0f172a;
+}
+
+#modalNormalStudio .btn-n-axis-close {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: 1px solid transparent;
+  color: #94a3b8;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+#modalNormalStudio .btn-n-axis-close:hover,
+#modalNormalStudio .btn-n-axis-close.replay-ui-btn-hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(148, 163, 184, 0.2);
+  color: #f8fafc;
+  transform: none;
+}
+
+body.theme-light #modalNormalStudio .btn-n-axis-close {
+  color: #64748b;
+}
+
+body.theme-light #modalNormalStudio .btn-n-axis-close:hover,
+body.theme-light #modalNormalStudio .btn-n-axis-close.replay-ui-btn-hover {
+  background: #f1f5f9;
+  border-color: transparent;
+  color: #0f172a;
+}
+
+#modalNormalStudio .normal-studio-body {
+  --norm-st-scale: 1;
+  position: relative;
+  width: 760px;
+  height: 540px;
+  flex: 0 0 auto;
+  min-height: 0;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  background: #0f172a;
+}
+
+body.theme-light #modalNormalStudio .normal-studio-body {
+  background: #f3f6fb;
+}
+
+#modalNormalStudio #normalStudioCanvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+#modalNormalStudio .normal-st-bottom-dock {
+  position: absolute;
+  bottom: calc(12px * var(--norm-st-scale, 1));
+  left: 50%;
+  transform: translateX(-50%) scale(var(--norm-st-scale, 1));
+  transform-origin: center bottom;
+  border-radius: 16px;
+  padding: 6px 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  z-index: 20;
+  white-space: nowrap;
+  background: #1e293b;
+  border: 1.5px solid rgba(148, 163, 184, 0.28);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.42);
+}
+
+body.theme-light #modalNormalStudio .normal-st-bottom-dock {
+  background: #ffffff;
+  border: 1.5px solid #cbd5e1;
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.09);
+}
+
+#modalNormalStudio .normal-st-dock-v-divider {
+  width: 1px;
+  height: 22px;
+  margin: 0 2px;
+  flex-shrink: 0;
+  background: rgba(148, 163, 184, 0.22);
+}
+
+body.theme-light #modalNormalStudio .normal-st-dock-v-divider {
+  background: #e2e8f0;
+}
+
+#modalNormalStudio .normal-st-tool-btn {
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 800;
+  height: 36px;
+  padding: 0 13px;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background 0.12s ease, color 0.12s ease, transform 0.1s ease;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5.5px;
+  white-space: nowrap;
+  border: 1.5px solid rgba(148, 163, 184, 0.28);
+  border-bottom-width: 2.5px;
+  background: #0f172a;
+  color: #f1f5f9;
+}
+
+body.theme-light #modalNormalStudio .normal-st-tool-btn {
+  border: 1.5px solid #cbd5e1;
+  border-bottom-width: 2.5px;
+  background: #ffffff;
+  color: #0f172a;
+}
+
+#modalNormalStudio .normal-st-tool-btn:hover,
+#modalNormalStudio .normal-st-tool-btn.replay-ui-btn-hover {
+  border-color: #94a3b8;
+}
+
+body.theme-light #modalNormalStudio .normal-st-tool-btn:hover,
+body.theme-light #modalNormalStudio .normal-st-tool-btn.replay-ui-btn-hover {
+  border-color: #94a3b8;
+}
+
+#modalNormalStudio .normal-st-tool-btn:active,
+#modalNormalStudio .normal-st-tool-btn.replay-ui-btn-active {
+  transform: translateY(1px) scale(0.97);
+}
+
+#modalNormalStudio .normal-st-tool-btn.is-on,
+body:not(.theme-light) #modalNormalStudio .normal-st-tool-btn.is-on {
+  border-color: #f8fafc;
+  background: #334155;
+  color: #ffffff;
+  box-shadow: inset 0 0 0 0.6px #f8fafc;
+}
+
+body.theme-light #modalNormalStudio .normal-st-tool-btn.is-on {
+  border-color: #0f172a;
+  background: #f1f5f9;
+  color: #0f172a;
+  box-shadow: inset 0 0 0 0.6px #0f172a;
+}
+
+#modalNormalStudio .normal-st-tool-btn.temp-off,
+body.theme-light #modalNormalStudio .normal-st-tool-btn.temp-off {
+  opacity: 0.54;
+  border-style: dashed !important;
+}
