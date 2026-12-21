@@ -7745,6 +7745,7 @@
     //   - 두 손가락 핀치 줌 / 마우스 휠 확대·축소(100%~450%) + 드래그 패닝 + 더블탭 줌 완벽 지원
     // =========================================================================
     _isFixedReplayStageActive() {
+      if (this._isStudentLiveViewerActive) return true;
       return Boolean(
         (this._isAudioReplayActive || this.isStudentAudioVideoOnlyMode) &&
         !this.isAudioRecording &&
@@ -7754,6 +7755,19 @@
     }
 
     _getActiveAudioReplayStageSize(syncData = this.audioSyncData) {
+      if (
+        this._isStudentLiveViewerActive &&
+        this._liveViewerStageSize &&
+        typeof this._liveViewerStageSize.w === 'number' &&
+        this._liveViewerStageSize.w >= 320 &&
+        typeof this._liveViewerStageSize.h === 'number' &&
+        this._liveViewerStageSize.h >= 240
+      ) {
+        return {
+          w: Math.round(this._liveViewerStageSize.w),
+          h: Math.round(this._liveViewerStageSize.h)
+        };
+      }
       const initKf = (syncData && syncData.initialState) || null;
       const finalKf = (syncData && syncData.finalState) || null;
       const rawW = (syncData && syncData.stageW) || (initKf && initKf.stageW) || (finalKf && finalKf.stageW);
@@ -7957,6 +7971,9 @@
             btnZoom.textContent = '100%';
             btnZoom.classList.remove('is-zoomed');
           }
+          if (typeof this._syncStudentLiveViewerZoomBadge === 'function') {
+            this._syncStudentLiveViewerZoomBadge(1.0);
+          }
           if (typeof this._syncIosTopGuardColor === 'function') this._syncIosTopGuardColor();
           this.resizeCanvas();
           if (typeof this.syncProblemCardRectFromWidget === 'function') this.syncProblemCardRectFromWidget();
@@ -8034,6 +8051,9 @@
         btnZoom.textContent = `${pct}%`;
         btnZoom.classList.toggle('is-zoomed', userZoom > 1.02);
       }
+      if (typeof this._syncStudentLiveViewerZoomBadge === 'function') {
+        this._syncStudentLiveViewerZoomBadge(userZoom);
+      }
       } finally {
         this._isSyncingReplayFixedStage = false;
       }
@@ -8100,6 +8120,9 @@
       const isOuterReplayControl = (target) => {
         if (!target || typeof target.closest !== 'function') return false;
         return Boolean(
+          target.closest('#liveStudentViewerHud') ||
+          target.closest('#liveStudentStatusOverlay') ||
+          target.closest('#liveBroadcastStatusPill') ||
           target.closest('#audioSyncFloatingBar') ||
           target.closest('#btnAudioCenterPlayPause') ||
           target.closest('#viewerAudioEndingOverlay') ||
@@ -8310,7 +8333,7 @@
           const tapAge = performance.now() - touchTapCandidate.t;
           const wokeOnStart = touchTapCandidate.wokeOnStart;
           touchTapCandidate = null;
-          if (!wokeOnStart && tapAge < 320 && typeof this._hideAudioPlayerControlsImmediately === 'function') {
+          if (!this._isStudentLiveViewerActive && !wokeOnStart && tapAge < 320 && typeof this._hideAudioPlayerControlsImmediately === 'function') {
             this._hideAudioPlayerControlsImmediately();
           }
         }
@@ -8395,6 +8418,7 @@
 
       // 4. 영상/음성 리플레이 전용 키보드 컨트롤러 (Space 재생/정지 · ←/→ ±5초 · 0/+/- 줌 · Esc)
       window.addEventListener('keydown', (e) => {
+        if (this._isStudentLiveViewerActive) return;
         if (!this.isStudentAudioVideoOnlyMode && !this._isAudioReplayActive) return;
         if (typeof this._isSmartNoteViewerOverlayOpen === 'function' && this._isSmartNoteViewerOverlayOpen()) return;
         if (document.body && document.body.classList.contains('viewer-graph-touch-mode')) return;
@@ -8488,6 +8512,10 @@
         }
         e.preventDefault();
         e.stopPropagation();
+        if (this._isStudentLiveViewerActive) {
+          mouseStageClickCandidate = null;
+          return;
+        }
         const canToggleOnStageClick = Boolean(
           this._isFixedReplayStageActive() &&
           mouseStageClickCandidate &&
@@ -15346,9 +15374,11 @@
         (this._isAudioReplayActive || this.isStudentAudioVideoOnlyMode) &&
         this.audioSyncData
       );
-      const activeList = inReplayContext
-        ? this._sanitizeHiddenToolbarTokens(this.audioSyncData.hiddenTools)
-        : this._sanitizeHiddenToolbarTokens(this.userHiddenToolbarTools);
+      const activeList = this._isStudentLiveViewerActive
+        ? this._sanitizeHiddenToolbarTokens(this._liveViewerHiddenTools)
+        : (inReplayContext
+          ? this._sanitizeHiddenToolbarTokens(this.audioSyncData.hiddenTools)
+          : this._sanitizeHiddenToolbarTokens(this.userHiddenToolbarTools));
       const nextAttr = activeList.join(' ');
       const curAttr = docEl.getAttribute('data-hidden-tools') || '';
       const wantHelpHiddenCls = activeList.includes('btnRailUsageGuide');

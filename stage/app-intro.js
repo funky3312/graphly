@@ -70,14 +70,18 @@
           document.body.classList.contains('screen-annotate-mode') ||
           document.body.classList.contains('gdesk-sa-isolated-canvas') ||
           document.body.classList.contains('student-mode') ||
-          document.body.classList.contains('student-audio-video-only')
+          document.body.classList.contains('student-audio-video-only') ||
+          document.body.classList.contains('student-live-viewer-mode')
         )) {
           return true;
         }
         const hash = window.location.hash || '';
         const search = window.location.search || '';
         const combined = hash + '&' + search;
-        if (/(?:#|&|\?)(?:cloud|share|student|view|paymentKey|orderId|paymentStatus|auth|gdesk_isolated|sa_isolated)=/i.test(combined)) {
+        if (/(?:#|&|\?)(?:cloud|share|student|live|view|paymentKey|orderId|paymentStatus|auth|gdesk_isolated|sa_isolated)=/i.test(combined)) {
+          return true;
+        }
+        if (/(?:\?|&)live=lv_[A-Za-z0-9_-]{16,64}(?:&|$)/.test(search)) {
           return true;
         }
         if (/(?:\?|&)s=[A-Za-z0-9_-]{6,64}(?:&|$)/.test(search) || /(?:#|&)s=[A-Za-z0-9_-]{6,64}(?:&|$)/.test(hash)) {

@@ -40743,3 +40743,248 @@ body.theme-light #liveBroadcastQrPopover .live-qr-caption-sub {
     top: calc(50px + var(--ios-top-safe-guard, 36px));
   }
 }
+
+/* =========================================================================
+   📡 [학생/교실 모니터 무음 실시간 라이브 뷰어 HUD · 줌 복귀 배지 · 상태 카드 (Phase 2)]
+   ========================================================================= */
+body.student-live-viewer-mode #btnRailUsageGuide,
+body.student-live-viewer-mode #modalQuickGuide,
+body.student-live-viewer-mode #modalFirstWidePrompt,
+body.student-live-viewer-mode #audioSyncFloatingBar,
+body.student-live-viewer-mode #btnAudioCenterPlayPause,
+body.student-live-viewer-mode #audioCenterActionFlash,
+body.student-live-viewer-mode #lessonPlaylistNavBar,
+body.student-live-viewer-mode #pdfBoardNavBar,
+body.student-live-viewer-mode #topSlideBarMiniTab {
+  display: none !important;
+}
+
+body.student-live-viewer-mode.replay-fixed-stage #graphCanvas {
+  cursor: default !important;
+}
+
+body.student-live-viewer-mode.replay-fixed-stage.is-live-stage-zoomed #graphCanvas {
+  cursor: grab !important;
+}
+
+body.student-live-viewer-mode.replay-fixed-stage .main-workspace * {
+  pointer-events: none !important;
+}
+
+#liveStudentViewerHud:not(.is-active) {
+  display: none !important;
+}
+
+#liveStudentViewerHud.live-student-viewer-hud {
+  position: fixed;
+  top: calc(12px + env(safe-area-inset-top, 0px));
+  left: calc(12px + env(safe-area-inset-left, 0px));
+  z-index: 9600;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+  pointer-events: auto;
+}
+
+body.ios-top-guard-active #liveStudentViewerHud.live-student-viewer-hud {
+  top: calc(10px + var(--ios-top-safe-guard, 36px));
+}
+
+#liveStudentViewerHud .live-student-pill {
+  height: 27px;
+  padding: 0 10px 0 9px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5.5px;
+  background: rgba(15, 23, 42, 0.86);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(248, 113, 113, 0.34);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+  color: #f8fafc;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  line-height: 1;
+}
+
+body.theme-light #liveStudentViewerHud .live-student-pill {
+  background: rgba(255, 255, 255, 0.92);
+  border-color: rgba(220, 38, 38, 0.24);
+  box-shadow: 0 3px 12px rgba(15, 23, 42, 0.10);
+  color: #dc2626;
+}
+
+#liveStudentViewerHud .live-student-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #ef4444;
+  flex-shrink: 0;
+  animation: liveBroadcastPulse 1.8s ease-out infinite;
+}
+
+#liveStudentViewerHud .live-student-badge-text {
+  color: #f87171;
+}
+
+body.theme-light #liveStudentViewerHud .live-student-badge-text {
+  color: #dc2626;
+}
+
+#liveStudentViewerHud.is-reconnecting .live-student-pill {
+  border-color: rgba(245, 158, 11, 0.48);
+}
+
+#liveStudentViewerHud.is-reconnecting .live-student-dot {
+  background: #f59e0b;
+  animation: none;
+}
+
+#liveStudentViewerHud.is-reconnecting .live-student-badge-text {
+  color: #fbbf24;
+  letter-spacing: -0.01em;
+}
+
+body.theme-light #liveStudentViewerHud.is-reconnecting .live-student-badge-text {
+  color: #d97706;
+}
+
+#btnLiveStudentZoomReset.live-student-zoom-reset-btn {
+  height: 27px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  background: rgba(15, 23, 42, 0.90);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+  color: #38bdf8;
+  font-size: 11.2px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.14s ease, background 0.16s ease, border-color 0.16s ease;
+}
+
+#btnLiveStudentZoomReset.live-student-zoom-reset-btn:hover {
+  background: rgba(30, 41, 59, 0.96);
+  border-color: rgba(56, 189, 248, 0.72);
+}
+
+#btnLiveStudentZoomReset.live-student-zoom-reset-btn:active {
+  transform: scale(0.95);
+}
+
+body.theme-light #btnLiveStudentZoomReset.live-student-zoom-reset-btn {
+  background: rgba(255, 255, 255, 0.95);
+  border-color: rgba(37, 99, 235, 0.34);
+  color: #2563eb;
+  box-shadow: 0 3px 12px rgba(15, 23, 42, 0.10);
+}
+
+/* 학생 라이브 뷰어 상태 안내 오버레이 (연결 중 / 정원 초과 / 중계 종료) */
+#liveStudentStatusOverlay.live-student-status-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(11, 15, 25, 0.88);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+body.theme-light #liveStudentStatusOverlay.live-student-status-overlay {
+  background: rgba(238, 242, 246, 0.92);
+}
+
+#liveStudentStatusOverlay .live-student-status-card {
+  width: min(368px, calc(100vw - 40px));
+  padding: 28px 24px 26px;
+  border-radius: 20px;
+  background: rgba(15, 23, 42, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.45);
+  text-align: center;
+  color: #f8fafc;
+}
+
+body.theme-light #liveStudentStatusOverlay .live-student-status-card {
+  background: #ffffff;
+  border-color: rgba(15, 23, 42, 0.08);
+  box-shadow: 0 18px 42px rgba(15, 23, 42, 0.10);
+  color: #0f172a;
+}
+
+#liveStudentStatusOverlay .live-student-status-icon {
+  width: 52px;
+  height: 52px;
+  margin: 0 auto 14px;
+  border-radius: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(239, 68, 68, 0.14);
+  color: #f87171;
+}
+
+body.theme-light #liveStudentStatusOverlay .live-student-status-icon {
+  background: rgba(220, 38, 38, 0.09);
+  color: #dc2626;
+}
+
+#liveStudentStatusOverlay[data-status-kind="ended"] .live-student-status-icon,
+#liveStudentStatusOverlay[data-status-kind="invalid"] .live-student-status-icon {
+  background: rgba(148, 163, 184, 0.14);
+  color: #94a3b8;
+}
+
+body.theme-light #liveStudentStatusOverlay[data-status-kind="ended"] .live-student-status-icon,
+body.theme-light #liveStudentStatusOverlay[data-status-kind="invalid"] .live-student-status-icon {
+  background: rgba(100, 116, 139, 0.10);
+  color: #64748b;
+}
+
+#liveStudentStatusOverlay[data-status-kind="full"] .live-student-status-icon {
+  background: rgba(245, 158, 11, 0.15);
+  color: #fbbf24;
+}
+
+body.theme-light #liveStudentStatusOverlay[data-status-kind="full"] .live-student-status-icon {
+  background: rgba(217, 119, 6, 0.10);
+  color: #d97706;
+}
+
+#liveStudentStatusOverlay .live-student-status-title {
+  margin: 0 0 8px;
+  font-size: 16.5px;
+  font-weight: 760;
+  letter-spacing: -0.02em;
+  line-height: 1.35;
+}
+
+#liveStudentStatusOverlay .live-student-status-desc {
+  margin: 0;
+  font-size: 13.2px;
+  font-weight: 500;
+  line-height: 1.55;
+  color: #94a3b8;
+  word-break: keep-all;
+}
+
+body.theme-light #liveStudentStatusOverlay .live-student-status-desc {
+  color: #64748b;
+}

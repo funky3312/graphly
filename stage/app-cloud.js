@@ -6375,12 +6375,14 @@
     }
 
     _isSharedUrlViewActive() {
+      if (this._isStudentLiveViewerActive) return true;
       if (this._initialSharedCloudPkg || this._initialSharedData) return true;
       if (typeof window !== 'undefined' && window.location) {
         if (typeof window.location.hash === 'string' && /(?:#|&)(?:cloud|share|student)=/.test(window.location.hash)) {
           return true;
         }
         if (typeof window.location.search === 'string') {
+          if (/(?:\?|&)live=lv_[A-Za-z0-9_-]{16,64}(?:&|$)/.test(window.location.search)) return true;
           if (/(?:\?|&)(?:s|cloud)=[A-Za-z0-9_-]{6,64}(?:&|$)/.test(window.location.search)) return true;
           if (/(?:\?|&)(?:share|student)=[^&]+/.test(window.location.search)) return true;
         }
@@ -6437,6 +6439,7 @@
     }
 
     _isViewerOrReplayBlockingEdit() {
+      if (this._isStudentLiveViewerActive) return true;
       if (this._isSmartNoteViewerOverlayOpen()) return true;
       if (this.isStudentAudioVideoOnlyMode || this._isAudioReplayActive) return true;
       if (typeof document !== 'undefined' && document.body && document.body.classList.contains('viewer-graph-touch-mode')) {
@@ -7012,6 +7015,7 @@
         this._isAudioReplayActive ||
         this._isApplyingAudioTimelineState ||
         this.isStudentAudioVideoOnlyMode ||
+        this._isStudentLiveViewerActive ||
         this._isIsolatedScreenAnnotateWindow()
       ) return Promise.resolve(false);
       if (this._saveUserPrefsTimer) {
@@ -7074,6 +7078,7 @@
         this._isAudioReplayActive ||
         this._isApplyingAudioTimelineState ||
         this.isStudentAudioVideoOnlyMode ||
+        this._isStudentLiveViewerActive ||
         this._isIsolatedScreenAnnotateWindow()
       ) return;
       const prefs = this._collectCurrentUserPreferences();
@@ -7107,6 +7112,16 @@
     }
 
     async onUserPreferencesAuthChanged() {
+      if (
+        this._isStudentLiveViewerActive ||
+        (typeof window !== 'undefined' && window.location && /(?:\?|&)live=lv_[A-Za-z0-9_-]{16,64}(?:&|$)/.test(String(window.location.search || '')))
+      ) {
+        if (this._saveUserPrefsTimer) {
+          clearTimeout(this._saveUserPrefsTimer);
+          this._saveUserPrefsTimer = null;
+        }
+        return;
+      }
       const curUid = (this.cloudUser && this.cloudUser.uid) ? this.cloudUser.uid : 'guest';
       const prevLocalUid = this._lastAppliedLocalPrefsUid || null;
       if (prevLocalUid !== curUid && this._saveUserPrefsTimer) {
@@ -23040,9 +23055,12 @@
     //    - 정상 저장(클라우드·.graphly)·공유 링크 복사·새 캔버스 초기화 시 백업 즉시 삭제 (일상 간섭 0%)
     // ============================================================================
     _isAutoBackupBypassedContext() {
+      if (this._isStudentLiveViewerActive) return true;
       if (this.isScreenAnnotateMode) return true;
-      if (typeof window !== 'undefined' && window.location && /[?&]sa_isolated=1(?:&|$)/.test(String(window.location.search || ''))) {
-        return true;
+      if (typeof window !== 'undefined' && window.location) {
+        const rawSearch = String(window.location.search || '');
+        if (/[?&]sa_isolated=1(?:&|$)/.test(rawSearch)) return true;
+        if (/(?:\?|&)live=lv_[A-Za-z0-9_-]{16,64}(?:&|$)/.test(rawSearch)) return true;
       }
       if (this._restoringAuthRedirectWorkspace || this._isNavigatingForTossPayment || this._isRestoringWorkspaceAutoBackup) {
         return true;

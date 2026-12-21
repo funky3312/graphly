@@ -38,7 +38,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=STIX+Two+Text:ital,wght@0,400..700;1,400..700&family=Gaegu:wght@700&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261222_393_stage">
+  <link rel="stylesheet" href="style.css?v=20261222_394_stage">
   <script>
     (function () {
       try {
@@ -4769,6 +4769,28 @@
     </div>
   </div>
 
+  <!-- 📡 [학생/교실 모니터 무음 실시간 라이브 뷰어 전용 최상위 미니 HUD & 상태 안내 오버레이 — .main-workspace 바깥 body 직속] -->
+  <div id="liveStudentViewerHud" class="live-student-viewer-hud" style="display: none;" role="status" aria-label="실시간 칠판 시청 상태">
+    <div class="live-student-pill" id="liveStudentStatusBadge">
+      <span class="live-student-dot" aria-hidden="true"></span>
+      <span class="live-student-badge-text" id="lblLiveStudentBadge">LIVE</span>
+    </div>
+    <button type="button" id="btnLiveStudentZoomReset" class="live-student-zoom-reset-btn" style="display: none;" title="기본 화면 크기(100%)로 복귀" aria-label="100% 배율로 복귀">100%</button>
+  </div>
+
+  <div id="liveStudentStatusOverlay" class="live-student-status-overlay" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="lblLiveStudentOverlayTitle">
+    <div class="live-student-status-card" id="liveStudentStatusCard">
+      <div class="live-student-status-icon" id="icoLiveStudentOverlay" aria-hidden="true">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="2" />
+          <path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49m11.31-2.82a10 10 0 0 1 0 14.14m-14.14 0a10 10 0 0 1 0-14.14" />
+        </svg>
+      </div>
+      <h2 class="live-student-status-title" id="lblLiveStudentOverlayTitle">실시간 칠판 연결 중...</h2>
+      <p class="live-student-status-desc" id="lblLiveStudentOverlayDesc">선생님의 칠판 화면을 불러오고 있습니다.</p>
+    </div>
+  </div>
+
   <div id="toastMsg" class="toast-msg"></div>
 
   <!-- 스크립트 로드 (http/https 정식 환경에서는 PDF.js 전용 백그라운드 Web Worker 분리 구동 · file: 로컬 실행 시에만 인라인 폴백) -->
@@ -4784,16 +4806,16 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js" defer></script>
-  <script src="engine.js?v=20261222_393_stage"></script>
-  <script src="app-core.js?v=20261222_393_stage"></script>
-  <script src="app-ink.js?v=20261222_393_stage"></script>
-  <script src="app-pdf.js?v=20261222_393_stage"></script>
-  <script src="app-cards.js?v=20261222_393_stage"></script>
-  <script src="app-cloud.js?v=20261222_393_stage"></script>
-  <script src="app-canvas.js?v=20261222_393_stage"></script>
-  <script src="app-toolkit.js?v=20261222_393_stage"></script>
-  <script src="app.js?v=20261222_393_stage"></script>
-  <script src="app-live.js?v=20261222_393_stage"></script>
+  <script src="engine.js?v=20261222_394_stage"></script>
+  <script src="app-core.js?v=20261222_394_stage"></script>
+  <script src="app-ink.js?v=20261222_394_stage"></script>
+  <script src="app-pdf.js?v=20261222_394_stage"></script>
+  <script src="app-cards.js?v=20261222_394_stage"></script>
+  <script src="app-cloud.js?v=20261222_394_stage"></script>
+  <script src="app-canvas.js?v=20261222_394_stage"></script>
+  <script src="app-toolkit.js?v=20261222_394_stage"></script>
+  <script src="app.js?v=20261222_394_stage"></script>
+  <script src="app-live.js?v=20261222_394_stage"></script>
 
   <!-- [📐 수학 시각화 도구 선택 모달 (하위 호환 숨김 유지용 DOM — 좌측 서랍 #panelToolkit으로 일원화됨)] -->
   <div id="modalMathToolkitLauncher" class="n-axis-studio-backdrop math-toolkit-backdrop" style="display: none;">
@@ -5584,8 +5606,8 @@
       </div>
     </div>
   </div>
-  <script src="app-intro.js?v=20261222_393_stage"></script>
-  <script src="app-telemetry.js?v=20261222_393_stage" defer></script>
+  <script src="app-intro.js?v=20261222_394_stage"></script>
+  <script src="app-telemetry.js?v=20261222_394_stage" defer></script>
 
   <script>
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
