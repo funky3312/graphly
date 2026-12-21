@@ -13,6 +13,7 @@
     const EXISTING_USER_TRACE_KEYS = [
       'graphly_intro_seen_v1',
       'graphly_help_icon_hidden_v1',
+      'graphly_hidden_toolbar_tools_v1',
       'graphly_active_session_user_v2',
       'graphly_last_auth_provider',
       'graphly_guest_device_id_v1',
@@ -145,10 +146,22 @@
 
     function isHelpIconHidden() {
       try {
-        if (document.documentElement.classList.contains('help-icon-hidden')) return true;
-        if (window.localStorage && window.localStorage.getItem(HELP_ICON_HIDDEN_KEY) === '1') {
-          document.documentElement.classList.add('help-icon-hidden');
-          return true;
+        const docEl = document.documentElement;
+        if (docEl) {
+          const hiddenAttr = docEl.getAttribute('data-hidden-tools') || '';
+          if ((' ' + hiddenAttr + ' ').indexOf(' btnRailUsageGuide ') !== -1) return true;
+          if (docEl.classList.contains('help-icon-hidden')) return true;
+        }
+        if (window.localStorage) {
+          const rawTools = window.localStorage.getItem('graphly_hidden_toolbar_tools_v1');
+          if (rawTools !== null) {
+            const arr = JSON.parse(rawTools);
+            return Array.isArray(arr) && arr.indexOf('btnRailUsageGuide') !== -1;
+          }
+          if (window.localStorage.getItem(HELP_ICON_HIDDEN_KEY) === '1') {
+            if (docEl) docEl.classList.add('help-icon-hidden');
+            return true;
+          }
         }
       } catch (_) {}
       return false;
@@ -312,12 +325,17 @@
       }
 
       hideHelpIconAndClose() {
-        try {
-          if (window.localStorage) {
-            window.localStorage.setItem(HELP_ICON_HIDDEN_KEY, '1');
-          }
-        } catch (_) {}
-        document.documentElement.classList.add('help-icon-hidden');
+        const app = this._getAppInstance();
+        if (app && typeof app.setToolbarToolHidden === 'function') {
+          app.setToolbarToolHidden('btnRailUsageGuide', true);
+        } else {
+          try {
+            if (window.localStorage) {
+              window.localStorage.setItem(HELP_ICON_HIDDEN_KEY, '1');
+            }
+          } catch (_) {}
+          document.documentElement.classList.add('help-icon-hidden');
+        }
         this.close();
       }
 

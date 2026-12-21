@@ -1157,7 +1157,7 @@
     };
 
     this._uiPointerIds = new Set();
-    let _mCloud = null, _mShare = null, _mSmart = null, _mGuide = null, _mShortcut = null, _mProPricing = null, _viewerEl = null;
+    let _mCloud = null, _mShare = null, _mSmart = null, _mGuide = null, _mShortcut = null, _mToolbarIcons = null, _mProPricing = null, _viewerEl = null;
     const isAnyModalOrOverlayBlockingCanvas = () => {
       if (this.isDraggingPillRemote) return true;
       if (this.isStudentAudioVideoOnlyMode || this._isAudioReplayActive) return true;
@@ -1174,6 +1174,8 @@
       if (_mGuide && _mGuide.classList.contains('show')) return true;
       if (!_mShortcut) _mShortcut = document.getElementById('modalShortcutSettings');
       if (_mShortcut && _mShortcut.classList.contains('show')) return true;
+      if (!_mToolbarIcons) _mToolbarIcons = document.getElementById('modalToolbarIcons');
+      if (_mToolbarIcons && _mToolbarIcons.classList.contains('show')) return true;
       if (document.getElementById('modalCloudDupResolve')) return true;
       if (!_viewerEl) _viewerEl = document.getElementById('smartNoteViewerOverlay');
       if (_viewerEl && _viewerEl.style.display !== 'none' && !document.body.classList.contains('viewer-graph-touch-mode')) return true;

@@ -11261,7 +11261,7 @@
         if (this.isMathToolkitOpen && typeof this.closeMathToolkitHub === 'function') this.closeMathToolkitHub();
         this._returnToShareModalAfterCloudSave = false;
         this._pendingExportCloudFilter = null;
-        ['modalCloudHub', 'modalPlaylistBuilder', 'modalShare', 'modalPromoBannerSettings', 'modalProPricing', 'modalShortcutSettings', 'modalCloudLogoutConfirm'].forEach((id) => {
+        ['modalCloudHub', 'modalPlaylistBuilder', 'modalShare', 'modalPromoBannerSettings', 'modalProPricing', 'modalShortcutSettings', 'modalToolbarIcons', 'modalCloudLogoutConfirm'].forEach((id) => {
           const m = document.getElementById(id);
           if (m) m.classList.remove('show');
         });
@@ -14156,6 +14156,9 @@
           if (typeof this._restoreLiveUndoStackFromSlide === 'function') {
             this._restoreLiveUndoStackFromSlide(slideData);
           }
+        }
+        if (typeof this.syncToolbarHiddenIconsDOM === 'function') {
+          this.syncToolbarHiddenIconsDOM();
         }
         this.syncAudioRecordUI();
       }
@@ -23011,6 +23014,9 @@
         const btnOriginSol = document.getElementById('btnQuickOriginSolution');
         if (btnOriginSol) {
           btnOriginSol.style.display = this._hasOriginSolutionBtnEnabled ? 'inline-flex' : 'none';
+          if (typeof this.syncToolbarDividersVisibility === 'function') {
+            this.syncToolbarDividersVisibility();
+          }
         }
       }
     }
@@ -32453,6 +32459,7 @@
         }
       }
       if (typeof this._syncReplayFixedStageLayout === 'function') this._syncReplayFixedStageLayout();
+      if (typeof this.syncToolbarHiddenIconsDOM === 'function') this.syncToolbarHiddenIconsDOM();
       if (typeof this.syncAudioRecordUI === 'function') this.syncAudioRecordUI();
       if (wasStudentVideo && this.isLessonPlaylistActive && typeof this.syncLessonPlaylistNavBarUI === 'function') {
         this.syncLessonPlaylistNavBarUI();

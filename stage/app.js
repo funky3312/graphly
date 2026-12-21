@@ -2954,12 +2954,20 @@
         window.innerHeight ||
         900
       );
+      const recHiddenToolsForSeg = (typeof this._sanitizeHiddenToolbarTokens === 'function')
+        ? this._sanitizeHiddenToolbarTokens(
+          Array.isArray(this._currentSlideRecordingHiddenTools)
+            ? this._currentSlideRecordingHiddenTools
+            : this.userHiddenToolbarTools
+        )
+        : [];
       const segAudioSyncData = {
         version: '1.2',
         sessionId: this._currentAudioRecordingSessionId || null,
         createdAt: Date.now(),
         stageW: recordedStageW,
         stageH: recordedStageH,
+        ...(recHiddenToolsForSeg.length > 0 ? { hiddenTools: recHiddenToolsForSeg } : {}),
         durationMs,
         mimeType: primaryMime,
         audioDataUrl: primaryAudioUrl,
@@ -3210,6 +3218,9 @@
       this._recorderBootHoldStartMs = shouldHoldClockUntilRecorderStart ? switchPerfNow : 0;
 
       if (prevSync) {
+        if (typeof this._sanitizeHiddenToolbarTokens === 'function') {
+          this._currentSlideRecordingHiddenTools = this._sanitizeHiddenToolbarTokens(prevSync.hiddenTools);
+        }
         const baseOffsetMs = Math.max(0, Number(prevSync.durationMs) || 0);
         this._resumedSlideBaseOffsetMs = baseOffsetMs;
         this._priorSlideAudioSegments = (Array.isArray(prevSync.audioSegments) && prevSync.audioSegments.length > 0)
@@ -3245,6 +3256,11 @@
         this._lastRecordedStateHash = '';
         this._recordAudioWorkspaceStateIfNeeded(true);
       } else {
+        if (typeof this._sanitizeHiddenToolbarTokens === 'function') {
+          this._currentSlideRecordingHiddenTools = Array.isArray(this._recordingSessionHiddenTools)
+            ? [...this._recordingSessionHiddenTools]
+            : this._sanitizeHiddenToolbarTokens(this.userHiddenToolbarTools);
+        }
         this._resumedSlideBaseOffsetMs = 0;
         this._priorSlideAudioSegments = [];
         this.audioTimeline = [];
@@ -7031,6 +7047,11 @@
 
         this.isAudioRecording = true;
         this._currentAudioRecordingSessionId = Date.now();
+        if (typeof this._sanitizeHiddenToolbarTokens === 'function') {
+          const snapHidden = this._sanitizeHiddenToolbarTokens(this.userHiddenToolbarTools);
+          this._recordingSessionHiddenTools = snapHidden;
+          this._currentSlideRecordingHiddenTools = [...snapHidden];
+        }
         if (typeof this._ensureAccidentalBackGuardArmed === 'function') {
           this._ensureAccidentalBackGuardArmed();
         }
@@ -7188,12 +7209,21 @@
           900
         );
 
+        const recHiddenToolsFinal = (typeof this._sanitizeHiddenToolbarTokens === 'function')
+          ? this._sanitizeHiddenToolbarTokens(
+            Array.isArray(this._currentSlideRecordingHiddenTools)
+              ? this._currentSlideRecordingHiddenTools
+              : this.userHiddenToolbarTools
+          )
+          : [];
+
         committedSyncData = {
           version: '1.2',
           sessionId: segSessionId,
           createdAt: Date.now(),
           stageW: recordedStageW,
           stageH: recordedStageH,
+          ...(recHiddenToolsFinal.length > 0 ? { hiddenTools: recHiddenToolsFinal } : {}),
           durationMs,
           mimeType: primaryMime,
           audioDataUrl: primaryAudioUrl,
@@ -7339,6 +7369,10 @@
       const hasAudio = Boolean(this.audioSyncData && this.audioSyncData.durationMs > 0);
       const isPaused = Boolean(this.isAudioRecordPaused);
       const isHiddenUI = Boolean(this.isAllUIHidden || document.body.classList.contains('ui-all-hidden-mode'));
+      const isRecordToolHidden = (typeof this.isToolbarToolHiddenInDOM === 'function')
+        ? this.isToolbarToolHiddenInDOM('wrapAudioRecordToggle')
+        : false;
+      const useStealthRecUI = Boolean(isHiddenUI || isRecordToolHidden);
       if (btnFab) {
         btnFab.classList.toggle('is-recording', Boolean(this.isAudioRecording));
         btnFab.classList.toggle('is-paused', Boolean(this.isAudioRecording && isPaused));
@@ -7346,10 +7380,10 @@
       }
       if (sideMenu) {
         sideMenu.classList.toggle('is-paused', Boolean(this.isAudioRecording && isPaused));
-        sideMenu.style.display = (this.isAudioRecording && !isHiddenUI && this._isAudioRecMenuOpen) ? 'flex' : 'none';
+        sideMenu.style.display = (this.isAudioRecording && !useStealthRecUI && this._isAudioRecMenuOpen) ? 'flex' : 'none';
       }
       if (wrapStealthDot) {
-        wrapStealthDot.style.display = (this.isAudioRecording && isHiddenUI) ? 'flex' : 'none';
+        wrapStealthDot.style.display = (this.isAudioRecording && useStealthRecUI) ? 'flex' : 'none';
       }
       if (btnStealthDot) {
         btnStealthDot.classList.toggle('is-paused', Boolean(this.isAudioRecording && isPaused));
@@ -7359,7 +7393,7 @@
       }
       if (stealthSideMenu) {
         stealthSideMenu.classList.toggle('is-paused', Boolean(this.isAudioRecording && isPaused));
-        stealthSideMenu.style.display = (this.isAudioRecording && isHiddenUI && this._isAudioRecMenuOpen) ? 'flex' : 'none';
+        stealthSideMenu.style.display = (this.isAudioRecording && useStealthRecUI && this._isAudioRecMenuOpen) ? 'flex' : 'none';
       }
       const hudStatusMain = document.getElementById('lblAudioRecHudStatus');
       if (hudStatusMain) hudStatusMain.textContent = isPaused ? 'PAUSED' : 'REC';
@@ -9924,6 +9958,9 @@
 
     _applyAudioTimelineStateAt(playMs) {
       if (!this.audioSyncData) return;
+      if (typeof this.syncToolbarHiddenIconsDOM === 'function') {
+        this.syncToolbarHiddenIconsDOM();
+      }
       const cache = this._ensurePlanBReplayData(this.audioSyncData);
       const states = (cache && Array.isArray(cache.stateEvents) && cache.stateEvents.length > 0)
         ? cache.stateEvents
@@ -12832,6 +12869,9 @@
           this._isAudioReplayActive = false;
           document.body.classList.remove('audio-replay-active');
         }
+        if (typeof this.syncToolbarHiddenIconsDOM === 'function') {
+          this.syncToolbarHiddenIconsDOM();
+        }
         this._syncReplayFixedStageLayout();
         this._clearAudioReplaySmartUiState();
         if (this.virtualStylusEl) this.virtualStylusEl.style.display = 'none';
@@ -12885,6 +12925,9 @@
       this.pauseAudioPlayback(false);
       this._isAudioReplayActive = false;
       document.body.classList.remove('audio-replay-active');
+      if (typeof this.syncToolbarHiddenIconsDOM === 'function') {
+        this.syncToolbarHiddenIconsDOM();
+      }
       this._syncReplayFixedStageLayout();
       this._clearAudioReplaySmartUiState();
       if (restoreFinal) {
@@ -14090,6 +14133,7 @@
       }
 
       this.initPcExclusiveSettingsAndScreenAnnotate();
+      this.initToolbarIconsCustomization();
       this.syncShortcutTooltipsAndGuideUI();
     }
 
@@ -14312,6 +14356,9 @@
           e.stopPropagation();
           this.toggleScreenAnnotateMode();
         };
+      }
+      if (typeof this.syncToolbarDividersVisibility === 'function') {
+        this.syncToolbarDividersVisibility();
       }
       if (btnExitSa) {
         btnExitSa.onpointerdown = (e) => e.stopPropagation();
@@ -15109,6 +15156,434 @@
         );
       }
       this.renderShortcutSettingsModalList();
+    }
+
+    getToolbarCustomizableDefinitions() {
+      if (!this._toolbarCustomizableDefs) {
+        this._toolbarCustomizableDefs = [
+          // 좌측 바 (#railDock) — #btnRailSettings(환경 설정) 고정
+          { token: 'btnPdfImport', side: 'left', domId: 'btnPdfImport', label: '파일 열기', shortcutIds: ['pdf_open_or_crop'] },
+          { token: 'btnCloudHub', side: 'left', domId: 'btnCloudHub', label: '클라우드 보관함', shortcutIds: ['sys_open_cloud_hub'] },
+          { token: 'btnRailResetBoard', side: 'left', domId: 'btnRailResetBoard', label: '캔버스 초기화', shortcutIds: [] },
+          { token: 'btnRailPresets', side: 'left', domId: 'btnRailPresets', label: '그래프 추가', shortcutIds: ['graph_open_presets'] },
+          { token: 'btnRailNAxis', side: 'left', domId: 'btnRailNAxis', label: '시각화 도구', shortcutIds: ['graph_open_toolkit'] },
+          { token: 'btnRailStyle', side: 'left', domId: 'btnRailStyle', label: '스타일 & 배경', shortcutIds: [] },
+          { token: 'btnRailUsageGuide', side: 'left', domId: 'btnRailUsageGuide', label: '사용법 안내', shortcutIds: [] },
+          // 우측 바 (#rightActionToolbar) — #btnInkMode(필기) 고정
+          { token: 'btnFullscreen', side: 'right', domId: 'btnFullscreen', svgSelector: '#iconFullscreenEnter svg', label: '전체화면', shortcutIds: ['sys_fullscreen_toggle'] },
+          { token: 'btnScreenAnnotate', side: 'right', domId: 'btnScreenAnnotate', svgSelector: '#iconScreenAnnotateEnter svg', label: '스크린 판서', shortcutIds: ['__pc_screen_annotate__'], pcOnly: true },
+          { token: 'btnHideAllUI', side: 'right', domId: 'btnHideAllUI', label: '메뉴 숨기기', shortcutIds: ['sys_toggle_hide_ui'] },
+          { token: 'btnQuickOpenViewer', side: 'right', domId: 'btnQuickOpenViewer', label: '뷰어 미리보기', shortcutIds: ['viewer_open_preview'] },
+          { token: 'wrapQuickExport', side: 'right', domId: 'btnExport', label: '내보내기', shortcutIds: ['sys_open_export'] },
+          { token: 'undoRedo', side: 'right', domId: 'btnUndo', label: '실행 취소 · 다시 실행', shortcutIds: ['sys_undo', 'sys_redo'] },
+          { token: 'wrapAudioRecordToggle', side: 'right', domId: 'btnAudioRecordToggle', svgSelector: '.rec-icon-cam', label: '녹화', shortcutIds: ['sys_record_toggle'] }
+        ];
+      }
+      return this._toolbarCustomizableDefs;
+    }
+
+    _sanitizeHiddenToolbarTokens(list) {
+      if (!Array.isArray(list) || list.length === 0) return [];
+      const defs = this.getToolbarCustomizableDefinitions();
+      const allowedSet = new Set(defs.map(d => d.token));
+      const out = [];
+      for (let i = 0; i < list.length; i++) {
+        const tk = String(list[i] || '').trim();
+        if (tk && allowedSet.has(tk) && !out.includes(tk)) {
+          out.push(tk);
+        }
+      }
+      return out;
+    }
+
+    _isDesktopAppForToolbarSettings() {
+      return Boolean(
+        typeof window !== 'undefined' &&
+        window.__GRAPHLY_DESKTOP__ &&
+        window.__GRAPHLY_DESKTOP__.isDesktopApp
+      );
+    }
+
+    initToolbarIconsCustomization() {
+      const STORAGE_KEY = 'graphly_hidden_toolbar_tools_v1';
+      const LEGACY_HELP_KEY = 'graphly_help_icon_hidden_v1';
+      let initialList = [];
+      try {
+        if (typeof window !== 'undefined' && window.localStorage) {
+          const raw = window.localStorage.getItem(STORAGE_KEY);
+          if (raw !== null) {
+            const parsed = JSON.parse(raw);
+            initialList = this._sanitizeHiddenToolbarTokens(parsed);
+          } else if (window.localStorage.getItem(LEGACY_HELP_KEY) === '1') {
+            initialList = ['btnRailUsageGuide'];
+          }
+        }
+      } catch (_) {
+        initialList = [];
+      }
+      this.userHiddenToolbarTools = initialList;
+      this._lastAppliedHiddenToolsAttr = null;
+      this.syncToolbarHiddenIconsDOM(true);
+      this.syncToolbarIconsSettingBadgeUI();
+
+      const btnOpen = document.getElementById('btnOpenToolbarIconsModal');
+      const modal = document.getElementById('modalToolbarIcons');
+      const btnClose = document.getElementById('btnCloseToolbarIconsModal');
+      const btnReset = document.getElementById('btnResetToolbarIcons');
+
+      if (btnOpen) {
+        btnOpen.onclick = (e) => {
+          e.stopPropagation();
+          this.openToolbarIconsModal();
+        };
+      }
+      if (btnClose) {
+        btnClose.onclick = () => this.closeToolbarIconsModal();
+      }
+      if (btnReset) {
+        btnReset.onclick = () => this.resetAllToolbarIconsToVisible();
+      }
+      if (modal) {
+        modal.onclick = (e) => {
+          if (e.target === modal) {
+            this.closeToolbarIconsModal();
+          }
+        };
+      }
+      if (!this._boundToolbarIconsEscListener && typeof window !== 'undefined') {
+        this._boundToolbarIconsEscListener = true;
+        window.addEventListener('keydown', (e) => {
+          if (!this.isToolbarIconsModalOpen()) return;
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            e.stopPropagation();
+            if (typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation();
+            this.closeToolbarIconsModal();
+          }
+        }, true);
+      }
+    }
+
+    isToolbarIconsModalOpen() {
+      const modal = typeof document !== 'undefined' ? document.getElementById('modalToolbarIcons') : null;
+      return Boolean(modal && modal.classList.contains('show'));
+    }
+
+    isToolbarToolHiddenInDOM(token) {
+      if (!token || typeof document === 'undefined' || !document.documentElement) return false;
+      const attr = document.documentElement.getAttribute('data-hidden-tools') || '';
+      if (!attr) return false;
+      return (' ' + attr + ' ').indexOf(' ' + String(token) + ' ') !== -1;
+    }
+
+    _persistUserHiddenToolbarTools() {
+      const clean = this._sanitizeHiddenToolbarTokens(this.userHiddenToolbarTools);
+      this.userHiddenToolbarTools = clean;
+      try {
+        if (typeof window !== 'undefined' && window.localStorage) {
+          window.localStorage.setItem('graphly_hidden_toolbar_tools_v1', JSON.stringify(clean));
+          if (clean.includes('btnRailUsageGuide')) {
+            window.localStorage.setItem('graphly_help_icon_hidden_v1', '1');
+          } else {
+            window.localStorage.removeItem('graphly_help_icon_hidden_v1');
+          }
+        }
+      } catch (_) {}
+    }
+
+    setToolbarToolHidden(token, shouldHide) {
+      const defs = this.getToolbarCustomizableDefinitions();
+      if (!defs.some(d => d.token === token)) return;
+      const cur = new Set(this._sanitizeHiddenToolbarTokens(this.userHiddenToolbarTools));
+      if (shouldHide) {
+        cur.add(token);
+      } else {
+        cur.delete(token);
+      }
+      this.userHiddenToolbarTools = Array.from(cur);
+      this._persistUserHiddenToolbarTools();
+
+      if (shouldHide) {
+        if (token === 'btnRailResetBoard' && typeof this.closeRailResetPopover === 'function') {
+          this.closeRailResetPopover();
+        }
+        if (token === 'btnRailPresets' && typeof this.closeRailAddTargetPopover === 'function') {
+          this.closeRailAddTargetPopover();
+        }
+        if (token === 'wrapQuickExport') {
+          const expPanel = document.getElementById('panelQuickExport');
+          if (expPanel) expPanel.classList.remove('show');
+        }
+      }
+
+      this.syncToolbarHiddenIconsDOM(true);
+      this.syncToolbarIconsSettingBadgeUI();
+      if (token === 'wrapAudioRecordToggle' && typeof this.syncAudioRecordUI === 'function') {
+        this.syncAudioRecordUI();
+      }
+      if (this.isToolbarIconsModalOpen()) {
+        this.renderToolbarIconsModalList();
+      }
+    }
+
+    resetAllToolbarIconsToVisible() {
+      this.userHiddenToolbarTools = [];
+      this._persistUserHiddenToolbarTools();
+      this.syncToolbarHiddenIconsDOM(true);
+      this.syncToolbarIconsSettingBadgeUI();
+      if (typeof this.syncAudioRecordUI === 'function') {
+        this.syncAudioRecordUI();
+      }
+      if (this.isToolbarIconsModalOpen()) {
+        this.renderToolbarIconsModalList();
+      }
+    }
+
+    syncToolbarHiddenIconsDOM(forceDividerSync = false) {
+      if (typeof document === 'undefined' || !document.documentElement) return;
+      const docEl = document.documentElement;
+      const inReplayContext = Boolean(
+        (this._isAudioReplayActive || this.isStudentAudioVideoOnlyMode) &&
+        this.audioSyncData
+      );
+      const activeList = inReplayContext
+        ? this._sanitizeHiddenToolbarTokens(this.audioSyncData.hiddenTools)
+        : this._sanitizeHiddenToolbarTokens(this.userHiddenToolbarTools);
+      const nextAttr = activeList.join(' ');
+      const curAttr = docEl.getAttribute('data-hidden-tools') || '';
+      const wantHelpHiddenCls = activeList.includes('btnRailUsageGuide');
+      const hasHelpHiddenCls = docEl.classList.contains('help-icon-hidden');
+
+      if (
+        !forceDividerSync &&
+        this._lastAppliedHiddenToolsAttr === nextAttr &&
+        curAttr === nextAttr &&
+        hasHelpHiddenCls === wantHelpHiddenCls
+      ) {
+        return;
+      }
+
+      this._lastAppliedHiddenToolsAttr = nextAttr;
+      if (nextAttr) {
+        docEl.setAttribute('data-hidden-tools', nextAttr);
+      } else {
+        docEl.removeAttribute('data-hidden-tools');
+      }
+      docEl.classList.toggle('help-icon-hidden', wantHelpHiddenCls);
+      this.syncToolbarDividersVisibility();
+    }
+
+    syncToolbarDividersVisibility() {
+      if (typeof document === 'undefined' || typeof window === 'undefined') return;
+      const barIds = ['railDock', 'rightActionToolbar'];
+      for (let b = 0; b < barIds.length; b++) {
+        const barEl = document.getElementById(barIds[b]);
+        if (!barEl || !barEl.children) continue;
+        const items = Array.from(barEl.children);
+        let seenVisibleSinceLastSep = false;
+        const activeSeps = [];
+
+        for (let i = 0; i < items.length; i++) {
+          const el = items[i];
+          if (!el || el.id === 'sepQuickZoom') continue;
+          const isSep = Boolean(el.classList && (el.classList.contains('rail-sep') || el.classList.contains('quick-sep')));
+          if (isSep) {
+            activeSeps.push({ el, hasBefore: seenVisibleSinceLastSep });
+            seenVisibleSinceLastSep = false;
+          } else {
+            const cs = window.getComputedStyle(el);
+            if (cs && cs.display !== 'none' && cs.visibility !== 'hidden') {
+              seenVisibleSinceLastSep = true;
+            }
+          }
+        }
+
+        let seenVisibleAfter = false;
+        const hasAfterMap = new Map();
+        for (let i = items.length - 1; i >= 0; i--) {
+          const el = items[i];
+          if (!el || el.id === 'sepQuickZoom') continue;
+          const isSep = Boolean(el.classList && (el.classList.contains('rail-sep') || el.classList.contains('quick-sep')));
+          if (isSep) {
+            hasAfterMap.set(el, seenVisibleAfter);
+          } else {
+            const cs = window.getComputedStyle(el);
+            if (cs && cs.display !== 'none' && cs.visibility !== 'hidden') {
+              seenVisibleAfter = true;
+            }
+          }
+        }
+
+        for (let s = 0; s < activeSeps.length; s++) {
+          const entry = activeSeps[s];
+          const shouldShow = Boolean(entry.hasBefore && hasAfterMap.get(entry.el));
+          entry.el.classList.toggle('is-toolbar-sep-hidden', !shouldShow);
+        }
+      }
+    }
+
+    syncToolbarIconsSettingBadgeUI() {
+      const badgeEl = typeof document !== 'undefined' ? document.getElementById('badgeToolbarIconsStatus') : null;
+      if (!badgeEl) return;
+      const isDesktop = this._isDesktopAppForToolbarSettings();
+      const hidden = this._sanitizeHiddenToolbarTokens(this.userHiddenToolbarTools).filter(tk => {
+        if (tk === 'btnScreenAnnotate' && !isDesktop) return false;
+        return true;
+      });
+      const chevronSvg = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" style="pointer-events:none;"><polyline points="9 18 15 12 9 6" /></svg>';
+      if (hidden.length > 0) {
+        badgeEl.innerHTML = `<span class="settings-shortcut-count-text">${hidden.length}개 숨김</span>${chevronSvg}`;
+      } else {
+        badgeEl.innerHTML = chevronSvg;
+      }
+    }
+
+    _getToolbarItemShortcutBadgeText(item, effMap) {
+      if (!item || !Array.isArray(item.shortcutIds) || item.shortcutIds.length === 0) return '';
+      const keys = [];
+      for (let i = 0; i < item.shortcutIds.length; i++) {
+        const sid = item.shortcutIds[i];
+        let rawKey = '';
+        if (sid === '__pc_screen_annotate__') {
+          rawKey = String(this.pcScreenAnnotateHotkey == null ? 'F9' : this.pcScreenAnnotateHotkey).trim();
+        } else if (effMap && effMap[sid]) {
+          rawKey = String(effMap[sid] || '').trim();
+        }
+        if (rawKey) {
+          const disp = typeof this.formatShortcutKeyForDisplay === 'function'
+            ? this.formatShortcutKeyForDisplay(rawKey)
+            : rawKey;
+          if (disp && !keys.includes(disp)) keys.push(disp);
+        }
+      }
+      if (keys.length === 0) return '';
+      if (keys.length === 2) {
+        const m0 = keys[0].match(/^(Ctrl\s*\+\s*|⌘\s*)(.+)$/);
+        const m1 = keys[1].match(/^(Ctrl\s*\+\s*|⌘\s*)(.+)$/);
+        if (m0 && m1 && m0[1].replace(/\s+/g, '') === m1[1].replace(/\s+/g, '')) {
+          return `${m0[1]}${m0[2]}/${m1[2]}`;
+        }
+      }
+      return keys.join(' · ');
+    }
+
+    renderToolbarIconsModalList() {
+      const leftWrap = document.getElementById('toolbarIconsLeftList');
+      const rightWrap = document.getElementById('toolbarIconsRightList');
+      const btnReset = document.getElementById('btnResetToolbarIcons');
+      if (!leftWrap || !rightWrap) return;
+
+      const isDesktop = this._isDesktopAppForToolbarSettings();
+      const hiddenSet = new Set(this._sanitizeHiddenToolbarTokens(this.userHiddenToolbarTools));
+      const effMap = typeof this._getEffectiveShortcutsMap === 'function'
+        ? this._getEffectiveShortcutsMap(this.customShortcuts)
+        : {};
+      const defs = this.getToolbarCustomizableDefinitions();
+
+      leftWrap.textContent = '';
+      rightWrap.textContent = '';
+      let visibleHiddenCount = 0;
+
+      for (let i = 0; i < defs.length; i++) {
+        const item = defs[i];
+        if (item.pcOnly && !isDesktop) continue;
+        const isHidden = hiddenSet.has(item.token);
+        if (isHidden) visibleHiddenCount++;
+
+        const rowBtn = document.createElement('button');
+        rowBtn.type = 'button';
+        rowBtn.className = 'toolbar-icon-toggle-row' + (isHidden ? ' is-hidden-tool' : '');
+        rowBtn.setAttribute('data-toolbar-token', item.token);
+        rowBtn.setAttribute('aria-pressed', isHidden ? 'false' : 'true');
+
+        const leftSpan = document.createElement('span');
+        leftSpan.className = 'toolbar-icon-row-left';
+
+        const iconBox = document.createElement('span');
+        iconBox.className = 'toolbar-icon-row-svg';
+        iconBox.setAttribute('aria-hidden', 'true');
+        const domBtn = document.getElementById(item.domId);
+        const srcSvg = domBtn
+          ? (item.svgSelector ? domBtn.querySelector(item.svgSelector) : domBtn.querySelector('svg'))
+          : null;
+        if (srcSvg) {
+          const clonedSvg = srcSvg.cloneNode(true);
+          clonedSvg.style.display = '';
+          iconBox.appendChild(clonedSvg);
+        }
+
+        const lblSpan = document.createElement('span');
+        lblSpan.className = 'toolbar-icon-row-label';
+        lblSpan.textContent = item.label;
+
+        leftSpan.appendChild(iconBox);
+        leftSpan.appendChild(lblSpan);
+
+        const rightSpan = document.createElement('span');
+        rightSpan.className = 'toolbar-icon-row-right';
+
+        const kbdText = this._getToolbarItemShortcutBadgeText(item, effMap);
+        if (kbdText) {
+          const kbdEl = document.createElement('kbd');
+          kbdEl.className = 'toolbar-icon-kbd';
+          kbdEl.textContent = kbdText;
+          rightSpan.appendChild(kbdEl);
+        }
+
+        const swWrap = document.createElement('span');
+        swWrap.className = 'toolbar-icon-switch';
+        swWrap.setAttribute('aria-hidden', 'true');
+        const swKnob = document.createElement('span');
+        swKnob.className = 'toolbar-icon-switch-knob';
+        swWrap.appendChild(swKnob);
+        rightSpan.appendChild(swWrap);
+
+        rowBtn.appendChild(leftSpan);
+        rowBtn.appendChild(rightSpan);
+
+        rowBtn.onclick = () => {
+          const currentlyHidden = this._sanitizeHiddenToolbarTokens(this.userHiddenToolbarTools).includes(item.token);
+          this.setToolbarToolHidden(item.token, !currentlyHidden);
+        };
+
+        if (item.side === 'left') {
+          leftWrap.appendChild(rowBtn);
+        } else {
+          rightWrap.appendChild(rowBtn);
+        }
+      }
+
+      if (btnReset) {
+        btnReset.disabled = (visibleHiddenCount === 0);
+      }
+    }
+
+    openToolbarIconsModal() {
+      if (this._blockActionDuringAudioRecording()) return;
+      const modal = document.getElementById('modalToolbarIcons');
+      if (!modal) return;
+      if (!this.isDrawerCollapsed && typeof this.closeDrawer === 'function') {
+        this.closeDrawer();
+      }
+      if (typeof this.closeRailResetPopover === 'function') {
+        this.closeRailResetPopover();
+      }
+      if (typeof this.closeRailAddTargetPopover === 'function') {
+        this.closeRailAddTargetPopover();
+      }
+      const expPanel = document.getElementById('panelQuickExport');
+      if (expPanel) expPanel.classList.remove('show');
+
+      this.renderToolbarIconsModalList();
+      modal.setAttribute('aria-hidden', 'false');
+      modal.classList.add('show');
+    }
+
+    closeToolbarIconsModal() {
+      const modal = document.getElementById('modalToolbarIcons');
+      if (!modal) return;
+      modal.classList.remove('show');
+      modal.setAttribute('aria-hidden', 'true');
     }
 
     openShortcutSettingsModal(initialCategory = null) {

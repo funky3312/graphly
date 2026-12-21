@@ -6111,7 +6111,9 @@ class GraphApp {
         if (btnRailPresets) {
           const railRect = rail.getBoundingClientRect();
           const btnRect = btnRailPresets.getBoundingClientRect();
-          const topOffset = Math.max(8, Math.round(btnRect.top - railRect.top - 4));
+          const topOffset = (btnRect && btnRect.height > 0)
+            ? Math.max(8, Math.round(btnRect.top - railRect.top - 4))
+            : 18;
           railAddTargetPopover.style.top = `${topOffset}px`;
         }
         railAddTargetPopover.style.display = 'block';

@@ -38,7 +38,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=STIX+Two+Text:ital,wght@0,400..700;1,400..700&family=Gaegu:wght@700&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261222_390_stage">
+  <link rel="stylesheet" href="style.css?v=20261222_391_stage">
   <script>
     (function () {
       try {
@@ -54,8 +54,38 @@
             document.documentElement.classList.remove('shared-viewer-booting');
           }, 8000);
         }
-        if (window.localStorage && window.localStorage.getItem('graphly_help_icon_hidden_v1') === '1') {
+        var helpHiddenLegacy = Boolean(window.localStorage && window.localStorage.getItem('graphly_help_icon_hidden_v1') === '1');
+        if (helpHiddenLegacy) {
           document.documentElement.classList.add('help-icon-hidden');
+        }
+        if (window.localStorage && !hasHashShare && !hasQueryShare) {
+          var rawHiddenTools = window.localStorage.getItem('graphly_hidden_toolbar_tools_v1');
+          var hiddenArr = [];
+          if (rawHiddenTools !== null) {
+            try {
+              var parsedTools = JSON.parse(rawHiddenTools);
+              if (Array.isArray(parsedTools)) hiddenArr = parsedTools;
+            } catch (err) { }
+          } else if (helpHiddenLegacy) {
+            hiddenArr = ['btnRailUsageGuide'];
+          }
+          var validToolsMap = {
+            btnPdfImport: 1, btnCloudHub: 1, btnRailResetBoard: 1, btnRailPresets: 1,
+            btnRailNAxis: 1, btnRailStyle: 1, btnRailUsageGuide: 1, btnFullscreen: 1,
+            btnScreenAnnotate: 1, btnHideAllUI: 1, btnQuickOpenViewer: 1,
+            wrapQuickExport: 1, undoRedo: 1, wrapAudioRecordToggle: 1
+          };
+          var cleanTokens = [];
+          for (var ti = 0; ti < hiddenArr.length; ti++) {
+            var tk = String(hiddenArr[ti] || '');
+            if (validToolsMap[tk] && cleanTokens.indexOf(tk) === -1) cleanTokens.push(tk);
+          }
+          if (cleanTokens.length > 0) {
+            document.documentElement.setAttribute('data-hidden-tools', cleanTokens.join(' '));
+          }
+          if (rawHiddenTools !== null) {
+            document.documentElement.classList.toggle('help-icon-hidden', cleanTokens.indexOf('btnRailUsageGuide') !== -1);
+          }
         }
       } catch (e) { }
     })();
@@ -656,8 +686,19 @@
                   </div>
                 </div>
 
-                <!-- 섹션: 단축키 설정 -->
-                <div style="margin-top: 4px;">
+                <!-- 섹션: 아이콘 설정 · 단축키 설정 (1줄 2열) -->
+                <div class="settings-dual-open-grid" style="margin-top: 4px;">
+                  <button type="button" id="btnOpenToolbarIconsModal"
+                    class="settings-clean-btn settings-shortcut-open-btn">
+                    <span class="settings-shortcut-open-left">
+                      <span>아이콘 설정</span>
+                    </span>
+                    <span id="badgeToolbarIconsStatus" class="settings-shortcut-badge"><svg width="12" height="12"
+                        viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"
+                        stroke-linejoin="round" style="pointer-events:none;">
+                        <polyline points="9 18 15 12 9 6" />
+                      </svg></span>
+                  </button>
                   <button type="button" id="btnOpenShortcutSettings"
                     class="settings-clean-btn settings-shortcut-open-btn">
                     <span class="settings-shortcut-open-left">
@@ -4511,6 +4552,58 @@
     </div>
   </div>
 
+  <!-- [좌·우측 툴바 아이콘 표시/숨김 커스터마이징 모달 — Pure Ink Charcoal] -->
+  <div id="modalToolbarIcons" class="smart-modal-backdrop" aria-hidden="true">
+    <div class="smart-modal-card toolbar-icons-modal-card" role="dialog" aria-modal="true"
+      aria-labelledby="lblToolbarIconsModalTitle">
+      <div class="smart-modal-header toolbar-icons-modal-header">
+        <div class="smart-modal-title">
+          <span class="modal-icon" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"
+              stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="3" width="5" height="18" rx="1.6" />
+              <rect x="16" y="3" width="5" height="18" rx="1.6" />
+              <line x1="5.5" y1="7.5" x2="5.5" y2="7.51" stroke-width="2.2" />
+              <line x1="5.5" y1="12" x2="5.5" y2="12.01" stroke-width="2.2" />
+              <line x1="18.5" y1="7.5" x2="18.5" y2="7.51" stroke-width="2.2" />
+              <line x1="18.5" y1="12" x2="18.5" y2="12.01" stroke-width="2.2" />
+            </svg></span>
+          <span class="modal-title-text" id="lblToolbarIconsModalTitle">아이콘 설정</span>
+        </div>
+        <div class="toolbar-icons-header-actions">
+          <button type="button" id="btnResetToolbarIcons" class="toolbar-icons-reset-btn" title="숨긴 아이콘 모두 표시">
+            전체 표시
+          </button>
+          <button type="button" id="btnCloseToolbarIconsModal" class="btn-modal-close" title="닫기 (ESC)">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+              stroke-linecap="round" stroke-linejoin="round">
+              <line x1="18" y1="6" x2="6" y2="18" />
+              <line x1="6" y1="6" x2="18" y2="18" />
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="smart-modal-body toolbar-icons-modal-body">
+        <div class="toolbar-icons-columns">
+          <section class="toolbar-icons-col" aria-label="좌측 메뉴 아이콘">
+            <div class="toolbar-icons-col-head">
+              <span class="toolbar-icons-col-title">좌측 바</span>
+              <span class="toolbar-icons-col-fixed">환경 설정 고정</span>
+            </div>
+            <div id="toolbarIconsLeftList" class="toolbar-icons-list"></div>
+          </section>
+          <section class="toolbar-icons-col" aria-label="우측 메뉴 아이콘">
+            <div class="toolbar-icons-col-head">
+              <span class="toolbar-icons-col-title">우측 바</span>
+              <span class="toolbar-icons-col-fixed">필기 고정</span>
+            </div>
+            <div id="toolbarIconsRightList" class="toolbar-icons-list"></div>
+          </section>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- [개인 로그인 계정 귀속 단축키 커스터마이징 모달 — Stitch 시안 1 Pure Ink Charcoal] -->
   <div id="modalShortcutSettings" class="smart-modal-backdrop">
     <div class="smart-modal-card shortcut-settings-modal-card">
@@ -4646,15 +4739,15 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js" defer></script>
-  <script src="engine.js?v=20261222_390_stage"></script>
-  <script src="app-core.js?v=20261222_390_stage"></script>
-  <script src="app-ink.js?v=20261222_390_stage"></script>
-  <script src="app-pdf.js?v=20261222_390_stage"></script>
-  <script src="app-cards.js?v=20261222_390_stage"></script>
-  <script src="app-cloud.js?v=20261222_390_stage"></script>
-  <script src="app-canvas.js?v=20261222_390_stage"></script>
-  <script src="app-toolkit.js?v=20261222_390_stage"></script>
-  <script src="app.js?v=20261222_390_stage"></script>
+  <script src="engine.js?v=20261222_391_stage"></script>
+  <script src="app-core.js?v=20261222_391_stage"></script>
+  <script src="app-ink.js?v=20261222_391_stage"></script>
+  <script src="app-pdf.js?v=20261222_391_stage"></script>
+  <script src="app-cards.js?v=20261222_391_stage"></script>
+  <script src="app-cloud.js?v=20261222_391_stage"></script>
+  <script src="app-canvas.js?v=20261222_391_stage"></script>
+  <script src="app-toolkit.js?v=20261222_391_stage"></script>
+  <script src="app.js?v=20261222_391_stage"></script>
 
   <!-- [📐 수학 시각화 도구 선택 모달 (하위 호환 숨김 유지용 DOM — 좌측 서랍 #panelToolkit으로 일원화됨)] -->
   <div id="modalMathToolkitLauncher" class="n-axis-studio-backdrop math-toolkit-backdrop" style="display: none;">
@@ -5445,8 +5538,8 @@
       </div>
     </div>
   </div>
-  <script src="app-intro.js?v=20261222_390_stage"></script>
-  <script src="app-telemetry.js?v=20261222_390_stage" defer></script>
+  <script src="app-intro.js?v=20261222_391_stage"></script>
+  <script src="app-telemetry.js?v=20261222_391_stage" defer></script>
 
   <script>
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {

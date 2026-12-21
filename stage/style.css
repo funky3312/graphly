@@ -39881,3 +39881,414 @@ body.theme-light #modalSolidStudio .solid-st-slider-pill {
 body.theme-light #modalSolidStudio .solid-st-slider-val {
   color: #0284c7;
 }
+
+/* ==========================================================================
+   🎛️ 좌·우측 툴바 아이콘 숨김 커스터마이징 (html[data-hidden-tools] & #modalToolbarIcons)
+   ========================================================================== */
+html[data-hidden-tools~="btnPdfImport"] #btnPdfImport,
+html[data-hidden-tools~="btnCloudHub"] #btnCloudHub,
+html[data-hidden-tools~="btnRailResetBoard"] #btnRailResetBoard,
+html[data-hidden-tools~="btnRailPresets"] #btnRailPresets,
+html[data-hidden-tools~="btnRailNAxis"] #btnRailNAxis,
+html[data-hidden-tools~="btnRailStyle"] #btnRailStyle,
+html[data-hidden-tools~="btnRailUsageGuide"] #btnRailUsageGuide,
+html[data-hidden-tools~="btnFullscreen"] #btnFullscreen,
+html[data-hidden-tools~="btnScreenAnnotate"] #btnScreenAnnotate,
+html[data-hidden-tools~="btnHideAllUI"] #btnHideAllUI,
+html[data-hidden-tools~="btnQuickOpenViewer"] #btnQuickOpenViewer,
+html[data-hidden-tools~="wrapQuickExport"] #wrapQuickExport,
+html[data-hidden-tools~="undoRedo"] #btnUndo,
+html[data-hidden-tools~="undoRedo"] #btnRedo,
+html[data-hidden-tools~="wrapAudioRecordToggle"] #wrapAudioRecordToggle,
+.rail-sep.is-toolbar-sep-hidden,
+.quick-sep.is-toolbar-sep-hidden {
+  display: none !important;
+}
+
+/* 메뉴 전체 숨김(H)이 아닌 평소 화면에서 녹화 아이콘만 숨긴 뒤 단축키로 녹화 중일 때: 우측 바 첫 아이콘(right: 18~54px) 왼쪽 옆으로 배치 */
+body:not(.ui-all-hidden-mode) .stealth-rec-dot-wrap {
+  right: 62px;
+}
+
+.settings-dual-open-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+}
+
+.settings-dual-open-grid .settings-shortcut-open-btn {
+  padding-left: 9px !important;
+  padding-right: 8px !important;
+  min-width: 0;
+}
+
+.settings-dual-open-grid .settings-shortcut-open-left {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#modalToolbarIcons.smart-modal-backdrop {
+  background: rgba(15, 23, 42, 0.36);
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  padding: 16px;
+}
+
+body:not(.theme-light) #modalToolbarIcons.smart-modal-backdrop {
+  background: rgba(2, 6, 23, 0.68);
+}
+
+#modalToolbarIcons .toolbar-icons-modal-card {
+  width: 540px !important;
+  max-width: calc(100vw - 24px) !important;
+  max-height: min(640px, calc(100dvh - 32px));
+  border-radius: 16px !important;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0 !important;
+}
+
+body.theme-light #modalToolbarIcons .toolbar-icons-modal-card {
+  background: #ffffff !important;
+  border: 1px solid #e2e8f0 !important;
+  box-shadow: 0 22px 50px rgba(15, 23, 42, 0.14), 0 0 0 1px rgba(15, 23, 42, 0.03) !important;
+}
+
+body:not(.theme-light) #modalToolbarIcons .toolbar-icons-modal-card {
+  background: #0f172a !important;
+  border: 1px solid rgba(148, 163, 184, 0.22) !important;
+  box-shadow: 0 24px 56px rgba(0, 0, 0, 0.62) !important;
+}
+
+#modalToolbarIcons .toolbar-icons-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 13px 16px !important;
+  margin: 0 !important;
+  flex-shrink: 0;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+body:not(.theme-light) #modalToolbarIcons .toolbar-icons-modal-header {
+  border-bottom-color: rgba(148, 163, 184, 0.16);
+}
+
+#modalToolbarIcons .modal-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  color: #0f172a;
+}
+
+body:not(.theme-light) #modalToolbarIcons .modal-icon {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(148, 163, 184, 0.2);
+  color: #f1f5f9;
+}
+
+#modalToolbarIcons .modal-title-text {
+  font-size: 14.5px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: #0f172a;
+}
+
+body:not(.theme-light) #modalToolbarIcons .modal-title-text {
+  color: #f8fafc;
+}
+
+#modalToolbarIcons .toolbar-icons-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+#modalToolbarIcons .toolbar-icons-reset-btn {
+  height: 29px;
+  padding: 0 10px;
+  border-radius: 7px;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #334155;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease, opacity 0.14s ease;
+  touch-action: manipulation;
+}
+
+#modalToolbarIcons .toolbar-icons-reset-btn:hover:not(:disabled) {
+  background: #f1f5f9;
+  border-color: #94a3b8;
+  color: #0f172a;
+}
+
+#modalToolbarIcons .toolbar-icons-reset-btn:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+
+body:not(.theme-light) #modalToolbarIcons .toolbar-icons-reset-btn {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(148, 163, 184, 0.24);
+  color: #cbd5e1;
+}
+
+body:not(.theme-light) #modalToolbarIcons .toolbar-icons-reset-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(226, 232, 240, 0.4);
+  color: #ffffff;
+}
+
+#modalToolbarIcons .btn-modal-close {
+  width: 29px;
+  height: 29px;
+  border-radius: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #64748b;
+  cursor: pointer;
+  padding: 0;
+}
+
+#modalToolbarIcons .btn-modal-close:hover {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+
+body:not(.theme-light) #modalToolbarIcons .btn-modal-close {
+  color: #94a3b8;
+}
+
+body:not(.theme-light) #modalToolbarIcons .btn-modal-close:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #f8fafc;
+}
+
+#modalToolbarIcons .toolbar-icons-modal-body {
+  padding: 14px 16px 16px !important;
+  overflow-x: hidden !important;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+#modalToolbarIcons .toolbar-icons-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+
+#modalToolbarIcons .toolbar-icons-col {
+  min-width: 0;
+  border-radius: 12px;
+  padding: 10px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+}
+
+body:not(.theme-light) #modalToolbarIcons .toolbar-icons-col {
+  background: rgba(15, 23, 42, 0.55);
+  border-color: rgba(148, 163, 184, 0.16);
+}
+
+#modalToolbarIcons .toolbar-icons-col-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 4px 8px;
+}
+
+#modalToolbarIcons .toolbar-icons-col-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+body:not(.theme-light) #modalToolbarIcons .toolbar-icons-col-title {
+  color: #f1f5f9;
+}
+
+#modalToolbarIcons .toolbar-icons-col-fixed {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #64748b;
+}
+
+body:not(.theme-light) #modalToolbarIcons .toolbar-icons-col-fixed {
+  color: #94a3b8;
+}
+
+#modalToolbarIcons .toolbar-icons-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+#modalToolbarIcons .toolbar-icon-toggle-row {
+  width: 100%;
+  min-height: 36px;
+  padding: 5px 8px;
+  border-radius: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-family: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+  text-align: left;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #0f172a;
+  transition: background 0.12s ease, border-color 0.12s ease, opacity 0.12s ease;
+}
+
+#modalToolbarIcons .toolbar-icon-toggle-row:hover {
+  border-color: #94a3b8;
+}
+
+body:not(.theme-light) #modalToolbarIcons .toolbar-icon-toggle-row {
+  background: #1e293b;
+  border-color: rgba(148, 163, 184, 0.26);
+  color: #f1f5f9;
+}
+
+body:not(.theme-light) #modalToolbarIcons .toolbar-icon-toggle-row:hover {
+  border-color: rgba(226, 232, 240, 0.45);
+}
+
+#modalToolbarIcons .toolbar-icon-toggle-row.is-hidden-tool {
+  opacity: 0.56;
+  background: transparent;
+  border-style: dashed;
+}
+
+#modalToolbarIcons .toolbar-icon-row-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+#modalToolbarIcons .toolbar-icon-row-svg {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: #f1f5f9;
+  color: #0f172a;
+}
+
+body:not(.theme-light) #modalToolbarIcons .toolbar-icon-row-svg {
+  background: rgba(255, 255, 255, 0.07);
+  color: #e2e8f0;
+}
+
+#modalToolbarIcons .toolbar-icon-row-svg svg {
+  width: 15px;
+  height: 15px;
+  display: block;
+}
+
+#modalToolbarIcons .toolbar-icon-row-label {
+  font-size: 12.2px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#modalToolbarIcons .toolbar-icon-row-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+#modalToolbarIcons .toolbar-icon-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 19px;
+  padding: 0 5px;
+  border-radius: 4.5px;
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  color: #475569;
+  white-space: nowrap;
+}
+
+body:not(.theme-light) #modalToolbarIcons .toolbar-icon-kbd {
+  background: rgba(15, 23, 42, 0.65);
+  border-color: rgba(148, 163, 184, 0.28);
+  color: #cbd5e1;
+}
+
+#modalToolbarIcons .toolbar-icon-switch {
+  position: relative;
+  width: 30px;
+  height: 17px;
+  border-radius: 999px;
+  background: #cbd5e1;
+  transition: background 0.14s ease;
+  flex-shrink: 0;
+}
+
+body:not(.theme-light) #modalToolbarIcons .toolbar-icon-switch {
+  background: rgba(148, 163, 184, 0.3);
+}
+
+#modalToolbarIcons .toolbar-icon-toggle-row:not(.is-hidden-tool) .toolbar-icon-switch {
+  background: #0f172a;
+}
+
+body:not(.theme-light) #modalToolbarIcons .toolbar-icon-toggle-row:not(.is-hidden-tool) .toolbar-icon-switch {
+  background: #e2e8f0;
+}
+
+#modalToolbarIcons .toolbar-icon-switch-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: #ffffff;
+  transition: transform 0.14s ease;
+}
+
+body:not(.theme-light) #modalToolbarIcons .toolbar-icon-toggle-row:not(.is-hidden-tool) .toolbar-icon-switch-knob {
+  background: #0f172a;
+}
+
+#modalToolbarIcons .toolbar-icon-toggle-row:not(.is-hidden-tool) .toolbar-icon-switch-knob {
+  transform: translateX(13px);
+}
+
+@media (max-width: 560px) {
+  #modalToolbarIcons .toolbar-icons-columns {
+    grid-template-columns: 1fr;
+  }
+}
