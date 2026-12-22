@@ -18815,7 +18815,7 @@
       this._quickDonutHoldState = holdState;
 
       const HOLD_TARGET_MS = 600;
-      const RING_START_MS = 300;
+      const SETTLE_WINDOW_START_MS = 300;
       const tick = () => {
         const st = this._quickDonutHoldState;
         if (
@@ -18839,7 +18839,7 @@
         const curPerf = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
         const elapsed = curPerf - st.downPerfMs;
 
-        if (elapsed >= RING_START_MS) {
+        if (elapsed >= SETTLE_WINDOW_START_MS) {
           if (!st.enteredLateWindow) {
             st.enteredLateWindow = true;
             st.lateAnchorClientX = Number.isFinite(st.lastClientX) ? st.lastClientX : st.downClientX;
@@ -18851,12 +18851,7 @@
           }
         }
 
-        // 0 ~ 300ms 전반부 50% 완전 무표시 · 300 ~ 600ms 후반부 미니 차오름 링
-        if (elapsed >= RING_START_MS && elapsed < HOLD_TARGET_MS) {
-          const ratio = Math.min(1, (elapsed - RING_START_MS) / (HOLD_TARGET_MS - RING_START_MS));
-          this.updateQuickDonutHoldRing(st.ringClientX, st.ringClientY, ratio);
-        }
-
+        // 0 ~ 600ms 전 구간 예비 차오름 링 무표시 (Silent Hold · 깜빡임 원천 제거)
         if (elapsed >= HOLD_TARGET_MS) {
           const openX = Number.isFinite(st.ringClientX) ? st.ringClientX : st.downClientX;
           const openY = Number.isFinite(st.ringClientY) ? st.ringClientY : st.downClientY;
@@ -18933,7 +18928,7 @@
 
       const nowPerf = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
       const elapsedMs = nowPerf - st.downPerfMs;
-      const RING_START_MS = 300;
+      const SETTLE_WINDOW_START_MS = 300;
       const MAX_DIST_FROM_DOWN_PX = 7.0;
       const MAX_BBOX_DIAG_PX = 8.5;
       const DEADBAND_STEP_PX = 1.8;
@@ -18941,7 +18936,7 @@
       const MAX_FILTERED_PATH_PX = 12.5;
       const MAX_LATE_PATH_PX = 3.8;
 
-      if (!st.enteredLateWindow && elapsedMs >= RING_START_MS) {
+      if (!st.enteredLateWindow && elapsedMs >= SETTLE_WINDOW_START_MS) {
         st.enteredLateWindow = true;
         st.lateAnchorClientX = Number.isFinite(st.lastClientX) ? st.lastClientX : st.downClientX;
         st.lateAnchorClientY = Number.isFinite(st.lastClientY) ? st.lastClientY : st.downClientY;
