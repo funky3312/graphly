@@ -26,8 +26,8 @@
   const LIVE_STUDENT_ASSET_CACHE_MAX = 36;
   const LIVE_TRANSPARENT_1PX_GIF = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 
-  // 🎯 [60fps 무끊김 핵심 상수]: 135ms 적응형 플레이아웃 지터 버퍼 & 96점 슬라이딩 중첩 윈도우
-  const LIVE_PLAYOUT_BUFFER_MS = 135;
+  // 🎯 [60fps 무끊김 · 1.00x 등속 재생 핵심 상수]: 180ms 등속 플레이아웃 지터 버퍼 & 96점 슬라이딩 중첩 윈도우
+  const LIVE_PLAYOUT_BUFFER_MS = 180;
   const LIVE_STROKE_SLIDING_WINDOW_PTS = 96;
   const LIVE_KF_TIMELINE_MAX_LEN = 30;
   const LIVE_CURSOR_TIMELINE_MAX_LEN = 36;
@@ -47,8 +47,10 @@
   }
 
   const r1 = (v) => Math.round((Number(v) || 0) * 10) / 10;
+  const r2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
   const r3 = (v) => Math.round((Number(v) || 0) * 1000) / 1000;
   const r4 = (v) => Math.round((Number(v) || 0) * 10000) / 10000;
+  const r5 = (v) => Math.round((Number(v) || 0) * 100000) / 100000;
   const nowPerfMs = () => (typeof performance !== 'undefined' && typeof performance.now === 'function')
     ? performance.now()
     : Date.now();
@@ -79,6 +81,7 @@
 
   const PRESERVED_UNDERSCORE_KEYS = new Set([
     '_hasHwP',
+    '_inPlaceStreamlined',
     '_isShiftLine',
     '_isQuickShapeStroke',
     '_instantShapeType',
@@ -896,6 +899,15 @@
       if (document.body) {
         document.body.classList.toggle('is-live-stage-zoomed', isZoomed);
       }
+      if (this._studentZoomHiDpiTimer) {
+        clearTimeout(this._studentZoomHiDpiTimer);
+      }
+      this._studentZoomHiDpiTimer = setTimeout(() => {
+        this._studentZoomHiDpiTimer = null;
+        if (this._isStudentLiveViewerActive && !this._studentLiveEnded) {
+          this._ensureStudentAllCardCanvasesHiDpi();
+        }
+      }, 160);
       const btn = document.getElementById('btnLiveStudentZoomReset');
       if (!btn) return;
       if (isZoomed) {
@@ -2453,43 +2465,131 @@
       return nextKey;
     }
 
-    // 호스트의 각 필기 점에 단조 타임스탬프(_lt)를 스탬핑하여 수신 측 135ms 플레이아웃 버퍼가 실제 필기 속도 그대로 60fps 재생하게 보장
+    // 🎯 [실제 하드웨어 입필 시각(_ptTimes) 직결 + [▶ 영상보기] 호길이(Arc-Length) 버스트 정칙화]:
+    //   - 16ms 폴링 평균화가 아니라 코어가 점 생성 순간 기록한 1ms 단위 실제 손 리듬(stroke._ptTimes)을 그대로 사용!
+    //   - 동일 프레임 Coalesced 이벤트나 _pcFairer.finish()로 0~4ms 내 묶여 나온 점들은 실제 이동 거리 비율로 정교하게 분배!
     _stampHostStrokePointsTimeline(stroke, hostNowMs) {
       if (!stroke || !Array.isArray(stroke.points) || stroke.points.length === 0) return;
       const pts = stroke.points;
       const len = pts.length;
-      const stamped = Math.max(0, Math.min(len, Number(stroke._liveStampedLen) || 0));
+      const ptTimes = Array.isArray(stroke._ptTimes) ? stroke._ptTimes : null;
+      const originPerf = this._hostClockOriginPerfMs || 0;
+      let stamped = Math.max(0, Math.min(len, Number(stroke._liveStampedLen) || 0));
+
+      const ptDist = (a, b) => {
+        if (!a || !b) return 0;
+        if (a.nx !== undefined && b.nx !== undefined) return Math.hypot(b.nx - a.nx, b.ny - a.ny);
+        return Math.hypot((b.x || 0) - (a.x || 0), (b.y || 0) - (a.y || 0));
+      };
+
+      const readHwLt = (idx) => {
+        if (ptTimes && typeof ptTimes[idx] === 'number' && Number.isFinite(ptTimes[idx])) {
+          const rel = Math.round(ptTimes[idx] - originPerf);
+          if (rel >= 0 && rel <= hostNowMs + 60) return rel;
+        }
+        return null;
+      };
 
       if (stamped === 0) {
-        const initSpan = Math.min(18, Math.max(0, (len - 1) * 4));
-        const tStart = Math.max(0, hostNowMs - initSpan);
+        const hw0 = readHwLt(0);
+        const fallbackSpan = Math.min(18, Math.max(0, (len - 1) * 4));
+        const tStart = (hw0 !== null) ? hw0 : Math.max(0, hostNowMs - fallbackSpan);
         defineNonEnumProp(stroke, '_liveT0', tStart);
+
+        let prevLt = tStart;
         for (let i = 0; i < len; i++) {
           const pt = pts[i];
           if (!pt || typeof pt !== 'object') continue;
-          const ptT = len <= 1 ? tStart : Math.round(tStart + (initSpan * i) / (len - 1));
-          defineNonEnumProp(pt, '_lt', ptT);
+          const hw = readHwLt(i);
+          const rawLt = (hw !== null)
+            ? Math.max(prevLt, hw)
+            : (len <= 1 ? tStart : Math.max(prevLt, Math.round(tStart + (fallbackSpan * i) / (len - 1))));
+          defineNonEnumProp(pt, '_lt', rawLt);
+          prevLt = rawLt;
         }
+        stamped = len;
         defineNonEnumProp(stroke, '_liveStampedLen', len);
-        defineNonEnumProp(stroke, '_liveLastStampMs', hostNowMs);
-        return;
-      }
-
-      if (len > stamped) {
+        defineNonEnumProp(stroke, '_liveLastStampMs', prevLt);
+      } else if (len > stamped) {
         const t0 = typeof stroke._liveT0 === 'number' ? stroke._liveT0 : hostNowMs;
-        const prevMs = Math.max(t0, Number(stroke._liveLastStampMs) || t0);
-        const effNow = Math.max(prevMs + 1, hostNowMs);
-        const span = Math.min(90, effNow - prevMs);
-        const baseMs = effNow - span;
-        const count = len - stamped;
-        for (let j = 0; j < count; j++) {
-          const pt = pts[stamped + j];
-          if (!pt || typeof pt !== 'object') continue;
-          const ptT = Math.round(baseMs + (span * (j + 1)) / count);
-          defineNonEnumProp(pt, '_lt', ptT);
+        let prevLt = Math.max(
+          t0,
+          (pts[stamped - 1] && typeof pts[stamped - 1]._lt === 'number')
+            ? pts[stamped - 1]._lt
+            : (Number(stroke._liveLastStampMs) || t0)
+        );
+
+        const hasHwTail = (readHwLt(stamped) !== null || readHwLt(len - 1) !== null);
+        if (hasHwTail) {
+          for (let i = stamped; i < len; i++) {
+            const pt = pts[i];
+            if (!pt || typeof pt !== 'object') continue;
+            const hw = readHwLt(i);
+            const curLt = (hw !== null) ? Math.max(prevLt, hw) : Math.max(prevLt, hostNowMs);
+            defineNonEnumProp(pt, '_lt', curLt);
+            prevLt = curLt;
+          }
+        } else {
+          const effNow = Math.max(prevLt + 1, hostNowMs);
+          const span = Math.min(72, effNow - prevLt);
+          const baseMs = effNow - span;
+          const count = len - stamped;
+          for (let j = 0; j < count; j++) {
+            const pt = pts[stamped + j];
+            if (!pt || typeof pt !== 'object') continue;
+            const curLt = Math.round(baseMs + (span * (j + 1)) / count);
+            defineNonEnumProp(pt, '_lt', curLt);
+            prevLt = curLt;
+          }
         }
+
+        // 최근 갱신 구간 내 0~4ms 묶음 점들을 [▶ 영상보기](app.js:11466)와 동일하게 이동 호길이 비율로 정칙화
+        const regStart = Math.max(0, stamped - 3);
+        let rIdx = regStart;
+        while (rIdx < len - 1) {
+          const tA = (pts[rIdx] && typeof pts[rIdx]._lt === 'number') ? pts[rIdx]._lt : 0;
+          const tNext = (pts[rIdx + 1] && typeof pts[rIdx + 1]._lt === 'number') ? pts[rIdx + 1]._lt : tA;
+          if ((tNext - tA) < 4) {
+            let sIdx = rIdx;
+            let eIdx = rIdx + 1;
+            while (eIdx < len - 1) {
+              const te = (pts[eIdx] && typeof pts[eIdx]._lt === 'number') ? pts[eIdx]._lt : tA;
+              const ts0 = (pts[sIdx] && typeof pts[sIdx]._lt === 'number') ? pts[sIdx]._lt : tA;
+              if ((te - ts0) >= 8) break;
+              eIdx++;
+            }
+            while (sIdx > regStart) {
+              const te = (pts[eIdx] && typeof pts[eIdx]._lt === 'number') ? pts[eIdx]._lt : tA;
+              const ts0 = (pts[sIdx] && typeof pts[sIdx]._lt === 'number') ? pts[sIdx]._lt : tA;
+              if ((te - ts0) >= 4) break;
+              sIdx--;
+            }
+            const wT0 = (pts[sIdx] && typeof pts[sIdx]._lt === 'number') ? pts[sIdx]._lt : tA;
+            const wT1 = Math.max(wT0, (pts[eIdx] && typeof pts[eIdx]._lt === 'number') ? pts[eIdx]._lt : wT0);
+            const winSpan = wT1 - wT0;
+            if (winSpan > 0 && (eIdx - sIdx) >= 2) {
+              const cum = new Array(eIdx - sIdx + 1);
+              cum[0] = 0;
+              for (let k = sIdx + 1; k <= eIdx; k++) {
+                cum[k - sIdx] = cum[k - sIdx - 1] + ptDist(pts[k - 1], pts[k]);
+              }
+              const totalDist = cum[cum.length - 1];
+              for (let k = sIdx + 1; k < eIdx; k++) {
+                const ratio = totalDist > 1e-6
+                  ? (cum[k - sIdx] / totalDist)
+                  : ((k - sIdx) / (eIdx - sIdx));
+                if (pts[k]) defineNonEnumProp(pts[k], '_lt', Math.round(wT0 + winSpan * ratio));
+              }
+            }
+            rIdx = eIdx;
+          } else {
+            rIdx++;
+          }
+        }
+
+        const finalTailLt = (pts[len - 1] && typeof pts[len - 1]._lt === 'number') ? pts[len - 1]._lt : prevLt;
         defineNonEnumProp(stroke, '_liveStampedLen', len);
-        defineNonEnumProp(stroke, '_liveLastStampMs', effNow);
+        defineNonEnumProp(stroke, '_liveLastStampMs', finalTailLt);
       }
     }
 
@@ -2529,19 +2629,21 @@
         ? Math.max(0, Math.round((typeof pt._lt === 'number' ? pt._lt : fallbackNowMs) - strokeT0))
         : null;
       if (isCard) {
-        const nx = r4(pt.nx);
-        const ny = r4(pt.ny);
+        // 카드 정규화 좌표 0.00001(r5) 정밀도: 1,000px 대형 문제 카드 및 250% 확대 시에도 0.01px 이하 서브픽셀 무계단 곡선 보장
+        const nx = r5(pt.nx);
+        const ny = r5(pt.ny);
         if (typeof pt.mx === 'number' && typeof pt.my === 'number') {
           return includeDt ? [nx, ny, p, r4(pt.mx), r4(pt.my), dt] : [nx, ny, p, r4(pt.mx), r4(pt.my)];
         }
         return includeDt ? [nx, ny, p, dt] : [nx, ny, p];
       }
-      const x = isBoardTarget ? r1(pt.x) : r4(pt.x);
-      const y = isBoardTarget ? r1(pt.y) : r4(pt.y);
+      // [▶ 영상보기] _compactStrokesArray와 동일하게 칠판 필기 좌표 r3(0.001px) 정밀도 유지 (기존 r1 0.1px 양자화 계단 현상 완전 제거)
+      const x = isBoardTarget ? r3(pt.x) : r4(pt.x);
+      const y = isBoardTarget ? r3(pt.y) : r4(pt.y);
       return includeDt ? [x, y, p, dt] : [x, y, p];
     }
 
-    _quantizeStrokePointsToTuples(points, isCard, isBoardTarget, maxPointsCap = 480, includeDt = false, strokeT0 = 0, fallbackNowMs = 0) {
+    _quantizeStrokePointsToTuples(points, isCard, isBoardTarget, maxPointsCap = 1800, includeDt = false, strokeT0 = 0, fallbackNowMs = 0) {
       if (!Array.isArray(points) || points.length === 0) return [];
       const len = points.length;
       const stride = len > maxPointsCap ? Math.max(1, Math.floor(len / maxPointsCap)) : 1;
@@ -2566,7 +2668,7 @@
       const hasLiveTimeline = (typeof stroke._liveT0 === 'number');
       const t0 = hasLiveTimeline ? stroke._liveT0 : 0;
       const tEnd = hasLiveTimeline ? Math.max(t0, Number(stroke._liveLastStampMs) || t0) : 0;
-      const pts = this._quantizeStrokePointsToTuples(stroke.points, isCard, isBoardTarget, 480, hasLiveTimeline, t0, tEnd);
+      const pts = this._quantizeStrokePointsToTuples(stroke.points, isCard, isBoardTarget, 1800, hasLiveTimeline, t0, tEnd);
 
       const runtimeId = this._ensureHostStrokeRuntimeUid(stroke);
       const payload = {
@@ -2579,6 +2681,7 @@
         isHighlighter: Boolean(stroke.isHighlighter),
         isDashed: Boolean(stroke.isDashed),
         _hasHwP: Boolean(stroke._hasHwP),
+        _inPlaceStreamlined: Boolean(stroke._inPlaceStreamlined),
         pts
       };
 
@@ -2690,6 +2793,7 @@
         dashed: Boolean(stroke.isDashed),
         isHighlighter: Boolean(stroke.isHighlighter),
         _hasHwP: Boolean(stroke._hasHwP),
+        _inPlaceStreamlined: Boolean(stroke._inPlaceStreamlined),
         isShape: Boolean(stroke.isShape),
         shapeType: String((shapeObj && shapeObj.type) || stroke._instantShapeType || ''),
         baseIdx,
@@ -3853,17 +3957,25 @@
     //   - 135ms 적응형 플레이아웃 클럭 · 다중 연속 획 플레이아웃 큐 · O(1) 1획 증분 베이킹 · _interpolateAudioWorkspaceKeyframes 직결
     // =========================================================================
 
+    // 🎯 [1.00x 등속 잠금(Constant-Velocity PLL) 플레이아웃 클럭]:
+    //   - 고무줄처럼 재생 속도를 1.8x ⇄ 0.7x로 가감속하던 36% 즉시 추적을 제거하고,
+    //   - 최소 네트워크 전달 지연 포락선(_studentTargetOffsetMs)을 추적하되 필기 진행 중에는 ±3% 이내 초미세 드리프트만 허용해 선생님 실제 필기 리듬 1.00배속을 완벽 유지!
     _resetStudentPlayoutClock(initialHostMs = null) {
       const pNow = nowPerfMs();
       if (typeof initialHostMs === 'number' && Number.isFinite(initialHostMs) && initialHostMs >= 0) {
+        const off = initialHostMs - pNow;
         this._studentClockInitialized = true;
-        this._studentClockOffsetMs = initialHostMs - pNow;
+        this._studentClockOffsetMs = off;
+        this._studentTargetOffsetMs = off;
         this._studentLastPlayClockMs = initialHostMs - LIVE_PLAYOUT_BUFFER_MS;
+        this._studentLastClockEvalPerfMs = pNow;
         this._studentLastPacketPerfMs = pNow;
       } else {
         this._studentClockInitialized = false;
         this._studentClockOffsetMs = 0;
+        this._studentTargetOffsetMs = 0;
         this._studentLastPlayClockMs = 0;
+        this._studentLastClockEvalPerfMs = 0;
         this._studentLastPacketPerfMs = 0;
       }
     }
@@ -3873,41 +3985,71 @@
       const pNow = nowPerfMs();
       const sampleOffset = hostTimeMs - pNow;
 
-      if (!this._studentClockInitialized || Math.abs(sampleOffset - this._studentClockOffsetMs) > 1200) {
+      if (!this._studentClockInitialized || Math.abs(sampleOffset - this._studentClockOffsetMs) > 1500) {
         this._studentClockInitialized = true;
         this._studentClockOffsetMs = sampleOffset;
+        this._studentTargetOffsetMs = sampleOffset;
         this._studentLastPlayClockMs = hostTimeMs - LIVE_PLAYOUT_BUFFER_MS;
+        this._studentLastClockEvalPerfMs = pNow;
         this._studentLastPacketPerfMs = pNow;
         return;
       }
 
       const idleGap = pNow - (this._studentLastPacketPerfMs || pNow);
+      const isPenInAir = (this._studentLiveStrokeQueue.length === 0);
       const isIdleRestart = (
-        idleGap > 1200 &&
-        this._studentLiveStrokeQueue.length === 0 &&
+        idleGap > 1100 &&
+        isPenInAir &&
         this._studentLiveKfTimeline.length <= 1
       );
       if (isIdleRestart) {
         this._studentClockOffsetMs = sampleOffset;
+        this._studentTargetOffsetMs = sampleOffset;
         this._studentLastPlayClockMs = Math.max(this._studentLastPlayClockMs, hostTimeMs - LIVE_PLAYOUT_BUFFER_MS);
+        this._studentLastClockEvalPerfMs = pNow;
         this._studentLastPacketPerfMs = pNow;
         return;
       }
 
-      const err = sampleOffset - this._studentClockOffsetMs;
-      if (err > 0) {
-        // 패킷이 기준보다 일찍 도착: 지연이 쌓이지 않도록 빠르게 상향 추적
-        this._studentClockOffsetMs += err * 0.36;
+      // 최소 전달 지연(가장 빨리 도착한 패킷) 포락선 추적 + 장시간 수정진동자 미세 클럭 오차만 0.8%로 서서히 흡수
+      const prevTarget = (typeof this._studentTargetOffsetMs === 'number')
+        ? this._studentTargetOffsetMs
+        : this._studentClockOffsetMs;
+      if (sampleOffset > prevTarget) {
+        this._studentTargetOffsetMs = prevTarget + (sampleOffset - prevTarget) * 0.45;
       } else {
-        // 와이파이 지터로 패킷이 늦게 도착: 시계가 멈추지 않고 135ms 버퍼를 소비하며 등속 전진하도록 완만히만 보정
-        this._studentClockOffsetMs += err * 0.025;
+        this._studentTargetOffsetMs = prevTarget + (sampleOffset - prevTarget) * 0.008;
       }
+
+      // 펜을 떼고 공중 이동 중인 휴지기에는 눈에 전혀 띄지 않으므로 오프셋 편차(>24ms)를 조용히 재정렬
+      const targetDiff = this._studentTargetOffsetMs - this._studentClockOffsetMs;
+      if (isPenInAir && this._studentLiveKfTimeline.length <= 1 && Math.abs(targetDiff) > 24) {
+        this._studentClockOffsetMs += targetDiff * 0.35;
+      }
+
       this._studentLastPacketPerfMs = pNow;
     }
 
     _getStudentPlayoutClockMs(perfTs = null) {
       if (!this._studentClockInitialized) return 0;
       const ts = (typeof perfTs === 'number') ? perfTs : nowPerfMs();
+      const prevEvalTs = (typeof this._studentLastClockEvalPerfMs === 'number' && this._studentLastClockEvalPerfMs > 0)
+        ? this._studentLastClockEvalPerfMs
+        : ts;
+      const wallDt = Math.max(0, Math.min(64, ts - prevEvalTs));
+      this._studentLastClockEvalPerfMs = ts;
+
+      // 필기/애니메이션 진행 중에는 프레임당 최대 ±3.5% 이내로만 오프셋을 미세 보정하여 1.00배속 등속 주행 보장!
+      const targetOff = (typeof this._studentTargetOffsetMs === 'number')
+        ? this._studentTargetOffsetMs
+        : this._studentClockOffsetMs;
+      const offErr = targetOff - this._studentClockOffsetMs;
+      if (wallDt > 0 && Math.abs(offErr) > 18) {
+        const maxSlew = wallDt * 0.035;
+        const step = Math.max(-maxSlew, Math.min(maxSlew, offErr * 0.08));
+        this._studentClockOffsetMs += step;
+      }
+
       const rawPlay = (ts + this._studentClockOffsetMs) - LIVE_PLAYOUT_BUFFER_MS;
       const monoPlay = Math.max(this._studentLastPlayClockMs, rawPlay);
       this._studentLastPlayClockMs = monoPlay;
@@ -4858,7 +5000,10 @@
       for (let i = 0; i < list.length; i++) {
         const cs = list[i];
         if (!cs || typeof cs !== 'object') continue;
-        const copyCs = { ...cs };
+        const copyCs = {
+          ...cs,
+          _inPlaceStreamlined: (cs._inPlaceStreamlined !== undefined) ? Boolean(cs._inPlaceStreamlined) : true
+        };
         const rawPts = ensureArrayFromRtdb(cs.points || cs.pts);
         copyCs.points = rawPts.map((pt) => {
           if (Array.isArray(pt)) {
@@ -4896,6 +5041,7 @@
         penStyle: String(raw.penStyle || 'ballpen'),
         softBlur: 0,
         _hasHwP: Boolean(raw._hasHwP),
+        _inPlaceStreamlined: (raw._inPlaceStreamlined !== undefined) ? Boolean(raw._inPlaceStreamlined) : Boolean(isCard),
         color: String(raw.color || '#0f172a'),
         size: Number(raw.size) || 3.0,
         highlighterSize: typeof raw.highlighterSize === 'number' ? raw.highlighterSize : undefined,
@@ -5147,14 +5293,11 @@
 
       if (typeof kf.probCardW === 'number' && Math.abs(kf.probCardW - prevProbW) >= 1) {
         this._studentLastProbCardW = kf.probCardW;
-        if (typeof this.syncProblemCardRectFromWidget === 'function') this.syncProblemCardRectFromWidget();
-        if (typeof this.renderProblemCardCanvas === 'function') this.renderProblemCardCanvas();
       }
       if (typeof kf.graphCardW === 'number' && Math.abs(kf.graphCardW - prevGraphW) >= 1) {
         this._studentLastGraphCardW = kf.graphCardW;
-        if (typeof this.syncGraphCardRectFromWidget === 'function') this.syncGraphCardRectFromWidget();
-        if (typeof this.renderGraphCardCanvas === 'function') this.renderGraphCardCanvas();
       }
+      this._ensureStudentAllCardCanvasesHiDpi();
 
       const prevReplayFlag = this._isAudioReplayActive;
       this._isAudioReplayActive = true;
@@ -5173,6 +5316,99 @@
       if (typeof this.syncToolbarHiddenIconsDOM === 'function') {
         this.syncToolbarHiddenIconsDOM(false);
       }
+    }
+
+    // 🔍 [문제/그래프 카드 필기 캔버스 Retina Hi-DPI 완벽 보장]:
+    //   - dynKf가 이미지 에셋보다 먼저 도착했을 때 #problemCardCanvas가 브라우저 기본 300×150 저해상도로 남던 레이스를 100% 원천 차단하고,
+    //   - 학생 모니터 확대 배율(_replayStageTotalScale)까지 반영해 카드 위 펜 글씨를 문제 이미지와 동일한 칼화질 Retina 해상도로 동기화!
+    _ensureStudentAllCardCanvasesHiDpi() {
+      if (!this._isStudentLiveViewerActive || this._studentLiveEnded || typeof document === 'undefined') return;
+      const stageBoost = Math.max(1.0, Math.min(2.2, Number(this._replayStageTotalScale) || 1.0));
+
+      const pWidget = document.getElementById('problemCardWidget');
+      const pCanvas = document.getElementById('problemCardCanvas');
+      if (pWidget && pCanvas && this.problemCardData && pWidget.style.display !== 'none' && !pWidget.classList.contains('minimized')) {
+        const effW = parseFloat(pWidget.style.width) || 520;
+        const aspect = this.problemCardAspect || 0.72;
+        const expectedH = Math.max(6, Math.round(Math.max(1, effW - 2) * aspect)) + 2;
+        const needProbSync = Boolean(
+          !(pCanvas._logicalW > 10) ||
+          Math.abs((pCanvas._logicalW || 0) - effW) >= 0.5 ||
+          Math.abs((pCanvas._logicalH || 0) - expectedH) >= 0.5 ||
+          Math.abs((pCanvas._liveStageBoost || 0) - stageBoost) >= 0.08
+        );
+        if (needProbSync && typeof this.syncProblemCardRectFromWidget === 'function') {
+          pWidget._settledZoomBoost = stageBoost;
+          pCanvas._liveStageBoost = stageBoost;
+          const prevReplay = this._isAudioReplayActive;
+          this._isAudioReplayActive = false;
+          try {
+            this.syncProblemCardRectFromWidget();
+          } finally {
+            this._isAudioReplayActive = prevReplay;
+          }
+        }
+      }
+
+      const gWidget = document.getElementById('graphCardWidget');
+      const gCanvas = document.getElementById('graphCardCanvas');
+      if (gWidget && gCanvas && this.graphCardData && gWidget.style.display !== 'none' && !gWidget.classList.contains('minimized')) {
+        const effGW = parseFloat(gWidget.style.width) || 400;
+        const expectedGH = Math.round(effGW * (this.graphCardAspect || 0.85));
+        const needGraphSync = Boolean(
+          !(gCanvas._logicalW > 10) ||
+          Math.abs((gCanvas._logicalW || 0) - effGW) >= 0.5 ||
+          Math.abs((gCanvas._logicalH || 0) - expectedGH) >= 0.5 ||
+          Math.abs((gCanvas._liveStageBoost || 0) - stageBoost) >= 0.08
+        );
+        if (needGraphSync && typeof this.syncGraphCardRectFromWidget === 'function') {
+          gWidget._settledZoomBoost = stageBoost;
+          gCanvas._liveStageBoost = stageBoost;
+          const prevReplay = this._isAudioReplayActive;
+          this._isAudioReplayActive = false;
+          try {
+            this.syncGraphCardRectFromWidget();
+          } finally {
+            this._isAudioReplayActive = prevReplay;
+          }
+        }
+      }
+
+      const syncExtraList = (cards) => {
+        if (!Array.isArray(cards)) return;
+        for (let i = 0; i < cards.length; i++) {
+          const c = cards[i];
+          const el = c && c.el;
+          if (!el || el.style.display === 'none' || el.classList.contains('minimized')) continue;
+          const cvs = el.querySelector('.problem-card-canvas');
+          const bodyEl = el.querySelector('.problem-card-body');
+          if (!cvs || !bodyEl) continue;
+          const cw = parseFloat(el.style.width) || 0;
+          const ch = parseFloat(bodyEl.style.height) || 0;
+          const needExtraSync = Boolean(
+            !(cvs._logicalW > 10) ||
+            (cw >= 10 && Math.abs((cvs._logicalW || 0) - cw) >= 0.5) ||
+            (ch >= 10 && Math.abs((cvs._logicalH || 0) - ch) >= 0.5) ||
+            Math.abs((cvs._liveStageBoost || 0) - stageBoost) >= 0.08
+          );
+          if (needExtraSync) {
+            el._settledZoomBoost = stageBoost;
+            cvs._liveStageBoost = stageBoost;
+            cvs._needsSizeSync = true;
+            if (typeof el._renderCardInkCanvas === 'function') {
+              const prevReplay = this._isAudioReplayActive;
+              this._isAudioReplayActive = false;
+              try {
+                el._renderCardInkCanvas();
+              } finally {
+                this._isAudioReplayActive = prevReplay;
+              }
+            }
+          }
+        }
+      };
+      syncExtraList(this.extraProblemCards);
+      syncExtraList(this.extraGraphCards);
     }
 
     _syncStudentLiveShapesPopover(kf) {
@@ -5449,28 +5685,37 @@
             qItem.renderObj.shape = hydrated.shape;
             qItem.renderObj.cardShape = hydrated.cardShape;
             qItem.renderObj.shapePressure = hydrated.shapePressure;
-          } else if (Array.isArray(hydrated.points) && hydrated.points.length > qItem.accPts.length && hydrated.points.length <= 480) {
-            // 마지막 pointerup 직전 꼬리 점 보충
-            const startTail = qItem.accPts.length;
-            const addCount = hydrated.points.length - startTail;
-            const tailStartMs = qItem.tEnd;
-            const tailEndMs = (typeof rawVal.tEnd === 'number' && rawVal.tEnd >= tailStartMs)
+          } else if (Array.isArray(hydrated.points) && hydrated.points.length > 0 && hydrated.points.length <= 1800) {
+            // pointerup 시 호스트 Savitzky-Golay 마감(finish)으로 정돈된 끝단 2점 및 추가 꼬리 점을 매끄럽게 정합
+            const replaceFrom = Math.max(0, Math.min(qItem.accPts.length - 2, hydrated.points.length - 1));
+            let prevHt = replaceFrom > 0
+              ? (typeof qItem.accPts[replaceFrom - 1]._ht === 'number' ? qItem.accPts[replaceFrom - 1]._ht : qItem.t0)
+              : qItem.t0;
+            const totalHyd = hydrated.points.length;
+            const remainCnt = Math.max(1, totalHyd - replaceFrom);
+            const fallbackEndMs = (typeof rawVal.tEnd === 'number' && rawVal.tEnd >= prevHt)
               ? rawVal.tEnd
-              : (tailStartMs + Math.min(36, addCount * 5));
-            for (let ti = 0; ti < addCount; ti++) {
-              const tailPt = { ...hydrated.points[startTail + ti] };
-              const ptHt = Math.round(tailStartMs + ((tailEndMs - tailStartMs) * (ti + 1)) / addCount);
+              : (prevHt + Math.min(32, remainCnt * 5));
+            qItem.accPts.length = replaceFrom;
+            for (let ti = replaceFrom; ti < totalHyd; ti++) {
+              const srcPt = hydrated.points[ti];
+              const tailPt = { ...srcPt };
+              const rawPtHt = (typeof srcPt._ht === 'number')
+                ? srcPt._ht
+                : Math.round(prevHt + ((fallbackEndMs - prevHt) * (ti - replaceFrom + 1)) / remainCnt);
+              const ptHt = Math.max(prevHt, rawPtHt);
               defineNonEnumProp(tailPt, '_ht', ptHt);
+              prevHt = ptHt;
               qItem.accPts.push(tailPt);
             }
-            qItem.tEnd = Math.max(qItem.tEnd, tailEndMs);
+            qItem.tEnd = Math.max(qItem.tEnd, prevHt);
           }
           this._ensureStudentLiveViewerRaf();
           return;
         }
       }
 
-      // 2) liveStroke 패킷 없이 40ms 내 바로 child_added로 도착한 초단획(수식 '=', 숫자 '1', 부호 등)도 플레이아웃 시계보다 미래라면 큐에 넣어 부드럽게 드로잉!
+      // 2) liveStroke 패킷 없이 40ms 내 바로 child_added로 도착한 초단획(수식 '=', 숫자 '1', 부호 등)도 실제 필기 시간 그대로 큐에 넣어 부드럽게 드로잉!
       if (
         isAddedEvent &&
         this._studentClockInitialized &&
@@ -5482,8 +5727,8 @@
       ) {
         const playMs = this._getStudentPlayoutClockMs(pNow);
         const t0 = rawVal.t0;
-        const tEnd = Math.max(t0 + 22, typeof rawVal.tEnd === 'number' ? rawVal.tEnd : (t0 + 28));
-        if (tEnd > playMs + 6) {
+        const tEnd = Math.max(t0 + 8, typeof rawVal.tEnd === 'number' ? rawVal.tEnd : (t0 + 18));
+        if (tEnd > playMs + 4) {
           this._studentPendingCommitKeys[bucketName].add(key);
           const accPts = hydrated.points.map((pt, idx, arr) => {
             const cPt = { ...pt };
@@ -5497,8 +5742,7 @@
           });
           const renderClone = {
             ...hydrated,
-            points: [accPts[0]],
-            _inPlaceStreamlined: false
+            points: [accPts[0]]
           };
           this._studentLiveStrokeQueue.push({
             id: strokeId || `short_${key}`,
@@ -5597,6 +5841,7 @@
 
     _rebuildAndRenderStudentCardBucket(bucketName) {
       if (!this._isStudentLiveViewerActive || this._studentLiveEnded) return;
+      this._ensureStudentAllCardCanvasesHiDpi();
       const mounted = this._studentMountedLiveOverlay;
 
       if (bucketName === 'prob') {
@@ -5649,6 +5894,7 @@
 
     _rebuildAndRenderStudentExtraCardBuckets() {
       if (!this._isStudentLiveViewerActive || this._studentLiveEnded) return;
+      this._ensureStudentAllCardCanvasesHiDpi();
       const mounted = this._studentMountedLiveOverlay;
 
       const applyToExtraCards = (cards, isPipGraph) => {
@@ -5750,6 +5996,7 @@
         this.isDrawingInk = true;
         this.currentInkStroke = liveItem.renderObj;
       } else {
+        this._ensureStudentAllCardCanvasesHiDpi();
         const entry = this._findStudentCardEntryByTarget(liveItem.target);
         if (entry && Array.isArray(entry.strokesArr)) {
           const last = entry.strokesArr[entry.strokesArr.length - 1];
@@ -5789,7 +6036,6 @@
       const isCard = Boolean(pkt.isCard || target !== 'main');
       const hydrated = this._hydrateDeserializedStrokeFromRtdb({ ...pkt, isCard }, isCard);
       if (!hydrated) return;
-      hydrated._inPlaceStreamlined = false;
 
       const chunkPts = Array.isArray(hydrated.points) ? hydrated.points : [];
       const t0 = typeof pkt.t0 === 'number' ? pkt.t0 : (typeof pkt.t === 'number' ? pkt.t : 0);
@@ -6270,7 +6516,7 @@
       }
 
       const prevT = tl.length > 0 ? tl[tl.length - 1].t : -1;
-      const sampleT = Math.max(prevT + 20, rawT);
+      const sampleT = Math.max(prevT + 1, rawT);
 
       tl.push({
         t: sampleT,
@@ -6686,6 +6932,10 @@
       if (this._studentLiveReconnectTimer) {
         clearTimeout(this._studentLiveReconnectTimer);
         this._studentLiveReconnectTimer = null;
+      }
+      if (this._studentZoomHiDpiTimer) {
+        clearTimeout(this._studentZoomHiDpiTimer);
+        this._studentZoomHiDpiTimer = null;
       }
 
       if (typeof document !== 'undefined' && this._studentLiveVisibilityBound) {
