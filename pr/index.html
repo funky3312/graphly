@@ -14,8 +14,35 @@
   <link id="pwaManifestLink" rel="manifest" href="manifest.json?v=1" />
   <link rel="icon" type="image/svg+xml" href="../favicon.svg?v=20261114_94" />
   <link rel="apple-touch-icon" sizes="180x180" href="../apple-touch-icon.png?v=20261114_94" />
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
-  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script>
+    window.MathJax = {
+      options: {
+        enableMenu: false, enableSpeech: false, enableBraille: false, enableCollapsible: false,
+        enableExplorer: false, enableEnrichment: false, enableComplexity: false, enableAssistiveMml: false,
+        a11y: { speech: false, braille: false },
+        menuOptions: { settings: { enrich: false, speech: false, braille: false, collapsible: false, assistiveMml: false, explorer: false } }
+      },
+      tex: {
+        inlineMath: [['$', '$'], ['\\(', '\\)']],
+        displayMath: [['$$', '$$'], ['\\[', '\\]']],
+        processEscapes: true
+      },
+      output: { displayOverflow: 'overflow', linebreaks: { inline: false } },
+      svg: { fontCache: 'local', displayOverflow: 'overflow', linebreaks: { inline: false } },
+      startup: {
+        typeset: false,
+        pageReady: function () {
+          return MathJax.startup.defaultPageReady().then(function () {
+            window.__GRAPHLY_PR_MJ_READY__ = true;
+            if (typeof window.__GRAPHLY_PR_ON_MJ_READY__ === 'function') {
+              window.__GRAPHLY_PR_ON_MJ_READY__();
+            }
+          });
+        }
+      }
+    };
+  </script>
+  <script defer src="https://cdn.jsdelivr.net/npm/mathjax@4.1.3/tex-svg.js"></script>
   <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
   <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
   <style>
@@ -295,6 +322,27 @@
       padding: 2px 0;
     }
     .eq-math-wrap::-webkit-scrollbar { display: none; }
+    .eq-math-wrap mjx-container {
+      display: inline-block !important;
+      margin: 0 !important;
+      vertical-align: middle;
+    }
+    .eq-math-wrap mjx-container svg {
+      display: inline-block;
+      vertical-align: middle;
+    }
+    .slot-prev .eq-math-wrap mjx-container svg {
+      max-height: 26px;
+      width: auto;
+    }
+    .slot-next .eq-math-wrap mjx-container svg {
+      max-height: 30px;
+      width: auto;
+    }
+    .slot-current .eq-math-wrap mjx-container svg {
+      max-height: 56px;
+      width: auto;
+    }
 
     .img-stamp-badge {
       display: inline-flex;
@@ -989,8 +1037,72 @@
         } catch (_) {}
       }
 
+      // MathJax 4.1.3 identical grammar engine + 0ms in-memory SVG cache
+      const mjSvgCache = new Map();
+      const mjInflight = new Map();
+      let mjRenderSeq = 0;
+
+      function isMathJaxReady() {
+        return Boolean(
+          window.__GRAPHLY_PR_MJ_READY__ &&
+          window.MathJax &&
+          typeof window.MathJax.tex2svgPromise === 'function'
+        );
+      }
+
+      function compileLatexToSvgHtml(rawTex) {
+        if (!rawTex || rawTex === '__IMAGE_STAMP__' || rawTex.startsWith('data:image/')) {
+          return Promise.resolve('');
+        }
+        if (mjSvgCache.has(rawTex)) {
+          return Promise.resolve(mjSvgCache.get(rawTex));
+        }
+        if (!isMathJaxReady()) {
+          return Promise.resolve('');
+        }
+        if (mjInflight.has(rawTex)) {
+          return mjInflight.get(rawTex);
+        }
+        const p = window.MathJax.tex2svgPromise(rawTex, {
+          display: true,
+          containerWidth: 100000,
+          lineWidth: 100000
+        }).then((wrapper) => {
+          const html = (wrapper && wrapper.outerHTML) ? wrapper.outerHTML : '';
+          if (html) {
+            if (mjSvgCache.size > 300) {
+              const firstKey = mjSvgCache.keys().next().value;
+              if (firstKey !== undefined) mjSvgCache.delete(firstKey);
+            }
+            mjSvgCache.set(rawTex, html);
+          }
+          return html;
+        }).catch(() => '').finally(() => {
+          mjInflight.delete(rawTex);
+        });
+        mjInflight.set(rawTex, p);
+        return p;
+      }
+
+      function prewarmSlideFormulas(stepsArr) {
+        if (!isMathJaxReady() || !Array.isArray(stepsArr)) return;
+        for (let i = 0; i < stepsArr.length; i++) {
+          const tex = stepsArr[i];
+          if (tex && tex !== '__IMAGE_STAMP__' && !tex.startsWith('data:image/') && !mjSvgCache.has(tex)) {
+            compileLatexToSvgHtml(tex);
+          }
+        }
+      }
+
+      window.__GRAPHLY_PR_ON_MJ_READY__ = function () {
+        prewarmSlideFormulas(state.steps);
+        syncTeleprompterUI();
+      };
+
       function renderFormulaNode(container, rawTex, stepNum) {
         if (!container) return;
+        const reqToken = String(++mjRenderSeq);
+        container.dataset.mjReq = reqToken;
         container.innerHTML = '';
         if (!rawTex) return;
         if (rawTex === '__IMAGE_STAMP__' || rawTex.startsWith('data:image/')) {
@@ -1000,13 +1112,18 @@
           container.appendChild(badge);
           return;
         }
-        if (window.katex && typeof window.katex.render === 'function') {
-          try {
-            window.katex.render(rawTex, container, { throwOnError: false, displayMode: false });
-            return;
-          } catch (_) {}
+        if (mjSvgCache.has(rawTex)) {
+          container.innerHTML = mjSvgCache.get(rawTex);
+          return;
         }
         container.textContent = rawTex;
+        if (isMathJaxReady()) {
+          compileLatexToSvgHtml(rawTex).then((svgHtml) => {
+            if (svgHtml && container.dataset.mjReq === reqToken) {
+              container.innerHTML = svgHtml;
+            }
+          });
+        }
       }
 
       function effectiveNextIdx() {
@@ -1536,6 +1653,7 @@
           const recChanged = nextRec !== state.recState;
           state.recState = nextRec;
 
+          prewarmSlideFormulas(state.steps);
           syncConnectionUI();
           syncTeleprompterUI();
           if (recChanged) renderBottomDeck();
