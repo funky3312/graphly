@@ -38,7 +38,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=STIX+Two+Text:ital,wght@0,400..700;1,400..700&family=Gaegu:wght@700&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261223_411_stage">
+  <link rel="stylesheet" href="style.css?v=20261223_412_stage">
   <script>
     (function () {
       try {
@@ -2819,18 +2819,20 @@
             </div>
           </div>
 
-          <!-- [3-B] Premium 배너 활성 시에만 노출되는 초슬림 1줄 배너 확인 바 -->
+          <!-- [3-B] Premium 배너 활성 시에만 노출되는 초슬림 1줄 배너 확인 · 제자리 선택 바 -->
           <div id="shareTab1PromoStrip" class="c4-tab1-promo-strip" style="display: none;">
             <span class="c4-tab1-promo-tag"><span class="c4-promo-status-dot"
                 aria-hidden="true"></span><span>배너</span></span>
             <div id="boxShareTab1PromoMarquee" class="c4-marquee-viewport js-share-promo-marquee"
-              title="클릭하여 홍보배너 설정 열기">
+              title="클릭하여 다른 홍보배너 프리셋 선택">
               <div class="c4-marquee-track">
                 <span id="lblShareTab1PromoText" class="c4-marquee-text"></span>
                 <span id="lblShareTab1PromoClone" class="c4-marquee-clone" aria-hidden="true"></span>
               </div>
             </div>
-            <button type="button" id="btnShareTab1PromoJump" class="c4-tab1-promo-jump">설정 ›</button>
+            <button type="button" id="btnShareTab1PromoJump" class="c4-tab1-promo-jump" aria-haspopup="true"
+              aria-expanded="false">선택 ▾</button>
+            <div id="shareTab1PromoDropdown" class="c4-promo-preset-dropdown is-tab1-popover" role="menu"></div>
           </div>
         </div>
 
@@ -2883,7 +2885,8 @@
                 </svg>
                 <span>홍보배너</span>
               </span>
-              <button type="button" id="btnSharePromoSummaryBox" class="c4-promo-picker-box" title="홍보배너 설정 열기">
+              <button type="button" id="btnSharePromoSummaryBox" class="c4-promo-picker-box" aria-haspopup="true"
+                aria-expanded="false" title="저장된 홍보배너 프리셋 선택">
                 <span id="dotSharePromoStatus" class="c4-promo-status-dot is-off" aria-hidden="true"></span>
                 <span class="c4-marquee-viewport js-share-promo-marquee">
                   <span class="c4-marquee-track">
@@ -2892,9 +2895,15 @@
                       (Premium)</span>
                   </span>
                 </span>
+                <svg class="c4-promo-picker-caret" width="11" height="11" viewBox="0 0 24 24" fill="none"
+                  stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"
+                  aria-hidden="true">
+                  <polyline points="6 9 12 15 18 9" />
+                </svg>
               </button>
               <button type="button" id="btnOpenPromoBannerFromShare" class="c4-promo-gear-btn">설정</button>
             </div>
+            <div id="shareTab2PromoDropdown" class="c4-promo-preset-dropdown is-tab2-inline" role="menu"></div>
 
             <button type="button" id="btnShareNoticeOpenVault" class="settings-clean-btn c4-extra-row-btn">
               <span class="c4-extra-row-left">
@@ -4313,6 +4322,15 @@
           </div>
         </div>
 
+        <!-- 다중 배너 프리셋 슬롯 바 (최대 5개) -->
+        <div class="promo-field-group promo-preset-slots-group">
+          <div class="promo-preset-slots-header">
+            <label class="promo-field-label">배너 프리셋 <span class="promo-opt-tag">최대 5개 저장 후 골라 쓰기</span></label>
+            <button type="button" id="btnDeletePromoPresetSlot" class="promo-slot-del-btn" style="display: none;">현재 슬롯 삭제</button>
+          </div>
+          <div id="promoPresetSlotsBar" class="promo-preset-slots-bar"></div>
+        </div>
+
         <!-- 컬러 테마 선택 -->
         <div class="promo-field-group">
           <label class="promo-field-label">배너 컬러 테마</label>
@@ -4905,16 +4923,16 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js" defer></script>
-  <script src="engine.js?v=20261223_411_stage"></script>
-  <script src="app-core.js?v=20261223_411_stage"></script>
-  <script src="app-ink.js?v=20261223_411_stage"></script>
-  <script src="app-pdf.js?v=20261223_411_stage"></script>
-  <script src="app-cards.js?v=20261223_411_stage"></script>
-  <script src="app-cloud.js?v=20261223_411_stage"></script>
-  <script src="app-canvas.js?v=20261223_411_stage"></script>
-  <script src="app-toolkit.js?v=20261223_411_stage"></script>
-  <script src="app.js?v=20261223_411_stage"></script>
-  <script src="app-live.js?v=20261223_411_stage"></script>
+  <script src="engine.js?v=20261223_412_stage"></script>
+  <script src="app-core.js?v=20261223_412_stage"></script>
+  <script src="app-ink.js?v=20261223_412_stage"></script>
+  <script src="app-pdf.js?v=20261223_412_stage"></script>
+  <script src="app-cards.js?v=20261223_412_stage"></script>
+  <script src="app-cloud.js?v=20261223_412_stage"></script>
+  <script src="app-canvas.js?v=20261223_412_stage"></script>
+  <script src="app-toolkit.js?v=20261223_412_stage"></script>
+  <script src="app.js?v=20261223_412_stage"></script>
+  <script src="app-live.js?v=20261223_412_stage"></script>
 
   <!-- [📐 수학 시각화 도구 선택 모달 (하위 호환 숨김 유지용 DOM — 좌측 서랍 #panelToolkit으로 일원화됨)] -->
   <div id="modalMathToolkitLauncher" class="n-axis-studio-backdrop math-toolkit-backdrop" style="display: none;">
@@ -5705,8 +5723,8 @@
       </div>
     </div>
   </div>
-  <script src="app-intro.js?v=20261223_411_stage"></script>
-  <script src="app-telemetry.js?v=20261223_411_stage" defer></script>
+  <script src="app-intro.js?v=20261223_412_stage"></script>
+  <script src="app-telemetry.js?v=20261223_412_stage" defer></script>
 
   <script>
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {

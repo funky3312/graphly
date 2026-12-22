@@ -27986,8 +27986,21 @@
         badgeText: '',
         messageText: '',
         ctaLabel: '',
-        ctaUrl: ''
+        ctaUrl: '',
+        activePresetIndex: -1,
+        presets: []
       };
+    }
+
+    _getPromoThemeDotColor(theme) {
+      const map = {
+        slate: '#0f172a',
+        royal: '#2563eb',
+        violet: '#7c3aed',
+        emerald: '#059669',
+        amber: '#d97706'
+      };
+      return map[String(theme || '')] || '#0f172a';
     }
 
     _cleanSingleLinePromoText(val, maxLen = 50) {
@@ -28032,22 +28045,81 @@
       }
     }
 
-    _sanitizePromoBannerConfig(raw) {
-      const base = this._getDefaultPromoBannerConfig();
-      if (!raw || typeof raw !== 'object') return base;
+    _sanitizeSinglePromoPresetItem(rawItem, fallbackId = 'p1') {
+      const src = (rawItem && typeof rawItem === 'object') ? rawItem : {};
       const validThemes = ['slate', 'royal', 'violet', 'emerald', 'amber'];
-      const theme = validThemes.includes(String(raw.theme || '')) ? String(raw.theme) : 'slate';
-      const badgeText = this._cleanSingleLinePromoText(raw.badgeText, 24);
-      const messageText = this._cleanSingleLinePromoText(raw.messageText, 52);
-      const ctaLabel = this._cleanSingleLinePromoText(raw.ctaLabel, 14);
-      const urlCheck = this._normalizeSafePromoUrl(raw.ctaUrl);
+      const theme = validThemes.includes(String(src.theme || '')) ? String(src.theme) : 'slate';
+      const badgeText = this._cleanSingleLinePromoText(src.badgeText, 24);
+      const messageText = this._cleanSingleLinePromoText(src.messageText, 52);
+      const ctaLabel = this._cleanSingleLinePromoText(src.ctaLabel, 14);
+      const urlCheck = this._normalizeSafePromoUrl(src.ctaUrl);
+      const id = this._cleanSingleLinePromoText(src.id, 20) || fallbackId;
       return {
-        enabled: Boolean(raw.enabled),
+        id,
         theme,
         badgeText,
         messageText,
         ctaLabel,
         ctaUrl: urlCheck.ok ? urlCheck.url : ''
+      };
+    }
+
+    _sanitizePromoBannerConfig(raw) {
+      const base = this._getDefaultPromoBannerConfig();
+      if (!raw || typeof raw !== 'object') return base;
+
+      const topItem = this._sanitizeSinglePromoPresetItem(raw, 'p1');
+      const hasPresetsArray = Array.isArray(raw.presets);
+      let presets = [];
+      let activePresetIndex = -1;
+
+      if (hasPresetsArray) {
+        presets = raw.presets
+          .slice(0, 5)
+          .map((item, idx) => this._sanitizeSinglePromoPresetItem(item, `p${idx + 1}`))
+          .filter((p) => Boolean(p.badgeText || p.messageText || p.ctaLabel || p.ctaUrl));
+
+        const hasExplicitIdx = typeof raw.activePresetIndex === 'number' && Number.isFinite(raw.activePresetIndex);
+        const rawIdx = hasExplicitIdx
+          ? Math.trunc(raw.activePresetIndex)
+          : (raw.enabled === false ? -1 : 0);
+
+        if (presets.length === 0) {
+          activePresetIndex = -1;
+        } else if (rawIdx < 0) {
+          activePresetIndex = -1;
+        } else if (rawIdx < presets.length && Boolean(presets[rawIdx].badgeText || presets[rawIdx].messageText)) {
+          activePresetIndex = rawIdx;
+        } else {
+          activePresetIndex = presets.findIndex((p) => Boolean(p.badgeText || p.messageText));
+        }
+      } else {
+        const hasTopAny = Boolean(topItem.badgeText || topItem.messageText || topItem.ctaLabel || topItem.ctaUrl);
+        if (hasTopAny) {
+          presets = [topItem];
+        }
+        const hasTopBannerText = Boolean(topItem.badgeText || topItem.messageText);
+        activePresetIndex = (hasTopBannerText && raw.enabled !== false) ? 0 : -1;
+      }
+
+      const activeItem = (activePresetIndex >= 0 && presets[activePresetIndex])
+        ? presets[activePresetIndex]
+        : (presets[0] || topItem);
+      const isEnabled = Boolean(
+        activePresetIndex >= 0 &&
+        presets[activePresetIndex] &&
+        (presets[activePresetIndex].badgeText || presets[activePresetIndex].messageText)
+      );
+
+      return {
+        enabled: isEnabled,
+        theme: activeItem.theme || 'slate',
+        badgeText: activeItem.badgeText || '',
+        messageText: activeItem.messageText || '',
+        ctaLabel: activeItem.ctaLabel || '',
+        ctaUrl: activeItem.ctaUrl || '',
+        activePresetIndex: isEnabled ? activePresetIndex : -1,
+        presets
       };
     }
 
@@ -28105,6 +28177,7 @@
       const quota = typeof this.getCurrentTierQuota === 'function' ? this.getCurrentTierQuota() : null;
       if (!quota || quota.tier !== 'premium' || !quota.isPermanentShare) return null;
       const cfg = this.getPromoBannerConfig();
+      if (cfg.enabled === false || Number(cfg.activePresetIndex) < 0) return null;
       if (!cfg.badgeText && !cfg.messageText) return null;
       return {
         enabled: true,
@@ -28218,16 +28291,18 @@
         ? this.getUserSubscriptionTier()
         : 'free';
       const cfg = this.getPromoBannerConfig();
-      const hasContent = Boolean(cfg.badgeText || cfg.messageText);
+      const hasAnySavedPreset = Array.isArray(cfg.presets)
+        ? cfg.presets.some((p) => Boolean(p && (p.badgeText || p.messageText)))
+        : Boolean(cfg.badgeText || cfg.messageText);
 
       if (badgeSettings) {
         badgeSettings.classList.remove('is-on', 'is-off');
         if (isLoggedIn && tier === 'premium') {
-          if (hasContent) {
+          if (hasAnySavedPreset && cfg.enabled !== false) {
             badgeSettings.textContent = '설정됨';
             badgeSettings.classList.add('is-on');
           } else {
-            badgeSettings.textContent = '설정하기';
+            badgeSettings.textContent = hasAnySavedPreset ? '꺼짐' : '설정하기';
             badgeSettings.classList.add('is-off');
           }
         } else {
@@ -28258,10 +28333,195 @@
       });
     }
 
+    _getValidPromoPresetsWithIndex(cfg = null) {
+      const targetCfg = cfg || this.getPromoBannerConfig();
+      const list = Array.isArray(targetCfg.presets) ? targetCfg.presets : [];
+      const out = [];
+      list.forEach((p, idx) => {
+        if (!p || (!p.badgeText && !p.messageText)) return;
+        out.push({
+          preset: p,
+          index: idx,
+          label: [p.badgeText, p.messageText].filter(Boolean).join(' · ')
+        });
+      });
+      return out;
+    }
+
+    closeSharePromoPresetDropdowns() {
+      if (typeof document === 'undefined') return;
+      const dd1 = document.getElementById('shareTab1PromoDropdown');
+      const dd2 = document.getElementById('shareTab2PromoDropdown');
+      const btnPicker = document.getElementById('btnSharePromoSummaryBox');
+      const btnTab1Jump = document.getElementById('btnShareTab1PromoJump');
+      if (dd1) dd1.classList.remove('open');
+      if (dd2) dd2.classList.remove('open');
+      if (btnPicker) {
+        btnPicker.classList.remove('is-open');
+        btnPicker.setAttribute('aria-expanded', 'false');
+      }
+      if (btnTab1Jump) {
+        btnTab1Jump.setAttribute('aria-expanded', 'false');
+      }
+    }
+
+    selectSharePromoPreset(presetIdx) {
+      const cfg = this.getPromoBannerConfig();
+      const nextIdx = Number(presetIdx);
+      if (Number.isFinite(nextIdx) && nextIdx >= 0 && nextIdx < cfg.presets.length) {
+        cfg.activePresetIndex = Math.trunc(nextIdx);
+        cfg.enabled = true;
+      } else {
+        cfg.activePresetIndex = -1;
+        cfg.enabled = false;
+      }
+      this.closeSharePromoPresetDropdowns();
+      const saved = this._savePromoBannerConfigForCurrentUser(cfg, true);
+      if (saved.activePresetIndex < 0) {
+        this.showToast('🔕 홍보배너를 [표시 안 함]으로 변경했습니다.');
+      } else {
+        this.showToast('📣 선택한 홍보배너로 변경되었습니다.');
+      }
+    }
+
+    _populateSharePromoPresetDropdownDOM(dropdownEl) {
+      if (!dropdownEl) return;
+      dropdownEl.innerHTML = '';
+      const cfg = this.getPromoBannerConfig();
+      const validItems = this._getValidPromoPresetsWithIndex(cfg);
+
+      validItems.forEach((entry, displayOrder) => {
+        const isAct = Boolean(cfg.enabled !== false && cfg.activePresetIndex === entry.index);
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `c4-preset-opt-btn${isAct ? ' active' : ''}`;
+        btn.setAttribute('role', 'menuitemradio');
+        btn.setAttribute('aria-checked', isAct ? 'true' : 'false');
+
+        const left = document.createElement('span');
+        left.className = 'c4-preset-opt-left';
+
+        const dot = document.createElement('span');
+        dot.className = 'c4-preset-opt-dot';
+        dot.style.background = this._getPromoThemeDotColor(entry.preset.theme);
+
+        const txt = document.createElement('span');
+        txt.className = 'c4-preset-opt-text';
+        txt.textContent = `${displayOrder + 1}. ${entry.label}`;
+
+        left.appendChild(dot);
+        left.appendChild(txt);
+
+        const check = document.createElement('span');
+        check.className = 'c4-preset-opt-check';
+        check.textContent = isAct ? '✓' : '';
+
+        btn.appendChild(left);
+        btn.appendChild(check);
+        btn.onclick = (e) => {
+          e.stopPropagation();
+          this.selectSharePromoPreset(entry.index);
+        };
+        dropdownEl.appendChild(btn);
+      });
+
+      const isOff = Boolean(cfg.enabled === false || cfg.activePresetIndex < 0);
+      const offBtn = document.createElement('button');
+      offBtn.type = 'button';
+      offBtn.className = `c4-preset-opt-btn${isOff ? ' active' : ''}`;
+      offBtn.setAttribute('role', 'menuitemradio');
+      offBtn.setAttribute('aria-checked', isOff ? 'true' : 'false');
+
+      const offLeft = document.createElement('span');
+      offLeft.className = 'c4-preset-opt-left';
+
+      const offDot = document.createElement('span');
+      offDot.className = 'c4-preset-opt-dot';
+      offDot.style.background = '#94a3b8';
+
+      const offTxt = document.createElement('span');
+      offTxt.className = 'c4-preset-opt-text';
+      offTxt.textContent = '표시 안 함 (배너 끄기)';
+
+      offLeft.appendChild(offDot);
+      offLeft.appendChild(offTxt);
+
+      const offCheck = document.createElement('span');
+      offCheck.className = 'c4-preset-opt-check';
+      offCheck.textContent = isOff ? '✓' : '';
+
+      offBtn.appendChild(offLeft);
+      offBtn.appendChild(offCheck);
+      offBtn.onclick = (e) => {
+        e.stopPropagation();
+        this.selectSharePromoPreset(-1);
+      };
+      dropdownEl.appendChild(offBtn);
+
+      const divider = document.createElement('div');
+      divider.className = 'c4-preset-dd-divider';
+      dropdownEl.appendChild(divider);
+
+      const manageBtn = document.createElement('button');
+      manageBtn.type = 'button';
+      manageBtn.className = 'c4-preset-manage-btn';
+      const manageLbl = document.createElement('span');
+      manageLbl.textContent = '배너 프리셋 추가 · 설정';
+      const manageArrow = document.createElement('span');
+      manageArrow.textContent = '›';
+      manageBtn.appendChild(manageLbl);
+      manageBtn.appendChild(manageArrow);
+      manageBtn.onclick = (e) => {
+        e.stopPropagation();
+        this.closeSharePromoPresetDropdowns();
+        this.openPromoBannerSettingsModal();
+      };
+      dropdownEl.appendChild(manageBtn);
+    }
+
+    toggleSharePromoPresetDropdown(target = 'tab2') {
+      const isLoggedIn = Boolean(this.cloudUser && this.cloudUser.uid);
+      const tier = isLoggedIn && typeof this.getUserSubscriptionTier === 'function'
+        ? this.getUserSubscriptionTier()
+        : 'free';
+      const isPremium = Boolean(isLoggedIn && tier === 'premium');
+      const cfg = this.getPromoBannerConfig();
+      const validItems = this._getValidPromoPresetsWithIndex(cfg);
+
+      if (!isPremium || validItems.length === 0) {
+        this.closeSharePromoPresetDropdowns();
+        this.openPromoBannerSettingsModal();
+        return;
+      }
+
+      const isTab1 = target === 'tab1';
+      const targetEl = document.getElementById(isTab1 ? 'shareTab1PromoDropdown' : 'shareTab2PromoDropdown');
+      if (!targetEl) return;
+
+      const wasOpen = targetEl.classList.contains('open');
+      this.closeSharePromoPresetDropdowns();
+      if (wasOpen) return;
+
+      this._populateSharePromoPresetDropdownDOM(targetEl);
+      targetEl.classList.add('open');
+
+      if (isTab1) {
+        const btnTab1Jump = document.getElementById('btnShareTab1PromoJump');
+        if (btnTab1Jump) btnTab1Jump.setAttribute('aria-expanded', 'true');
+      } else {
+        const btnPicker = document.getElementById('btnSharePromoSummaryBox');
+        if (btnPicker) {
+          btnPicker.classList.add('is-open');
+          btnPicker.setAttribute('aria-expanded', 'true');
+        }
+      }
+    }
+
     syncShareModalPromoBannerUI() {
       const lblSummary = document.getElementById('lblSharePromoSummary');
       const lblSummaryClone = document.getElementById('lblSharePromoSummaryClone');
       const dotStatus = document.getElementById('dotSharePromoStatus');
+      const btnPicker = document.getElementById('btnSharePromoSummaryBox');
       const wrapToggle = document.getElementById('wrapShareQuickPromoToggle');
       const btnOpen = document.getElementById('btnOpenPromoBannerFromShare');
       const tab1Strip = document.getElementById('shareTab1PromoStrip');
@@ -28269,20 +28529,24 @@
       const lblTab1Clone = document.getElementById('lblShareTab1PromoClone');
       if (wrapToggle) wrapToggle.style.display = 'none';
 
+      this.closeSharePromoPresetDropdowns();
+
       const isLoggedIn = Boolean(this.cloudUser && this.cloudUser.uid);
       const tier = isLoggedIn && typeof this.getUserSubscriptionTier === 'function'
         ? this.getUserSubscriptionTier()
         : 'free';
       const isPremium = Boolean(isLoggedIn && tier === 'premium');
       const cfg = this.getPromoBannerConfig();
-      const hasContent = Boolean(cfg.badgeText || cfg.messageText);
-      const isActiveBanner = Boolean(isPremium && cfg.enabled !== false && hasContent);
+      const validItems = this._getValidPromoPresetsWithIndex(cfg);
+      const hasAnyPreset = validItems.length > 0;
+      const hasActiveContent = Boolean(cfg.badgeText || cfg.messageText);
+      const isActiveBanner = Boolean(isPremium && cfg.enabled !== false && cfg.activePresetIndex >= 0 && hasActiveContent);
 
       let summaryText = '';
       if (isPremium) {
-        if (!hasContent) {
+        if (!hasAnyPreset) {
           summaryText = '문구를 설정해 보세요';
-        } else if (cfg.enabled === false) {
+        } else if (!isActiveBanner) {
           summaryText = '표시 안 함 (배너 꺼짐)';
         } else {
           summaryText = [cfg.badgeText, cfg.messageText].filter(Boolean).join(' · ');
@@ -28297,15 +28561,23 @@
         }
       }
 
+      if (btnPicker) {
+        btnPicker.classList.toggle('is-locked-tier', !isPremium || !hasAnyPreset);
+      }
       if (lblSummary) lblSummary.textContent = summaryText;
       if (lblSummaryClone) lblSummaryClone.textContent = summaryText;
-      if (dotStatus) dotStatus.classList.toggle('is-off', !isActiveBanner);
+      if (dotStatus) {
+        dotStatus.classList.toggle('is-off', !isActiveBanner);
+        dotStatus.style.background = isActiveBanner ? this._getPromoThemeDotColor(cfg.theme) : '';
+      }
 
       if (tab1Strip) {
         if (isActiveBanner) {
           tab1Strip.style.display = 'flex';
           if (lblTab1Text) lblTab1Text.textContent = summaryText;
           if (lblTab1Clone) lblTab1Clone.textContent = summaryText;
+          const tab1Dot = tab1Strip.querySelector('.c4-promo-status-dot');
+          if (tab1Dot) tab1Dot.style.background = this._getPromoThemeDotColor(cfg.theme);
         } else {
           tab1Strip.style.display = 'none';
         }
@@ -28510,6 +28782,108 @@
       return true;
     }
 
+    _commitCurrentPromoModalInputsToDraftSlot() {
+      if (!Array.isArray(this._draftPromoPresets) || this._draftPromoPresets.length === 0) return;
+      const idx = Math.max(0, Math.min(this._draftPromoPresets.length - 1, Number(this._draftPromoSlotIdx) || 0));
+      const inpBadge = document.getElementById('inputPromoBadgeText');
+      const inpMsg = document.getElementById('inputPromoMessageText');
+      const inpCtaLabel = document.getElementById('inputPromoCtaLabel');
+      const inpCtaUrl = document.getElementById('inputPromoCtaUrl');
+      const prev = this._draftPromoPresets[idx] || {};
+      this._draftPromoPresets[idx] = {
+        id: prev.id || `p${idx + 1}`,
+        theme: this._draftPromoTheme || 'slate',
+        badgeText: inpBadge ? inpBadge.value : '',
+        messageText: inpMsg ? inpMsg.value : '',
+        ctaLabel: inpCtaLabel ? inpCtaLabel.value : '',
+        rawUrl: inpCtaUrl ? inpCtaUrl.value : ''
+      };
+    }
+
+    _loadDraftPromoSlotIntoModalInputs(slotIdx) {
+      if (!Array.isArray(this._draftPromoPresets) || this._draftPromoPresets.length === 0) return;
+      const idx = Math.max(0, Math.min(this._draftPromoPresets.length - 1, Number(slotIdx) || 0));
+      this._draftPromoSlotIdx = idx;
+      const slot = this._draftPromoPresets[idx] || {};
+      this._draftPromoTheme = slot.theme || 'slate';
+
+      const inpBadge = document.getElementById('inputPromoBadgeText');
+      const inpMsg = document.getElementById('inputPromoMessageText');
+      const inpCtaLabel = document.getElementById('inputPromoCtaLabel');
+      const inpCtaUrl = document.getElementById('inputPromoCtaUrl');
+      if (inpBadge) inpBadge.value = String(slot.badgeText || '').slice(0, 16);
+      if (inpMsg) inpMsg.value = String(slot.messageText || '').slice(0, 30);
+      if (inpCtaLabel) inpCtaLabel.value = String(slot.ctaLabel || '').slice(0, 8);
+      if (inpCtaUrl) inpCtaUrl.value = String(slot.rawUrl != null ? slot.rawUrl : (slot.ctaUrl || ''));
+
+      this._setPromoModalValidationHint('');
+      this.syncPromoBannerSettingsModalUI();
+    }
+
+    renderPromoPresetSlotsBarUI() {
+      const barEl = document.getElementById('promoPresetSlotsBar');
+      const btnDel = document.getElementById('btnDeletePromoPresetSlot');
+      if (!barEl) return;
+      const slots = Array.isArray(this._draftPromoPresets) ? this._draftPromoPresets : [];
+      const curIdx = Math.max(0, Math.min(Math.max(0, slots.length - 1), Number(this._draftPromoSlotIdx) || 0));
+
+      barEl.innerHTML = '';
+      slots.forEach((slot, idx) => {
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = `promo-preset-slot-chip${idx === curIdx ? ' active' : ''}`;
+
+        const hasText = Boolean(
+          this._cleanSingleLinePromoText(slot.badgeText, 16) ||
+          this._cleanSingleLinePromoText(slot.messageText, 30)
+        );
+        const dot = document.createElement('span');
+        dot.className = `promo-preset-slot-dot${hasText ? '' : ' is-empty'}`;
+        if (hasText) {
+          dot.style.background = this._getPromoThemeDotColor(slot.theme);
+        }
+
+        const lbl = document.createElement('span');
+        lbl.textContent = `배너 ${idx + 1}`;
+
+        chip.appendChild(dot);
+        chip.appendChild(lbl);
+        chip.onclick = () => {
+          if (idx === this._draftPromoSlotIdx) return;
+          this._commitCurrentPromoModalInputsToDraftSlot();
+          this._loadDraftPromoSlotIntoModalInputs(idx);
+        };
+        barEl.appendChild(chip);
+      });
+
+      if (slots.length < 5) {
+        const addBtn = document.createElement('button');
+        addBtn.type = 'button';
+        addBtn.className = 'promo-preset-add-chip';
+        addBtn.textContent = '+ 추가';
+        addBtn.onclick = () => {
+          if (!Array.isArray(this._draftPromoPresets) || this._draftPromoPresets.length >= 5) return;
+          this._commitCurrentPromoModalInputsToDraftSlot();
+          this._draftPromoPresets.push({
+            id: `p${Date.now().toString(36).slice(-4)}`,
+            theme: 'slate',
+            badgeText: '',
+            messageText: '',
+            ctaLabel: '',
+            rawUrl: ''
+          });
+          this._loadDraftPromoSlotIntoModalInputs(this._draftPromoPresets.length - 1);
+          const inpBadge = document.getElementById('inputPromoBadgeText');
+          if (inpBadge && typeof inpBadge.focus === 'function') inpBadge.focus();
+        };
+        barEl.appendChild(addBtn);
+      }
+
+      if (btnDel) {
+        btnDel.style.display = slots.length > 1 ? 'inline-block' : 'none';
+      }
+    }
+
     syncPromoBannerSettingsModalUI() {
       const isLoggedIn = Boolean(this.cloudUser && this.cloudUser.uid);
       const tier = isLoggedIn && typeof this.getUserSubscriptionTier === 'function'
@@ -28533,6 +28907,7 @@
       });
 
       this.syncPromoBannerCharCounters();
+      this.renderPromoPresetSlotsBarUI();
     }
 
     openPromoBannerSettingsModal() {
@@ -28540,25 +28915,39 @@
       const modal = document.getElementById('modalPromoBannerSettings');
       if (!modal) return;
 
+      this.closeSharePromoPresetDropdowns();
+
       const cfg = this.getPromoBannerConfig();
-      const hasExisting = Boolean(cfg.badgeText || cfg.messageText || cfg.ctaUrl);
-      this._draftPromoTheme = cfg.theme || 'slate';
+      const sourcePresets = Array.isArray(cfg.presets) && cfg.presets.length > 0
+        ? cfg.presets.slice(0, 5)
+        : [{
+            id: 'p1',
+            theme: cfg.theme || 'slate',
+            badgeText: cfg.badgeText || '',
+            messageText: cfg.messageText || '',
+            ctaLabel: cfg.ctaLabel || '',
+            ctaUrl: cfg.ctaUrl || ''
+          }];
+
+      this._draftPromoPresets = sourcePresets.map((p, idx) => ({
+        id: p.id || `p${idx + 1}`,
+        theme: p.theme || 'slate',
+        badgeText: String(p.badgeText || '').slice(0, 16),
+        messageText: String(p.messageText || '').slice(0, 30),
+        ctaLabel: String(p.ctaLabel || '').slice(0, 8),
+        rawUrl: String(p.ctaUrl || '')
+      }));
+
+      const initialSlotIdx = (cfg.activePresetIndex >= 0 && cfg.activePresetIndex < this._draftPromoPresets.length)
+        ? cfg.activePresetIndex
+        : 0;
 
       const chkEnabled = document.getElementById('chkPromoBannerEnabled');
-      const inpBadge = document.getElementById('inputPromoBadgeText');
-      const inpMsg = document.getElementById('inputPromoMessageText');
-      const inpCtaLabel = document.getElementById('inputPromoCtaLabel');
-      const inpCtaUrl = document.getElementById('inputPromoCtaUrl');
-
+      const hasExisting = Boolean(cfg.badgeText || cfg.messageText || cfg.ctaUrl);
       if (chkEnabled) chkEnabled.checked = hasExisting ? Boolean(cfg.enabled) : true;
-      if (inpBadge) inpBadge.value = (cfg.badgeText || '').slice(0, 16);
-      if (inpMsg) inpMsg.value = (cfg.messageText || '').slice(0, 30);
-      if (inpCtaLabel) inpCtaLabel.value = (cfg.ctaLabel || '').slice(0, 8);
-      if (inpCtaUrl) inpCtaUrl.value = cfg.ctaUrl || '';
 
-      this._setPromoModalValidationHint('');
       modal.classList.remove('is-behind-preview');
-      this.syncPromoBannerSettingsModalUI();
+      this._loadDraftPromoSlotIntoModalInputs(initialSlotIdx);
       modal.classList.add('show');
     }
 
@@ -28585,21 +28974,58 @@
       const inpCtaLabel = document.getElementById('inputPromoCtaLabel');
       const inpCtaUrl = document.getElementById('inputPromoCtaUrl');
 
+      const btnDeleteSlot = document.getElementById('btnDeletePromoPresetSlot');
+
       if (btnOpenSettings) {
         btnOpenSettings.onclick = () => this.openPromoBannerSettingsModal();
       }
       if (btnOpenShare) {
-        btnOpenShare.onclick = () => this.openPromoBannerSettingsModal();
+        btnOpenShare.onclick = () => {
+          this.closeSharePromoPresetDropdowns();
+          this.openPromoBannerSettingsModal();
+        };
       }
       if (btnPromoSummaryBox) {
-        btnPromoSummaryBox.onclick = () => this.openPromoBannerSettingsModal();
+        btnPromoSummaryBox.onclick = (e) => {
+          e.stopPropagation();
+          this.toggleSharePromoPresetDropdown('tab2');
+        };
       }
       if (btnTab1PromoJump) {
-        btnTab1PromoJump.onclick = () => this.openPromoBannerSettingsModal();
+        btnTab1PromoJump.onclick = (e) => {
+          e.stopPropagation();
+          this.toggleSharePromoPresetDropdown('tab1');
+        };
       }
       if (boxTab1PromoMarquee) {
-        boxTab1PromoMarquee.onclick = () => this.openPromoBannerSettingsModal();
+        boxTab1PromoMarquee.onclick = (e) => {
+          e.stopPropagation();
+          this.toggleSharePromoPresetDropdown('tab1');
+        };
       }
+      if (btnDeleteSlot) {
+        btnDeleteSlot.onclick = () => {
+          if (!Array.isArray(this._draftPromoPresets) || this._draftPromoPresets.length <= 1) return;
+          const delIdx = Math.max(0, Math.min(this._draftPromoPresets.length - 1, Number(this._draftPromoSlotIdx) || 0));
+          this._draftPromoPresets.splice(delIdx, 1);
+          const nextIdx = Math.min(delIdx, this._draftPromoPresets.length - 1);
+          this._loadDraftPromoSlotIntoModalInputs(nextIdx);
+        };
+      }
+
+      document.addEventListener('click', (e) => {
+        const dd1 = document.getElementById('shareTab1PromoDropdown');
+        const dd2 = document.getElementById('shareTab2PromoDropdown');
+        const anyOpen = Boolean((dd1 && dd1.classList.contains('open')) || (dd2 && dd2.classList.contains('open')));
+        if (!anyOpen) return;
+        const t = e.target;
+        if (t && typeof t.closest === 'function') {
+          if (t.closest('#shareTab1PromoStrip') || t.closest('#sharePromoComboRow') || t.closest('#shareTab2PromoDropdown')) {
+            return;
+          }
+        }
+        this.closeSharePromoPresetDropdowns();
+      });
       if (chkQuickShare) {
         chkQuickShare.onchange = () => {
           const isLoggedIn = Boolean(this.cloudUser && this.cloudUser.uid);
@@ -28659,6 +29085,7 @@
       document.querySelectorAll('#promoThemeChips .promo-theme-chip').forEach((chip) => {
         chip.onclick = () => {
           this._draftPromoTheme = chip.dataset.promoTheme || 'slate';
+          this._commitCurrentPromoModalInputsToDraftSlot();
           this.syncPromoBannerSettingsModalUI();
         };
       });
@@ -28668,6 +29095,8 @@
         const onFieldChange = () => {
           this._setPromoModalValidationHint('');
           this.syncPromoBannerCharCounters();
+          this._commitCurrentPromoModalInputsToDraftSlot();
+          this.renderPromoPresetSlotsBarUI();
         };
         el.addEventListener('input', onFieldChange);
         el.addEventListener('change', onFieldChange);
@@ -28681,6 +29110,7 @@
           if (inpMsg) inpMsg.value = '';
           if (inpCtaLabel) inpCtaLabel.value = '';
           if (inpCtaUrl) inpCtaUrl.value = '';
+          this._commitCurrentPromoModalInputsToDraftSlot();
           this._setPromoModalValidationHint('');
           this.syncPromoBannerSettingsModalUI();
         };
@@ -28711,9 +29141,49 @@
             return;
           }
 
+          this._commitCurrentPromoModalInputsToDraftSlot();
+          const rawSlots = Array.isArray(this._draftPromoPresets) ? this._draftPromoPresets : [];
+          const curSlotIdx = Math.max(0, Math.min(Math.max(0, rawSlots.length - 1), Number(this._draftPromoSlotIdx) || 0));
+          const savedPresets = [];
+          let mappedActiveIdx = -1;
+
+          rawSlots.slice(0, 5).forEach((s, idx) => {
+            const cleanItem = this._sanitizeSinglePromoPresetItem({
+              id: s.id || `p${idx + 1}`,
+              theme: s.theme || 'slate',
+              badgeText: String(s.badgeText || '').slice(0, 16),
+              messageText: String(s.messageText || '').slice(0, 30),
+              ctaLabel: String(s.ctaLabel || '').slice(0, 8),
+              ctaUrl: s.rawUrl != null ? s.rawUrl : s.ctaUrl
+            }, `p${idx + 1}`);
+            if (cleanItem.badgeText || cleanItem.messageText) {
+              if (idx === curSlotIdx) {
+                mappedActiveIdx = savedPresets.length;
+              }
+              savedPresets.push(cleanItem);
+            }
+          });
+
+          const nextActiveIdx = mappedActiveIdx >= 0
+            ? mappedActiveIdx
+            : (savedPresets.length > 0 ? 0 : -1);
+          const primaryItem = (nextActiveIdx >= 0 && savedPresets[nextActiveIdx])
+            ? savedPresets[nextActiveIdx]
+            : draft;
+          const nextPayload = {
+            enabled: nextActiveIdx >= 0,
+            theme: primaryItem.theme || 'slate',
+            badgeText: primaryItem.badgeText || '',
+            messageText: primaryItem.messageText || '',
+            ctaLabel: primaryItem.ctaLabel || '',
+            ctaUrl: primaryItem.ctaUrl || '',
+            activePresetIndex: nextActiveIdx,
+            presets: savedPresets
+          };
+
           if (!isLoggedIn || tier !== 'premium') {
             // 작성해 둔 문구 초안을 로컬에 보존한 뒤 즉시 Premium 업그레이드 창으로 자연스럽게 연결
-            this._savePromoBannerConfigForCurrentUser(draft, Boolean(isLoggedIn));
+            this._savePromoBannerConfigForCurrentUser(nextPayload, Boolean(isLoggedIn));
             closeModal();
             const modalShare = document.getElementById('modalShare');
             if (modalShare) modalShare.classList.remove('show');
@@ -28722,7 +29192,7 @@
           }
 
           this._setPromoModalValidationHint('');
-          this._savePromoBannerConfigForCurrentUser(draft, true);
+          this._savePromoBannerConfigForCurrentUser(nextPayload, true);
           closeModal();
           this.showToast('✅ 뷰어 홍보배너 설정이 저장되었습니다!');
         };
