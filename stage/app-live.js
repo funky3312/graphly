@@ -358,7 +358,7 @@
         this.enterStudentLiveBroadcastViewer(entryRoomId).catch((err) => {
           console.error('[LiveViewer] boot entry error:', err);
           this._dismissStudentLiveEntryGate();
-          this._showStudentLiveStatusOverlay('ended', '실시간 칠판에 연결할 수 없습니다', '네트워크 연결을 확인하거나 선생님께 새 실시간 링크를 요청해 주세요.');
+          this._showStudentLiveStatusOverlay('ended', '실시간 화면에 연결할 수 없습니다', '네트워크 연결을 확인하거나 선생님께 새 실시간 링크를 요청해 주세요.');
           this._releaseSharedViewerBootVeilSafe();
         });
       }
@@ -582,7 +582,7 @@
         const nowMs = Date.now();
         if (typeof this.showToast === 'function' && (nowMs - (this._hostScreenAnnotateToastShownAtMs || 0) > 2500)) {
           this._hostScreenAnnotateToastShownAtMs = nowMs;
-          this.showToast('💻 투명 스크린 판서 중에는 외부 화면이 중계되지 않아 학생 칠판이 일시 대기 상태로 전환됩니다.', {
+          this.showToast('💻 투명 스크린 판서 중에는 외부 화면이 공유되지 않아 학생 화면이 일시 대기 상태로 전환됩니다.', {
             important: true,
             durationMs: 3800
           });
@@ -704,7 +704,7 @@
       if (this._isCreatingLiveRoom) {
         btn.classList.add('is-generating-link');
         btn.classList.remove('is-live-active');
-        lblMain.textContent = '실시간 칠판 연결 중...';
+        lblMain.textContent = '실시간 화면 공유 연결 중...';
         return;
       }
 
@@ -714,7 +714,7 @@
         btn.classList.add('is-live-active');
         if (icoBroadcast) icoBroadcast.style.display = 'none';
         if (icoLink) icoLink.style.display = '';
-        lblMain.textContent = '실시간 링크 다시 복사 (중계 중)';
+        lblMain.textContent = '실시간 링크 다시 복사 (공유 중)';
         lblSub.textContent = `${this._liveViewerCount}명 시청`;
         return;
       }
@@ -722,7 +722,7 @@
       btn.classList.remove('is-live-active');
       if (icoBroadcast) icoBroadcast.style.display = '';
       if (icoLink) icoLink.style.display = 'none';
-      lblMain.textContent = '실시간 칠판 링크 복사';
+      lblMain.textContent = '실시간 화면 공유 링크 복사';
 
       const tier = this._getEffectiveLiveTierForBadge();
       if (tier === 'premium') {
@@ -1411,16 +1411,16 @@
         const modalShare = (typeof document !== 'undefined') ? document.getElementById('modalShare') : null;
         if (modalShare) modalShare.classList.remove('show');
         if (typeof this.showToast === 'function') {
-          this.showToast('🔗 실시간 칠판 링크가 다시 복사되었습니다! 카톡에 붙여넣으세요', { important: true, durationMs: 2800 });
+          this.showToast('🔗 실시간 화면 공유 링크가 복사되었습니다.', { important: true, durationMs: 2800 });
         }
         return;
       }
 
       if (!this.cloudUser || !this.cloudUser.uid) {
         if (typeof this.promptCloudLoginForLibrary === 'function') {
-          this.promptCloudLoginForLibrary('🔒 실시간 칠판 중계는 로그인 후 이용할 수 있습니다.', { returnModal: 'share' });
+          this.promptCloudLoginForLibrary('🔒 실시간 화면 공유는 로그인 후 이용할 수 있습니다.', { returnModal: 'share' });
         } else if (typeof this.showToast === 'function') {
-          this.showToast('🔒 실시간 칠판 중계는 로그인 후 이용할 수 있습니다.', { important: true });
+          this.showToast('🔒 실시간 화면 공유는 로그인 후 이용할 수 있습니다.', { important: true });
         }
         return;
       }
@@ -1457,9 +1457,9 @@
           this._isCreatingLiveRoom = false;
           this.syncLiveBoardShareModalButtonUI();
           if (typeof this.promptCloudLoginForLibrary === 'function') {
-            this.promptCloudLoginForLibrary('🔒 실시간 칠판 중계는 로그인 후 이용할 수 있습니다.', { returnModal: 'share' });
+            this.promptCloudLoginForLibrary('🔒 실시간 화면 공유는 로그인 후 이용할 수 있습니다.', { returnModal: 'share' });
           } else if (typeof this.showToast === 'function') {
-            this.showToast('🔒 실시간 칠판 중계는 로그인 후 이용할 수 있습니다.', { important: true });
+            this.showToast('🔒 실시간 화면 공유는 로그인 후 이용할 수 있습니다.', { important: true });
           }
           return;
         }
@@ -1482,11 +1482,18 @@
           this.syncLiveBoardShareModalButtonUI();
 
           const errCode = (data && data.code) ? String(data.code) : `HTTP_${res.status}`;
+          const serverMsg = (data && typeof data.message === 'string')
+            ? data.message
+              .replace(/실시간\s*칠판\s*중계/g, '실시간 화면 공유')
+              .replace(/실시간\s*칠판\s*방\s*개설/g, '실시간 화면 공유 시작')
+              .replace(/실시간\s*칠판/g, '실시간 화면 공유')
+              .replace(/무제한으로\s*중계/g, '무제한으로 공유')
+            : '';
           if (errCode === 'AUTH_REQUIRED' || errCode === 'INVALID_AUTH_TOKEN' || errCode === 'EMAIL_NOT_VERIFIED') {
             if (typeof this.promptCloudLoginForLibrary === 'function') {
-              this.promptCloudLoginForLibrary((data && data.message) || '🔒 실시간 칠판 중계는 로그인 후 이용할 수 있습니다.', { returnModal: 'share' });
+              this.promptCloudLoginForLibrary(serverMsg || '🔒 실시간 화면 공유는 로그인 후 이용할 수 있습니다.', { returnModal: 'share' });
             } else if (typeof this.showToast === 'function') {
-              this.showToast(`⚠️ ${(data && data.message) || '실시간 칠판 중계는 로그인 후 이용할 수 있습니다.'}`, { important: true });
+              this.showToast(`⚠️ ${serverMsg || '실시간 화면 공유는 로그인 후 이용할 수 있습니다.'}`, { important: true });
             }
             return;
           }
@@ -1496,7 +1503,7 @@
             if (modalShare) modalShare.classList.remove('show');
             if (typeof this.showToast === 'function') {
               this.showToast(
-                `👑 ${(data && data.message) || '오늘 무료 플랜 실시간 칠판 한도(1일 5회)를 모두 사용했습니다. Pro 업그레이드 시 무제한으로 중계할 수 있습니다.'}`,
+                `👑 ${serverMsg || '오늘 무료 플랜 실시간 화면 공유 한도를 모두 사용했습니다. Pro 업그레이드 시 무제한으로 공유할 수 있습니다.'}`,
                 { important: true, durationMs: 4200 }
               );
             }
@@ -1507,7 +1514,7 @@
           }
 
           if (typeof this.showToast === 'function') {
-            this.showToast(`⚠️ ${(data && data.message) || '실시간 칠판 방 개설에 실패했습니다. 네트워크 상태를 확인해 주세요.'}`, { important: true });
+            this.showToast(`⚠️ ${serverMsg || '실시간 화면 공유 시작에 실패했습니다. 네트워크 상태를 확인해 주세요.'}`, { important: true });
           }
           return;
         }
@@ -1532,8 +1539,8 @@
         if (typeof this.showToast === 'function') {
           this.showToast(
             copied
-              ? '📡 실시간 칠판 링크가 복사되었습니다! 카톡에 붙여넣으세요'
-              : '📡 실시간 칠판 중계가 시작되었습니다! 상단 [🔗] 버튼을 눌러 링크를 복사하세요',
+              ? '📡 실시간 화면 공유 링크가 복사되었습니다.'
+              : '📡 실시간 화면 공유가 시작되었습니다! 상단 [🔗] 버튼을 눌러 링크를 복사하세요',
             { important: true, durationMs: 3200 }
           );
         }
@@ -1543,7 +1550,7 @@
         this.syncLiveBoardShareModalButtonUI();
         console.error('[LiveBoard] handleStartOrCopyLiveBoardLink failed:', err);
         if (typeof this.showToast === 'function') {
-          this.showToast('⚠️ 실시간 칠판 연결에 실패했습니다. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.', { important: true });
+          this.showToast('⚠️ 실시간 화면 공유 연결에 실패했습니다. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.', { important: true });
         }
       }
     }
@@ -1574,7 +1581,7 @@
           }, 1400);
         }
         if (copied && typeof this.showToast === 'function') {
-          this.showToast('🔗 실시간 칠판 링크가 복사되었습니다! 카톡에 붙여넣으세요', { important: true, durationMs: 2400 });
+          this.showToast('🔗 실시간 화면 공유 링크가 복사되었습니다.', { important: true, durationMs: 2400 });
         }
       }
       return copied;
@@ -1689,7 +1696,7 @@
         if (!meta || meta.status !== 'live' || Number(meta.expireAt) <= this._getLiveServerNowMs()) {
           await this.stopLiveBoardBroadcast({ silent: true, skipRemoteRemove: true, reason: 'expired_during_disconnect' });
           if (typeof this.showToast === 'function') {
-            this.showToast('⚠️ 네트워크 연결이 오래 끊겨 실시간 중계가 안전하게 종료되었습니다. 다시 링크를 복사해 주세요.', { important: true, durationMs: 4200 });
+            this.showToast('⚠️ 네트워크 연결이 오래 끊겨 실시간 화면 공유가 안전하게 종료되었습니다. 다시 링크를 복사해 주세요.', { important: true, durationMs: 4200 });
           }
           return;
         }
@@ -1878,14 +1885,14 @@
           if (remainMs <= 0) {
             this.stopLiveBoardBroadcast({ silent: true, reason: 'free_time_limit' });
             if (typeof this.showToast === 'function') {
-              this.showToast('⏰ 무료 실시간 칠판 중계 시간(15분)이 종료되었습니다. Pro 업그레이드 시 시간 무제한으로 중계할 수 있습니다.', { important: true, durationMs: 4500 });
+              this.showToast('⏰ 무료 실시간 화면 공유 시간이 종료되었습니다. Pro 업그레이드 시 시간 무제한으로 공유할 수 있습니다.', { important: true, durationMs: 4500 });
             }
             return;
           }
           if (remainMs <= 60000 && !this._liveFreeExpiryWarnShown) {
             this._liveFreeExpiryWarnShown = true;
             if (typeof this.showToast === 'function') {
-              this.showToast('⚠️ 무료 실시간 칠판 중계 종료 1분 전입니다. (Pro 업그레이드 시 시간 무제한)', { important: true, durationMs: 4500 });
+              this.showToast('⚠️ 무료 실시간 화면 공유 종료 1분 전입니다. (Pro 업그레이드 시 시간 무제한)', { important: true, durationMs: 4500 });
             }
           }
         } else if ((this._liveRoomTier === 'pro' || this._liveRoomTier === 'premium') && this._liveExpireAtMs > 0) {
@@ -1903,14 +1910,14 @@
         if (idleMs >= LIVE_IDLE_AUTO_STOP_MS) {
           this.stopLiveBoardBroadcast({ silent: true, reason: 'idle_timeout' });
           if (typeof this.showToast === 'function') {
-            this.showToast('⏹️ 25분 동안 조작이 없어 실시간 칠판 중계가 안전하게 자동 종료되었습니다.', { important: true, durationMs: 4200 });
+            this.showToast('⏹️ 25분 동안 조작이 없어 실시간 화면 공유가 안전하게 자동 종료되었습니다.', { important: true, durationMs: 4200 });
           }
           return;
         }
         if (idleMs >= LIVE_IDLE_WARN_MS && !this._liveIdleWarnShown) {
           this._liveIdleWarnShown = true;
           if (typeof this.showToast === 'function') {
-            this.showToast('⚠️ 24분 동안 조작이 없어 1분 뒤 실시간 칠판 중계가 자동 종료됩니다.', { important: true, durationMs: 4500 });
+            this.showToast('⚠️ 24분 동안 조작이 없어 1분 뒤 실시간 화면 공유가 자동 종료됩니다.', { important: true, durationMs: 4500 });
           }
         }
 
@@ -2086,7 +2093,7 @@
       }
 
       if (wasActive && !opts.silent && typeof this.showToast === 'function') {
-        this.showToast('⏹️ 실시간 칠판 중계가 종료되었습니다.', { important: true, durationMs: 2200 });
+        this.showToast('⏹️ 실시간 화면 공유가 종료되었습니다.', { important: true, durationMs: 2200 });
       }
     }
 
@@ -4312,7 +4319,7 @@
         }
         this._showStudentLiveStatusOverlay(
           'full',
-          `현재 실시간 칠판 시청 인원(${maxViewers}명)이 가득 찼습니다.`,
+          `현재 실시간 화면 공유 시청 인원(${maxViewers}명)이 가득 찼습니다.`,
           '빈 자리가 나면 링크를 다시 열어 입장할 수 있습니다.'
         );
         this._releaseSharedViewerBootVeilSafe();
@@ -4866,7 +4873,7 @@
         if (slot < 0 && this._isStudentLiveViewerActive && !this._studentLiveEnded) {
           this._handleStudentLiveSessionTerminated(
             'full',
-            `현재 실시간 칠판 시청 인원(${effMaxViewers}명)이 가득 찼습니다.`,
+            `현재 실시간 화면 공유 시청 인원(${effMaxViewers}명)이 가득 찼습니다.`,
             '빈 자리가 나면 링크를 다시 열어 입장할 수 있습니다.'
           );
           return;
@@ -7317,7 +7324,7 @@
 
       this._showStudentLiveStatusOverlay(
         kind,
-        customTitle || '실시간 칠판 중계가 종료되었습니다.',
+        customTitle || '실시간 화면 공유가 종료되었습니다.',
         customDesc || '수업이 마무리되었거나 링크 유효 시간이 만료되었습니다.'
       );
       this._releaseSharedViewerBootVeilSafe();
