@@ -875,6 +875,14 @@
             emitHiddenCursorSample();
             return;
           }
+          const rawPointerType = (e && typeof e.pointerType === 'string' && e.pointerType) ? e.pointerType : 'mouse';
+          const hasActivePointerButtons = Boolean(
+            e && typeof e.buttons === 'number' && (
+              rawPointerType === 'pen'
+                ? ((e.buttons & 1) !== 0 || (typeof e.pressure === 'number' && e.pressure > 0 && (e.buttons & 33) !== 0))
+                : (e.buttons > 0)
+            )
+          );
           if (this._modalDismissCursorMask) {
             const mask = this._modalDismissCursorMask;
             const elapsedMaskMs = performance.now() - (mask.at || 0);
@@ -884,7 +892,7 @@
             }
             if (typeof mask.x === 'number' && typeof mask.y === 'number') {
               const distFromModalClick = Math.hypot(e.clientX - mask.x, e.clientY - mask.y);
-              const stillHoldingClick = Boolean(!forceClickDown && typeof e.buttons === 'number' && e.buttons > 0 && elapsedMaskMs <= 600);
+              const stillHoldingClick = Boolean(!forceClickDown && hasActivePointerButtons && elapsedMaskMs <= 600);
               const inInitialLeaveGrace = (!forceClickDown && elapsedMaskMs <= 220 && distFromModalClick < 140);
               if ((forceClickDown && elapsedMaskMs > 110) || (!stillHoldingClick && !inInitialLeaveGrace && distFromModalClick >= 36)) {
                 this._modalDismissCursorMask = null;
@@ -896,7 +904,6 @@
               this._modalDismissCursorMask = null;
             }
           }
-          const rawPointerType = (e && typeof e.pointerType === 'string' && e.pointerType) ? e.pointerType : 'mouse';
           const cPos = this._clientToStageCanvasPos(e.clientX, e.clientY);
           // 🌟 [창(카드) 드래그·리사이즈 중 최우선 포인터 잠금]:
           // window capture 리스너가 카드의 bubbling 이동 갱신보다 먼저 실행되므로, 빠른 드래그 시 마우스가 순간적으로
@@ -939,7 +946,7 @@
             ? (tEl && tEl.closest && tEl.closest('.workspace-sticker-item:not(.revealed), .card-sticker-item:not(.revealed)'))
             : null;
           if (blindStickerHit && !blindStickerHit.closest('#problemCardWidget, #graphCardWidget, .extra-problem-card-widget, .extra-graph-card-widget')) {
-            const isDownSticker = isPointerUp ? false : Boolean(forceClickDown || (typeof e.buttons === 'number' && e.buttons > 0));
+            const isDownSticker = isPointerUp ? false : Boolean(forceClickDown || hasActivePointerButtons);
             this.recordAudioCursorPoint(
               cPos.x,
               cPos.y,
@@ -959,7 +966,7 @@
             const uny = qdCenter ? Math.round(((e.clientY - (qdCenter.y - 104)) / 208) * 10000) / 10000 : undefined;
             const isDownQd = isPointerUp
               ? false
-              : Boolean(this._quickDonutIsSwipeSelecting || forceClickDown || (typeof e.buttons === 'number' && e.buttons > 0));
+              : Boolean(this._quickDonutIsSwipeSelecting || forceClickDown || hasActivePointerButtons);
             const qdHit = (typeof this.hitTestQuickDonutPaletteAt === 'function')
               ? this.hitTestQuickDonutPaletteAt(e.clientX, e.clientY)
               : null;
@@ -990,7 +997,7 @@
             ? activeReplayTool.getModalBackdropElement()
             : null;
           if (activeReplayTool && activeReplayModalEl && activeReplayModalEl.style.display !== 'none') {
-            const isDownTk = isPointerUp ? false : Boolean(forceClickDown || (typeof e.buttons === 'number' && e.buttons > 0));
+            const isDownTk = isPointerUp ? false : Boolean(forceClickDown || hasActivePointerButtons);
             const tkKind = (typeof activeReplayTool.getActiveCursorKind === 'function')
               ? activeReplayTool.getActiveCursorKind(tEl, isDownTk, e.clientX, e.clientY)
               : (isDownTk ? 'pointer' : 'arrow');
@@ -1097,7 +1104,7 @@
             const isInteractiveBtn = Boolean(tEl && tEl.closest && tEl.closest(
               'button, a, label, input, select, summary, [role="button"], .func-btn, .preset-card, .rail-btn, .ink-tool-btn, .ink-color-dot, .lasso-color-dot, .pill-mod-chip, .pill-remote-btn, .pill-color-dot, .pill-remote-swap-btn, .pill-remote-expand-btn, .pill-remote-close-btn, .theme-chip, .ink-size-btn, .single-line-step-btn, .quick-fab-btn, .slide-num-chip, .cat-tab-btn, .card-btn, .pip-pop-btn, .ctx-btn, .lasso-action-btn, .pw-popover-item, .custom-preset-chip, .export-preset-btn'
             ));
-            const isDownUI = isPointerUp ? false : Boolean(forceClickDown || (typeof e.buttons === 'number' && e.buttons > 0));
+            const isDownUI = isPointerUp ? false : Boolean(forceClickDown || hasActivePointerButtons);
             const uiCursorKind = isDragHandle
               ? (isDownUI ? 'grabbing' : 'grab')
               : (isInteractiveBtn ? 'pointer' : 'arrow');
@@ -1140,7 +1147,7 @@
             const isCardLockedGesture = Boolean(this._isInteractingWithPipCard || activeCardLassoWidget === cardEl);
             const isDownCard = isPointerUp
               ? false
-              : Boolean(forceClickDown || isCardLockedGesture || (typeof e.buttons === 'number' && e.buttons > 0));
+              : Boolean(forceClickDown || isCardLockedGesture || hasActivePointerButtons);
             // 카드 우하단 리사이즈 핸들 위에서는 대각선 양방향 화살표(nwse-resize)!
             if (!isCardLockedGesture && tEl && tEl.closest && tEl.closest('.problem-card-resize-handle, .card-resize-handle')) {
               this.recordAudioCursorPoint(
@@ -1282,7 +1289,7 @@
               this.isPanning ||
               this.isBoardPanning ||
               this._isInteractingWithPipCard ||
-              (typeof e.buttons === 'number' && e.buttons > 0)
+              hasActivePointerButtons
             );
           const isExplicitForceCanvasPanDown = Boolean(
             forceClickDown &&
@@ -11455,24 +11462,44 @@
         this._syncStylusPenDashVisual(isDashedPen);
       }
 
+      const wasHidden = (this.virtualStylusEl.style.display !== 'block');
+      const rippleEl = this.stylusClickRippleEl || document.getElementById('stylusClickRipple');
+      if (rippleEl && !rippleEl._rippleAutoCleanBound) {
+        rippleEl._rippleAutoCleanBound = true;
+        const clearRippleCls = () => rippleEl.classList.remove('pulse-active');
+        rippleEl.addEventListener('animationend', clearRippleCls);
+        rippleEl.addEventListener('animationcancel', clearRippleCls);
+      }
+      if (wasHidden && rippleEl && rippleEl.classList.contains('pulse-active')) {
+        rippleEl.classList.remove('pulse-active');
+      }
+
       // 마우스 클릭 / 그래프 핸들 / 올가미 이동·크기조절 시작 순간 ScreenStudio 스타일 클릭 파동(Click Ripple) 발동!
-      const wasDrawing = Boolean(this._prevReplayIsDrawing);
-      const prevKind = this._prevReplayCursorKind || 'pen';
+      // (단, 화면 밖 이탈(display:none) 후 공중 호버로 재진입하는 첫 프레임에서는 잔류 .pulse-active 및 상태 전이로 인한 허공 파동을 원천 차단)
+      const wasDrawing = wasHidden ? false : Boolean(this._prevReplayIsDrawing);
+      const prevKind = wasHidden ? kind : (this._prevReplayCursorKind || 'pen');
       const prevBaseKind = (prevKind === 'pen_dashed') ? 'pen' : prevKind;
-      if ((!wasDrawing && isDrawing && baseKind !== 'pen' && baseKind !== 'highlighter' && baseKind !== 'search') || (prevBaseKind !== 'grabbing' && baseKind === 'grabbing')) {
-        const rippleEl = this.stylusClickRippleEl || document.getElementById('stylusClickRipple');
-        if (rippleEl) {
-          rippleEl.classList.remove('pulse-active');
-          void rippleEl.offsetWidth;
-          rippleEl.classList.add('pulse-active');
-        }
+      const isNonRippleTool = (
+        baseKind === 'pen' ||
+        baseKind === 'highlighter' ||
+        baseKind === 'eraser' ||
+        baseKind === 'laser' ||
+        baseKind === 'search'
+      );
+      const shouldTriggerRipple = wasHidden
+        ? Boolean(isDrawing && (baseKind === 'pointer' || baseKind === 'grabbing'))
+        : Boolean((!wasDrawing && isDrawing && !isNonRippleTool) || (prevBaseKind !== 'grabbing' && baseKind === 'grabbing'));
+      if (shouldTriggerRipple && rippleEl) {
+        rippleEl.classList.remove('pulse-active');
+        void rippleEl.offsetWidth;
+        rippleEl.classList.add('pulse-active');
       }
       this._prevReplayIsDrawing = Boolean(isDrawing);
       this._prevReplayCursorKind = kind;
       this._currentReplayCursorKind = kind;
       this._lastVirtualStylusKind = null;
 
-      if (this.virtualStylusEl.style.display !== 'block') {
+      if (wasHidden) {
         this.virtualStylusEl.style.display = 'block';
       }
       if (this.virtualStylusEl.style.opacity !== '1') {
@@ -13192,6 +13219,10 @@
             hoverCursor.cursorKind || (hoverCursor.isLaser ? 'laser' : 'pen')
           );
         } else if (this.virtualStylusEl && (this.isAudioPlaying || this._isStudentLiveViewerActive)) {
+          const rippleEl = this.stylusClickRippleEl || document.getElementById('stylusClickRipple');
+          if (rippleEl) rippleEl.classList.remove('pulse-active');
+          this._prevReplayIsDrawing = false;
+          this._prevReplayCursorKind = null;
           this.virtualStylusEl.style.display = 'none';
         }
       }
@@ -13227,7 +13258,13 @@
         }
         this._syncReplayFixedStageLayout();
         this._clearAudioReplaySmartUiState();
-        if (this.virtualStylusEl) this.virtualStylusEl.style.display = 'none';
+        if (this.virtualStylusEl) {
+          const rippleEl = this.stylusClickRippleEl || document.getElementById('stylusClickRipple');
+          if (rippleEl) rippleEl.classList.remove('pulse-active');
+          this._prevReplayIsDrawing = false;
+          this._prevReplayCursorKind = null;
+          this.virtualStylusEl.style.display = 'none';
+        }
         this._restoreTempReplayProblemCards();
         if (restoreState) {
           this._applyAudioWorkspaceKeyframe(restoreState);
@@ -13288,6 +13325,10 @@
         this.audioPlayCurrentMs = 0;
       }
       if (this.virtualStylusEl) {
+        const rippleEl = this.stylusClickRippleEl || document.getElementById('stylusClickRipple');
+        if (rippleEl) rippleEl.classList.remove('pulse-active');
+        this._prevReplayIsDrawing = false;
+        this._prevReplayCursorKind = null;
         this.virtualStylusEl.style.display = 'none';
       }
       this._restoreTempReplayProblemCards();
