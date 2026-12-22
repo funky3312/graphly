@@ -433,7 +433,7 @@
         const el = document.querySelector(sel);
         if (el) {
           el.addEventListener('pointerenter', () => {
-            if (this.virtualStylusEl && !this.isAudioPlaying) this.virtualStylusEl.style.display = 'none';
+            if (this.virtualStylusEl && !this.isAudioPlaying && !this._isAudioReplayActive) this.virtualStylusEl.style.display = 'none';
           });
         }
       });
@@ -1936,7 +1936,7 @@
         if (typeof this._applyPendingLassoInteractionStep === 'function') {
           this._applyPendingLassoInteractionStep();
         }
-        if (this.isAudioRecording && this._activeRecLassoOp && typeof this._commitAudioLassoTransformOp === 'function') {
+        if ((this.isAudioRecording || this.isLiveBroadcasting) && this._activeRecLassoOp && typeof this._commitAudioLassoTransformOp === 'function') {
           try { this._commitAudioLassoTransformOp(); } catch (_) { }
         }
         if (typeof this._clearMainLassoSelectionSilent === 'function') {
@@ -3117,7 +3117,7 @@
       if (typeof this.renderQuickShapeOverlay === 'function') {
         this.renderQuickShapeOverlay();
       }
-      if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+      if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
         try { this._recordAudioWorkspaceStateIfNeeded(true); } catch (_) { }
       }
     }
@@ -3140,7 +3140,7 @@
       }
       this.isPenDashed = (typeof forceState === 'boolean') ? forceState : !wasPureDashedPen;
       this.setActiveInkTool('pen', { preserveQuickShape: true });
-      if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+      if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
         try { this._recordAudioWorkspaceStateIfNeeded(true); } catch (_) { }
       }
     }
@@ -3264,7 +3264,7 @@
         }
         this._pendingLassoMove = null;
         this._lassoDragSprite = null;
-        if (this.isAudioRecording && this._activeRecLassoOp && typeof this._commitAudioLassoTransformOp === 'function') {
+        if ((this.isAudioRecording || this.isLiveBroadcasting) && this._activeRecLassoOp && typeof this._commitAudioLassoTransformOp === 'function') {
           try { this._commitAudioLassoTransformOp(); } catch (_) { }
         }
         this.selectedInkStrokes = [];
@@ -3291,7 +3291,7 @@
           this.clearCardLassoSelection();
         }
         this.syncLassoActionBarUI();
-        if (hadLassoVisual && this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+        if (hadLassoVisual && (this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
           try { this._recordAudioWorkspaceStateIfNeeded(true); } catch (_) { }
         }
       }
@@ -3475,6 +3475,7 @@
     }
 
     updateInkCursor() {
+      if (this._isAudioReplayActive || this.isStudentAudioVideoOnlyMode) return;
       this.canvas.classList.remove(
         'ink-cursor-pen',
         'ink-cursor-pen-dashed-fallback',
@@ -3717,7 +3718,7 @@
       if (prevMainInkSnap && isRecClear && typeof this._reconcileInkStrokesForAudioRecording === 'function') {
         this._reconcileInkStrokesForAudioRecording(prevMainInkSnap, this.inkStrokes, recTClear);
       }
-      if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+      if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
         try { this._recordAudioWorkspaceStateIfNeeded(true); } catch (_) { }
       }
       this._invalidateInkOverview();
@@ -3806,7 +3807,7 @@
       if (this.undoStack.length > this.maxHistory) this.undoStack.shift();
       this.redoStack = [];
       this.updateUndoRedoUI();
-      if (this.isAudioRecording) this._recordAudioWorkspaceStateIfNeeded(true);
+      if ((this.isAudioRecording || this.isLiveBroadcasting)) this._recordAudioWorkspaceStateIfNeeded(true);
       this.render();
       return true;
     }
@@ -3852,7 +3853,7 @@
         }
       }
       if (erased) {
-        if (this.isAudioRecording) this._recordAudioWorkspaceStateIfNeeded(true);
+        if ((this.isAudioRecording || this.isLiveBroadcasting)) this._recordAudioWorkspaceStateIfNeeded(true);
         if (typeof cardWidgetEl._renderCardStickers === 'function') cardWidgetEl._renderCardStickers();
       }
       return erased;
@@ -3993,7 +3994,7 @@
                 ev.stopPropagation();
                 const curStk = (this.boardStickers || []).find(s => s && s.id === stk.id) || stk;
                 curStk.revealed = !curStk.revealed;
-                if (this.isAudioRecording) this._recordAudioWorkspaceStateIfNeeded(true);
+                if ((this.isAudioRecording || this.isLiveBroadcasting)) this._recordAudioWorkspaceStateIfNeeded(true);
                 this.render();
               }
             });
@@ -4396,7 +4397,7 @@
         }
       }
 
-      if (this.isAudioRecording && !this.isAudioRecordPaused) {
+      if (this._isCapturingWorkspaceStream(false)) {
         this.recordAudioCursorPoint(screenX, screenY, '#f43f5e', true, { cursorKind: 'eraser' });
       }
 
@@ -4435,7 +4436,7 @@
         if (lassoChangedByErase || !this._patchInkCacheForRemovedStrokes(removedBatch)) {
           this._inkBakeDirty = true;
         }
-        if (lassoChangedByErase && this.isAudioRecording && !this._isPausedStandbyOnSlide && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+        if (lassoChangedByErase && (this.isAudioRecording || this.isLiveBroadcasting) && !this._isPausedStandbyOnSlide && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
           try { this._recordAudioWorkspaceStateIfNeeded(true); } catch (_) { }
         }
         if (deferRender && typeof this.requestRender === 'function') {
@@ -5911,12 +5912,20 @@
         this.currentInkStroke.shapePressure = shapeP;
         this.currentInkStroke.shape = shape;
         this.currentInkStroke.isShape = true;
+        const liveHoldSnapMs = this._getLiveCaptureClockMs();
         if (this.isAudioRecording) {
           const recT = this.getAudioRecordElapsedMs();
           this.currentInkStroke.tEnd = recT;
           this.currentInkStroke.shapeSnapAt = recT;
           if (shape && shape.type === 'line' && shape.end) {
             shape.endTrack = [{ t: Math.round(recT), x: shape.end.x, y: shape.end.y }];
+          }
+        }
+        if (liveHoldSnapMs !== null) {
+          this._setLiveNonEnumProp(this.currentInkStroke, '_liveShapeSnapAt', liveHoldSnapMs);
+          this._setLiveNonEnumProp(this.currentInkStroke, '_liveLastStampMs', liveHoldSnapMs);
+          if (shape && shape.type === 'line' && shape.end) {
+            this._setLiveNonEnumProp(this.currentInkStroke, '_liveEndTrack', [{ lt: liveHoldSnapMs, x: shape.end.x, y: shape.end.y }]);
           }
         }
         this.render();
@@ -6413,7 +6422,7 @@
       delete stroke._rawBounds;
       this._arcEditSnapKind = 'line';
       this._arcEditLabel = '';
-      if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+      if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
         try { this._recordAudioWorkspaceStateIfNeeded(true); } catch (_) { }
       }
       this.render();
@@ -7172,6 +7181,11 @@
         cardStroke.tEnd = recT;
         cardStroke.shapeSnapAt = recT;
       }
+      const liveCardHoldMs = this._getLiveCaptureClockMs();
+      if (liveCardHoldMs !== null) {
+        this._setLiveNonEnumProp(cardStroke, '_liveShapeSnapAt', liveCardHoldMs);
+        this._setLiveNonEnumProp(cardStroke, '_liveLastStampMs', liveCardHoldMs);
+      }
       cardStroke._shapeHoldDetected = true;
       cardStroke.isShape = true;
       cardStroke.shapePressure = shapeP;
@@ -7837,7 +7851,7 @@
 
       this._cancelLassoFlipAnimVisualOnly();
       if (hadMainFlip) {
-        if (this.isAudioRecording && this._activeRecLassoOp && (this._activeRecLassoOp.mode === 'flipX' || this._activeRecLassoOp.mode === 'flipY')) {
+        if ((this.isAudioRecording || this.isLiveBroadcasting) && this._activeRecLassoOp && (this._activeRecLassoOp.mode === 'flipX' || this._activeRecLassoOp.mode === 'flipY')) {
           this._activeRecLassoOp.curFlipScale = -1;
           if (typeof this._commitAudioLassoTransformOp === 'function') {
             try { this._commitAudioLassoTransformOp(); } catch (_) { }
@@ -8331,7 +8345,7 @@
       const cy = (bbox.minY + bbox.maxY) * 0.5;
       const opMode = isHoriz ? 'flipX' : 'flipY';
 
-      if (this.isAudioRecording && typeof this._beginAudioLassoTransformOp === 'function') {
+      if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._beginAudioLassoTransformOp === 'function') {
         this._beginAudioLassoTransformOp(opMode, { anchorX: cx, anchorY: cy });
       }
 
@@ -8364,7 +8378,7 @@
       this.lassoBoundingBox = this.calculateStrokesBoundingBox(this.selectedInkStrokes, this.selectedTextLabels);
 
       if (!hasStrokes) {
-        if (this.isAudioRecording && typeof this._commitAudioLassoTransformOp === 'function') {
+        if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._commitAudioLassoTransformOp === 'function') {
           this._commitAudioLassoTransformOp();
         }
         this.syncLassoActionBarUI();
@@ -8392,7 +8406,7 @@
         if (this._lassoFlipAnim !== animState) return;
         const now = (typeof performance !== 'undefined' && typeof performance.now === 'function') ? performance.now() : Date.now();
         const u = Math.max(0, Math.min(1, (now - startPerf) / duration));
-        if (this.isAudioRecording && typeof this._updateAudioLassoTransformOp === 'function') {
+        if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._updateAudioLassoTransformOp === 'function') {
           this._updateAudioLassoTransformOp({ flipScale: Math.cos(u * Math.PI) });
         }
         if (u >= 1) {
@@ -8967,7 +8981,7 @@
       if (recColorSnap && this.isAudioRecording && typeof this._reconcileInkStrokesForAudioRecording === 'function') {
         this._reconcileInkStrokesForAudioRecording(recColorSnap, this.inkStrokes);
       }
-      if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+      if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
         try { this._recordAudioWorkspaceStateIfNeeded(true); } catch (_) { }
       }
       this._invalidateInkOverview();
@@ -9048,7 +9062,7 @@
         }
         if (typeof cl.renderFn === 'function') cl.renderFn();
         this.syncLassoActionBarUI();
-        if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+        if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
           try { this._recordAudioWorkspaceStateIfNeeded(false); } catch (_) { }
         }
         return true;
@@ -9080,7 +9094,7 @@
           this._lassoExcludedBakeSet = new Set(this.selectedInkStrokes);
           this._inkBakeDirty = true;
         }
-        if (this.isAudioRecording && typeof this._beginAudioLassoTransformOp === 'function') {
+        if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._beginAudioLassoTransformOp === 'function') {
           this._beginAudioLassoTransformOp('move', { startScreenX: 0, startScreenY: 0 });
         }
       }
@@ -9176,7 +9190,7 @@
       this._lassoArrowAccumScreenX = (this._lassoArrowAccumScreenX || 0) + deltaScreenX;
       this._lassoArrowAccumScreenY = (this._lassoArrowAccumScreenY || 0) + deltaScreenY;
 
-      if (this.isAudioRecording && typeof this._updateAudioLassoTransformOp === 'function') {
+      if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._updateAudioLassoTransformOp === 'function') {
         this._updateAudioLassoTransformOp({
           screenX: this._lassoArrowAccumScreenX,
           screenY: this._lassoArrowAccumScreenY
@@ -9223,7 +9237,7 @@
       this._lassoArrowAccumScreenY = 0;
 
       if (kind === 'card') {
-        if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+        if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
           try { this._recordAudioWorkspaceStateIfNeeded(true); } catch (_) { }
         }
         this.syncLassoActionBarUI();
@@ -9247,7 +9261,7 @@
         }
       }
 
-      if (this.isAudioRecording && typeof this._commitAudioLassoTransformOp === 'function') {
+      if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._commitAudioLassoTransformOp === 'function') {
         try { this._commitAudioLassoTransformOp(); } catch (_) { }
       }
 
@@ -9395,7 +9409,7 @@
         this.lassoPoints = this.lassoPoints.map(pt => ({ x: pt.x + offsetPx, y: pt.y + offsetPx }));
       }
       this.lassoBoundingBox = this.calculateStrokesBoundingBox(newStrokes, newTexts);
-      if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+      if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
         try { this._recordAudioWorkspaceStateIfNeeded(true); } catch (_) { }
       }
       this._invalidateInkOverview();
@@ -9478,7 +9492,7 @@
         const renderFn = cl.renderFn;
         this.clearCardLassoSelection(true);
         if (typeof renderFn === 'function') renderFn();
-        if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+        if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
           try { this._recordAudioWorkspaceStateIfNeeded(true); } catch (_) { }
         }
         return;
@@ -9506,7 +9520,7 @@
       this._clearMainLassoSelectionSilent();
       this._invalidateInkOverview();
       this._inkBakeDirty = true;
-      if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+      if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
         try { this._recordAudioWorkspaceStateIfNeeded(true); } catch (_) { }
       }
       this.updateInkCursor();
@@ -10142,7 +10156,7 @@
       if (typeof this.scheduleSaveUserPreferences === 'function') {
         this.scheduleSaveUserPreferences();
       }
-      if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+      if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
         this._recordAudioWorkspaceStateIfNeeded(true);
       }
       if (!opts.silentToast && typeof this.showToast === 'function') {
@@ -10166,7 +10180,7 @@
       if (typeof this.scheduleSaveUserPreferences === 'function') {
         this.scheduleSaveUserPreferences();
       }
-      if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+      if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
         this._recordAudioWorkspaceStateIfNeeded(true);
       }
       if (!opts.silentToast && typeof this.showToast === 'function') {
@@ -10189,7 +10203,7 @@
           if (typeof this.scheduleSaveUserPreferences === 'function') {
             this.scheduleSaveUserPreferences();
           }
-          if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+          if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
             this._recordAudioWorkspaceStateIfNeeded(true);
           }
           this.showToast(wasPill ? '🎛️ 미니 리모컨을 숨겼습니다.' : '✍️ 필기 바를 숨겼습니다.');
@@ -10210,7 +10224,7 @@
         if (typeof this.scheduleSaveUserPreferences === 'function') {
           this.scheduleSaveUserPreferences();
         }
-        if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+        if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
           this._recordAudioWorkspaceStateIfNeeded(true);
         }
         this.showToast(wantPill ? '🎛️ 미니 리모컨이 다시 표시되었습니다.' : '✍️ 필기 바가 다시 표시되었습니다.');
@@ -10231,7 +10245,7 @@
         if (typeof this.scheduleSaveUserPreferences === 'function') {
           this.scheduleSaveUserPreferences();
         }
-        if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+        if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
           this._recordAudioWorkspaceStateIfNeeded(true);
         }
         this.showToast('✍️ 필기 바를 숨겼습니다.');
@@ -10812,7 +10826,7 @@
           if (typeof this.scheduleSaveUserPreferences === 'function') {
             this.scheduleSaveUserPreferences();
           }
-          if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+          if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
             this._recordAudioWorkspaceStateIfNeeded(true);
           }
         };
@@ -10881,7 +10895,7 @@
       if (typeof this.scheduleSaveUserPreferences === 'function') {
         this.scheduleSaveUserPreferences();
       }
-      if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+      if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
         this._recordAudioWorkspaceStateIfNeeded(true);
       }
     }
@@ -10907,7 +10921,7 @@
       if (typeof this.scheduleSaveUserPreferences === 'function') {
         this.scheduleSaveUserPreferences();
       }
-      if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+      if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
         this._recordAudioWorkspaceStateIfNeeded(true);
       }
       if (typeof this.showToast === 'function') {
@@ -16783,7 +16797,7 @@
       const wasOpen = Boolean(m && m.style.display !== 'none');
       if (m) m.style.display = 'none';
       this._pendingClipSaveData = null;
-      if (wasOpen && this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+      if (wasOpen && (this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
         this._recordAudioWorkspaceStateIfNeeded(true);
       }
     }
@@ -16808,7 +16822,7 @@
       if (btn) btn.classList.remove('active', 'is-popover-open');
       const btnPill = document.getElementById('btnPillClips');
       if (btnPill) btnPill.classList.remove('active', 'is-popover-open');
-      if (wasOpen && this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+      if (wasOpen && (this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
         this._recordAudioWorkspaceStateIfNeeded(true);
       }
     }
@@ -16917,7 +16931,7 @@
         this._clipNextSpawnScreenPt = null;
       }
       this._clipPinCascadeCount = 0;
-      if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+      if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
         this._recordAudioWorkspaceStateIfNeeded(true);
       }
     }
@@ -17637,7 +17651,7 @@
       }
 
       modal.style.display = 'flex';
-      if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+      if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
         this._recordAudioWorkspaceStateIfNeeded(true);
       }
       // 마우스로 열었을 때만 자동 포커스·전체선택하고, 펜/터치로 열었을 때는 Windows 하단 보조 키보드(TabTip) 자동 팝업을 원천 차단!
@@ -17867,7 +17881,7 @@
       this.lassoBoundingBox = this.calculateStrokesBoundingBox(spawnedStrokes, []);
       this.syncLassoActionBarUI();
 
-      if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+      if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
         try { this._recordAudioWorkspaceStateIfNeeded(true); } catch (_) { }
       }
       this._invalidateInkOverview();
@@ -18238,7 +18252,7 @@
         // transition(scale 0.92 -> 1.0)이 매끄럽게 발동하도록 강제 리플로우 후 .open 부여
         void overlay.offsetWidth;
         overlay.classList.add('open');
-        if (this.isAudioRecording && !this._isApplyingAudioTimelineState) {
+        if (this._isCapturingWorkspaceStream(false)) {
           if (typeof this.recordAudioCursorPoint === 'function') {
             const ptrPos = (typeof this._clientToStageCanvasPos === 'function')
               ? this._clientToStageCanvasPos(rawX, rawY)
@@ -18287,7 +18301,7 @@
         overlay.classList.remove('open', 'is-replay-driven');
         overlay.style.display = 'none';
       }
-      if (wasOpen && this.isAudioRecording && !this._isApplyingAudioTimelineState && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+      if (wasOpen && (this.isAudioRecording || this.isLiveBroadcasting) && !this._isApplyingAudioTimelineState && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
         try { this._recordAudioWorkspaceStateIfNeeded(true); } catch (_) { }
       }
     }
@@ -18432,7 +18446,7 @@
       if (
         prevSig !== nextSig &&
         this.isQuickDonutPaletteOpen &&
-        this.isAudioRecording &&
+        (this.isAudioRecording || this.isLiveBroadcasting) &&
         !this._isApplyingAudioTimelineState &&
         typeof this._recordAudioWorkspaceStateIfNeeded === 'function'
       ) {
@@ -18467,7 +18481,7 @@
           this.handlePenToolTrigger();
         }
         this.setInkColor(targetColor);
-        if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+        if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
           try { this._recordAudioWorkspaceStateIfNeeded(true); } catch (_) { }
         }
         this.closeQuickDonutPalette();
@@ -18521,7 +18535,7 @@
           this.setActiveInkTool('select');
         }
 
-        if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+        if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
           try { this._recordAudioWorkspaceStateIfNeeded(true); } catch (_) { }
         }
         this.closeQuickDonutPalette();

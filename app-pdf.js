@@ -20,6 +20,7 @@
       const btnReturnToBoard = document.getElementById('btnReturnToBoard');
 
       const prewarmDefaultCursorOnButtonHover = () => {
+        if (this._isAudioReplayActive || this.isStudentAudioVideoOnlyMode) return;
         if (this.virtualStylusEl && !this.isAudioPlaying) {
           this.virtualStylusEl.style.display = 'none';
         }
@@ -5132,6 +5133,9 @@
           if (typeof this.updateUndoRedoUI === 'function') {
             this.updateUndoRedoUI();
           }
+          if (typeof this._isCapturingLiveBroadcastNow === 'function' && this._isCapturingLiveBroadcastNow() && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+            this._recordAudioWorkspaceStateIfNeeded(true);
+          }
         }
         const firstSlide = this.serializeFullSlideState('1', existingEmptySlotUid || undefined);
         if (!this.isAudioRecording && !isEmptySlotInDeck && typeof this._saveLiveUndoStackToSlide === 'function') {
@@ -5407,7 +5411,7 @@
       if (prevPdfInkSnap && this.isAudioRecording && typeof this._reconcileInkStrokesForAudioRecording === 'function') {
         this._reconcileInkStrokesForAudioRecording(prevPdfInkSnap, this.inkStrokes);
       }
-      if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+      if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
         this._recordAudioWorkspaceStateIfNeeded(true);
       }
       this._inkBakeDirty = true;
@@ -5645,7 +5649,7 @@
       }
       this.syncWorkspaceModeUI();
       this.syncGraphSnapBarUI();
-      if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+      if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
         this._recordAudioWorkspaceStateIfNeeded(true);
       }
       this.render();

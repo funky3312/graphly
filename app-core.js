@@ -1986,7 +1986,7 @@ class GraphApp {
       this._inkBakeDirty = true;
       this.isHistoryProcessing = false;
       this.updateUndoRedoUI();
-      if (this.isAudioRecording) this._recordAudioWorkspaceStateIfNeeded(true);
+      if ((this.isAudioRecording || this.isLiveBroadcasting)) this._recordAudioWorkspaceStateIfNeeded(true);
       this.showToast(prevSnap.toastUndo || '↺ 새 캔버스 초기화 이전 상태로 모두 복구됨');
       return;
     }
@@ -2017,7 +2017,7 @@ class GraphApp {
       this.redoStack.push(prevSnap);
       this.isHistoryProcessing = false;
       this.updateUndoRedoUI();
-      if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+      if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
         this._recordAudioWorkspaceStateIfNeeded(true);
       }
       this.render();
@@ -2048,7 +2048,7 @@ class GraphApp {
       this.redoStack.push(prevSnap);
       this.isHistoryProcessing = false;
       this.updateUndoRedoUI();
-      if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+      if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
         this._recordAudioWorkspaceStateIfNeeded(true);
       }
       this.showToast('↺ 카드 스티커 실행 취소됨');
@@ -2085,7 +2085,7 @@ class GraphApp {
       this.redoStack.push(prevSnap);
       this.isHistoryProcessing = false;
       this.updateUndoRedoUI();
-      if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+      if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
         this._recordAudioWorkspaceStateIfNeeded(true);
       }
       this.showToast('↺ 카드 필기 실행 취소됨');
@@ -2117,7 +2117,7 @@ class GraphApp {
       this.redoStack.push(prevSnap);
       this.isHistoryProcessing = false;
       this.updateUndoRedoUI();
-      if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+      if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
         this._recordAudioWorkspaceStateIfNeeded(true);
       }
       this.showToast('↺ 지운 카드 필기 복구됨');
@@ -2154,7 +2154,7 @@ class GraphApp {
       this._inkBakeDirty = true;
       this.isHistoryProcessing = false;
       this.updateUndoRedoUI();
-      if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+      if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
         this._recordAudioWorkspaceStateIfNeeded(true);
       }
       this.render();
@@ -2190,7 +2190,7 @@ class GraphApp {
       this._inkBakeDirty = true;
       this.isHistoryProcessing = false;
       this.updateUndoRedoUI();
-      if (this.isAudioRecording) this._recordAudioWorkspaceStateIfNeeded(true);
+      if ((this.isAudioRecording || this.isLiveBroadcasting)) this._recordAudioWorkspaceStateIfNeeded(true);
       this.render();
       this.showToast('↺ 지운 필기 복구됨');
       return;
@@ -2205,7 +2205,7 @@ class GraphApp {
     if (prevInkFallback && this.isAudioRecording && typeof this._reconcileInkStrokesForAudioRecording === 'function') {
       this._reconcileInkStrokesForAudioRecording(prevInkFallback, this.inkStrokes);
     }
-    if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+    if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
       this._recordAudioWorkspaceStateIfNeeded(true);
     }
     this._inkBakeDirty = true;
@@ -2296,7 +2296,7 @@ class GraphApp {
       this.isHistoryProcessing = false;
       this.updateUndoRedoUI();
       if (typeof this.renderQuickShapeOverlay === 'function') this.renderQuickShapeOverlay();
-      if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+      if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
         this._recordAudioWorkspaceStateIfNeeded(true);
       }
       this.render();
@@ -2361,7 +2361,7 @@ class GraphApp {
       this._inkBakeDirty = true;
       this.isHistoryProcessing = false;
       this.updateUndoRedoUI();
-      if (this.isAudioRecording) this._recordAudioWorkspaceStateIfNeeded(true);
+      if ((this.isAudioRecording || this.isLiveBroadcasting)) this._recordAudioWorkspaceStateIfNeeded(true);
       this.showToast(nextSnap.toastRedo || '↻ 다시 실행됨');
       return;
     }
@@ -2392,7 +2392,7 @@ class GraphApp {
       this.undoStack.push(nextSnap);
       this.isHistoryProcessing = false;
       this.updateUndoRedoUI();
-      if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+      if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
         this._recordAudioWorkspaceStateIfNeeded(true);
       }
       this.render();
@@ -2423,7 +2423,7 @@ class GraphApp {
       this.undoStack.push(nextSnap);
       this.isHistoryProcessing = false;
       this.updateUndoRedoUI();
-      if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+      if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
         this._recordAudioWorkspaceStateIfNeeded(true);
       }
       this.showToast('↻ 카드 스티커 다시 실행됨');
@@ -2443,7 +2443,7 @@ class GraphApp {
       this.undoStack.push(nextSnap);
       this.isHistoryProcessing = false;
       this.updateUndoRedoUI();
-      if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+      if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
         this._recordAudioWorkspaceStateIfNeeded(true);
       }
       this.showToast('↻ 카드 필기 다시 실행됨');
@@ -2486,7 +2486,7 @@ class GraphApp {
       this.undoStack.push(nextSnap);
       this.isHistoryProcessing = false;
       this.updateUndoRedoUI();
-      if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+      if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
         this._recordAudioWorkspaceStateIfNeeded(true);
       }
       this.showToast('↻ 카드 필기 지우기 다시 실행됨');
@@ -2508,7 +2508,7 @@ class GraphApp {
       this._inkBakeDirty = true;
       this.isHistoryProcessing = false;
       this.updateUndoRedoUI();
-      if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+      if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
         this._recordAudioWorkspaceStateIfNeeded(true);
       }
       this.render();
@@ -2545,7 +2545,7 @@ class GraphApp {
       this._inkBakeDirty = true;
       this.isHistoryProcessing = false;
       this.updateUndoRedoUI();
-      if (this.isAudioRecording) this._recordAudioWorkspaceStateIfNeeded(true);
+      if ((this.isAudioRecording || this.isLiveBroadcasting)) this._recordAudioWorkspaceStateIfNeeded(true);
       this.render();
       this.showToast('↻ 지우기 다시 실행됨');
       return;
@@ -2560,7 +2560,7 @@ class GraphApp {
     if (prevInkRedoFallback && this.isAudioRecording && typeof this._reconcileInkStrokesForAudioRecording === 'function') {
       this._reconcileInkStrokesForAudioRecording(prevInkRedoFallback, this.inkStrokes);
     }
-    if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+    if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
       this._recordAudioWorkspaceStateIfNeeded(true);
     }
     this._inkBakeDirty = true;
@@ -2904,7 +2904,7 @@ class GraphApp {
             this.renderLayerList();
             this.updateIntersections();
             this.render();
-            if (this.isAudioRecording && !this._isApplyingAudioTimelineState && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+            if ((this.isAudioRecording || this.isLiveBroadcasting) && !this._isApplyingAudioTimelineState && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
               this._recordAudioWorkspaceStateIfNeeded(true);
             }
           });
@@ -3266,7 +3266,7 @@ class GraphApp {
           if (this._editingGraphCardTarget === c) this._editingGraphCardTarget = null;
         });
         this.extraGraphCards = [];
-        if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+        if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
           this._recordAudioWorkspaceStateIfNeeded(true);
         }
       }
@@ -3579,7 +3579,7 @@ class GraphApp {
     this.updateIntersections();
     this.syncWorkspaceModeUI();
     this.syncGraphSnapBarUI();
-    if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+    if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
       this._recordAudioWorkspaceStateIfNeeded(true);
     }
     this.render();
@@ -3618,7 +3618,7 @@ class GraphApp {
     this.syncControls();
     this.updateIntersections();
     this.render();
-    if (this.isAudioRecording && !this._isApplyingAudioTimelineState && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+    if ((this.isAudioRecording || this.isLiveBroadcasting) && !this._isApplyingAudioTimelineState && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
       this._recordAudioWorkspaceStateIfNeeded(true);
     }
     const stage = g.transforms.length + 1;
@@ -3752,7 +3752,7 @@ class GraphApp {
         if (typeof this.syncPipCardLockUI === 'function') this.syncPipCardLockUI(resolvedCard);
         if (typeof this.renderPipGraphCard === 'function') this.renderPipGraphCard(resolvedCard);
         if (typeof this.scheduleBakePipGraphCardToImg === 'function') this.scheduleBakePipGraphCardToImg(resolvedCard);
-        if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+        if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
           this._recordAudioWorkspaceStateIfNeeded(true);
         }
       }
@@ -4424,7 +4424,7 @@ class GraphApp {
       });
     }
     this.render();
-    if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+    if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
       this._recordAudioWorkspaceStateIfNeeded(true);
     }
   }
@@ -4462,7 +4462,7 @@ class GraphApp {
         });
         this._currentCat = nextCat;
         this.renderFuncList();
-        if (this.isAudioRecording) {
+        if ((this.isAudioRecording || this.isLiveBroadcasting)) {
           this._recordAudioWorkspaceStateIfNeeded(true);
         }
       };
@@ -4493,7 +4493,7 @@ class GraphApp {
         }
         this.syncControls();
         this.render();
-        if (this.isAudioRecording && !this._isApplyingAudioTimelineState && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+        if ((this.isAudioRecording || this.isLiveBroadcasting) && !this._isApplyingAudioTimelineState && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
           this._recordAudioWorkspaceStateIfNeeded(true);
         }
       };
@@ -4525,7 +4525,7 @@ class GraphApp {
       this.syncControls();
       this.showToast('↺ 곡선 평행이동 및 변환이 초기화되었습니다.');
       this.render();
-      if (this.isAudioRecording && !this._isApplyingAudioTimelineState && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+      if ((this.isAudioRecording || this.isLiveBroadcasting) && !this._isApplyingAudioTimelineState && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
         this._recordAudioWorkspaceStateIfNeeded(true);
       }
     });
@@ -5602,7 +5602,7 @@ class GraphApp {
     if (typeof this.scheduleSaveUserPreferences === 'function') {
       this.scheduleSaveUserPreferences();
     }
-    if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+    if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
       this._recordAudioWorkspaceStateIfNeeded(true);
     }
     if (showFeedback && typeof this.showToast === 'function') {
@@ -5892,7 +5892,7 @@ class GraphApp {
         if (typeof this.syncPipCardLockUI === 'function') this.syncPipCardLockUI(ctx.cardRef);
         if (typeof this.renderPipGraphCard === 'function') this.renderPipGraphCard(ctx.cardRef);
         if (typeof this.scheduleBakePipGraphCardToImg === 'function') this.scheduleBakePipGraphCardToImg(ctx.cardRef);
-        if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+        if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
           this._recordAudioWorkspaceStateIfNeeded(true);
         }
         if (toastMsg) this.showToast(toastMsg);
@@ -6008,7 +6008,7 @@ class GraphApp {
       if (btnRailPresets && (this.isDrawerCollapsed || this.activeDrawerPanel !== 'panelPresets')) {
         btnRailPresets.classList.remove('active');
       }
-      if (wasOpen && this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+      if (wasOpen && (this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
         this._recordAudioWorkspaceStateIfNeeded(true);
       }
     };
@@ -6111,13 +6111,15 @@ class GraphApp {
         if (btnRailPresets) {
           const railRect = rail.getBoundingClientRect();
           const btnRect = btnRailPresets.getBoundingClientRect();
-          const topOffset = Math.max(8, Math.round(btnRect.top - railRect.top - 4));
+          const topOffset = (btnRect && btnRect.height > 0)
+            ? Math.max(8, Math.round(btnRect.top - railRect.top - 4))
+            : 18;
           railAddTargetPopover.style.top = `${topOffset}px`;
         }
         railAddTargetPopover.style.display = 'block';
         rail.classList.add('has-add-target-popover');
         if (btnRailPresets) btnRailPresets.classList.add('active');
-        if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+        if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
           this._recordAudioWorkspaceStateIfNeeded(true);
         }
         return;
@@ -6200,7 +6202,7 @@ class GraphApp {
         p.classList.toggle('active', isMatch);
       });
 
-      if (this.isAudioRecording) {
+      if ((this.isAudioRecording || this.isLiveBroadcasting)) {
         this._recordAudioWorkspaceStateIfNeeded(true);
       }
 
@@ -6228,7 +6230,7 @@ class GraphApp {
       this._pipSessionOrigin = null;
       this.closeRailAddTargetPopover();
 
-      if (this.isAudioRecording) {
+      if ((this.isAudioRecording || this.isLiveBroadcasting)) {
         this._recordAudioWorkspaceStateIfNeeded(true);
       }
 
@@ -6366,7 +6368,7 @@ class GraphApp {
     const wasOpen = Boolean((popover && popover.style.display !== 'none') || this._openPwRegionIdx !== null);
     if (popover) popover.style.display = 'none';
     this._openPwRegionIdx = null;
-    if (recordAudio && wasOpen && this.isAudioRecording && !this._isApplyingAudioTimelineState && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+    if (recordAudio && wasOpen && (this.isAudioRecording || this.isLiveBroadcasting) && !this._isApplyingAudioTimelineState && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
       this._recordAudioWorkspaceStateIfNeeded(true);
     }
   }
@@ -6771,7 +6773,7 @@ class GraphApp {
     popover.style.left = `${clampX}px`;
     popover.style.top = `${y}px`;
     popover.style.display = 'flex';
-    if (this.isAudioRecording && !this._isApplyingAudioTimelineState) {
+    if ((this.isAudioRecording || this.isLiveBroadcasting) && !this._isApplyingAudioTimelineState) {
       this._recordAudioWorkspaceStateIfNeeded(true);
     }
   }
@@ -7814,7 +7816,7 @@ class GraphApp {
     if (typeof this.scheduleSaveUserPreferences === 'function') {
       this.scheduleSaveUserPreferences();
     }
-    if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+    if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
       this._recordAudioWorkspaceStateIfNeeded(true);
     }
     if (showMsg) {
@@ -7852,7 +7854,7 @@ class GraphApp {
     if (typeof this.scheduleSaveUserPreferences === 'function') {
       this.scheduleSaveUserPreferences();
     }
-    if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+    if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
       this._recordAudioWorkspaceStateIfNeeded(true);
     }
     if (showMsg) {
@@ -9051,6 +9053,56 @@ class GraphApp {
     const btnVaultDirect = document.getElementById('btnShareNoticeOpenVault');
     const btnPreviewViewer = document.getElementById('btnPreviewSmartViewer');
 
+    const btnTabMain = document.getElementById('btnShareModalTabMain');
+    const btnTabExtra = document.getElementById('btnShareModalTabExtra');
+    const paneTabMain = document.getElementById('shareTabPaneMain');
+    const paneTabExtra = document.getElementById('shareTabPaneExtra');
+    const wrapSmartFilter = document.getElementById('shareSmartFilterWrap');
+    const barSmartFilter = document.getElementById('shareSmartFilterBar');
+    const wrapInlineScope = document.getElementById('shareInlineScopeToggle');
+    const btnQuickScopeCur = document.getElementById('btnShareQuickScopeCur');
+    const btnQuickScopeAll = document.getElementById('btnShareQuickScopeAll');
+    const lblQuickTotalNum = document.getElementById('lblShareQuickTotalNum');
+    const lblSmartFilterText = document.getElementById('lblShareSmartFilterText');
+    const btnToggleFilterDrawer = document.getElementById('btnToggleShareFilterDrawer');
+    const lblFilterExpandBtn = document.getElementById('lblShareFilterExpandBtn');
+    const rowDrawerScope = document.getElementById('shareDrawerScopeRow');
+
+    this._activeShareModalTab = 'main';
+    const switchShareModalTab = (tabName = 'main') => {
+      const nextTab = (tabName === 'extra') ? 'extra' : 'main';
+      this._activeShareModalTab = nextTab;
+      if (btnTabMain) {
+        btnTabMain.classList.toggle('active', nextTab === 'main');
+        btnTabMain.setAttribute('aria-selected', nextTab === 'main' ? 'true' : 'false');
+      }
+      if (btnTabExtra) {
+        btnTabExtra.classList.toggle('active', nextTab === 'extra');
+        btnTabExtra.setAttribute('aria-selected', nextTab === 'extra' ? 'true' : 'false');
+      }
+      if (paneTabMain) paneTabMain.classList.toggle('active', nextTab === 'main');
+      if (paneTabExtra) paneTabExtra.classList.toggle('active', nextTab === 'extra');
+      if (typeof this.refreshSharePromoMarquee === 'function' && typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(() => this.refreshSharePromoMarquee());
+      }
+    };
+    this.switchShareModalTab = switchShareModalTab;
+
+    const setFilterDrawerExpanded = (expanded) => {
+      const nextExp = Boolean(expanded);
+      if (wrapSmartFilter) wrapSmartFilter.classList.toggle('expanded', nextExp);
+      if (btnToggleFilterDrawer) btnToggleFilterDrawer.setAttribute('aria-expanded', nextExp ? 'true' : 'false');
+    };
+
+    if (btnTabMain) btnTabMain.onclick = () => switchShareModalTab('main');
+    if (btnTabExtra) btnTabExtra.onclick = () => switchShareModalTab('extra');
+    if (btnToggleFilterDrawer) {
+      btnToggleFilterDrawer.onclick = () => {
+        const isExp = Boolean(wrapSmartFilter && wrapSmartFilter.classList.contains('expanded'));
+        setFilterDrawerExpanded(!isExp);
+      };
+    }
+
     this._initSmartNoteViewerEvents();
 
     const evaluateStrictShareRange = (rawSpec, totalSlidesCount) => {
@@ -9151,6 +9203,7 @@ class GraphApp {
             ? '⚠️ 현재 슬라이드가 1장뿐입니다. (유효 번호: 1)'
             : `⚠️ 유효한 페이지 범위(1~${total})를 입력해 주세요. (예: 1-${Math.min(5, total)})`);
         }
+        setFilterDrawerExpanded(true);
         if (inpScopeRange && !inpScopeRange.disabled) inpScopeRange.focus();
         return false;
       }
@@ -9195,8 +9248,13 @@ class GraphApp {
       const allSlides = this._getActiveSlidesForExport('수업 노트');
       const totalCnt = allSlides.length;
       if (lblTotalCount) lblTotalCount.textContent = `(${totalCnt})`;
+      if (lblQuickTotalNum) lblQuickTotalNum.textContent = String(totalCnt);
+      if (wrapInlineScope) wrapInlineScope.style.display = totalCnt > 1 ? 'inline-flex' : 'none';
+      if (rowDrawerScope) rowDrawerScope.style.display = totalCnt > 1 ? 'flex' : 'none';
       if (btnScopeCur) btnScopeCur.classList.toggle('active', this.exportScope === 'current');
       if (btnScopeAll) btnScopeAll.classList.toggle('active', this.exportScope === 'all');
+      if (btnQuickScopeCur) btnQuickScopeCur.classList.toggle('active', this.exportScope === 'current');
+      if (btnQuickScopeAll) btnQuickScopeAll.classList.toggle('active', this.exportScope === 'all');
 
       const strictRes = evaluateStrictShareRange(this.exportRangeSpec || '', totalCnt);
       const isRangeFocused = Boolean(inpScopeRange && typeof document !== 'undefined' && document.activeElement === inpScopeRange);
@@ -9282,6 +9340,30 @@ class GraphApp {
       if (lblSummary) {
         lblSummary.textContent = `${scopeText}의 [${parts.join(' + ')}] 영역만 깔끔한 직사각형으로 자동 스캔하여 내보냅니다.`;
       }
+
+      const isAllLayersSelected = Boolean(incP && incG && incI && incA);
+      const trimmedRangeSpec = String(this.exportRangeSpec || '').trim();
+      const isCustomRangeSelected = Boolean(totalCnt > 1 && this.exportScope === 'range' && trimmedRangeSpec);
+      const isFilterCustomized = Boolean(!isAllLayersSelected || isCustomRangeSelected);
+      if (barSmartFilter) {
+        barSmartFilter.classList.toggle('is-customized', isFilterCustomized);
+      }
+      if (lblFilterExpandBtn) {
+        lblFilterExpandBtn.textContent = isFilterCustomized ? '변경됨' : '옵션';
+      }
+      if (lblSmartFilterText) {
+        const layerLabel = isAllLayersSelected ? '모든 항목 포함' : `${parts.join('+')}만`;
+        if (totalCnt <= 1) {
+          lblSmartFilterText.textContent = isAllLayersSelected
+            ? '모든 항목 포함 (문제·그래프·필기·음성)'
+            : `포함: ${layerLabel}`;
+        } else {
+          lblSmartFilterText.textContent = isCustomRangeSelected
+            ? `범위 ${trimmedRangeSpec} · ${layerLabel}`
+            : layerLabel;
+        }
+      }
+
       const syncShareTierNoticeUI = () => {
         const lblTierNotice = document.getElementById('lblShareLinkTierNotice');
         const lblCopySubMeta = document.getElementById('lblBtnCopyShareSubMeta');
@@ -9297,12 +9379,12 @@ class GraphApp {
         let quickShareSubMeta = '';
         if (tier === 'premium' || tier === 'pro') {
           const days = (quota && Number(quota.shareExpiryDays) > 0) ? Number(quota.shareExpiryDays) : 7;
-          quickShareSubMeta = `${days}일 · 무제한`;
+          quickShareSubMeta = `${days}일 후 만료`;
         } else {
           const days = (quota && Number(quota.shareExpiryDays) > 0) ? Number(quota.shareExpiryDays) : 3;
           const limit = (usage && usage.dailyLimit) ? usage.dailyLimit : 5;
           const rem = (usage && typeof usage.remainingCount === 'number') ? usage.remainingCount : limit;
-          quickShareSubMeta = `${days}일 · ${rem}/${limit}회`;
+          quickShareSubMeta = `${days}일 후 만료 · ${rem}/${limit}`;
         }
         if (lblCopySubMeta) {
           lblCopySubMeta.textContent = quickShareSubMeta;
@@ -9457,19 +9539,24 @@ class GraphApp {
       return await genTask;
     };
 
+    const applyQuickScopeSelection = (nextScope) => {
+      if (inpScopeRange && document.activeElement === inpScopeRange) inpScopeRange.blur();
+      if (inpScopeRange) inpScopeRange.value = '';
+      this.exportRangeSpec = '';
+      this.exportScope = nextScope;
+      syncFilterAndInvalidateCache();
+    };
     if (btnScopeCur) {
-      btnScopeCur.onclick = () => {
-        if (inpScopeRange && document.activeElement === inpScopeRange) inpScopeRange.blur();
-        this.exportScope = 'current';
-        syncFilterAndInvalidateCache();
-      };
+      btnScopeCur.onclick = () => applyQuickScopeSelection('current');
     }
     if (btnScopeAll) {
-      btnScopeAll.onclick = () => {
-        if (inpScopeRange && document.activeElement === inpScopeRange) inpScopeRange.blur();
-        this.exportScope = 'all';
-        syncFilterAndInvalidateCache();
-      };
+      btnScopeAll.onclick = () => applyQuickScopeSelection('all');
+    }
+    if (btnQuickScopeCur) {
+      btnQuickScopeCur.onclick = () => applyQuickScopeSelection('current');
+    }
+    if (btnQuickScopeAll) {
+      btnQuickScopeAll.onclick = () => applyQuickScopeSelection('all');
     }
     if (wrapScopeRange && inpScopeRange) {
       wrapScopeRange.addEventListener('click', (e) => {
@@ -9642,10 +9729,15 @@ class GraphApp {
         this.syncExportCloudFolderSelect();
       }
       if (modal) modal.classList.add('show');
+      if (typeof this.refreshSharePromoMarquee === 'function' && typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(() => this.refreshSharePromoMarquee());
+      }
     };
 
     const openModal = (defaultScope = null) => {
       if (typeof this._blockActionDuringAudioRecording === 'function' && this._blockActionDuringAudioRecording()) return;
+      switchShareModalTab('main');
+      setFilterDrawerExpanded(false);
       this.exportRangeSpec = '';
       if (inpScopeRange) inpScopeRange.value = '';
       if (defaultScope === 'all' || defaultScope === 'current') {
@@ -10078,6 +10170,17 @@ class GraphApp {
     const hash = window.location.hash || '';
     const search = window.location.search || '';
     if (!hash && !search) return;
+
+    if (search && /(?:\?|&)live=lv_[A-Za-z0-9_-]{16,64}(?:&|$)/.test(search)) {
+      // ?live=lv_... 실시간 칠판 학생 뷰어: 첫 스냅샷 적용 시점까지 부팅 베일(shared-viewer-booting)을 유지하고
+      // 생성자 동기 부팅 구간부터 편집·환경설정 덮어쓰기·새로고침/종료 경고를 원천 격리
+      this._isPureSharedViewerSession = true;
+      this._sharedEnteredEditCleanState = null;
+      this._isStudentLiveViewerActive = true;
+      this._isAudioReplayActive = true;
+      this.audioReplayViewMode = 'video';
+      return;
+    }
 
     if (search) {
       let queryShortId = '';
