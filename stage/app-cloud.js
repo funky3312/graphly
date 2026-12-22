@@ -38356,7 +38356,26 @@
     }
 
     getCanvasDpr() {
-      return Math.min(2.5, Math.max(2.0, window.devicePixelRatio || 2.0));
+      const baseDpr = Math.min(2.5, Math.max(2.0, (typeof window !== 'undefined' && window.devicePixelRatio) || 2.0));
+      if (typeof this._isFixedReplayStageActive === 'function' && this._isFixedReplayStageActive()) {
+        const hwDpr = Math.max(1.0, (typeof window !== 'undefined' && Number(window.devicePixelRatio)) || 1.0);
+        const stageScale = Math.max(0.35, Number(this._replayStageSettledScale || this._replayStageTotalScale) || 1.0);
+        const physPerStageCss = hwDpr * stageScale;
+        const targetDpr = physPerStageCss * (hwDpr >= 1.85 ? 1.25 : 2.0);
+        const stageSz = (typeof this._getActiveAudioReplayStageSize === 'function')
+          ? this._getActiveAudioReplayStageSize()
+          : { w: this.screenWidth || 1440, h: this.screenHeight || 900 };
+        const sw = Math.max(320, Number(stageSz && stageSz.w) || 1440);
+        const sh = Math.max(240, Number(stageSz && stageSz.h) || 900);
+        const isIOS = (typeof this.isIOSOrIPad === 'function') && this.isIOSOrIPad();
+        const maxSide = isIOS ? 3200 : 4096;
+        const maxArea = isIOS ? 6400000 : 11500000;
+        const capBySide = maxSide / Math.max(sw, sh);
+        const capByArea = Math.sqrt(maxArea / (sw * sh));
+        const minFloor = isIOS ? 1.5 : 1.35;
+        return Math.max(minFloor, Math.min(targetDpr, capBySide, capByArea, 4.0));
+      }
+      return baseDpr;
     }
 
     _syncIosTopGuardColor() {

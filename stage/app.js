@@ -7972,6 +7972,24 @@
       return this._getViewportTopGuardPx();
     }
 
+    _refreshReplayStageVectorSurfacesNow() {
+      if (!this._isFixedReplayStageActive()) return;
+      this._replayStageSettledScale = Math.max(0.35, Number(this._replayStageTotalScale) || 1.0);
+      this.resizeCanvas();
+      if (typeof this.updateProblemCardPosition === 'function') this.updateProblemCardPosition();
+      if (typeof this.syncProblemCardRectFromWidget === 'function') this.syncProblemCardRectFromWidget();
+      if (typeof this.syncGraphCardRectFromWidget === 'function') this.syncGraphCardRectFromWidget();
+      if (typeof this._ensureStudentAllCardCanvasesHiDpi === 'function') {
+        this._ensureStudentAllCardCanvasesHiDpi();
+      }
+      if (typeof this._refreshActiveReplayToolkitModalForStageScale === 'function') {
+        this._refreshActiveReplayToolkitModalForStageScale();
+      }
+      if (typeof this.renderProblemCardCanvas === 'function') this.renderProblemCardCanvas();
+      if (typeof this.renderGraphCardCanvas === 'function') this.renderGraphCardCanvas();
+      if (typeof this.render === 'function') this.render();
+    }
+
     _syncReplayFixedStageLayout() {
       if (this._isSyncingReplayFixedStage) return;
       this._isSyncingReplayFixedStage = true;
@@ -7980,6 +7998,10 @@
       const wsEl = document.querySelector('.main-workspace');
       const btnZoom = document.getElementById('btnAudioReplayZoomReset');
       if (!active) {
+        if (this._replayStageZoomDprTimer) {
+          clearTimeout(this._replayStageZoomDprTimer);
+          this._replayStageZoomDprTimer = null;
+        }
         const wasActive = document.body.classList.contains('replay-fixed-stage');
         if (wasActive) {
           document.body.classList.remove('replay-fixed-stage');
@@ -7994,6 +8016,7 @@
           this._replayViewerPanX = 0;
           this._replayViewerPanY = 0;
           this._replayStageTotalScale = 1.0;
+          this._replayStageSettledScale = 1.0;
           if (btnZoom) {
             btnZoom.textContent = '100%';
             btnZoom.classList.remove('is-zoomed');
@@ -8022,21 +8045,44 @@
         wsEl.style.height = `${stageH}px`;
       }
 
-      const stageResized = (Math.round(this.screenWidth || 0) !== stageW || Math.round(this.screenHeight || 0) !== stageH);
-      if (stageResized) {
-        this.resizeCanvas();
-      }
-
       const topGuard = (typeof this._getIosTopGuardPx === 'function') ? this._getIosTopGuardPx() : 0;
       const vw = Math.max(240, window.innerWidth || 1280);
       const rawVh = Math.max(200, window.innerHeight || 720);
       const availH = Math.max(200, rawVh - topGuard);
-      const fitScale = Math.min(vw / stageW, availH / stageH);
+      const hwDpr = Math.max(1.0, (typeof window !== 'undefined' && Number(window.devicePixelRatio)) || 1.0);
+      let fitScale = Math.min(vw / stageW, availH / stageH);
+      if (Math.abs(fitScale - 1.0) <= 0.002 && stageW <= vw + 2 && stageH <= availH + 2) {
+        fitScale = 1.0;
+      } else {
+        const snappedPhysW = Math.max(120, Math.floor(stageW * fitScale * hwDpr));
+        fitScale = snappedPhysW / (stageW * hwDpr);
+      }
       const userZoom = Math.max(1.0, Math.min(4.5, Number(this._replayViewerZoom) || 1.0));
       this._replayViewerZoom = userZoom;
       const totalScale = fitScale * userZoom;
       this._replayStageFitScale = fitScale;
       this._replayStageTotalScale = totalScale;
+
+      const stageResized = (Math.round(this.screenWidth || 0) !== stageW || Math.round(this.screenHeight || 0) !== stageH);
+      const prevSettledScale = Number(this._replayStageSettledScale) || 0;
+      const scaleChangedMeaningfully = Math.abs(totalScale - prevSettledScale) >= 0.0025;
+
+      if (!wasFixedStage || stageResized || (scaleChangedMeaningfully && userZoom <= 1.005)) {
+        if (this._replayStageZoomDprTimer) {
+          clearTimeout(this._replayStageZoomDprTimer);
+          this._replayStageZoomDprTimer = null;
+        }
+        this._replayStageSettledScale = totalScale;
+        this.resizeCanvas();
+      } else if (scaleChangedMeaningfully) {
+        if (this._replayStageZoomDprTimer) {
+          clearTimeout(this._replayStageZoomDprTimer);
+        }
+        this._replayStageZoomDprTimer = setTimeout(() => {
+          this._replayStageZoomDprTimer = null;
+          this._refreshReplayStageVectorSurfacesNow();
+        }, 140);
+      }
 
       const scaledW = stageW * totalScale;
       const scaledH = stageH * totalScale;
@@ -8053,22 +8099,30 @@
         this._replayViewerPanY = Math.max(-maxPanY, Math.min(maxPanY, Number(this._replayViewerPanY) || 0));
       }
 
-      const tx = baseX + (this._replayViewerPanX || 0);
-      const ty = baseY + (this._replayViewerPanY || 0);
+      const rawTx = baseX + (this._replayViewerPanX || 0);
+      const rawTy = baseY + (this._replayViewerPanY || 0);
+      const tx = (userZoom <= 1.005) ? (Math.round(rawTx * hwDpr) / hwDpr) : rawTx;
+      const ty = (userZoom <= 1.005) ? (Math.round(rawTy * hwDpr) / hwDpr) : rawTy;
       this._replayStageTranslateX = tx;
       this._replayStageTranslateY = ty;
 
       if (wsEl) {
         if (userZoom > 1.005) {
-          wsEl.style.transform = `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0) scale(${totalScale.toFixed(5)})`;
+          wsEl.style.transform = `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0) scale(${totalScale.toFixed(6)})`;
         } else {
-          wsEl.style.transform = `translate(${Math.round(tx)}px, ${Math.round(ty)}px) scale(${totalScale.toFixed(5)})`;
+          wsEl.style.transform = `translate(${tx}px, ${ty}px) scale(${totalScale.toFixed(6)})`;
         }
       }
-      if (!wasFixedStage || stageResized) {
+      if (!wasFixedStage || stageResized || (scaleChangedMeaningfully && userZoom <= 1.005)) {
         if (typeof this.updateProblemCardPosition === 'function') this.updateProblemCardPosition();
         if (typeof this.syncProblemCardRectFromWidget === 'function') this.syncProblemCardRectFromWidget();
         if (typeof this.syncGraphCardRectFromWidget === 'function') this.syncGraphCardRectFromWidget();
+        if (typeof this._ensureStudentAllCardCanvasesHiDpi === 'function') {
+          this._ensureStudentAllCardCanvasesHiDpi();
+        }
+        if (typeof this._refreshActiveReplayToolkitModalForStageScale === 'function') {
+          this._refreshActiveReplayToolkitModalForStageScale();
+        }
         if (typeof this._refreshProblemCardImagesForReplayStage === 'function') {
           this._refreshProblemCardImagesForReplayStage();
         }

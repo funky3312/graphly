@@ -14772,9 +14772,10 @@ body.replay-fixed-stage .main-workspace {
   max-height: none !important;
   transform-origin: 0 0 !important;
   overflow: hidden !important;
+  overflow: clip !important;
   background-color: var(--bg-canvas, #ffffff) !important;
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14), 0 24px 64px rgba(0, 0, 0, 0.65) !important;
-  border-radius: 8px !important;
+  border-radius: 0 !important;
   z-index: 100 !important;
 }
 
@@ -22061,7 +22062,10 @@ body.graphly-desktop-app:not(.fullscreen-mode):not(.screen-annotate-mode):not(.g
   width: 100% !important;
   height: 100% !important;
   z-index: 9200 !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
   transition: none !important;
+  animation: none !important;
   pointer-events: none !important;
 }
 
@@ -22069,7 +22073,9 @@ body.graphly-desktop-app:not(.fullscreen-mode):not(.screen-annotate-mode):not(.g
 body.audio-replay-active .toolkit-replay-stage-mounted,
 body.audio-replay-active .toolkit-replay-stage-mounted *,
 body.student-audio-video-only .toolkit-replay-stage-mounted,
-body.student-audio-video-only .toolkit-replay-stage-mounted * {
+body.student-audio-video-only .toolkit-replay-stage-mounted *,
+body.student-live-viewer-mode .toolkit-replay-stage-mounted,
+body.student-live-viewer-mode .toolkit-replay-stage-mounted * {
   pointer-events: none !important;
 }
 
@@ -22081,7 +22087,9 @@ body.graphly-desktop-app:not(.fullscreen-mode):not(.screen-annotate-mode):not(.g
 body.graphly-desktop-app:not(.fullscreen-mode):not(.screen-annotate-mode):not(.gdesk-sa-isolated-canvas) .main-workspace > .toolkit-replay-stage-mounted .smart-modal-card {
   max-width: none !important;
   max-height: none !important;
+  transform: none !important;
   transition: none !important;
+  animation: none !important;
 }
 
 /* 합성함수 스튜디오 내 반전 솔리드 버튼(#btnNAxisAutoPlay) 및 활성 칩 리플레이 호버 시 텍스트 시인성 100% 보존 */

@@ -375,6 +375,35 @@
     } catch (_) { }
   };
 
+  // 🔍 [전 시각화 도구 모달 2.0x+ Retina 슈퍼샘플링 & 리플레이/실시간 스테이지 배율 연동 공통 DPR]:
+  //   - Windows PC(devicePixelRatio=1.0)에서도 칠판 본체와 동일하게 최소 2.0x 슈퍼샘플링 보장
+  //   - 고정 비율 리플레이/실시간 뷰어 스테이지(_replayStageTotalScale)가 확대되거나 전체화면 전환 시에도
+  //     모달 내부 벡터 캔버스가 비트맵 늘림(blur) 없이 물리 모니터 픽셀 기준 칼화질 해상도로 즉시 재래스터화!
+  GraphApp.prototype._getToolkitCanvasRenderDpr = function (logicalW = 1140, logicalH = 680, bodyScale = 1, maxDprCap = 3.5) {
+    const baseDpr = (typeof this.getCanvasDpr === 'function')
+      ? this.getCanvasDpr()
+      : Math.min(2.5, Math.max(2.0, (typeof window !== 'undefined' && window.devicePixelRatio) || 2.0));
+    const effScale = Math.max(0.25, Number(bodyScale) || 1);
+    const cssW = Math.max(64, (Number(logicalW) || 960) * effScale);
+    const cssH = Math.max(64, (Number(logicalH) || 640) * effScale);
+    const isIOS = (typeof this.isIOSOrIPad === 'function') && this.isIOSOrIPad();
+    const maxSide = isIOS ? 2880 : 3840;
+    const maxArea = isIOS ? 5800000 : 10200000;
+    const capSide = maxSide / Math.max(cssW, cssH);
+    const capArea = Math.sqrt(maxArea / (cssW * cssH));
+    const minFloor = isIOS ? 1.5 : 1.5;
+    return Math.max(minFloor, Math.min(Math.max(2.0, baseDpr), capSide, capArea, maxDprCap));
+  };
+
+  GraphApp.prototype._refreshActiveReplayToolkitModalForStageScale = function () {
+    const activeId = this._activeToolkitModalId || (this.isNAxisStudioOpen ? 'n_axis_composite' : null);
+    if (!activeId) return;
+    const kf = this._studentLiveDisplayKf || this._currentAppliedAudioKeyframe || this._lastAppliedAudioStateObj;
+    if (kf && kf.toolkitModalId === activeId && typeof this._applyReplayToolkitModalKeyframe === 'function') {
+      this._applyReplayToolkitModalKeyframe(kf);
+    }
+  };
+
   GraphApp.prototype._syncToolkitModalReplayMount = function (backdropEl, shouldMountInStage) {
     if (!backdropEl || typeof document === 'undefined') return;
     if (shouldMountInStage) {
@@ -412,7 +441,11 @@
     const curId = this._activeToolkitModalId || (this.isNAxisStudioOpen ? 'n_axis_composite' : null);
     if (!wantId && !curId && !this._toolkitModalOpenedByReplay) return;
 
-    const inReplayStage = Boolean(this._isAudioReplayActive || this.isStudentAudioVideoOnlyMode);
+    const inReplayStage = Boolean(
+      this._isAudioReplayActive ||
+      this.isStudentAudioVideoOnlyMode ||
+      this._isStudentLiveViewerActive
+    );
 
     if (curId && curId !== wantId) {
       const prevTool = this.getRegisteredToolkitTool(curId);
@@ -2532,13 +2565,21 @@
       targetCtx.restore();
     }
 
+    const getNAxisCanvasDpr = () => (
+      typeof this._getToolkitCanvasRenderDpr === 'function'
+        ? this._getToolkitCanvasRenderDpr(LOGICAL_W, LOGICAL_H, 1, 3.2)
+        : Math.min(2.5, Math.max(2.0, window.devicePixelRatio || 2.0))
+    );
+
     // --- 메인 4분할 스튜디오 렌더링 (오프스크린 정적 레이어 캐싱 적용: 자동 순항 <0.5ms/frame) ---
     function renderStudio() {
       if (!modal.classList.contains('show')) return;
 
-      const dpr = Math.min(2.5, Math.max(1, window.devicePixelRatio || 1));
-      const targetBufW = Math.round(LOGICAL_W * dpr);
-      const targetBufH = Math.round(LOGICAL_H * dpr);
+      const dpr = getNAxisCanvasDpr();
+      const targetBufW = Math.max(2, Math.round(LOGICAL_W * dpr));
+      const targetBufH = Math.max(2, Math.round(LOGICAL_H * dpr));
+      const effDprX = targetBufW / LOGICAL_W;
+      const effDprY = targetBufH / LOGICAL_H;
       if (canvas.width !== targetBufW || canvas.height !== targetBufH) {
         canvas.width = targetBufW;
         canvas.height = targetBufH;
@@ -2615,7 +2656,7 @@
         }
         const sctx = staticBgCtx;
         sctx.save();
-        sctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        sctx.setTransform(effDprX, 0, 0, effDprY, 0, 0);
         sctx.fillStyle = pal.bg;
         sctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
 
@@ -2791,7 +2832,7 @@
       ctx.save();
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.drawImage(staticBgCanvas, 0, 0);
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.setTransform(effDprX, 0, 0, effDprY, 0, 0);
 
       const tVal = evalG(currentX);
       const yVal = evalF(tVal);
@@ -3277,6 +3318,7 @@
     const isReplayLocked = () => Boolean(
       this._isAudioReplayActive ||
       this.isStudentAudioVideoOnlyMode ||
+      this._isStudentLiveViewerActive ||
       this._isApplyingAudioTimelineState
     );
     const recordStudioAudioState = (force = false) => {
@@ -5110,6 +5152,7 @@
     const isReplayLocked = () => Boolean(
       this._isAudioReplayActive ||
       this.isStudentAudioVideoOnlyMode ||
+      this._isStudentLiveViewerActive ||
       this._isApplyingAudioTimelineState
     );
 
@@ -5341,8 +5384,11 @@
     const prepareMiniCanvas = (id, fallbackSize) => {
       const c = document.getElementById(id);
       if (!c) return null;
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const cssSize = c.clientWidth || fallbackSize || 46;
+      const baseDpr = (typeof this._getToolkitCanvasRenderDpr === 'function')
+        ? this._getToolkitCanvasRenderDpr(240, 240, 1, 3.0)
+        : Math.min(2.5, Math.max(2.0, window.devicePixelRatio || 2.0));
+      const dpr = Math.min(3.0, Math.max(2.0, baseDpr));
+      const cssSize = fallbackSize || c.clientWidth || 46;
       const px = Math.max(1, Math.round(cssSize * dpr));
       if (c.width !== px || c.height !== px) {
         c.width = px;
@@ -5350,7 +5396,7 @@
       }
       const mctx = c.getContext('2d');
       if (!mctx) return null;
-      mctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      mctx.setTransform(px / cssSize, 0, 0, px / cssSize, 0, 0);
       mctx.clearRect(0, 0, cssSize, cssSize);
       return { mctx, size: cssSize };
     };
@@ -5527,9 +5573,12 @@
       const dt = Math.min(0.05, Math.max(0.001, (now - lastFrameTime) / 1000));
       lastFrameTime = now;
 
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const cssW = canvas.clientWidth || Math.round(logicalW * bodyScale);
-      const cssH = canvas.clientHeight || Math.round(logicalH * bodyScale);
+      const effBodyScale = Math.max(0.2, Number(bodyScale) || 1);
+      const dpr = (typeof this._getToolkitCanvasRenderDpr === 'function')
+        ? this._getToolkitCanvasRenderDpr(logicalW, logicalH, effBodyScale, 3.5)
+        : Math.min(2.5, Math.max(2.0, window.devicePixelRatio || 2.0));
+      const cssW = Math.round(logicalW * effBodyScale) || canvas.clientWidth;
+      const cssH = Math.round(logicalH * effBodyScale) || canvas.clientHeight;
       if (!cssW || !cssH) return false;
       const pxW = Math.max(1, Math.round(cssW * dpr));
       const pxH = Math.max(1, Math.round(cssH * dpr));
@@ -8381,6 +8430,7 @@
     const isReplayLocked = () => Boolean(
       this._isAudioReplayActive ||
       this.isStudentAudioVideoOnlyMode ||
+      this._isStudentLiveViewerActive ||
       this._isApplyingAudioTimelineState
     );
 
@@ -8517,11 +8567,14 @@
 
     const renderStudio = () => {
       if (!this.isNormalStudioOpen) return;
-      const cssW = mainCanvas.clientWidth || Math.round(NORM_LOGICAL_W * bodyScale);
-      const cssH = mainCanvas.clientHeight || Math.round(NORM_LOGICAL_H * bodyScale);
+      const effBodyScale = Math.max(0.25, Number(bodyScale) || 1);
+      const cssW = Math.round(NORM_LOGICAL_W * effBodyScale) || mainCanvas.clientWidth;
+      const cssH = Math.round(NORM_LOGICAL_H * effBodyScale) || mainCanvas.clientHeight;
       if (!cssW || !cssH) return;
 
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const dpr = (typeof this._getToolkitCanvasRenderDpr === 'function')
+        ? this._getToolkitCanvasRenderDpr(NORM_LOGICAL_W, NORM_LOGICAL_H, effBodyScale, 3.5)
+        : Math.min(2.5, Math.max(2.0, window.devicePixelRatio || 2.0));
       const pxW = Math.max(1, Math.round(cssW * dpr));
       const pxH = Math.max(1, Math.round(cssH * dpr));
       if (mainCanvas.width !== pxW || mainCanvas.height !== pxH) {
@@ -12565,6 +12618,7 @@
     const isReplayLocked = () => Boolean(
       this._isAudioReplayActive ||
       this.isStudentAudioVideoOnlyMode ||
+      this._isStudentLiveViewerActive ||
       this._isApplyingAudioTimelineState
     );
 
@@ -12817,8 +12871,10 @@
 
     const renderStudio = () => {
       if (!this.isSolidStudioOpen || modal.style.display === 'none') return;
-      const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
       const effScale = Math.max(0.28, bodyScale || 1);
+      const dpr = (typeof this._getToolkitCanvasRenderDpr === 'function')
+        ? this._getToolkitCanvasRenderDpr(SOLID_LOGICAL_W, SOLID_LOGICAL_H, effScale, 3.5)
+        : Math.min(2.5, Math.max(2.0, window.devicePixelRatio || 2.0));
       const targetW = Math.max(1, Math.round(SOLID_LOGICAL_W * effScale * dpr));
       const targetH = Math.max(1, Math.round(SOLID_LOGICAL_H * effScale * dpr));
       if (mainCv.width !== targetW || mainCv.height !== targetH) {

@@ -1471,6 +1471,26 @@
       window.addEventListener('pageshow', this._liveOnlineResumeBound);
       window.addEventListener('online', this._liveOnlineResumeBound);
 
+      this._liveHostResizeFlushBound = () => {
+        if (!this.isLiveBroadcasting || !this._liveRoomRef || this._hostInScreenAnnotatePause) return;
+        if (this._liveHostResizeTimer) {
+          clearTimeout(this._liveHostResizeTimer);
+        }
+        this._liveHostResizeTimer = setTimeout(() => {
+          this._liveHostResizeTimer = null;
+          if (!this.isLiveBroadcasting || !this._liveRoomRef || this._hostInScreenAnnotatePause) return;
+          requestAnimationFrame(() => {
+            if (!this.isLiveBroadcasting || !this._liveRoomRef || this._hostInScreenAnnotatePause) return;
+            this._hostLastSentDynKfAtMs = 0;
+            this._tickHostLiveBroadcaster();
+          });
+        }, 65);
+      };
+      window.addEventListener('resize', this._liveHostResizeFlushBound);
+      if (window.visualViewport && typeof window.visualViewport.addEventListener === 'function') {
+        window.visualViewport.addEventListener('resize', this._liveHostResizeFlushBound);
+      }
+
       this._liveUnloadCleanupBound = () => {
         if (!this.isLiveBroadcasting) return;
         const pRef = this._livePresenceRef;
@@ -1621,6 +1641,17 @@
           window.removeEventListener('pageshow', this._liveOnlineResumeBound);
           window.removeEventListener('online', this._liveOnlineResumeBound);
           this._liveOnlineResumeBound = null;
+        }
+        if (this._liveHostResizeTimer) {
+          clearTimeout(this._liveHostResizeTimer);
+          this._liveHostResizeTimer = null;
+        }
+        if (this._liveHostResizeFlushBound) {
+          window.removeEventListener('resize', this._liveHostResizeFlushBound);
+          if (window.visualViewport && typeof window.visualViewport.removeEventListener === 'function') {
+            window.visualViewport.removeEventListener('resize', this._liveHostResizeFlushBound);
+          }
+          this._liveHostResizeFlushBound = null;
         }
         if (this._liveUnloadCleanupBound) {
           window.removeEventListener('pagehide', this._liveUnloadCleanupBound);
@@ -5305,9 +5336,6 @@
         if (typeof this.applyReplayQuickDonutKeyframe === 'function') {
           this.applyReplayQuickDonutKeyframe(kf.quickDonutPalette || null);
         }
-        if (typeof this._applyReplayToolkitModalKeyframe === 'function') {
-          this._applyReplayToolkitModalKeyframe(kf);
-        }
         this._syncStudentLiveShapesPopover(kf);
       } finally {
         this._isAudioReplayActive = prevReplayFlag;
@@ -5323,7 +5351,7 @@
     //   - 학생 모니터 확대 배율(_replayStageTotalScale)까지 반영해 카드 위 펜 글씨를 문제 이미지와 동일한 칼화질 Retina 해상도로 동기화!
     _ensureStudentAllCardCanvasesHiDpi() {
       if (!this._isStudentLiveViewerActive || this._studentLiveEnded || typeof document === 'undefined') return;
-      const stageBoost = Math.max(1.0, Math.min(2.2, Number(this._replayStageTotalScale) || 1.0));
+      const targetCardDpr = (typeof this.getCanvasDpr === 'function') ? this.getCanvasDpr() : 2.0;
 
       const pWidget = document.getElementById('problemCardWidget');
       const pCanvas = document.getElementById('problemCardCanvas');
@@ -5335,11 +5363,10 @@
           !(pCanvas._logicalW > 10) ||
           Math.abs((pCanvas._logicalW || 0) - effW) >= 0.5 ||
           Math.abs((pCanvas._logicalH || 0) - expectedH) >= 0.5 ||
-          Math.abs((pCanvas._liveStageBoost || 0) - stageBoost) >= 0.08
+          Math.abs((pCanvas._renderDpr || 0) - targetCardDpr) >= 0.03
         );
         if (needProbSync && typeof this.syncProblemCardRectFromWidget === 'function') {
-          pWidget._settledZoomBoost = stageBoost;
-          pCanvas._liveStageBoost = stageBoost;
+          pWidget._settledZoomBoost = 1.0;
           const prevReplay = this._isAudioReplayActive;
           this._isAudioReplayActive = false;
           try {
@@ -5359,11 +5386,10 @@
           !(gCanvas._logicalW > 10) ||
           Math.abs((gCanvas._logicalW || 0) - effGW) >= 0.5 ||
           Math.abs((gCanvas._logicalH || 0) - expectedGH) >= 0.5 ||
-          Math.abs((gCanvas._liveStageBoost || 0) - stageBoost) >= 0.08
+          Math.abs((gCanvas._renderDpr || 0) - targetCardDpr) >= 0.03
         );
         if (needGraphSync && typeof this.syncGraphCardRectFromWidget === 'function') {
-          gWidget._settledZoomBoost = stageBoost;
-          gCanvas._liveStageBoost = stageBoost;
+          gWidget._settledZoomBoost = 1.0;
           const prevReplay = this._isAudioReplayActive;
           this._isAudioReplayActive = false;
           try {
@@ -5389,11 +5415,10 @@
             !(cvs._logicalW > 10) ||
             (cw >= 10 && Math.abs((cvs._logicalW || 0) - cw) >= 0.5) ||
             (ch >= 10 && Math.abs((cvs._logicalH || 0) - ch) >= 0.5) ||
-            Math.abs((cvs._liveStageBoost || 0) - stageBoost) >= 0.08
+            Math.abs((cvs._renderDpr || 0) - targetCardDpr) >= 0.03
           );
           if (needExtraSync) {
-            el._settledZoomBoost = stageBoost;
-            cvs._liveStageBoost = stageBoost;
+            el._settledZoomBoost = 1.0;
             cvs._needsSizeSync = true;
             if (typeof el._renderCardInkCanvas === 'function') {
               const prevReplay = this._isAudioReplayActive;
