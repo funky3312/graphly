@@ -7408,6 +7408,9 @@
           freeShareDailyLimit: 5,              // 공유 링크 1일 5개 제한
           freeShareExpiryDays: 3,              // 공유 링크 3일 후 만료
           freeShareDailyViewLimit: 30,         // 공유 링크당 일일 최대 열람 인원(기기) 30명
+          freeLiveDailyLimit: 1,               // 실시간 화면 공유 1일 1회 제한
+          freeLiveDurationMin: 10,             // 실시간 화면 공유 1회 최대 10분
+          freeLiveMaxViewers: 1,               // 실시간 화면 공유 동시 시청 1명
 
           // [2] Pro (프로)
           proMaxCloudBytes: 5 * GB,            // 클라우드 보관함 용량 5 GB
@@ -7416,6 +7419,7 @@
           proMaxRecordMs: 60 * 60 * 1000,      // 1회 수업 녹화 최대 60분 (3,600,000ms)
           proShareExpiryDays: 7,               // 공유 링크 무제한 · 7일 후 만료
           proShareDailyViewLimit: 100,         // 공유 링크당 일일 최대 열람 인원(기기) 100명
+          proLiveMaxViewers: 3,                // 실시간 화면 공유 무제한 · 동시 시청 최대 3명
           proMonthlyPrice: 4900,               // 월간(30일) 정가 (VAT 포함)
           proYearlyPrice: 49000,               // 연간(365일) 정가 (VAT 포함 · 2개월 무료)
 
@@ -7426,6 +7430,7 @@
           premiumMaxRecordMs: 60 * 60 * 1000,  // 1회 수업 녹화 최대 60분 (3,600,000ms)
           premiumSharePermanent: true,         // 공유 링크 무제한 · 영구 유지
           premiumShareDailyViewLimit: 300,     // 공유 링크당 일일 최대 열람 인원(기기) 300명
+          premiumLiveMaxViewers: 5,            // 실시간 화면 공유 무제한 · 동시 시청 최대 5명
           premiumShareFolderName: '🔗 공유 링크', // 링크 원본 자동 귀속 전용 폴더
           premiumShareGraceDays: 7,            // 만료 시 7일 유예 후 공유 링크 일시잠금 (문서 삭제 금지 · 재구독 시 즉시 복구)
           overQuotaRetentionDays: 60,          // 이용권 만료 후 클라우드 한도 초과분 60일 보관 뒤 오래된 순 자동 삭제
@@ -11637,6 +11642,7 @@
       setTxt('lblPlanFreeGraphs', `각 ${cfg.freeMaxCustomGraphs}개`);
       setTxt('lblPlanFreeRec', `${Math.round((cfg.freeMaxRecordMs || 3600000) / 60000)}분`);
       setTxt('lblPlanFreeShare', `1일 ${cfg.freeShareDailyLimit || 5}개 · ${cfg.freeShareExpiryDays || 3}일 만료`);
+      setTxt('lblPlanFreeLive', `1일 ${cfg.freeLiveDailyLimit || 1}회 · ${cfg.freeLiveDurationMin || 10}분`);
 
       setTxt('lblPlanProPrice', `${proPrice.toLocaleString('ko-KR')}원`);
       setTxt('lblPlanProCycleUnit', proUnitText);
@@ -11644,6 +11650,7 @@
       setTxt('lblPlanProGraphs', `각 ${cfg.proMaxCustomGraphs}개`);
       setTxt('lblPlanProRec', `${Math.round((cfg.proMaxRecordMs || 3600000) / 60000)}분`);
       setTxt('lblPlanProShareDays', `${cfg.proShareExpiryDays || 7}일 만료`);
+      setTxt('lblPlanProLive', `${cfg.proLiveMaxViewers || 3}명`);
       setTxt('lblPlanProPeriodNote', proPeriodNote);
       setTxt('lblPlanProSelectState', tier === 'pro' ? '선택됨' : '선택하기');
 
@@ -11653,6 +11660,7 @@
       setTxt('lblPlanPremiumGraphs', `각 ${cfg.premiumMaxCustomGraphs}개`);
       setTxt('lblPlanPremiumRec', `${Math.round((cfg.premiumMaxRecordMs || 3600000) / 60000)}분`);
       setTxt('lblPlanPremiumShare', '영구 링크');
+      setTxt('lblPlanPremiumLive', `${cfg.premiumLiveMaxViewers || 5}명`);
       setTxt('lblPlanPremiumPeriodNote', premPeriodNote);
       setTxt('lblPlanPremiumSelectState', tier === 'premium' ? '선택됨' : '선택하기');
 

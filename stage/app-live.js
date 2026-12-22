@@ -691,6 +691,61 @@
       return 'free';
     }
 
+    _getLiveKstDateKeyNow() {
+      const kstMs = this._getLiveServerNowMs() + 9 * 60 * 60 * 1000;
+      return new Date(kstMs).toISOString().slice(0, 10);
+    }
+
+    _getFreeLiveQuotaStorageKey() {
+      const uid = (this.cloudUser && this.cloudUser.uid) ? String(this.cloudUser.uid).trim() : '';
+      return uid ? `graphly_live_free_used_kst_${uid}` : '';
+    }
+
+    _markFreeLiveDailyQuotaExhausted(kstDate = '') {
+      const key = this._getFreeLiveQuotaStorageKey();
+      if (!key) return;
+      const dateStr = (/^\d{4}-\d{2}-\d{2}$/.test(String(kstDate || '').trim()))
+        ? String(kstDate).trim()
+        : this._getLiveKstDateKeyNow();
+      if (!this._liveFreeExhaustedMemMap) {
+        this._liveFreeExhaustedMemMap = new Map();
+      }
+      this._liveFreeExhaustedMemMap.set(key, dateStr);
+      try {
+        if (typeof localStorage !== 'undefined') {
+          localStorage.setItem(key, dateStr);
+        }
+      } catch (_) { }
+    }
+
+    _clearFreeLiveDailyQuotaExhaustedCache() {
+      const key = this._getFreeLiveQuotaStorageKey();
+      if (!key) return;
+      if (this._liveFreeExhaustedMemMap) {
+        this._liveFreeExhaustedMemMap.delete(key);
+      }
+      try {
+        if (typeof localStorage !== 'undefined') {
+          localStorage.removeItem(key);
+        }
+      } catch (_) { }
+    }
+
+    _isFreeLiveDailyQuotaExhaustedToday() {
+      const key = this._getFreeLiveQuotaStorageKey();
+      if (!key) return false;
+      const todayKst = this._getLiveKstDateKeyNow();
+      let saved = (this._liveFreeExhaustedMemMap && this._liveFreeExhaustedMemMap.get(key)) || '';
+      if (!saved) {
+        try {
+          if (typeof localStorage !== 'undefined') {
+            saved = String(localStorage.getItem(key) || '').trim();
+          }
+        } catch (_) { }
+      }
+      return saved === todayKst;
+    }
+
     syncLiveBoardShareModalButtonUI() {
       if (typeof document === 'undefined') return;
       const btn = document.getElementById('btnStartLiveBoardLink');
@@ -726,11 +781,13 @@
 
       const tier = this._getEffectiveLiveTierForBadge();
       if (tier === 'premium') {
-        lblSub.textContent = 'LIVE · 30명';
+        lblSub.textContent = '최대 5명';
       } else if (tier === 'pro') {
-        lblSub.textContent = 'LIVE · 5명';
+        lblSub.textContent = '최대 3명';
+      } else if (this._isFreeLiveDailyQuotaExhaustedToday()) {
+        lblSub.textContent = '오늘 체험 완료 · Pro';
       } else {
-        lblSub.textContent = '15분 · 1명';
+        lblSub.textContent = '10분 · 일 1회';
       }
     }
 
@@ -1499,11 +1556,13 @@
           }
 
           if (errCode === 'LIVE_DAILY_LIMIT_EXCEEDED') {
+            this._markFreeLiveDailyQuotaExhausted(data && data.kstDate);
+            this.syncLiveBoardShareModalButtonUI();
             const modalShare = (typeof document !== 'undefined') ? document.getElementById('modalShare') : null;
             if (modalShare) modalShare.classList.remove('show');
             if (typeof this.showToast === 'function') {
               this.showToast(
-                `👑 ${serverMsg || '오늘 무료 플랜 실시간 화면 공유 한도를 모두 사용했습니다. Pro 업그레이드 시 무제한으로 공유할 수 있습니다.'}`,
+                `👑 ${serverMsg || '오늘 무료 플랜 실시간 화면 공유 한도(1일 1회)를 모두 사용했습니다. Pro 업그레이드 시 무제한으로 공유할 수 있습니다.'}`,
                 { important: true, durationMs: 4200 }
               );
             }
@@ -1517,6 +1576,12 @@
             this.showToast(`⚠️ ${serverMsg || '실시간 화면 공유 시작에 실패했습니다. 네트워크 상태를 확인해 주세요.'}`, { important: true });
           }
           return;
+        }
+
+        if (data.tier === 'pro' || data.tier === 'premium') {
+          this._clearFreeLiveDailyQuotaExhaustedCache();
+        } else if (Number(data.remainingDaily) === 0) {
+          this._markFreeLiveDailyQuotaExhausted(data.kstDate);
         }
 
         const liveUrl = this.buildPublicLiveBoardShareUrl(data.roomId);
@@ -1605,7 +1670,7 @@
       this._liveRoomTier = (roomMeta.tier === 'premium' || roomMeta.tier === 'pro') ? roomMeta.tier : 'free';
       this._liveMaxViewers = Math.max(1, Number(roomMeta.maxViewers) || 1);
       this._liveCreatedAtMs = serverNowMs;
-      this._liveExpireAtMs = Number(roomMeta.expireAt) || (serverNowMs + 15 * 60 * 1000);
+      this._liveExpireAtMs = Number(roomMeta.expireAt) || (serverNowMs + 10 * 60 * 1000);
       this._liveViewerCount = 0;
       this._livePresenceRawMap = null;
       this._liveLastHostInputAtMs = localNowMs;
@@ -2110,13 +2175,15 @@
     _getHostAdaptiveCadence() {
       const vc = Math.max(0, Number(this._liveViewerCount) || 0);
       if (vc <= 2) {
-        // 🎯 1:1 첨삭 & 소수 클리닉 최우선 초실감 모드 (~33Hz 스트림 + 수신 135ms 지터 버퍼 60fps 재생)
+        // 🎯 1:1 첨삭 & 2인 클리닉 최우선 초실감 모드 (~33Hz 스트림 + 수신 180ms 지터 버퍼 60fps 재생)
         return { strokeMs: 30, cursorMs: 32, hoverMs: 36, hoverMinDist: 0.6, dynKfMs: 36 };
       }
-      if (vc <= 9) {
-        return { strokeMs: 48, cursorMs: 52, hoverMs: 70, hoverMinDist: 2.0, dynKfMs: 60 };
+      if (vc === 3) {
+        // 🎯 Pro 3인 소그룹 균형 모드 (~22Hz 스트림)
+        return { strokeMs: 46, cursorMs: 50, hoverMs: 68, hoverMinDist: 2.0, dynKfMs: 58 };
       }
-      return { strokeMs: 72, cursorMs: 78, hoverMs: 160, hoverMinDist: 8.0, dynKfMs: 92 };
+      // 💰 4명 이상(Premium 다인원 4~5명) 트래픽 절감 안전핀 (~15.6Hz + 공중 호버 패킷 억제, 180ms PLL 60fps 보간으로 체감 저하 0%)
+      return { strokeMs: 64, cursorMs: 72, hoverMs: 140, hoverMinDist: 6.0, dynKfMs: 84 };
     }
 
     _getCurrentHostSlideIdentity() {
@@ -2344,7 +2411,7 @@
       });
     }
 
-    _encodeSourceDrawableUnderLimit(drawable, srcW, srcH, fillWhiteBg = false) {
+    _encodeSourceDrawableUnderLimit(drawable, srcW, srcH, fillWhiteBg = false, preferMultiViewerEco = false) {
       if (!drawable || srcW < 2 || srcH < 2 || typeof document === 'undefined') return '';
       if (!this._hostAssetCompressCanvas) {
         this._hostAssetCompressCanvas = document.createElement('canvas');
@@ -2353,13 +2420,21 @@
       const ctx = cv.getContext('2d');
       if (!ctx) return '';
 
-      const steps = [
-        { maxSide: 1560, q: 0.80 },
-        { maxSide: 1360, q: 0.72 },
-        { maxSide: 1160, q: 0.64 },
-        { maxSide: 960, q: 0.56 },
-        { maxSide: 760, q: 0.48 }
-      ];
+      const useMultiViewerEco = Boolean(preferMultiViewerEco && (Number(this._liveViewerCount) || 0) >= 4);
+      const steps = useMultiViewerEco
+        ? [
+          { maxSide: 1360, q: 0.74 },
+          { maxSide: 1160, q: 0.64 },
+          { maxSide: 960, q: 0.56 },
+          { maxSide: 760, q: 0.48 }
+        ]
+        : [
+          { maxSide: 1560, q: 0.80 },
+          { maxSide: 1360, q: 0.72 },
+          { maxSide: 1160, q: 0.64 },
+          { maxSide: 960, q: 0.56 },
+          { maxSide: 760, q: 0.48 }
+        ];
 
       let outUrl = '';
       for (let i = 0; i < steps.length; i++) {
@@ -2423,6 +2498,7 @@
       if (!this.isLiveBroadcasting || !this._liveRoomRef || !source) return '';
       const roomRef = this._liveRoomRef;
       const fillWhiteBg = Boolean(source.fillWhiteBg);
+      const preferMultiViewerEco = Boolean(source.preferMultiViewerEco);
       const rawUrl = String(source.dataUrl || '').trim();
       const validRawUrl = (rawUrl && rawUrl !== LIVE_TRANSPARENT_1PX_GIF) ? rawUrl : '';
       const rawUrlFingerprint = validRawUrl ? computeLiveAssetHash(`${validRawUrl}|${fillWhiteBg ? 1 : 0}`) : '';
@@ -2456,7 +2532,8 @@
           source.canvas,
           source.canvas.width,
           source.canvas.height,
-          fillWhiteBg
+          fillWhiteBg,
+          preferMultiViewerEco
         );
         if (compressedUrl) {
           const hash = computeLiveAssetHash(compressedUrl);
@@ -2504,7 +2581,7 @@
           const nw = drawable.naturalWidth || drawable.width || 800;
           const nh = drawable.naturalHeight || drawable.height || 600;
           try {
-            compressedUrl = this._encodeSourceDrawableUnderLimit(drawable, nw, nh, fillWhiteBg);
+            compressedUrl = this._encodeSourceDrawableUnderLimit(drawable, nw, nh, fillWhiteBg, preferMultiViewerEco);
           } catch (_) {
             compressedUrl = '';
           }
@@ -2596,7 +2673,8 @@
         const pdfHash = await this._prepareAndUploadHostLiveAsset({
           canvas: (activePdfBoard.canvas && !activePdfBoard.canvas._evicted && activePdfBoard.canvas.width > 2) ? activePdfBoard.canvas : null,
           dataUrl: activePdfBoard.dataUrl || '',
-          fillWhiteBg: true
+          fillWhiteBg: true,
+          preferMultiViewerEco: true
         });
         if (pdfHash) {
           refs.pdfBoard = {

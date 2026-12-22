@@ -38,7 +38,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=STIX+Two+Text:ital,wght@0,400..700;1,400..700&family=Gaegu:wght@700&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261223_409_stage">
+  <link rel="stylesheet" href="style.css?v=20261223_410_stage">
   <script>
     (function () {
       try {
@@ -2782,7 +2782,7 @@
               </svg>
               <span id="lblBtnStartLiveBoardLink">실시간 화면 공유 링크 복사</span>
             </span>
-            <span id="lblBtnStartLiveSubMeta" class="share-btn-sub-meta c4-quota-pill">15분 · 1명</span>
+            <span id="lblBtnStartLiveSubMeta" class="share-btn-sub-meta c4-quota-pill">10분 · 일 1회</span>
           </button>
           <div class="c4-share-jump-grid">
             <button type="button" id="btnShareNoticeOpenVault" class="settings-clean-btn c4-sub-jump-btn">
@@ -3865,7 +3865,7 @@
                     <line x1="6" y1="6" x2="6.01" y2="6"></line>
                     <line x1="6" y1="18" x2="6.01" y2="18"></line>
                   </svg>
-                  <span>내 기기(로컬) 저장 <strong>무제한</strong></span>
+                  <span>로컬 저장 <strong>무제한</strong> · 녹화 <strong id="lblPlanFreeRec">60분</strong></span>
                 </li>
                 <li>
                   <svg class="pricing-feat-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -3886,19 +3886,21 @@
                 <li>
                   <svg class="pricing-feat-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                     stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path>
-                    <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
-                    <line x1="12" y1="19" x2="12" y2="22"></line>
-                  </svg>
-                  <span>1회 최대 녹화 <strong id="lblPlanFreeRec">60분</strong></span>
-                </li>
-                <li>
-                  <svg class="pricing-feat-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                    stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
                     <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
                   </svg>
                   <span>링크 생성 <span id="lblPlanFreeShare" class="feat-share-meta">1일 5개 · 3일 만료</span></span>
+                </li>
+                <li>
+                  <svg class="pricing-feat-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                    stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="12" cy="12" r="2"></circle>
+                    <path d="M8.46 15.54a5 5 0 0 1 0-7.07"></path>
+                    <path d="M15.54 8.46a5 5 0 0 1 0-7.07"></path>
+                    <path d="M5.64 18.36a9 9 0 0 1 0-12.73"></path>
+                    <path d="M18.36 5.64a9 9 0 0 1 0-12.73"></path>
+                  </svg>
+                  <span>실시간 공유 <span id="lblPlanFreeLive" class="feat-share-meta">1일 1회 · 10분</span></span>
                 </li>
               </ul>
             </div>
@@ -3963,7 +3965,7 @@
                     <line x1="6" y1="6" x2="6.01" y2="6"></line>
                     <line x1="6" y1="18" x2="6.01" y2="18"></line>
                   </svg>
-                  <span>내 기기(로컬) 저장 <strong>무제한</strong></span>
+                  <span>로컬 저장 <strong>무제한</strong> · 녹화 <strong id="lblPlanProRec">60분</strong></span>
                 </li>
                 <li>
                   <svg class="pricing-feat-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -3982,20 +3984,22 @@
                 <li>
                   <svg class="pricing-feat-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                     stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path>
-                    <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
-                    <line x1="12" y1="19" x2="12" y2="22"></line>
-                  </svg>
-                  <span>1회 최대 녹화 <strong id="lblPlanProRec">60분</strong></span>
-                </li>
-                <li>
-                  <svg class="pricing-feat-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                    stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
                     <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
                   </svg>
                   <span>링크 생성 <strong>무제한</strong> · <span id="lblPlanProShareDays" class="feat-share-meta">7일
                       만료</span></span>
+                </li>
+                <li>
+                  <svg class="pricing-feat-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                    stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="12" cy="12" r="2"></circle>
+                    <path d="M8.46 15.54a5 5 0 0 1 0-7.07"></path>
+                    <path d="M15.54 8.46a5 5 0 0 1 0-7.07"></path>
+                    <path d="M5.64 18.36a9 9 0 0 1 0-12.73"></path>
+                    <path d="M18.36 5.64a9 9 0 0 1 0-12.73"></path>
+                  </svg>
+                  <span>실시간 공유 <strong>무제한</strong> · <strong id="lblPlanProLive">3명</strong></span>
                 </li>
               </ul>
             </div>
@@ -4055,7 +4059,7 @@
                     <line x1="6" y1="6" x2="6.01" y2="6"></line>
                     <line x1="6" y1="18" x2="6.01" y2="18"></line>
                   </svg>
-                  <span>내 기기(로컬) 저장 <strong>무제한</strong></span>
+                  <span>로컬 저장 <strong>무제한</strong> · 녹화 <strong id="lblPlanPremiumRec">60분</strong></span>
                 </li>
                 <li>
                   <svg class="pricing-feat-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -4074,19 +4078,21 @@
                 <li>
                   <svg class="pricing-feat-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                     stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path>
-                    <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
-                    <line x1="12" y1="19" x2="12" y2="22"></line>
-                  </svg>
-                  <span>1회 최대 녹화 <strong id="lblPlanPremiumRec">60분</strong></span>
-                </li>
-                <li>
-                  <svg class="pricing-feat-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                    stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
                     <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
                   </svg>
                   <span>링크 생성 <strong>무제한</strong> · <strong id="lblPlanPremiumShare">영구 링크</strong></span>
+                </li>
+                <li>
+                  <svg class="pricing-feat-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                    stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="12" cy="12" r="2"></circle>
+                    <path d="M8.46 15.54a5 5 0 0 1 0-7.07"></path>
+                    <path d="M15.54 8.46a5 5 0 0 1 0-7.07"></path>
+                    <path d="M5.64 18.36a9 9 0 0 1 0-12.73"></path>
+                    <path d="M18.36 5.64a9 9 0 0 1 0-12.73"></path>
+                  </svg>
+                  <span>실시간 공유 <strong>무제한</strong> · <strong id="lblPlanPremiumLive">5명</strong></span>
                 </li>
               </ul>
 
@@ -4838,16 +4844,16 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js" defer></script>
-  <script src="engine.js?v=20261223_409_stage"></script>
-  <script src="app-core.js?v=20261223_409_stage"></script>
-  <script src="app-ink.js?v=20261223_409_stage"></script>
-  <script src="app-pdf.js?v=20261223_409_stage"></script>
-  <script src="app-cards.js?v=20261223_409_stage"></script>
-  <script src="app-cloud.js?v=20261223_409_stage"></script>
-  <script src="app-canvas.js?v=20261223_409_stage"></script>
-  <script src="app-toolkit.js?v=20261223_409_stage"></script>
-  <script src="app.js?v=20261223_409_stage"></script>
-  <script src="app-live.js?v=20261223_409_stage"></script>
+  <script src="engine.js?v=20261223_410_stage"></script>
+  <script src="app-core.js?v=20261223_410_stage"></script>
+  <script src="app-ink.js?v=20261223_410_stage"></script>
+  <script src="app-pdf.js?v=20261223_410_stage"></script>
+  <script src="app-cards.js?v=20261223_410_stage"></script>
+  <script src="app-cloud.js?v=20261223_410_stage"></script>
+  <script src="app-canvas.js?v=20261223_410_stage"></script>
+  <script src="app-toolkit.js?v=20261223_410_stage"></script>
+  <script src="app.js?v=20261223_410_stage"></script>
+  <script src="app-live.js?v=20261223_410_stage"></script>
 
   <!-- [📐 수학 시각화 도구 선택 모달 (하위 호환 숨김 유지용 DOM — 좌측 서랍 #panelToolkit으로 일원화됨)] -->
   <div id="modalMathToolkitLauncher" class="n-axis-studio-backdrop math-toolkit-backdrop" style="display: none;">
@@ -5638,8 +5644,8 @@
       </div>
     </div>
   </div>
-  <script src="app-intro.js?v=20261223_409_stage"></script>
-  <script src="app-telemetry.js?v=20261223_409_stage" defer></script>
+  <script src="app-intro.js?v=20261223_410_stage"></script>
+  <script src="app-telemetry.js?v=20261223_410_stage" defer></script>
 
   <script>
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
