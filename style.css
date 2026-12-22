@@ -39205,3 +39205,66 @@ body.theme-light #modalNormalStudio .normal-st-tool-btn.temp-off {
   opacity: 0.54;
   border-style: dashed !important;
 }
+
+/* 이용약관 · 개인정보처리방침 마이크로 고지 링크 (결제 모달 푸터 & 환경설정 비로그인 안내) */
+.pricing-legal-sep {
+  color: #94a3b8;
+  user-select: none;
+}
+
+.pricing-legal-link {
+  color: #475569;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  font-weight: 500;
+  transition: color 0.14s ease;
+}
+
+.pricing-legal-link:hover {
+  color: #0f172a;
+}
+
+body:not(.theme-light) .pricing-legal-link {
+  color: #cbd5e1;
+}
+
+body:not(.theme-light) .pricing-legal-link:hover {
+  color: #ffffff;
+}
+
+#panelSettings #settingsAccountSection .settings-auth-legal-note {
+  font-size: 9.8px;
+  line-height: 1.38;
+  color: #64748b;
+  text-align: center;
+  letter-spacing: -0.02em;
+  word-break: keep-all;
+}
+
+#panelSettings #settingsAccountSection .settings-auth-legal-note a {
+  color: #475569;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+#panelSettings #settingsAccountSection .settings-auth-legal-note a:hover {
+  color: #0f172a;
+}
+
+body:not(.theme-light) #panelSettings #settingsAccountSection .settings-auth-legal-note {
+  color: #94a3b8;
+}
+
+body:not(.theme-light) #panelSettings #settingsAccountSection .settings-auth-legal-note a {
+  color: #cbd5e1;
+}
+
+body:not(.theme-light) #panelSettings #settingsAccountSection .settings-auth-legal-note a:hover {
+  color: #ffffff;
+}
+
+#panelSettings #settingsAccountSection #settingsAccountLoggedOutActions[style*="display: none"] ~ .settings-auth-legal-note,
+#panelSettings #settingsAccountSection #settingsAccountLoggedOutActions[style*="display:none"] ~ .settings-auth-legal-note {
+  display: none !important;
+}

@@ -1,0 +1,622 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
+  <title>서비스 이용약관 및 정책 — Graphly (그래플리)</title>
+  <meta name="description" content="큐비오랩(CubioLab)이 제공하는 Graphly(그래플리) 서비스 이용약관, 개인정보처리방침 및 환불 정책 안내입니다.">
+  <link rel="canonical" href="https://graphly.net/terms/">
+  <link rel="icon" type="image/svg+xml" href="../favicon.svg">
+  <link rel="shortcut icon" href="../favicon.ico">
+  <link rel="stylesheet" as="style" crossorigin
+    href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard-dynamic-subset.min.css" />
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+      font-family: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, system-ui, Roboto, sans-serif;
+    }
+
+    body {
+      min-height: 100vh;
+      background: #f8fafc;
+      color: #0f172a;
+      line-height: 1.65;
+      word-break: keep-all;
+      overflow-wrap: break-word;
+    }
+
+    .legal-topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: rgba(255, 255, 255, 0.92);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      border-bottom: 1px solid #e2e8f0;
+    }
+
+    .legal-topbar-inner {
+      max-width: 820px;
+      margin: 0 auto;
+      height: 54px;
+      padding: 0 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .legal-brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      text-decoration: none;
+      color: #0f172a;
+      font-size: 16px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+    }
+
+    .legal-brand-badge {
+      font-size: 11px;
+      font-weight: 600;
+      color: #475569;
+      background: #f1f5f9;
+      border: 1px solid #e2e8f0;
+      padding: 2px 7px;
+      border-radius: 6px;
+    }
+
+    .legal-back-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      text-decoration: none;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: #334155;
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      padding: 6px 11px;
+      border-radius: 8px;
+      transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+    }
+
+    .legal-back-btn:hover {
+      background: #f1f5f9;
+      border-color: #94a3b8;
+      color: #0f172a;
+    }
+
+    .legal-wrap {
+      max-width: 820px;
+      margin: 0 auto;
+      padding: 28px 20px 64px;
+    }
+
+    .legal-tabs {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 6px;
+      padding: 5px;
+      background: #e2e8f0;
+      border-radius: 11px;
+      margin-bottom: 20px;
+    }
+
+    .legal-tab-btn {
+      appearance: none;
+      border: none;
+      background: transparent;
+      color: #475569;
+      font-size: 13px;
+      font-weight: 650;
+      padding: 9px 10px;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+      text-align: center;
+    }
+
+    .legal-tab-btn:hover {
+      color: #0f172a;
+    }
+
+    .legal-tab-btn.active {
+      background: #ffffff;
+      color: #0f172a;
+      font-weight: 750;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+    }
+
+    .legal-card {
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 16px;
+      padding: 30px 28px;
+      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.03);
+    }
+
+    .legal-panel {
+      display: none;
+    }
+
+    .legal-panel.active {
+      display: block;
+    }
+
+    .legal-doc-header {
+      padding-bottom: 18px;
+      margin-bottom: 22px;
+      border-bottom: 1px solid #f1f5f9;
+    }
+
+    .legal-doc-title {
+      font-size: 21px;
+      font-weight: 800;
+      letter-spacing: -0.025em;
+      color: #0f172a;
+      margin-bottom: 5px;
+    }
+
+    .legal-doc-meta {
+      font-size: 12.5px;
+      color: #64748b;
+    }
+
+    .legal-article {
+      margin-bottom: 22px;
+    }
+
+    .legal-article:last-child {
+      margin-bottom: 0;
+    }
+
+    .legal-article h2 {
+      font-size: 14.5px;
+      font-weight: 750;
+      color: #0f172a;
+      margin-bottom: 7px;
+      letter-spacing: -0.01em;
+    }
+
+    .legal-article p {
+      font-size: 13.5px;
+      color: #334155;
+      margin-bottom: 6px;
+    }
+
+    .legal-article ul,
+    .legal-article ol {
+      padding-left: 18px;
+      margin-top: 5px;
+      margin-bottom: 6px;
+    }
+
+    .legal-article li {
+      font-size: 13.3px;
+      color: #334155;
+      margin-bottom: 4.5px;
+    }
+
+    .legal-highlight-box {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      padding: 13px 15px;
+      margin-top: 8px;
+      margin-bottom: 8px;
+      font-size: 13px;
+      color: #334155;
+    }
+
+    .legal-highlight-box strong {
+      color: #0f172a;
+    }
+
+    .legal-table-wrap {
+      overflow-x: auto;
+      margin: 10px 0;
+    }
+
+    .legal-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12.8px;
+    }
+
+    .legal-table th,
+    .legal-table td {
+      border: 1px solid #e2e8f0;
+      padding: 8px 11px;
+      text-align: left;
+      vertical-align: top;
+    }
+
+    .legal-table th {
+      background: #f8fafc;
+      color: #0f172a;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .legal-table td {
+      color: #334155;
+    }
+
+    .legal-footer {
+      margin-top: 24px;
+      padding: 18px 6px 0;
+      font-size: 12px;
+      color: #64748b;
+      line-height: 1.6;
+    }
+
+    .legal-footer strong {
+      color: #475569;
+      font-weight: 600;
+    }
+
+    @media (max-width: 600px) {
+      .legal-topbar-inner {
+        padding: 0 14px;
+      }
+
+      .legal-wrap {
+        padding: 18px 14px 48px;
+      }
+
+      .legal-card {
+        padding: 22px 18px;
+      }
+
+      .legal-tab-btn {
+        font-size: 12px;
+        padding: 8px 6px;
+      }
+
+      .legal-doc-title {
+        font-size: 18.5px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="legal-topbar">
+    <div class="legal-topbar-inner">
+      <a class="legal-brand" href="../">
+        <span>Graphly</span>
+        <span class="legal-brand-badge">약관 및 정책</span>
+      </a>
+      <a class="legal-back-btn" href="../">
+        <span>Graphly 열기</span>
+        <span aria-hidden="true">↗</span>
+      </a>
+    </div>
+  </header>
+
+  <main class="legal-wrap">
+    <div class="legal-tabs" role="tablist" aria-label="약관 및 정책 선택">
+      <button type="button" class="legal-tab-btn active" role="tab" aria-selected="true" data-tab="terms">서비스 이용약관</button>
+      <button type="button" class="legal-tab-btn" role="tab" aria-selected="false" data-tab="privacy">개인정보처리방침</button>
+      <button type="button" class="legal-tab-btn" role="tab" aria-selected="false" data-tab="refund">환불 및 해지 정책</button>
+    </div>
+
+    <div class="legal-card">
+      <!-- 1. 서비스 이용약관 -->
+      <section id="panel-terms" class="legal-panel active" role="tabpanel">
+        <div class="legal-doc-header">
+          <h1 class="legal-doc-title">서비스 이용약관</h1>
+          <p class="legal-doc-meta">제정일: 2026년 11월 10일 · 최종 개정일: 2026년 12월 22일</p>
+        </div>
+
+        <div class="legal-article">
+          <h2>제1조 (목적)</h2>
+          <p>본 약관은 큐비오랩(CubioLab, 이하 "회사")이 제공하는 Graphly(그래플리), Penchat 및 관련 웹·데스크톱 소프트웨어 서비스(이하 "서비스")의 이용과 관련하여 회사와 이용자 간의 권리, 의무, 책임사항 및 이용 조건을 규정함을 목적으로 합니다.</p>
+        </div>
+
+        <div class="legal-article">
+          <h2>제2조 (약관의 효력 및 변경)</h2>
+          <ol>
+            <li>본 약관은 서비스 화면 또는 연결 페이지에 게시함으로써 효력이 발생하며, 이용자가 회원가입·로그인을 진행하거나 유료 이용권을 결제하는 경우 본 약관에 동의한 것으로 간주됩니다.</li>
+            <li>회사는 「약관의 규제에 관한 법률」, 「전자상거래 등에서의 소비자보호에 관한 법률」 등 관계 법령을 위배하지 않는 범위에서 본 약관을 개정할 수 있으며, 개정 시 적용일자 및 개정 사유를 명시하여 사전 공지합니다.</li>
+          </ol>
+        </div>
+
+        <div class="legal-article">
+          <h2>제3조 (계정 관리 및 1인 1계정 원칙)</h2>
+          <ol>
+            <li>회원 계정은 가입한 본인 1인에 한하여 이용할 수 있으며(<strong>1인 1계정 원칙</strong>), 다수 인원이 단일 계정을 공동으로 사용(계정 돌려쓰기)하거나 제3자에게 양도·대여·판매하는 행위를 금지합니다.</li>
+            <li>계정 정보의 관리 소홀 또는 다수 인원의 계정 공유로 인해 발생하는 작업물 덮어쓰기, 자료 유실, 보안 문제 및 서비스 이용 제한에 대한 책임은 회원 본인에게 있습니다.</li>
+          </ol>
+        </div>
+
+        <div class="legal-article">
+          <h2>제4조 (이용권의 사용 범위 및 기업·기관 상용 라이선스 분리)</h2>
+          <ol>
+            <li>서비스 웹사이트 내에서 개별 가입·결제하는 기본 요금제(<strong>Free, Pro, Premium</strong>)는 <strong>교사·강사·학생 개인 또는 단일 학원·교습소 사업장 내부의 자체 수업 진행, 자체 교재·유인물 제작, 소속 수강생 복습 및 첨삭 지도 목적</strong>에 한하여 이용이 허락됩니다.</li>
+            <li>다음 각 호에 해당하는 상업적 대량 제작·유통·플랫폼 연동 목적으로 서비스를 이용하고자 하는 법인·단체·사업자는 개인용 이용권(Pro/Premium) 다수 결제로 이를 대체할 수 없으며, 회사와 별도의 <strong>기업·기관용(B2B) 라이선스 계약</strong>을 체결해야 합니다.
+              <ul>
+                <li>제3자에게 유료 또는 무료로 판매·배포하는 <strong>상용 문제은행 서비스, 이러닝·인강 플랫폼, 교육 앱</strong>의 해설 강의·콘텐츠를 소속 또는 외주 다수 인력을 통해 제작·납품하는 행위</li>
+                <li>출판사, 프랜차이즈 본사 등이 시중 판매 도서·전자책 또는 전국 가맹점 배포용 상품에 서비스의 공유 링크·QR코드를 대량 수록하여 상업적으로 유통하는 행위</li>
+                <li>서비스의 화면, 기능 또는 스마트 뷰어를 제3자 상용 서비스의 일부인 것처럼 재판매·임대·연동하는 행위</li>
+              </ul>
+            </li>
+            <li>제2항을 위반하여 별도 기업 계약 없이 상용 플랫폼·문제은행 등에 무단 활용한 사실이 확인될 경우, 회사는 해당 계정 및 생성된 링크의 외부 접근을 제한하거나 정식 기업 라이선스로의 전환 계약을 요청할 수 있습니다.</li>
+          </ol>
+        </div>
+
+        <div class="legal-article">
+          <h2>제5조 (공유 링크 · 영구 QR · 실시간 칠판 및 공정 사용 정책)</h2>
+          <ol>
+            <li>회원이 생성한 공유 링크, QR코드 및 실시간 칠판 링크는 회원의 수업 수강생 열람 및 학습 소통 목적으로 제공됩니다.</li>
+            <li>회사는 전체 이용자의 안정적인 서비스 품질 보호를 위하여 다음과 같은 <strong>공정 사용 정책(Fair Use Policy)</strong> 위반 행위를 금지하며, 감지 시 사전 통지 없이 외부 링크 스트리밍·열람 대역폭을 제한하거나 해당 링크를 비활성화할 수 있습니다.
+              <ul>
+                <li>타 상용 웹사이트·앱·문제은행 플랫폼의 동영상·파일 호스팅(CDN) 서버를 대체할 목적으로 공유 링크나 QR코드를 외부 회원에게 대량 배포하여 과도한 트래픽을 유발하는 행위</li>
+                <li>회사의 사전 서면 승인 없이 타 웹사이트나 애플리케이션 내에 Graphly 스마트 뷰어를 <code>iframe</code>, 인앱 WebView 등으로 무단 임베딩하여 제공하는 행위</li>
+                <li>자동화된 봇·스크립트·크롤러를 이용한 비정상 반복 호출 또는 통상적인 개인·단일 학원 수업 범위를 현저히 초과하는 대량 트래픽을 발생시키는 행위</li>
+              </ul>
+            </li>
+          </ol>
+        </div>
+
+        <div class="legal-article">
+          <h2>제6조 (회원 업로드 콘텐츠의 저작권 및 면책)</h2>
+          <ol>
+            <li>회원이 서비스를 이용하여 직접 작성한 판서 필기, 그래프 작도 및 음성 해설의 저작권은 회원에게 귀속됩니다.</li>
+            <li>회원이 서비스에 불러오거나 업로드·캡처·녹화·공유하는 일체의 자료(시중 교재·시험지·기출문제 PDF, 이미지, 도표, 음성 등)에 대하여 적법한 저작권 또는 이용 권한을 확보할 책임은 전적으로 <strong>회원 본인</strong>에게 있습니다.</li>
+            <li>회사는 회원이 자료를 시각화·저장·전송할 수 있는 소프트웨어 도구만을 제공하며, 회원이 업로드하거나 공유 링크로 배포한 콘텐츠의 저작권 침해 여부에 대해 사전 검수 의무를 지지 않고 회원의 콘텐츠로 인해 발생하는 제3자와의 저작권 분쟁에 대하여 책임을 부담하지 않습니다.</li>
+            <li>권리자로부터 적법한 저작권 침해 신고 또는 게시중단 요청이 접수될 경우, 회사는 관련 법령에 따라 해당 공유 링크 차단 등 필요한 조치를 취할 수 있습니다.</li>
+          </ol>
+        </div>
+
+        <div class="legal-article">
+          <h2>제7조 (클라우드 보관함 용량, 보관 기한 및 자동 정리)</h2>
+          <ol>
+            <li>등급별 클라우드 보관함 제공 용량 및 공유 링크 유효 기간은 서비스 내 요금제 안내(Free: 보관함 100MB · 링크 3일 만료 / Pro: 보관함 5GB · 링크 7일 만료 / Premium: 보관함 20GB · 보관함 원본 유지 중 영구 링크)에 따릅니다. 1회 연속 녹화는 브라우저 및 기기 안정성 보호를 위해 최대 60분 단위로 제공되며 종료 후 이어서 추가 녹화가 가능합니다.</li>
+            <li>유효 기간이 만료된 공유 링크(Free/Pro) 및 종료된 실시간 칠판 세션 데이터는 만료 시점 이후 자동 삭제되어 열람할 수 없습니다. Premium 등급의 영구 링크는 회원이 본인 클라우드 보관함 내 해당 원본 파일을 삭제하지 않고 적법한 이용 한도 내에서 유지하는 동안 유효합니다.</li>
+            <li>회원이 클라우드 보관함에서 삭제한 파일은 실수로 인한 유실 방지를 위해 <strong>휴지통에서 7일간</strong>(본인 보관함 용량 한도 내) 보관된 후 자동 영구 삭제됩니다.</li>
+            <li>유료 이용권 기간이 만료된 후 갱신하지 않아 현재 저장된 데이터 용량이 무료(Free) 등급 기본 제공 용량을 초과하게 된 경우, 신규 클라우드 저장 및 공유가 제한되며 유예 기간 경과 후에도 용량 초과 상태가 장기 지속될 경우 오래된 데이터부터 순차 정리될 수 있습니다. 회원은 중요한 수업 자료를 내 기기 로컬 저장(<code>.graphly</code> 파일 등)으로 주기적으로 백업할 것을 권장합니다.</li>
+          </ol>
+        </div>
+
+        <div class="legal-article">
+          <h2>제8조 (유료 서비스 제공 기간, 청약철회 및 환불)</h2>
+          <ol>
+            <li>유료 이용권은 결제 완료 즉시 해당 계정에 적용되며, 결제일로부터 선택한 기간(<strong>1개월권 30일, 1년권 365일 단건 이용권</strong>) 동안 서비스가 제공됩니다. (자동 정기결제되지 않음)</li>
+            <li>결제일로부터 <strong>7일 이내</strong>에 유료 기능 이용 이력이 없는 경우 100% 전액 환불(청약철회)이 가능합니다.</li>
+            <li>유료 기능 이용 이력이 있거나 결제일로부터 7일이 경과한 후 중도 해지(환불)를 요청하는 경우, 결제 금액에서 기이용일수에 해당하는 일할 계산 금액과 잔여 금액의 <strong>위약금(10%)</strong>을 공제한 잔액을 환불합니다.</li>
+          </ol>
+        </div>
+
+        <div class="legal-article">
+          <h2>제9조 (서비스의 중단 및 책임 제한)</h2>
+          <ol>
+            <li>회사는 천재지변, 기간통신사업자 또는 외부 클라우드 인프라(Google Cloud/Firebase 등)의 장애, 시스템 정기 점검 등 불가피한 사유가 발생한 경우 서비스 제공을 일시적으로 중단할 수 있습니다.</li>
+            <li>회사는 무료로 제공되는 서비스 이용과 관련하여 관련 법령에 특별한 규정이 없는 한 손해배상 책임을 지지 않으며, 유료 서비스와 관련하여 회사의 귀책사유로 손해가 발생한 경우 회사의 배상 책임은 회사의 고의 또는 중과실이 없는 한 해당 회원이 최근 결제한 유료 이용권 요금 총액을 한도로 합니다.</li>
+          </ol>
+        </div>
+
+        <div class="legal-article">
+          <h2>제10조 (준거법 및 관할)</h2>
+          <p>본 약관의 해석 및 회사와 회원 간의 분쟁에 대하여는 대한민국 법령을 적용하며, 분쟁 발생 시 민사소송법에 따른 관할 법원을 합의 관할로 합니다.</p>
+        </div>
+      </section>
+
+      <!-- 2. 개인정보처리방침 -->
+      <section id="panel-privacy" class="legal-panel" role="tabpanel">
+        <div class="legal-doc-header">
+          <h1 class="legal-doc-title">개인정보처리방침</h1>
+          <p class="legal-doc-meta">제정일: 2026년 11월 10일 · 최종 개정일: 2026년 12월 22일</p>
+        </div>
+
+        <div class="legal-article">
+          <h2>1. 수집하는 개인정보 항목 및 수집 방법</h2>
+          <p>큐비오랩(이하 "회사")은 회원가입, 클라우드 보관함 동기화, 유료 결제 및 고객 상담을 위해 필요한 최소한의 개인정보만을 수집합니다.</p>
+          <ul>
+            <li><strong>이메일 회원가입 시:</strong> 이메일 주소(아이디), 비밀번호(암호화 저장), 이름 또는 닉네임(선택)</li>
+            <li><strong>Google 계정 로그인 시:</strong> Google 계정 이메일 주소, 프로필 표시 이름, 고유 계정 식별자(UID)</li>
+            <li><strong>유료 이용권 결제 시:</strong> 구매자 성명, 영수증 수신 이메일 주소, 결제 승인·취소 기록 (신용카드 번호 등 민감 결제정보는 전자결제 대행사 토스페이먼츠가 직접 처리하며 회사는 저장하지 않습니다.)</li>
+            <li><strong>서비스 이용 과정 자동 생성 정보:</strong> 접속 일시, IP 주소, 브라우저·OS 종류, 클라우드 용량 및 트래픽 이용 기록(부정 이용 및 비정상 대량 트래픽 방지 목적)</li>
+          </ul>
+        </div>
+
+        <div class="legal-article">
+          <h2>2. 개인정보의 수집 및 이용 목적</h2>
+          <ul>
+            <li>회원 식별, 본인 인증 및 로그인 세션 유지</li>
+            <li>클라우드 보관함 파일 저장, 기기 간 판서 환경설정·프리셋 동기화, 공유 링크 및 실시간 칠판 제공</li>
+            <li>유료 이용권 결제 승인, 영수증 발행, 이용기간 부여, 청약철회 및 환불 처리</li>
+            <li>고객 문의·불만 처리, 공지사항 전달, 약관 위반 및 비정상 트래픽(어뷰징) 방지</li>
+          </ul>
+        </div>
+
+        <div class="legal-article">
+          <h2>3. 개인정보의 보유 및 이용 기간</h2>
+          <p>회사는 원칙적으로 회원 탈퇴 또는 개인정보 수집·이용 목적 달성 시 해당 정보를 지체 없이 파기합니다. 단, 관계 법령에 의해 보존할 필요가 있는 경우 아래 법정 기간 동안 안전하게 보관합니다.</p>
+          <div class="legal-table-wrap">
+            <table class="legal-table">
+              <thead>
+                <tr>
+                  <th>보존 항목</th>
+                  <th>근거 법령</th>
+                  <th>보존 기간</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>계약 또는 청약철회 등에 관한 기록</td>
+                  <td>전자상거래 등에서의 소비자보호에 관한 법률</td>
+                  <td>5년</td>
+                </tr>
+                <tr>
+                  <td>대금결제 및 재화 등의 공급에 관한 기록</td>
+                  <td>전자상거래 등에서의 소비자보호에 관한 법률</td>
+                  <td>5년</td>
+                </tr>
+                <tr>
+                  <td>소비자의 불만 또는 분쟁처리에 관한 기록</td>
+                  <td>전자상거래 등에서의 소비자보호에 관한 법률</td>
+                  <td>3년</td>
+                </tr>
+                <tr>
+                  <td>서비스 접속 로그 기록</td>
+                  <td>통신비밀보호법</td>
+                  <td>3개월</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="legal-article">
+          <h2>4. 개인정보 처리 위탁 및 클라우드 인프라 안내</h2>
+          <p>회사는 안정적인 결제 및 클라우드 서비스 제공을 위해 아래와 같이 신뢰할 수 있는 전문 수탁사를 이용하고 있습니다.</p>
+          <div class="legal-table-wrap">
+            <table class="legal-table">
+              <thead>
+                <tr>
+                  <th>수탁 업체</th>
+                  <th>위탁 업무 내용</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>토스페이먼츠(주)</td>
+                  <td>신용카드·간편결제 등 전자결제 대행 및 결제 영수증 발송</td>
+                </tr>
+                <tr>
+                  <td>Google LLC (Firebase / Google Cloud)</td>
+                  <td>클라우드 회원 인증, 데이터베이스 및 스토리지 인프라 운영</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="legal-article">
+          <h2>5. 이용자의 권리와 행사 방법</h2>
+          <p>회원은 언제든지 자신의 개인정보를 조회·수정하거나 회원 탈퇴(개인정보 삭제)를 요청할 수 있습니다. 탈퇴 및 개인정보 관련 요청은 고객센터 이메일(<code>help@cubiolab.com</code>) 또는 유선으로 접수하시면 본인 확인 후 지체 없이 처리합니다.</p>
+        </div>
+
+        <div class="legal-article">
+          <h2>6. 개인정보의 안전성 확보 조치</h2>
+          <p>회사는 모든 구간에 SSL/TLS(HTTPS) 암호화 통신을 적용하며, 비밀번호는 복호화가 불가능한 단방향 암호화 방식으로 처리하고 데이터베이스 접근 권한을 엄격히 통제하여 개인정보를 보호합니다.</p>
+        </div>
+
+        <div class="legal-article">
+          <h2>7. 개인정보 보호책임자 및 문의처</h2>
+          <div class="legal-highlight-box">
+            <strong>개인정보 보호책임자:</strong> 이광철 (대표)<br>
+            <strong>상호명:</strong> 큐비오랩 (CubioLab)<br>
+            <strong>전화번호:</strong> 070-8018-8238<br>
+            <strong>이메일:</strong> help@cubiolab.com
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. 환불 및 해지 정책 -->
+      <section id="panel-refund" class="legal-panel" role="tabpanel">
+        <div class="legal-doc-header">
+          <h1 class="legal-doc-title">환불 및 해지 정책</h1>
+          <p class="legal-doc-meta">전자상거래법 및 소비자분쟁해결기준 준수</p>
+        </div>
+
+        <div class="legal-article">
+          <h2>1. 유료 서비스 제공 기간 및 결제 방식</h2>
+          <p>Graphly의 유료 이용권(Pro / Premium)은 결제 완료 즉시 로그인된 계정에 적용되며, 선택한 이용 기간(<strong>월간권 30일 / 연간권 365일</strong>) 동안 제공되는 <strong>단건 기간제 이용권</strong>입니다. 이용 기간 만료 시 카드로 자동 재결제되지 않으므로 별도의 정기결제 해지 절차 없이 안전하게 이용하실 수 있습니다.</p>
+        </div>
+
+        <div class="legal-article">
+          <h2>2. 전액 환불 (청약철회 · 결제 후 7일 이내 미사용)</h2>
+          <p>결제일로부터 <strong>7일 이내</strong>에 유료 전용 기능(유료 클라우드 보관함 저장, 유료 등급 공유 링크/영구 링크 생성, 홍보배너 등)을 사용한 이력이 없는 경우, 신청 즉시 <strong>결제 금액 100% 전액 환불(카드 승인 취소)</strong> 처리됩니다.</p>
+        </div>
+
+        <div class="legal-article">
+          <h2>3. 중도 해지 (부분 환불)</h2>
+          <p>유료 기능 이용 이력이 있거나 결제일로부터 7일이 경과한 후 중도 해지(환불)를 요청하시는 경우, 아래와 같이 잔여 이용일수에 해당하는 일할 계산 금액에서 위약금(10%)을 공제한 금액을 환불해 드립니다.</p>
+          <div class="legal-highlight-box">
+            <strong>부분 환불 산정식:</strong><br>
+            환불 금액 = 결제 금액 − (결제 금액 × 기이용일수 ÷ 전체 이용일수) − 잔여 금액의 10%(위약금)
+          </div>
+        </div>
+
+        <div class="legal-article">
+          <h2>4. 환불 접수 및 처리 절차</h2>
+          <ul>
+            <li><strong>접수처:</strong> 이메일(<code>help@cubiolab.com</code>) 또는 고객센터(<code>070-8018-8238</code>)</li>
+            <li><strong>기재 사항:</strong> 가입 계정 이메일(아이디), 구매자 성명, 환불 요청 사유</li>
+            <li><strong>처리 기한:</strong> 접수 확인 후 영업일 기준 3일 이내에 결제하신 신용카드 부분/전액 승인 취소(또는 계좌 환불) 처리를 진행하며, 실제 카드사 매입 취소 반영까지는 카드사 정책에 따라 영업일 기준 2~5일이 소요될 수 있습니다.</li>
+          </ul>
+        </div>
+      </section>
+    </div>
+
+    <footer class="legal-footer">
+      <div>
+        <strong>상호명:</strong> 큐비오랩(CubioLab) &nbsp;|&nbsp;
+        <strong>대표자:</strong> 이광철 &nbsp;|&nbsp;
+        <strong>사업자등록번호:</strong> 354-08-03569 &nbsp;|&nbsp;
+        <strong>통신판매업신고:</strong> 제 2026-경기양주-3241 호
+      </div>
+      <div>
+        <strong>주소:</strong> 경기도 양주시 옥정로 222, 6층 606호(옥정동, 스카이타워) &nbsp;|&nbsp;
+        <strong>고객센터:</strong> 070-8018-8238 &nbsp;|&nbsp;
+        <strong>이메일:</strong> help@cubiolab.com
+      </div>
+    </footer>
+  </main>
+
+  <script>
+    (function () {
+      var tabs = document.querySelectorAll('.legal-tab-btn');
+      var panels = {
+        terms: document.getElementById('panel-terms'),
+        privacy: document.getElementById('panel-privacy'),
+        refund: document.getElementById('panel-refund')
+      };
+
+      function activateTab(key, updateHash) {
+        var target = panels[key] ? key : 'terms';
+        tabs.forEach(function (btn) {
+          var isMatch = btn.getAttribute('data-tab') === target;
+          btn.classList.toggle('active', isMatch);
+          btn.setAttribute('aria-selected', isMatch ? 'true' : 'false');
+        });
+        Object.keys(panels).forEach(function (k) {
+          if (panels[k]) panels[k].classList.toggle('active', k === target);
+        });
+        if (updateHash) {
+          if (history.replaceState) {
+            history.replaceState(null, '', target === 'terms' ? window.location.pathname : '#' + target);
+          } else {
+            window.location.hash = target;
+          }
+        }
+        window.scrollTo(0, 0);
+      }
+
+      function syncFromHash() {
+        var raw = (window.location.hash || '').replace(/^#/, '').trim().toLowerCase();
+        if (raw === 'privacy' || raw === 'refund' || raw === 'terms') {
+          activateTab(raw, false);
+        } else if (raw === 'policy') {
+          activateTab('refund', false);
+        }
+      }
+
+      tabs.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          activateTab(btn.getAttribute('data-tab'), true);
+        });
+      });
+
+      window.addEventListener('hashchange', syncFromHash);
+      syncFromHash();
+    })();
+  </script>
+</body>
+</html>
