@@ -1741,7 +1741,7 @@
 
     updateStylusPenPosition(x, y, e = null) {
       if (!this.virtualStylusEl) return;
-      if (this.isStudentAudioVideoOnlyMode || this._isAudioReplayActive) {
+      if (this.isStudentAudioVideoOnlyMode || this._isAudioReplayActive || this._isStudentLiveViewerActive) {
         return;
       }
 
@@ -1936,7 +1936,7 @@
         if (typeof this._applyPendingLassoInteractionStep === 'function') {
           this._applyPendingLassoInteractionStep();
         }
-        if (this.isAudioRecording && this._activeRecLassoOp && typeof this._commitAudioLassoTransformOp === 'function') {
+        if ((this.isAudioRecording || this.isLiveBroadcasting) && this._activeRecLassoOp && typeof this._commitAudioLassoTransformOp === 'function') {
           try { this._commitAudioLassoTransformOp(); } catch (_) { }
         }
         if (typeof this._clearMainLassoSelectionSilent === 'function') {
@@ -3264,7 +3264,7 @@
         }
         this._pendingLassoMove = null;
         this._lassoDragSprite = null;
-        if (this.isAudioRecording && this._activeRecLassoOp && typeof this._commitAudioLassoTransformOp === 'function') {
+        if ((this.isAudioRecording || this.isLiveBroadcasting) && this._activeRecLassoOp && typeof this._commitAudioLassoTransformOp === 'function') {
           try { this._commitAudioLassoTransformOp(); } catch (_) { }
         }
         this.selectedInkStrokes = [];
@@ -7837,7 +7837,7 @@
 
       this._cancelLassoFlipAnimVisualOnly();
       if (hadMainFlip) {
-        if (this.isAudioRecording && this._activeRecLassoOp && (this._activeRecLassoOp.mode === 'flipX' || this._activeRecLassoOp.mode === 'flipY')) {
+        if ((this.isAudioRecording || this.isLiveBroadcasting) && this._activeRecLassoOp && (this._activeRecLassoOp.mode === 'flipX' || this._activeRecLassoOp.mode === 'flipY')) {
           this._activeRecLassoOp.curFlipScale = -1;
           if (typeof this._commitAudioLassoTransformOp === 'function') {
             try { this._commitAudioLassoTransformOp(); } catch (_) { }
@@ -8331,7 +8331,7 @@
       const cy = (bbox.minY + bbox.maxY) * 0.5;
       const opMode = isHoriz ? 'flipX' : 'flipY';
 
-      if (this.isAudioRecording && typeof this._beginAudioLassoTransformOp === 'function') {
+      if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._beginAudioLassoTransformOp === 'function') {
         this._beginAudioLassoTransformOp(opMode, { anchorX: cx, anchorY: cy });
       }
 
@@ -8364,7 +8364,7 @@
       this.lassoBoundingBox = this.calculateStrokesBoundingBox(this.selectedInkStrokes, this.selectedTextLabels);
 
       if (!hasStrokes) {
-        if (this.isAudioRecording && typeof this._commitAudioLassoTransformOp === 'function') {
+        if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._commitAudioLassoTransformOp === 'function') {
           this._commitAudioLassoTransformOp();
         }
         this.syncLassoActionBarUI();
@@ -8392,7 +8392,7 @@
         if (this._lassoFlipAnim !== animState) return;
         const now = (typeof performance !== 'undefined' && typeof performance.now === 'function') ? performance.now() : Date.now();
         const u = Math.max(0, Math.min(1, (now - startPerf) / duration));
-        if (this.isAudioRecording && typeof this._updateAudioLassoTransformOp === 'function') {
+        if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._updateAudioLassoTransformOp === 'function') {
           this._updateAudioLassoTransformOp({ flipScale: Math.cos(u * Math.PI) });
         }
         if (u >= 1) {
@@ -9080,7 +9080,7 @@
           this._lassoExcludedBakeSet = new Set(this.selectedInkStrokes);
           this._inkBakeDirty = true;
         }
-        if (this.isAudioRecording && typeof this._beginAudioLassoTransformOp === 'function') {
+        if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._beginAudioLassoTransformOp === 'function') {
           this._beginAudioLassoTransformOp('move', { startScreenX: 0, startScreenY: 0 });
         }
       }
@@ -9176,7 +9176,7 @@
       this._lassoArrowAccumScreenX = (this._lassoArrowAccumScreenX || 0) + deltaScreenX;
       this._lassoArrowAccumScreenY = (this._lassoArrowAccumScreenY || 0) + deltaScreenY;
 
-      if (this.isAudioRecording && typeof this._updateAudioLassoTransformOp === 'function') {
+      if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._updateAudioLassoTransformOp === 'function') {
         this._updateAudioLassoTransformOp({
           screenX: this._lassoArrowAccumScreenX,
           screenY: this._lassoArrowAccumScreenY
@@ -9247,7 +9247,7 @@
         }
       }
 
-      if (this.isAudioRecording && typeof this._commitAudioLassoTransformOp === 'function') {
+      if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._commitAudioLassoTransformOp === 'function') {
         try { this._commitAudioLassoTransformOp(); } catch (_) { }
       }
 
@@ -18224,7 +18224,7 @@
       this._syncQuickDonutThemeDataset();
       mount.innerHTML = this.buildQuickDonutPaletteSVG(opts.overrideState || null);
 
-      if (this.virtualStylusEl && !this.isAudioPlaying && !this._isAudioReplayActive) {
+      if (this.virtualStylusEl && !this.isAudioPlaying && !this._isAudioReplayActive && !this._isStudentLiveViewerActive) {
         this.virtualStylusEl.style.display = 'none';
       }
 

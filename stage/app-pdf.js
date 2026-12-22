@@ -8948,7 +8948,7 @@
           typeof el._dragDomLeft === 'number' &&
           typeof el._dragDomTop === 'number'
         );
-        const isSmoothReplay = Boolean(this._isAudioReplayActive || this.isStudentAudioVideoOnlyMode);
+        const isSmoothReplay = Boolean(this._isAudioReplayActive || this.isStudentAudioVideoOnlyMode || this._isStudentLiveViewerActive);
         const useSubpixelGpuTransform = Boolean(isSmoothReplay || isCameraMovingLive);
         const domLeft = isCardDragging ? el._dragDomLeft : (isSmoothReplay ? Math.round(baseX) : baseX);
         const domTop = isCardDragging ? el._dragDomTop : (isSmoothReplay ? Math.round(baseY) : baseY);

@@ -7366,7 +7366,8 @@ body.theme-light .problem-card-widget.problem-stamp-ghost-fx.ghost-frame-only .p
 }
 
 body.audio-replay-active .graph-stamp-snap-guide-overlay,
-body.student-audio-video-only .graph-stamp-snap-guide-overlay {
+body.student-audio-video-only .graph-stamp-snap-guide-overlay,
+body.student-live-viewer-mode .graph-stamp-snap-guide-overlay {
   display: none !important;
 }
 
@@ -13726,8 +13727,9 @@ body.theme-light .viewer-top-btn-audio:disabled {
   font-weight: 700 !important;
 }
 
-/* 가상 펜 포인터 리플레이 시 카드/메뉴/서랍 위에서도 항상 최상단에 표시 (.main-workspace 원점 기준 일치) */
-body.audio-replay-active #virtualStylusPen {
+/* 가상 펜 포인터 리플레이·실시간 뷰어 시 시각화 모달(9200)/카드/메뉴/서랍 위에서도 항상 최상단에 표시 (.main-workspace 원점 기준 일치) */
+body.audio-replay-active #virtualStylusPen,
+body.student-live-viewer-mode #virtualStylusPen {
   position: absolute !important;
   left: 0 !important;
   top: 0 !important;
@@ -38148,21 +38150,24 @@ body.theme-light #quickDonutPaletteOverlay {
 
 /* 리플레이 스테이지(.main-workspace) 마운트 및 MP4 변환기(transition:none) 무누락 고정 클래스 */
 #quickDonutHoldRing.is-replay-driven,
-body.audio-replay-active #quickDonutHoldRing.quick-donut-hold-ring {
+body.audio-replay-active #quickDonutHoldRing.quick-donut-hold-ring,
+body.student-live-viewer-mode #quickDonutHoldRing.quick-donut-hold-ring {
   position: absolute !important;
   transition: none !important;
   pointer-events: none !important;
 }
 
 #quickDonutPaletteOverlay.is-replay-driven,
-body.audio-replay-active #quickDonutPaletteOverlay.quick-donut-palette-overlay {
+body.audio-replay-active #quickDonutPaletteOverlay.quick-donut-palette-overlay,
+body.student-live-viewer-mode #quickDonutPaletteOverlay.quick-donut-palette-overlay {
   position: absolute !important;
   transition: none !important;
   pointer-events: none !important;
 }
 
 #quickDonutPaletteOverlay.is-replay-driven.open,
-body.audio-replay-active #quickDonutPaletteOverlay.quick-donut-palette-overlay.open {
+body.audio-replay-active #quickDonutPaletteOverlay.quick-donut-palette-overlay.open,
+body.student-live-viewer-mode #quickDonutPaletteOverlay.quick-donut-palette-overlay.open {
   opacity: 1 !important;
   transform: translate(-50%, -50%) scale(1) !important;
 }

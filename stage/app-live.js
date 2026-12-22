@@ -3041,16 +3041,17 @@
       }
     }
 
-    _isHostActivelyTransformingCommittedStrokes() {
-      if (
+    _isHostActivelyTransformingMainLassoWithMatrix() {
+      return Boolean(
         this.isDraggingLassoSelection ||
         this.isResizingLassoSelection ||
         this.isRotatingLassoSelection ||
-        this._lassoFlipAnim ||
-        this._isDraggingArcEditHandle
-      ) {
-        return true;
-      }
+        this._lassoFlipAnim
+      );
+    }
+
+    _isHostActivelyTransformingMinorInks() {
+      if (this._isDraggingArcEditHandle) return true;
       const cl = this._activeCardLasso;
       if (cl && (cl.isDragging || cl.isResizing || cl.isRotating || cl.flipAnim)) {
         return true;
@@ -3810,7 +3811,18 @@
       }
 
       // Track A-1: 확정 획 추가 · 지우개 · 올가미 종료 · Undo/Redo O(1) 증분 커밋
-      if (!this._isHostActivelyTransformingCommittedStrokes()) {
+      // - 메인 칠판 올가미(이동/회전/크기/반전)는 60fps opId 행렬 스트림으로 실시간 전송하고 pointerup 즉시 최종 좌표 1회 커밋
+      // - 카드 내부 올가미(_activeCardLasso) 및 호 곡률 핸들(_isDraggingArcEditHandle)은 48ms(20Hz) 주기로 실시간 증분 송출
+      const inMainMatrixLasso = this._isHostActivelyTransformingMainLassoWithMatrix();
+      const inMinorTransform = !inMainMatrixLasso && this._isHostActivelyTransformingMinorInks();
+      const allowIncrementalNow = !inMainMatrixLasso && (
+        !inMinorTransform ||
+        (hostNowMs - (this._hostLastMinorTransformInkSyncAtMs || 0) >= 48)
+      );
+      if (allowIncrementalNow) {
+        if (inMinorTransform) {
+          this._hostLastMinorTransformInkSyncAtMs = hostNowMs;
+        }
         this._syncHostCommittedInksIncremental(activeInfo, hostNowMs);
       } else if (!activeInfo && this._hostHadLiveStrokeOnWire) {
         this._hostHadLiveStrokeOnWire = false;
@@ -5246,17 +5258,33 @@
           this._inkBakeDirty = true;
         }
         this.selectedInkStrokes = [];
+      }
 
-        if (this._studentDeferredLassoStrokeUpdates.size > 0) {
-          for (const [k, rawVal] of this._studentDeferredLassoStrokeUpdates.entries()) {
-            this._studentLiveInksMaps.main.set(k, rawVal);
-            const hyd = this._hydrateDeserializedStrokeFromRtdb(rawVal, false);
-            if (hyd) this._studentHydratedMainCache.set(k, hyd);
+      if (this._studentDeferredLassoStrokeUpdates.size > 0 && !this._hasPendingLassoOpInStudentTimeline()) {
+        for (const [k, rawVal] of this._studentDeferredLassoStrokeUpdates.entries()) {
+          this._studentLiveInksMaps.main.set(k, rawVal);
+          const hyd = this._hydrateDeserializedStrokeFromRtdb(rawVal, false);
+          if (hyd) this._studentHydratedMainCache.set(k, hyd);
+        }
+        this._studentDeferredLassoStrokeUpdates.clear();
+        this._rebuildStudentMainStrokesArrayFromCache(true);
+      }
+    }
+
+    _hasPendingLassoOpInStudentTimeline(strokeKey = '') {
+      const kfTl = this._studentLiveKfTimeline;
+      if (!Array.isArray(kfTl) || kfTl.length === 0) return false;
+      for (let i = 0; i < kfTl.length; i++) {
+        const ev = kfTl[i];
+        if (!ev || ev._appliedFinal) continue;
+        const ls = ev.kf && ev.kf.lassoState;
+        if (ls && ls.opId && Array.isArray(ls.liveKeys) && ls.liveKeys.length > 0) {
+          if (!strokeKey || ls.liveKeys.includes(strokeKey)) {
+            return true;
           }
-          this._studentDeferredLassoStrokeUpdates.clear();
-          this._rebuildStudentMainStrokesArrayFromCache(true);
         }
       }
+      return false;
     }
 
     _applyStudentKeyframeWithFullUiExtensions(kf, skipUnchangedPipSnap = false) {
@@ -5680,8 +5708,15 @@
         this._observeHostTimestampOnStudent(rawVal.t0);
       }
 
-      // 올가미 드래그 변형 진행 중 도착한 child_changed는 135ms 올가미 애니메이션 완료 시점까지 지연하여 미리 끝 위치로 튀는 현상 차단!
-      if (!isAddedEvent && bucketName === 'main' && this._studentActiveLassoOpId && this._studentActiveLassoKeySet.has(key)) {
+      // 올가미 드래그 변형 진행 중(또는 180ms 플레이아웃 버퍼 안의 빠른 올가미 스냅 전) 도착한 child_changed는 올가미 애니메이션 완료 프레임까지 지연하여 미리 끝 위치로 튀거나 2배 이동하는 현상 원천 차단!
+      if (
+        !isAddedEvent &&
+        bucketName === 'main' &&
+        (
+          (this._studentActiveLassoOpId && this._studentActiveLassoKeySet.has(key)) ||
+          this._hasPendingLassoOpInStudentTimeline(key)
+        )
+      ) {
         this._studentDeferredLassoStrokeUpdates.set(key, rawVal);
         return;
       }

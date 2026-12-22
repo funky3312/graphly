@@ -3662,6 +3662,7 @@
           origStrokes: this.isAudioRecording ? selected.map(st => JSON.parse(JSON.stringify(st))) : null
         };
         this._lastCompletedLassoEndOp = null;
+        this._lastLiveCompletedLassoEndOp = null;
         if (this.isAudioRecording) {
           this._recordAudioWorkspaceStateIfNeeded(true);
         }
@@ -3697,9 +3698,8 @@
     _commitAudioLassoTransformOp() {
       const op = this._activeRecLassoOp;
       this._activeRecLassoOp = null;
-      if (!op || !this.isAudioRecording) return;
+      if (!op || (!this.isAudioRecording && !this.isLiveBroadcasting)) return;
       try {
-        const endRecT = Math.max(op.startMs, Math.round(this.getAudioRecordElapsedMs()));
         let changed = false;
         if (op.mode === 'move') {
           changed = Math.hypot(op.curDx || 0, op.curDy || 0) >= 0.4;
@@ -3711,22 +3711,30 @@
           op.curFlipScale = -1;
           changed = true;
         }
-        if (changed) {
-          const r1 = (v) => Math.round((Number(v) || 0) * 10) / 10;
-          const r3 = (v) => Math.round((Number(v) || 0) * 1000) / 1000;
-          this._lastCompletedLassoEndOp = {
-            opId: op.opId,
-            mode: op.mode,
-            dx: r1(op.curDx || 0),
-            dy: r1(op.curDy || 0),
-            ax: r1(op.anchorX || 0),
-            ay: r1(op.anchorY || 0),
-            scale: r3(op.curScale || 1),
-            angle: r3(op.curAngle || 0),
-            flipScale: r3(typeof op.curFlipScale === 'number' ? op.curFlipScale : 1),
-            initBBox: op.initBBox || undefined,
-            initSubBoxes: op.initSubBoxes || undefined
-          };
+        const r1 = (v) => Math.round((Number(v) || 0) * 10) / 10;
+        const r3 = (v) => Math.round((Number(v) || 0) * 1000) / 1000;
+        const endOpObj = changed ? {
+          opId: op.opId,
+          mode: op.mode,
+          dx: r1(op.curDx || 0),
+          dy: r1(op.curDy || 0),
+          ax: r1(op.anchorX || 0),
+          ay: r1(op.anchorY || 0),
+          scale: r3(op.curScale || 1),
+          angle: r3(op.curAngle || 0),
+          flipScale: r3(typeof op.curFlipScale === 'number' ? op.curFlipScale : 1),
+          initBBox: op.initBBox || undefined,
+          initSubBoxes: op.initSubBoxes || undefined
+        } : null;
+
+        if (this.isLiveBroadcasting && endOpObj) {
+          this._lastLiveCompletedLassoEndOp = endOpObj;
+        }
+        if (!this.isAudioRecording) return;
+
+        const endRecT = Math.max(op.startMs, Math.round(this.getAudioRecordElapsedMs()));
+        if (endOpObj) {
+          this._lastCompletedLassoEndOp = endOpObj;
           if (Array.isArray(op.origStrokes)) {
             op.origStrokes.forEach(origSt => {
               this._archiveStrokeRemovedDuringRecording(origSt, endRecT, {
@@ -3839,6 +3847,9 @@
         }
       } else if (this._lastCompletedLassoEndOp) {
         out.endOp = { ...this._lastCompletedLassoEndOp };
+      } else if (this.isLiveBroadcasting && this._lastLiveCompletedLassoEndOp) {
+        out.endOp = { ...this._lastLiveCompletedLassoEndOp };
+        this._lastLiveCompletedLassoEndOp = null;
       }
       return out;
     }

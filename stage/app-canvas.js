@@ -1160,7 +1160,7 @@
     let _mCloud = null, _mShare = null, _mSmart = null, _mGuide = null, _mShortcut = null, _mToolbarIcons = null, _mProPricing = null, _viewerEl = null;
     const isAnyModalOrOverlayBlockingCanvas = () => {
       if (this.isDraggingPillRemote) return true;
-      if (this.isStudentAudioVideoOnlyMode || this._isAudioReplayActive) return true;
+      if (this.isStudentAudioVideoOnlyMode || this._isAudioReplayActive || this._isStudentLiveViewerActive) return true;
       if (this.isPdfModalOpen || this.isNAxisStudioOpen || this.isMathToolkitOpen || this._activeToolkitModalId) return true;
       if (!_mCloud) _mCloud = document.getElementById('modalCloudHub');
       if (_mCloud && _mCloud.classList.contains('show')) return true;
@@ -1295,7 +1295,7 @@
     };
 
     const handleDown = (e) => {
-      if (this.isStudentAudioVideoOnlyMode) return;
+      if (this.isStudentAudioVideoOnlyMode || this._isStudentLiveViewerActive) return;
       if (isBlockedMouseCanvasButton(e)) return;
       if (this.isScreenAnnotateMode && (!this.isInkMode || this.activeInkTool === 'select')) {
         if (typeof this.deselectAllPipGraphCards === 'function') {
@@ -2127,7 +2127,7 @@
               this.canvas.style.cursor = 'grabbing';
               this.canvas.classList.remove('is-hover-selection', 'is-hover-resize-nwse', 'is-hover-resize-nesw', 'is-hover-rotate');
               this.canvas.classList.add('is-rotating');
-              if (this.isAudioRecording && typeof this._beginAudioLassoTransformOp === 'function') {
+              if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._beginAudioLassoTransformOp === 'function') {
                 this._beginAudioLassoTransformOp('rotate', {
                   anchorX: cx,
                   anchorY: cy,
@@ -2175,7 +2175,7 @@
               this.canvas.style.cursor = isNwse ? 'nwse-resize' : 'nesw-resize';
               this.canvas.classList.remove('is-hover-selection', 'is-hover-resize-nwse', 'is-hover-resize-nesw', 'is-hover-rotate', 'is-rotating');
               this.canvas.classList.add(isNwse ? 'is-hover-resize-nwse' : 'is-hover-resize-nesw');
-              if (this.isAudioRecording && typeof this._beginAudioLassoTransformOp === 'function') {
+              if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._beginAudioLassoTransformOp === 'function') {
                 this._beginAudioLassoTransformOp('resize', { anchorX: info.ax, anchorY: info.ay });
               }
               this.syncLassoActionBarUI();
@@ -2199,7 +2199,7 @@
                 screenY: pos.y,
                 m: this.screenToMath(pos.x, pos.y)
               };
-              if (this.isAudioRecording && typeof this._beginAudioLassoTransformOp === 'function') {
+              if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._beginAudioLassoTransformOp === 'function') {
                 this._beginAudioLassoTransformOp('move', { startScreenX: pos.x, startScreenY: pos.y });
               }
               this.canvas.classList.remove('is-hover-resize-nwse', 'is-hover-resize-nesw', 'is-hover-rotate', 'is-rotating');
@@ -4665,7 +4665,7 @@
             }
             this._preDragState = null;
           }
-          if (this.isAudioRecording && typeof this._commitAudioLassoTransformOp === 'function') {
+          if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._commitAudioLassoTransformOp === 'function') {
             this._commitAudioLassoTransformOp();
           }
           this.lassoBoundingBox = this.calculateStrokesBoundingBox(this.selectedInkStrokes, this.selectedTextLabels);
@@ -4712,7 +4712,7 @@
             }
             this._preDragState = null;
           }
-          if (this.isAudioRecording && typeof this._commitAudioLassoTransformOp === 'function') {
+          if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._commitAudioLassoTransformOp === 'function') {
             this._commitAudioLassoTransformOp();
           }
           const hitAfterResize = pos ? this.getLassoResizeHandleAt(pos) : null;
@@ -4753,7 +4753,7 @@
             }
             this._preDragState = null;
           }
-          if (this.isAudioRecording && typeof this._commitAudioLassoTransformOp === 'function') {
+          if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._commitAudioLassoTransformOp === 'function') {
             this._commitAudioLassoTransformOp();
           }
           this.lassoBoundingBox = this.calculateStrokesBoundingBox(this.selectedInkStrokes, this.selectedTextLabels);
@@ -5656,6 +5656,7 @@
             const allowSingleTouchStickerItem = Boolean(
               !this.isStudentAudioVideoOnlyMode &&
               !this._isAudioReplayActive &&
+              !this._isStudentLiveViewerActive &&
               this.activeInkTool !== 'eraser' &&
               !(this.isDrawingInk || this.isStylusDrawing || this.isLassoSelecting || this.isDrawingSticker) &&
               !(this._lastPenActiveTime && (nowT - this._lastPenActiveTime < 450)) &&
@@ -5790,6 +5791,7 @@
             if (
               !this.isStudentAudioVideoOnlyMode &&
               !this._isAudioReplayActive &&
+              !this._isStudentLiveViewerActive &&
               this.activeInkTool !== 'eraser' &&
               !isClickableUI(e.target) &&
               !isAnyModalOrOverlayBlockingCanvas() &&
@@ -6000,13 +6002,13 @@
             this._markStylusPenDetected();
             if (isPenContacting) this._lastPenActiveTime = Date.now();
           }
-          if (this.virtualStylusEl && !this.isAudioPlaying && !this._isAudioReplayActive && !this.isStudentAudioVideoOnlyMode) {
+          if (this.virtualStylusEl && !this.isAudioPlaying && !this._isAudioReplayActive && !this.isStudentAudioVideoOnlyMode && !this._isStudentLiveViewerActive) {
             this.virtualStylusEl.style.display = 'none';
           }
           return;
         }
         if (this.isDraggingPillRemote || isAnyModalOrOverlayBlockingCanvas()) {
-          if (this.virtualStylusEl && !this.isAudioPlaying && !this._isAudioReplayActive && !this.isStudentAudioVideoOnlyMode) {
+          if (this.virtualStylusEl && !this.isAudioPlaying && !this._isAudioReplayActive && !this.isStudentAudioVideoOnlyMode && !this._isStudentLiveViewerActive) {
             this.virtualStylusEl.style.display = 'none';
           }
           return;
@@ -6352,7 +6354,7 @@
       if (this.isShortcutSettingsModalOpen && this.isShortcutSettingsModalOpen()) {
         return;
       }
-      if ((typeof this._isSmartNoteViewerOverlayOpen === 'function' && this._isSmartNoteViewerOverlayOpen()) || this.isStudentAudioVideoOnlyMode || this._isAudioReplayActive) {
+      if ((typeof this._isSmartNoteViewerOverlayOpen === 'function' && this._isSmartNoteViewerOverlayOpen()) || this.isStudentAudioVideoOnlyMode || this._isAudioReplayActive || this._isStudentLiveViewerActive) {
         return;
       }
 
@@ -6915,7 +6917,7 @@
     });
 
     window.addEventListener('keyup', (e) => {
-      if ((typeof this._isSmartNoteViewerOverlayOpen === 'function' && this._isSmartNoteViewerOverlayOpen()) || this.isStudentAudioVideoOnlyMode || this._isAudioReplayActive) {
+      if ((typeof this._isSmartNoteViewerOverlayOpen === 'function' && this._isSmartNoteViewerOverlayOpen()) || this.isStudentAudioVideoOnlyMode || this._isAudioReplayActive || this._isStudentLiveViewerActive) {
         if (this.isSpacePressed || this.isShiftPressed) {
           this.isSpacePressed = false;
           this.isShiftPressed = false;
@@ -7389,7 +7391,7 @@
       }
 
       this.lassoBoundingBox = this.calculateStrokesBoundingBox(this.selectedInkStrokes, this.selectedTextLabels);
-      if (this.isAudioRecording && typeof this._updateAudioLassoTransformOp === 'function') {
+      if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._updateAudioLassoTransformOp === 'function') {
         this._updateAudioLassoTransformOp({ angle: snapRes.angle });
       }
       if (this.selectedInkStrokes && this.selectedInkStrokes.length > 0 && !this._lassoExcludedBakeSet) {
@@ -7485,7 +7487,7 @@
       }
 
       this.lassoBoundingBox = this.calculateStrokesBoundingBox(this.selectedInkStrokes, this.selectedTextLabels);
-      if (this.isAudioRecording && typeof this._updateAudioLassoTransformOp === 'function') {
+      if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._updateAudioLassoTransformOp === 'function') {
         this._updateAudioLassoTransformOp({ scale });
       }
       if (this.selectedInkStrokes && this.selectedInkStrokes.length > 0 && !this._lassoExcludedBakeSet) {
@@ -7580,7 +7582,7 @@
         this.lassoBoundingBox = this.calculateStrokesBoundingBox(this.selectedInkStrokes, this.selectedTextLabels);
       }
 
-      if (this.isAudioRecording && typeof this._updateAudioLassoTransformOp === 'function') {
+      if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._updateAudioLassoTransformOp === 'function') {
         this._updateAudioLassoTransformOp({ screenX: pm.x, screenY: pm.y });
       }
       if (this.selectedInkStrokes && this.selectedInkStrokes.length > 0 && !this._lassoExcludedBakeSet) {
