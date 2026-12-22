@@ -1,13 +1,13 @@
 {
-  "version": "1.2.16",
+  "version": "1.2.17",
   "notes": "Premium 모바일 무선 수식 프롬프터 지원 (계정 고정 QR · 홈화면 앱 자동 연결)",
   "publishedAt": "2026-12-23",
   "url": "https://graphly.net/downloads/GraphlySetup_Windows_x64.exe",
-  "sha256": "7bdfb85cbf63f4066c3575a7ed382000ca87d0f0a336157deeb59769d93ab3ea",
-  "size": 17546121,
+  "sha256": "2b08d17abcf8583c5438541d4dfbde5300b3b9da0bfe077511669a1b5d06ed04",
+  "size": 17545628,
   "windows": {
     "url": "https://graphly.net/downloads/GraphlySetup_Windows_x64.exe",
-    "sha256": "7bdfb85cbf63f4066c3575a7ed382000ca87d0f0a336157deeb59769d93ab3ea",
-    "size": 17546121
+    "sha256": "2b08d17abcf8583c5438541d4dfbde5300b3b9da0bfe077511669a1b5d06ed04",
+    "size": 17545628
   }
 }
