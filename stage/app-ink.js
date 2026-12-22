@@ -18774,6 +18774,21 @@
         pointerType: (e && typeof e.pointerType === 'string' && e.pointerType) ? e.pointerType : 'mouse',
         downClientX: clientX,
         downClientY: clientY,
+        lastClientX: clientX,
+        lastClientY: clientY,
+        ringClientX: null,
+        ringClientY: null,
+        minClientX: clientX,
+        maxClientX: clientX,
+        minClientY: clientY,
+        maxClientY: clientY,
+        anchorClientX: clientX,
+        anchorClientY: clientY,
+        filteredPathLen: 0,
+        enteredLateWindow: false,
+        lateAnchorClientX: clientX,
+        lateAnchorClientY: clientY,
+        latePathLen: 0,
         downCanvasX: pos ? pos.x : 0,
         downCanvasY: pos ? pos.y : 0,
         downPerfMs: nowPerf,
@@ -18810,15 +18825,29 @@
         const curPerf = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
         const elapsed = curPerf - st.downPerfMs;
 
+        if (elapsed >= RING_START_MS) {
+          if (!st.enteredLateWindow) {
+            st.enteredLateWindow = true;
+            st.lateAnchorClientX = Number.isFinite(st.lastClientX) ? st.lastClientX : st.downClientX;
+            st.lateAnchorClientY = Number.isFinite(st.lastClientY) ? st.lastClientY : st.downClientY;
+          }
+          if (st.ringClientX === null || st.ringClientY === null) {
+            st.ringClientX = Number.isFinite(st.lastClientX) ? st.lastClientX : st.downClientX;
+            st.ringClientY = Number.isFinite(st.lastClientY) ? st.lastClientY : st.downClientY;
+          }
+        }
+
         // 0 ~ 300ms 전반부 50% 완전 무표시 · 300 ~ 600ms 후반부 미니 차오름 링
         if (elapsed >= RING_START_MS && elapsed < HOLD_TARGET_MS) {
           const ratio = Math.min(1, (elapsed - RING_START_MS) / (HOLD_TARGET_MS - RING_START_MS));
-          this.updateQuickDonutHoldRing(st.downClientX, st.downClientY, ratio);
+          this.updateQuickDonutHoldRing(st.ringClientX, st.ringClientY, ratio);
         }
 
         if (elapsed >= HOLD_TARGET_MS) {
-          const openX = st.downClientX;
-          const openY = st.downClientY;
+          const openX = Number.isFinite(st.ringClientX) ? st.ringClientX : st.downClientX;
+          const openY = Number.isFinite(st.ringClientY) ? st.ringClientY : st.downClientY;
+          const settledPtrX = Number.isFinite(st.lastClientX) ? st.lastClientX : openX;
+          const settledPtrY = Number.isFinite(st.lastClientY) ? st.lastClientY : openY;
           const ptrId = st.pointerId;
           const ptrType = st.pointerType;
           this._stopQuickDonutHoldWatch();
@@ -18828,6 +18857,9 @@
             swipePointerId: ptrId,
             pointerType: ptrType
           });
+          if (this.isQuickDonutPaletteOpen) {
+            this._quickDonutOpenPointer = { x: settledPtrX, y: settledPtrY };
+          }
           return;
         }
 
@@ -18864,18 +18896,97 @@
         return true;
       }
 
-      // 2) 600ms 홀드 감시 중: 시작점 기준 이탈 > 7.0px 시 홀드 취소
+      // 2) 600ms 홀드 감시 중: 유리면 단방향 미끄러짐(<=7px)은 허용하되, 굵은 점 찍기 원운동·비비기는 조기 취소
       const st = this._quickDonutHoldState;
       if (!st || !st.active) return false;
       if (st.pointerId !== null && st.pointerId !== undefined && e && e.pointerId !== undefined && e.pointerId !== st.pointerId) {
         return false;
       }
 
-      const { clientX, clientY } = this._getQuickDonutEventClientXY(e);
-      if (!Number.isFinite(clientX) || !Number.isFinite(clientY)) return false;
-      const distFromDown = Math.hypot(clientX - st.downClientX, clientY - st.downClientY);
+      const inkProfile = (typeof this.getDeviceInkProfile === 'function') ? this.getDeviceInkProfile() : null;
+      let sampleEvents = [e];
+      if (inkProfile && inkProfile.deviceType === 'pc' && typeof this._selectPcCoalescedEvents === 'function') {
+        const pcSamples = this._selectPcCoalescedEvents(e, inkProfile);
+        if (Array.isArray(pcSamples) && pcSamples.length > 0) {
+          sampleEvents = pcSamples;
+        }
+      } else if (inkProfile && inkProfile.useCoalescedEvents && e && typeof e.getCoalescedEvents === 'function') {
+        const coalesced = e.getCoalescedEvents();
+        if (coalesced && coalesced.length > 0) {
+          sampleEvents = coalesced;
+        }
+      }
 
-      if (distFromDown > 7.0) {
+      const nowPerf = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+      const elapsedMs = nowPerf - st.downPerfMs;
+      const RING_START_MS = 300;
+      const MAX_DIST_FROM_DOWN_PX = 7.0;
+      const MAX_BBOX_DIAG_PX = 8.5;
+      const DEADBAND_STEP_PX = 1.8;
+      const MICRO_TREMOR_BBOX_PX = 2.6;
+      const MAX_FILTERED_PATH_PX = 12.5;
+      const MAX_LATE_PATH_PX = 3.8;
+
+      if (!st.enteredLateWindow && elapsedMs >= RING_START_MS) {
+        st.enteredLateWindow = true;
+        st.lateAnchorClientX = Number.isFinite(st.lastClientX) ? st.lastClientX : st.downClientX;
+        st.lateAnchorClientY = Number.isFinite(st.lastClientY) ? st.lastClientY : st.downClientY;
+        if (st.ringClientX === null || st.ringClientY === null) {
+          st.ringClientX = st.lateAnchorClientX;
+          st.ringClientY = st.lateAnchorClientY;
+        }
+      }
+
+      let shouldCancelHold = false;
+      let processedAnySample = false;
+
+      for (let i = 0; i < sampleEvents.length; i++) {
+        const { clientX, clientY } = this._getQuickDonutEventClientXY(sampleEvents[i]);
+        if (!Number.isFinite(clientX) || !Number.isFinite(clientY)) continue;
+        processedAnySample = true;
+
+        st.lastClientX = clientX;
+        st.lastClientY = clientY;
+        if (clientX < st.minClientX) st.minClientX = clientX;
+        if (clientX > st.maxClientX) st.maxClientX = clientX;
+        if (clientY < st.minClientY) st.minClientY = clientY;
+        if (clientY > st.maxClientY) st.maxClientY = clientY;
+
+        const distFromDown = Math.hypot(clientX - st.downClientX, clientY - st.downClientY);
+        const bboxDiag = Math.hypot(st.maxClientX - st.minClientX, st.maxClientY - st.minClientY);
+
+        const stepFromAnchor = Math.hypot(clientX - st.anchorClientX, clientY - st.anchorClientY);
+        if (stepFromAnchor >= DEADBAND_STEP_PX) {
+          st.filteredPathLen += stepFromAnchor;
+          st.anchorClientX = clientX;
+          st.anchorClientY = clientY;
+        }
+
+        if (st.enteredLateWindow) {
+          const lateStep = Math.hypot(clientX - st.lateAnchorClientX, clientY - st.lateAnchorClientY);
+          if (lateStep >= DEADBAND_STEP_PX) {
+            st.latePathLen += lateStep;
+            st.lateAnchorClientX = clientX;
+            st.lateAnchorClientY = clientY;
+          }
+        }
+
+        if (
+          distFromDown > MAX_DIST_FROM_DOWN_PX ||
+          bboxDiag > MAX_BBOX_DIAG_PX ||
+          (bboxDiag >= MICRO_TREMOR_BBOX_PX && (
+            st.filteredPathLen > MAX_FILTERED_PATH_PX ||
+            st.latePathLen > MAX_LATE_PATH_PX
+          ))
+        ) {
+          shouldCancelHold = true;
+          break;
+        }
+      }
+
+      if (!processedAnySample) return false;
+
+      if (shouldCancelHold) {
         st.exceededJitter = true;
         this._stopQuickDonutHoldWatch();
         if (this._pendingEraserDownPos) {
@@ -18885,7 +18996,7 @@
         return false;
       }
 
-      // 지우개만 <= 7.0px 대기 구간 동안 밑의 필기·스티커 무오염 보호 (펜·선택 패닝 등 타 도구는 0ms 기존 동작 그대로 통과)
+      // 지우개만 홀드 대기 구간 동안 밑의 필기·스티커 무오염 보호 (펜·선택 패닝 등 타 도구는 0ms 기존 동작 그대로 통과)
       if (this._pendingEraserDownPos) {
         if (this.isInkMode && pos && typeof this.updateStylusPenPosition === 'function') {
           this.updateStylusPenPosition(pos.x, pos.y, e);
