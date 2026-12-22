@@ -232,11 +232,41 @@
       this._hostHadLiveStrokeOnWire = false;
       this._hostLastCursorSig = '';
       this._hostLastCursorPos = { x: -9999, y: -9999 };
-      this._hostPointerState = { x: -1, y: -1, pointerType: 'mouse', inside: false, down: false, overLivePill: false, updatedAt: 0 };
+      this._hostLastImmediateCursorStateSig = '';
+      this._hostLastImmediateCursorPerfMs = 0;
+      this._hostPointerState = {
+        x: -1,
+        y: -1,
+        pointerType: 'mouse',
+        pt: 'm',
+        inside: false,
+        down: false,
+        hidden: true,
+        cursorKind: 'arrow',
+        uiScreen: false,
+        uiBarId: '',
+        uiBtnKey: '',
+        unx: null,
+        uny: null,
+        bnx: null,
+        bny: null,
+        tkModalId: '',
+        tkNx: null,
+        tkNy: null,
+        cardKey: '',
+        nx: null,
+        ny: null,
+        isLaser: false,
+        updatedAt: 0
+      };
       this._hostPointerMoveBound = null;
       this._hostPointerDownBound = null;
       this._hostPointerUpBound = null;
       this._hostPointerLeaveBound = null;
+      this._hostUiInteractBound = null;
+      this._hostDrawerScrollBound = null;
+      this._hostPostUiTimer0 = null;
+      this._hostPostUiTimer40 = null;
       this._hostBaseKfFieldJson = new Map();
       this._hostDirtyDynKfState = null;
       this._hostLastHiddenToolsJson = '';
@@ -1696,11 +1726,29 @@
 
     _computeCurrentHostCardTopologySig(kf) {
       if (!kf || typeof kf !== 'object') return '';
-      const probTag = kf.probCardVisible ? `P:${kf.probCardUid || 'prob_primary'}` : 'P:0';
-      const graphTag = kf.graphCardVisible ? `G:${kf.graphCardUid || 'graph_primary'}` : 'G:0';
-      const epUids = Array.isArray(kf.extraProbStates)
-        ? kf.extraProbStates.map((s) => (s && s.uid) || '').join(',')
+      const probImgW = (this.problemCardImage && this.problemCardImage.width) || 0;
+      const probImgH = (this.problemCardImage && this.problemCardImage.height) || 0;
+      const probUrlTail = kf.probCardVisible
+        ? String((this.problemCardData && this.problemCardData.imgUrl) || '').slice(-48)
         : '';
+      const probTag = kf.probCardVisible ? `P:${kf.probCardUid || 'prob_primary'}:${probImgW}x${probImgH}:${probUrlTail}` : 'P:0';
+
+      const graphUrlTail = kf.graphCardVisible
+        ? String((this.graphCardData && (this.graphCardData.dataUrl || this.graphCardData.imgUrl)) || '').slice(-36)
+        : '';
+      const graphTag = kf.graphCardVisible ? `G:${kf.graphCardUid || 'graph_primary'}:${graphUrlTail}` : 'G:0';
+
+      const epUids = Array.isArray(this.extraProblemCards)
+        ? this.extraProblemCards.map((c, idx) => {
+          if (!c || !c.el) return '';
+          const uid = c.cardUid || c.el._cardUid || `ep_${idx}`;
+          const sw = (c.sourceCanvas && c.sourceCanvas.width) || 0;
+          const im = c.el.querySelector('.problem-card-img');
+          const uTail = String(c.dataUrl || (im && im.getAttribute('src') ? im.src : '') || '').slice(-36);
+          return `${uid}:${sw}:${uTail}`;
+        }).join(',')
+        : (Array.isArray(kf.extraProbStates) ? kf.extraProbStates.map((s) => (s && s.uid) || '').join(',') : '');
+
       const egUids = Array.isArray(kf.extraGraphStates)
         ? kf.extraGraphStates.map((s) => (s && s.uid) || '').join(',')
         : '';
@@ -1727,6 +1775,8 @@
       this._hostHadLiveStrokeOnWire = false;
       this._hostLastCursorSig = '';
       this._hostLastCursorPos = { x: -9999, y: -9999 };
+      this._hostLastImmediateCursorStateSig = '';
+      this._hostLastImmediateCursorPerfMs = 0;
       this._hostLastHiddenToolsJson = '';
       this._hostLastCardTopologySig = '';
       this._hostFullSnapshotInFlight = false;
@@ -1737,49 +1787,83 @@
       this._hostActiveSlideSig = idInfo.slideSig;
 
       if (typeof window !== 'undefined') {
-        const updatePtr = (ev, isDownOverride = null) => {
-          if (!ev || typeof ev.clientX !== 'number' || typeof ev.clientY !== 'number') return;
-          let sx = ev.clientX;
-          let sy = ev.clientY;
-          if (this.canvas && typeof this.canvas.getBoundingClientRect === 'function') {
-            const cRect = this.canvasRect || this.canvas.getBoundingClientRect();
-            if (cRect && cRect.width > 0) {
-              sx = ev.clientX - cRect.left;
-              sy = ev.clientY - cRect.top;
-            }
-          }
-          const tEl = ev.target;
-          this._hostPointerState.overLivePill = Boolean(tEl && typeof tEl.closest === 'function' && tEl.closest('#liveBroadcastStatusPill'));
-          this._hostPointerState.x = r1(sx);
-          this._hostPointerState.y = r1(sy);
-          this._hostPointerState.pointerType = String(ev.pointerType || 'mouse');
-          this._hostPointerState.inside = true;
-          this._hostPointerState.updatedAt = Date.now();
-          if (typeof isDownOverride === 'boolean') {
-            this._hostPointerState.down = isDownOverride;
-          }
+        const handlePtr = (ev, phase) => {
+          this._classifyHostLivePointerEvent(ev, phase);
+          this._flushHostSemanticCursorImmediateIfNeeded(phase);
         };
 
-        this._hostPointerMoveBound = (ev) => updatePtr(ev, null);
-        this._hostPointerDownBound = (ev) => updatePtr(ev, true);
+        this._hostPointerMoveBound = (ev) => handlePtr(ev, 'move');
+        this._hostPointerDownBound = (ev) => handlePtr(ev, 'down');
         this._hostPointerUpBound = (ev) => {
-          updatePtr(ev, false);
+          handlePtr(ev, 'up');
           if (ev && ev.pointerType === 'touch') {
             this._hostPointerState.inside = false;
+            this._hostPointerState.hidden = true;
           }
         };
         this._hostPointerLeaveBound = () => {
           this._hostPointerState.inside = false;
           this._hostPointerState.down = false;
-          this._hostPointerState.overLivePill = false;
+          this._hostPointerState.hidden = true;
+          this._hostPointerState.uiBtnKey = '';
+          this._flushHostSemanticCursorImmediateIfNeeded('leave');
+        };
+
+        this._hostUiInteractBound = (ev) => {
+          if (!this.isLiveBroadcasting || (this._liveViewerCount || 0) <= 0 || this._hostInScreenAnnotatePause) return;
+          if (this.isDrawingInk || this._isDrawingCardInk || this.currentMainLaserStroke) return;
+          const tEl = ev && ev.target;
+          if (tEl && typeof tEl.closest === 'function' && tEl.closest('#liveBroadcastStatusPill, .pdf-modal-backdrop, #modalPdfViewer, #graphlyDesktopTitlebar')) {
+            return;
+          }
+          const flushUiDelta = () => {
+            if (!this.isLiveBroadcasting || (this._liveViewerCount || 0) <= 0 || this._hostInScreenAnnotatePause || this._hostFullSnapshotInFlight) return;
+            const curId = this._getCurrentHostSlideIdentity();
+            if (curId.slideSig !== this._hostActiveSlideSig) return;
+            const nowClock = this._getHostLiveClockMs();
+            const act = this._detectHostActiveUncommittedStroke();
+            if (!this._isHostActivelyTransformingCommittedStrokes()) {
+              this._syncHostCommittedInksIncremental(act, nowClock);
+            }
+            this._hostLastSentDynKfAtMs = nowClock;
+            this._sampleAndPushHostDynKeyframeDelta(curId.slideUid, nowClock);
+          };
+          if (this._hostPostUiTimer0) clearTimeout(this._hostPostUiTimer0);
+          if (this._hostPostUiTimer40) clearTimeout(this._hostPostUiTimer40);
+          this._hostPostUiTimer0 = setTimeout(() => {
+            this._hostPostUiTimer0 = null;
+            flushUiDelta();
+          }, 0);
+          this._hostPostUiTimer40 = setTimeout(() => {
+            this._hostPostUiTimer40 = null;
+            flushUiDelta();
+          }, 40);
+        };
+
+        this._hostDrawerScrollBound = (ev) => {
+          if (!this.isLiveBroadcasting || (this._liveViewerCount || 0) <= 0 || this._hostInScreenAnnotatePause) return;
+          const tEl = ev && ev.target;
+          if (tEl && typeof tEl.closest === 'function' && tEl.closest('#railDrawer')) {
+            const nowClock = this._getHostLiveClockMs();
+            if (nowClock - this._hostLastSentDynKfAtMs >= 32) {
+              const curId = this._getCurrentHostSlideIdentity();
+              if (curId.slideSig === this._hostActiveSlideSig) {
+                this._hostLastSentDynKfAtMs = nowClock;
+                this._sampleAndPushHostDynKeyframeDelta(curId.slideUid, nowClock);
+              }
+            }
+          }
         };
 
         window.addEventListener('pointermove', this._hostPointerMoveBound, { capture: true, passive: true });
         window.addEventListener('pointerdown', this._hostPointerDownBound, { capture: true, passive: true });
         window.addEventListener('pointerup', this._hostPointerUpBound, { capture: true, passive: true });
         window.addEventListener('pointercancel', this._hostPointerUpBound, { capture: true, passive: true });
+        window.addEventListener('pointerup', this._hostUiInteractBound, { capture: true, passive: true });
+        window.addEventListener('click', this._hostUiInteractBound, { capture: true, passive: true });
         if (typeof document !== 'undefined') {
           document.addEventListener('pointerleave', this._hostPointerLeaveBound, { passive: true });
+          document.addEventListener('scroll', this._hostDrawerScrollBound, { capture: true, passive: true });
         }
       }
 
@@ -1802,6 +1886,14 @@
         clearTimeout(this._hostDynKfCommitIdleTimer);
         this._hostDynKfCommitIdleTimer = null;
       }
+      if (this._hostPostUiTimer0) {
+        clearTimeout(this._hostPostUiTimer0);
+        this._hostPostUiTimer0 = null;
+      }
+      if (this._hostPostUiTimer40) {
+        clearTimeout(this._hostPostUiTimer40);
+        this._hostPostUiTimer40 = null;
+      }
       if (typeof window !== 'undefined') {
         if (this._hostPointerMoveBound) {
           window.removeEventListener('pointermove', this._hostPointerMoveBound, { capture: true });
@@ -1816,10 +1908,21 @@
           window.removeEventListener('pointercancel', this._hostPointerUpBound, { capture: true });
           this._hostPointerUpBound = null;
         }
+        if (this._hostUiInteractBound) {
+          window.removeEventListener('pointerup', this._hostUiInteractBound, { capture: true });
+          window.removeEventListener('click', this._hostUiInteractBound, { capture: true });
+          this._hostUiInteractBound = null;
+        }
       }
-      if (typeof document !== 'undefined' && this._hostPointerLeaveBound) {
-        document.removeEventListener('pointerleave', this._hostPointerLeaveBound);
-        this._hostPointerLeaveBound = null;
+      if (typeof document !== 'undefined') {
+        if (this._hostPointerLeaveBound) {
+          document.removeEventListener('pointerleave', this._hostPointerLeaveBound);
+          this._hostPointerLeaveBound = null;
+        }
+        if (this._hostDrawerScrollBound) {
+          document.removeEventListener('scroll', this._hostDrawerScrollBound, { capture: true });
+          this._hostDrawerScrollBound = null;
+        }
       }
       if (this._hostAssetCompressCanvas) {
         this._hostAssetCompressCanvas.width = 0;
@@ -1842,7 +1945,10 @@
           return;
         }
         const img = new Image();
-        img.crossOrigin = 'anonymous';
+        // blob: 및 data: URL에 crossOrigin 설정 시 일부 Safari/WebKit에서 디코딩이 지연·실패하는 문제 방어
+        if (/^https?:/i.test(String(dataUrl))) {
+          img.crossOrigin = 'anonymous';
+        }
         const timer = setTimeout(() => resolve(null), 5000);
         img.onload = () => {
           clearTimeout(timer);
@@ -1903,19 +2009,64 @@
       return (outUrl && outUrl.length <= 318000) ? outUrl : '';
     }
 
+    _tryResolveKnownUploadedAssetHash(source) {
+      if (!source) return '';
+      const fillWhiteBg = Boolean(source.fillWhiteBg);
+      if (source.canvas && !source.canvas._evicted && source.canvas.width > 2 && source.canvas.height > 2) {
+        const cvMetaSig = `${source.canvas.width}x${source.canvas.height}|${fillWhiteBg ? 1 : 0}`;
+        if (this._hostPdfCanvasWeakCache && this._hostPdfCanvasWeakCache.has(source.canvas)) {
+          const cached = this._hostPdfCanvasWeakCache.get(source.canvas);
+          if (cached && cached.hash && cached.metaSig === cvMetaSig && this._hostUploadedAssetHashes.has(cached.hash)) {
+            return cached.hash;
+          }
+        }
+      }
+      const rawUrl = String(source.dataUrl || '').trim();
+      if (rawUrl && rawUrl !== LIVE_TRANSPARENT_1PX_GIF) {
+        // 문제 카드는 fillWhiteBg:false, 문제 스탬프는 fillWhiteBg:true로 요청되더라도 이미 업로드된 동일 원본 크롭 해시가 있으면 즉시 재사용하여 0ms 무깜빡임 스탬프 전환!
+        for (const bgFlag of [fillWhiteBg ? 1 : 0, fillWhiteBg ? 0 : 1]) {
+          const fp = computeLiveAssetHash(`${rawUrl}|${bgFlag}`);
+          if (fp && this._hostRawUrlToAssetHash.has(fp)) {
+            const knownHash = this._hostRawUrlToAssetHash.get(fp);
+            if (knownHash && this._hostUploadedAssetHashes.has(knownHash)) {
+              return knownHash;
+            }
+          }
+        }
+      }
+      return '';
+    }
+
     async _prepareAndUploadHostLiveAsset(source) {
       if (!this.isLiveBroadcasting || !this._liveRoomRef || !source) return '';
       const roomRef = this._liveRoomRef;
+      const fillWhiteBg = Boolean(source.fillWhiteBg);
+      const rawUrl = String(source.dataUrl || '').trim();
+      const validRawUrl = (rawUrl && rawUrl !== LIVE_TRANSPARENT_1PX_GIF) ? rawUrl : '';
+      const rawUrlFingerprint = validRawUrl ? computeLiveAssetHash(`${validRawUrl}|${fillWhiteBg ? 1 : 0}`) : '';
+
+      const registerUrlFingerprint = (hash) => {
+        if (!hash || !rawUrlFingerprint) return;
+        if (this._hostRawUrlToAssetHash.size >= LIVE_HOST_ASSET_HASH_CACHE_MAX) {
+          const oldestKey = this._hostRawUrlToAssetHash.keys().next().value;
+          if (oldestKey !== undefined) this._hostRawUrlToAssetHash.delete(oldestKey);
+        }
+        this._hostRawUrlToAssetHash.set(rawUrlFingerprint, hash);
+      };
 
       let compressedUrl = '';
-      if (source.canvas && source.canvas.width > 2 && source.canvas.height > 2) {
+
+      // 1순위: 살아있는 원본 HTMLCanvasElement (PDF 크롭 원본 problemCardImage / extra.sourceCanvas / 스탬프 liveDrawable)
+      if (source.canvas && !source.canvas._evicted && source.canvas.width > 2 && source.canvas.height > 2) {
+        const cvMetaSig = `${source.canvas.width}x${source.canvas.height}|${fillWhiteBg ? 1 : 0}`;
         if (this._hostPdfCanvasWeakCache && this._hostPdfCanvasWeakCache.has(source.canvas)) {
           const cached = this._hostPdfCanvasWeakCache.get(source.canvas);
-          if (cached && cached.hash) {
+          if (cached && cached.hash && cached.metaSig === cvMetaSig) {
             if (!this._hostUploadedAssetHashes.has(cached.hash) && cached.url) {
               await roomRef.child('assets').child(cached.hash).set(cached.url);
               this._hostUploadedAssetHashes.add(cached.hash);
             }
+            registerUrlFingerprint(cached.hash);
             return cached.hash;
           }
         }
@@ -1923,26 +2074,23 @@
           source.canvas,
           source.canvas.width,
           source.canvas.height,
-          Boolean(source.fillWhiteBg)
+          fillWhiteBg
         );
         if (compressedUrl) {
           const hash = computeLiveAssetHash(compressedUrl);
           if (this._hostPdfCanvasWeakCache) {
-            this._hostPdfCanvasWeakCache.set(source.canvas, { hash, url: compressedUrl });
+            this._hostPdfCanvasWeakCache.set(source.canvas, { hash, url: compressedUrl, metaSig: cvMetaSig });
           }
           if (!this._hostUploadedAssetHashes.has(hash)) {
             await roomRef.child('assets').child(hash).set(compressedUrl);
             this._hostUploadedAssetHashes.add(hash);
           }
+          registerUrlFingerprint(hash);
           return hash;
         }
       }
 
-      const rawUrl = String(source.dataUrl || '').trim();
-      if (!rawUrl || rawUrl === LIVE_TRANSPARENT_1PX_GIF || !rawUrl.startsWith('data:image/')) {
-        return '';
-      }
-      const rawUrlFingerprint = computeLiveAssetHash(rawUrl);
+      // 2순위: data:image/... 뿐만 아니라 PDF 크롭 및 스탬프의 blob:https://... ObjectURL 100% 지원!
       if (rawUrlFingerprint && this._hostRawUrlToAssetHash.has(rawUrlFingerprint)) {
         const knownHash = this._hostRawUrlToAssetHash.get(rawUrlFingerprint);
         if (knownHash && this._hostUploadedAssetHashes.has(knownHash)) {
@@ -1952,19 +2100,32 @@
         }
       }
 
-      if (rawUrl.length <= LIVE_ASSET_MAX_CHARS) {
-        compressedUrl = rawUrl;
+      if (validRawUrl && validRawUrl.startsWith('data:image/') && validRawUrl.length <= LIVE_ASSET_MAX_CHARS && !fillWhiteBg) {
+        compressedUrl = validRawUrl;
       } else {
-        let drawable = (source.imgEl && source.imgEl.complete && source.imgEl.naturalWidth > 2)
-          ? source.imgEl
-          : null;
-        if (!drawable) {
-          drawable = await this._loadImageElementForCompress(rawUrl);
+        const readyImgEl = (
+          source.imgEl &&
+          source.imgEl.complete &&
+          (source.imgEl.naturalWidth || source.imgEl.width || 0) > 2 &&
+          (!validRawUrl || source.imgEl.src === validRawUrl || (typeof source.imgEl.getAttribute === 'function' && source.imgEl.getAttribute('src') === validRawUrl))
+        ) ? source.imgEl : null;
+
+        let drawable = readyImgEl;
+        if (!drawable && validRawUrl) {
+          drawable = await this._loadImageElementForCompress(validRawUrl);
+        }
+        // blob: URL이 이미 revoke되었더라도 화면 DOM/메모리에 디코딩된 imgEl이 살아있다면 직접 인코딩 구출!
+        if (!drawable && source.imgEl && source.imgEl.complete && (source.imgEl.naturalWidth || source.imgEl.width || 0) > 2) {
+          drawable = source.imgEl;
         }
         if (drawable) {
           const nw = drawable.naturalWidth || drawable.width || 800;
           const nh = drawable.naturalHeight || drawable.height || 600;
-          compressedUrl = this._encodeSourceDrawableUnderLimit(drawable, nw, nh, Boolean(source.fillWhiteBg));
+          try {
+            compressedUrl = this._encodeSourceDrawableUnderLimit(drawable, nw, nh, fillWhiteBg);
+          } catch (_) {
+            compressedUrl = '';
+          }
         }
       }
 
@@ -1984,6 +2145,46 @@
         this._hostUploadedAssetHashes.add(assetHash);
       }
       return assetHash;
+    }
+
+    _doesStampNeedUploadedAsset(gs) {
+      if (!gs || typeof gs !== 'object') return false;
+      if (gs.kind === 'vector') return false;
+      if (
+        !gs.isProblemCard &&
+        typeof this._isToolkitCard === 'function' &&
+        this._isToolkitCard(gs) &&
+        typeof this._canRenderToolkitCardLiveVector === 'function' &&
+        this._canRenderToolkitCardLiveVector(gs)
+      ) {
+        return false;
+      }
+      return Boolean(gs.kind === 'image' || gs.isProblemCard || gs.dataUrl);
+    }
+
+    _extractHostStampAssetSource(st) {
+      const gs = (st && st.graphStamp) ? st.graphStamp : {};
+      const cache = (st && st._stampCache) ? st._stampCache : null;
+      const liveDrawable = cache && cache.liveDrawable;
+      const liveCanvas = (
+        liveDrawable &&
+        typeof liveDrawable.getContext === 'function' &&
+        !liveDrawable._evicted &&
+        liveDrawable.width > 4 &&
+        liveDrawable.height > 4
+      ) ? liveDrawable : null;
+      const liveImg = (
+        !liveCanvas &&
+        liveDrawable &&
+        liveDrawable.complete &&
+        (liveDrawable.naturalWidth || 0) > 4
+      ) ? liveDrawable : ((cache && cache.img && cache.img.complete && (cache.img.naturalWidth || 0) > 4) ? cache.img : null);
+      return {
+        canvas: liveCanvas,
+        imgEl: liveImg,
+        dataUrl: String(gs.dataUrl || ''),
+        fillWhiteBg: Boolean(gs.isProblemCard)
+      };
     }
 
     async syncLiveSlideAssets() {
@@ -2009,7 +2210,7 @@
           try { await this._ensurePdfBoardCanvasFromDataUrl(activePdfBoard); } catch (_) { }
         }
         const pdfHash = await this._prepareAndUploadHostLiveAsset({
-          canvas: (activePdfBoard.canvas && activePdfBoard.canvas.width > 2) ? activePdfBoard.canvas : null,
+          canvas: (activePdfBoard.canvas && !activePdfBoard.canvas._evicted && activePdfBoard.canvas.width > 2) ? activePdfBoard.canvas : null,
           dataUrl: activePdfBoard.dataUrl || '',
           fillWhiteBg: true
         });
@@ -2023,29 +2224,48 @@
         }
       }
 
-      // 2) 기본 문제 카드 (#problemCardWidget)
+      // 2) 기본 문제 카드 (#problemCardWidget — PDF 크롭 blob: & problemCardImage 캔버스 완벽 지원)
       const pWidget = (typeof document !== 'undefined') ? document.getElementById('problemCardWidget') : null;
       const pImgEl = (typeof document !== 'undefined') ? document.getElementById('problemCardImg') : null;
       const pTitleEl = (typeof document !== 'undefined') ? document.getElementById('problemCardTitle') : null;
-      if (pWidget && this.problemCardData && pWidget.style.display !== 'none') {
-        const pUrl = (pImgEl && pImgEl.getAttribute('src') ? pImgEl.src : '') || this.problemCardData.imgUrl || '';
+      const liveProbCanvas = (
+        this.problemCardImage &&
+        typeof this.problemCardImage.getContext === 'function' &&
+        !this.problemCardImage._evicted &&
+        this.problemCardImage.width > 4
+      ) ? this.problemCardImage : null;
+      const liveProbImg = (
+        !liveProbCanvas &&
+        this.problemCardImage &&
+        this.problemCardImage.complete &&
+        (this.problemCardImage.naturalWidth || 0) > 4
+      ) ? this.problemCardImage : pImgEl;
+
+      if (pWidget && (this.problemCardData || liveProbCanvas || (pImgEl && pImgEl.complete && pImgEl.naturalWidth > 4)) && pWidget.style.display !== 'none') {
+        const pUrl = (this.problemCardData && this.problemCardData.imgUrl)
+          || (pImgEl && pImgEl.getAttribute('src') ? pImgEl.src : '')
+          || '';
         const pHash = await this._prepareAndUploadHostLiveAsset({
+          canvas: liveProbCanvas,
           dataUrl: pUrl,
-          imgEl: pImgEl,
+          imgEl: liveProbImg,
           fillWhiteBg: false
         });
         if (pHash) {
+          const calcAspect = (liveProbCanvas && liveProbCanvas.width > 0)
+            ? (liveProbCanvas.height / liveProbCanvas.width)
+            : ((pImgEl && pImgEl.naturalWidth > 0) ? (pImgEl.naturalHeight / pImgEl.naturalWidth) : (this.problemCardAspect || 0.65));
           refs.prob = {
             uid: String(this.problemCardUid || pWidget._cardUid || 'prob_primary'),
             assetHash: pHash,
-            aspect: r3(this.problemCardAspect || 0.65),
+            aspect: r3(calcAspect),
             titleText: String((pTitleEl && pTitleEl.textContent) || '문제').slice(0, 80),
-            pageNum: Number(this.problemCardData.pageNum) || 1
+            pageNum: Number((this.problemCardData && this.problemCardData.pageNum) || 1)
           };
         }
       }
 
-      // 3) 추가 문제 카드 (extraProblemCards)
+      // 3) 추가 문제 카드 (extraProblemCards — sourceCanvas & blob: 완벽 지원)
       if (Array.isArray(this.extraProblemCards)) {
         for (let i = 0; i < this.extraProblemCards.length; i++) {
           const c = this.extraProblemCards[i];
@@ -2053,17 +2273,27 @@
           const uid = String(c.cardUid || c.el._cardUid || `eprob_${i}`);
           const imgEl = c.el.querySelector('.problem-card-img');
           const tEl = c.el.querySelector('.card-title-text');
-          const eUrl = (imgEl && imgEl.getAttribute('src')) ? imgEl.src : '';
+          const liveExtraCanvas = (
+            c.sourceCanvas &&
+            typeof c.sourceCanvas.getContext === 'function' &&
+            !c.sourceCanvas._evicted &&
+            c.sourceCanvas.width > 4
+          ) ? c.sourceCanvas : null;
+          const eUrl = c.dataUrl || ((imgEl && imgEl.getAttribute('src')) ? imgEl.src : '') || '';
           const eHash = await this._prepareAndUploadHostLiveAsset({
+            canvas: liveExtraCanvas,
             dataUrl: eUrl,
             imgEl,
             fillWhiteBg: false
           });
           if (eHash) {
+            const epAspect = (liveExtraCanvas && liveExtraCanvas.width > 0)
+              ? (liveExtraCanvas.height / liveExtraCanvas.width)
+              : ((imgEl && imgEl.naturalWidth > 0) ? (imgEl.naturalHeight / imgEl.naturalWidth) : 0.65);
             refs.extraProbs.push({
               uid,
               assetHash: eHash,
-              aspect: r3((imgEl && imgEl.naturalWidth > 0) ? (imgEl.naturalHeight / imgEl.naturalWidth) : 0.65),
+              aspect: r3(epAspect),
               titleText: String((tEl && tEl.textContent) || '문제').slice(0, 80),
               cardW: r1(parseFloat(c.el.style.width) || c.el.offsetWidth || 480),
               isPdfPageCard: Boolean(c.isPdfPageCard),
@@ -2078,9 +2308,16 @@
       const gImgEl = (typeof document !== 'undefined') ? document.getElementById('graphCardImg') : null;
       const gTitleEl = (typeof document !== 'undefined') ? document.getElementById('graphCardTitle') : null;
       if (gWidget && this._hasPrimaryGraphCard && this.graphCardData && gWidget.style.display !== 'none') {
+        const liveGraphCanvas = (
+          this.graphCardImage &&
+          typeof this.graphCardImage.getContext === 'function' &&
+          !this.graphCardImage._evicted &&
+          this.graphCardImage.width > 4
+        ) ? this.graphCardImage : null;
         const gUrl = (gImgEl && gImgEl.getAttribute('src') ? gImgEl.src : '') || this.graphCardData.dataUrl || this.graphCardData.imgUrl || '';
-        const gHash = (gUrl && gUrl !== LIVE_TRANSPARENT_1PX_GIF)
-          ? await this._prepareAndUploadHostLiveAsset({ dataUrl: gUrl, imgEl: gImgEl, fillWhiteBg: false })
+        const needGraphAsset = Boolean((gUrl && gUrl !== LIVE_TRANSPARENT_1PX_GIF) || (!this._primaryGraphPipSnap && liveGraphCanvas));
+        const gHash = needGraphAsset
+          ? await this._prepareAndUploadHostLiveAsset({ canvas: liveGraphCanvas, dataUrl: gUrl, imgEl: gImgEl, fillWhiteBg: false })
           : '';
         refs.graph = {
           uid: String(this.graphCardUid || gWidget._cardUid || 'graph_primary'),
@@ -2098,9 +2335,16 @@
           const uid = String(c.cardUid || c.el._cardUid || `egraph_${i}`);
           const imgEl = c.el.querySelector('.problem-card-img');
           const tEl = c.el.querySelector('.card-title-text');
-          const egUrl = (imgEl && imgEl.getAttribute('src')) ? imgEl.src : '';
-          const egHash = (egUrl && egUrl !== LIVE_TRANSPARENT_1PX_GIF)
-            ? await this._prepareAndUploadHostLiveAsset({ dataUrl: egUrl, imgEl, fillWhiteBg: false })
+          const liveEgCanvas = (
+            c.sourceCanvas &&
+            typeof c.sourceCanvas.getContext === 'function' &&
+            !c.sourceCanvas._evicted &&
+            c.sourceCanvas.width > 4
+          ) ? c.sourceCanvas : null;
+          const egUrl = c.dataUrl || ((imgEl && imgEl.getAttribute('src')) ? imgEl.src : '') || '';
+          const needEgAsset = Boolean((egUrl && egUrl !== LIVE_TRANSPARENT_1PX_GIF) || (!c.el._pipGraphSnap && liveEgCanvas));
+          const egHash = needEgAsset
+            ? await this._prepareAndUploadHostLiveAsset({ canvas: liveEgCanvas, dataUrl: egUrl, imgEl, fillWhiteBg: false })
             : '';
           refs.extraGraphs.push({
             uid,
@@ -2113,18 +2357,22 @@
         }
       }
 
-      // 6) 메인 칠판 도장 스탬프(isProblemStamp / isGraphStamp) 이미지 분리 업로드
+      // 6) 메인 칠판 도장 스탬프(isProblemStamp / isGraphStamp) 이미지 분리 업로드 (blob: 및 _stampCache.liveDrawable 캔버스 완벽 추출)
       if (Array.isArray(this.inkStrokes)) {
         for (let i = 0; i < this.inkStrokes.length; i++) {
           const st = this.inkStrokes[i];
-          if (!st || (!st.isProblemStamp && !st.isGraphStamp) || !st.graphStamp || !st.graphStamp.dataUrl) continue;
-          if (!st.graphStamp._liveAssetHash) {
-            const stHash = await this._prepareAndUploadHostLiveAsset({
-              dataUrl: st.graphStamp.dataUrl,
-              fillWhiteBg: false
-            });
+          if (!st || (!st.isProblemStamp && !st.isGraphStamp) || !st.graphStamp) continue;
+          const gs = st.graphStamp;
+          if (gs._liveAssetSourceUrl && gs.dataUrl && gs.dataUrl !== gs._liveAssetSourceUrl) {
+            defineNonEnumProp(gs, '_liveAssetHash', '');
+            defineNonEnumProp(gs, '_liveUploadFailed', false);
+          }
+          if (!gs._liveAssetHash && this._doesStampNeedUploadedAsset(gs)) {
+            const stampSrc = this._extractHostStampAssetSource(st);
+            const stHash = this._tryResolveKnownUploadedAssetHash(stampSrc) || await this._prepareAndUploadHostLiveAsset(stampSrc);
             if (stHash) {
-              defineNonEnumProp(st.graphStamp, '_liveAssetHash', stHash);
+              defineNonEnumProp(gs, '_liveAssetHash', stHash);
+              defineNonEnumProp(gs, '_liveAssetSourceUrl', String(gs.dataUrl || ''));
             }
           }
         }
@@ -2268,7 +2516,8 @@
       let stampSig = '';
       if ((stroke.isProblemStamp || stroke.isGraphStamp) && stroke.graphStamp) {
         const gs = stroke.graphStamp;
-        stampSig = `${r3(gs.x)},${r3(gs.y)},${r3(gs.w)},${r3(gs.h)},${gs._liveAssetHash || ''}`;
+        const csLen = Array.isArray(gs.cardStrokes) ? gs.cardStrokes.length : 0;
+        stampSig = `${gs.kind || ''},${r1(gs.logicalW || 0)}x${r1(gs.logicalH || 0)},${gs._liveAssetHash || ''},${csLen}`;
       }
       return `${len}|${fmtPt(p0)}|${fmtPt(pM)}|${fmtPt(pL)}|${stroke.color || ''}|${r1(stroke.size || 0)}|${stroke.isShape ? 1 : 0}|${shapeSig}|${stampSig}`;
     }
@@ -2343,6 +2592,7 @@
       }
       if (!isCard) {
         payload.layerTarget = stroke.target || 'board';
+        payload.isBoard = (typeof stroke.isBoard === 'boolean') ? stroke.isBoard : ((stroke.target || 'board') === 'board');
         payload.onPdfBoard = Boolean(stroke.onPdfBoard);
         if (typeof stroke.zoom === 'number') payload.zoom = r4(stroke.zoom);
         if (typeof stroke.pdfUnitScale === 'number') payload.pdfUnitScale = r4(stroke.pdfUnitScale);
@@ -2369,9 +2619,15 @@
         payload.isGraphStamp = Boolean(stroke.isGraphStamp);
         const gs = stroke.graphStamp;
         const assetHash = gs._liveAssetHash || '';
+        const inlineSafeDataUrl = (
+          !assetHash &&
+          typeof gs.dataUrl === 'string' &&
+          gs.dataUrl.startsWith('data:image/') &&
+          gs.dataUrl.length <= 120000
+        ) ? gs.dataUrl : '';
         const cleanStamp = sanitizeForRtdb({
           ...gs,
-          dataUrl: (!assetHash && gs.dataUrl && gs.dataUrl.length <= 120000) ? gs.dataUrl : ''
+          dataUrl: inlineSafeDataUrl
         });
         if (cleanStamp) {
           if (assetHash) cleanStamp.assetHash = assetHash;
@@ -2556,8 +2812,24 @@
       const rawKf = (typeof this._captureAudioWorkspaceKeyframe === 'function')
         ? this._captureAudioWorkspaceKeyframe()
         : {};
-      if (rawKf && typeof rawKf === 'object' && this.isDraggingCurve) {
-        rawKf._isDraggingCurve = true;
+      if (rawKf && typeof rawKf === 'object') {
+        if (this.isDraggingCurve) {
+          rawKf._isDraggingCurve = true;
+        }
+        if (typeof document !== 'undefined') {
+          const shapesPop = document.getElementById('inkShapesPopover');
+          const shapesOpen = Boolean(shapesPop && shapesPop.style.display !== 'none');
+          rawKf.inkShapesPopOpen = shapesOpen;
+          if (shapesOpen) {
+            const btnPillShapes = document.getElementById('btnPillShapes');
+            rawKf.inkShapesFromPill = Boolean(
+              (btnPillShapes && btnPillShapes.classList && btnPillShapes.classList.contains('is-popover-open')) ||
+              this.isQuickPillRemoteOpen
+            );
+          } else {
+            rawKf.inkShapesFromPill = false;
+          }
+        }
       }
       return sanitizeForRtdb(rawKf) || {};
     }
@@ -2663,16 +2935,55 @@
           for (let i = 0; i < strokeArr.length; i++) {
             const st = strokeArr[i];
             if (!st || st === activeStrokeRef) continue;
-            if (!isCard && (st.isProblemStamp || st.isGraphStamp) && st.graphStamp && st.graphStamp.dataUrl && !st.graphStamp._liveAssetHash) {
-              this._prepareAndUploadHostLiveAsset({ dataUrl: st.graphStamp.dataUrl, fillWhiteBg: false }).then((h) => {
-                if (h && st.graphStamp) {
-                  defineNonEnumProp(st.graphStamp, '_liveAssetHash', h);
-                }
-              }).catch(() => { });
-            }
             const key = this._ensureHostStrokeKey(st);
             if (!key) continue;
             seenKeys.add(key);
+
+            if (!isCard && (st.isProblemStamp || st.isGraphStamp) && st.graphStamp && this._doesStampNeedUploadedAsset(st.graphStamp)) {
+              const gs = st.graphStamp;
+              if (gs._liveAssetSourceUrl && gs.dataUrl && gs.dataUrl !== gs._liveAssetSourceUrl) {
+                defineNonEnumProp(gs, '_liveAssetHash', '');
+                defineNonEnumProp(gs, '_liveUploadFailed', false);
+              }
+              if (!gs._liveAssetHash) {
+                const stampSrc = this._extractHostStampAssetSource(st);
+                const syncKnownHash = this._tryResolveKnownUploadedAssetHash(stampSrc);
+                if (syncKnownHash) {
+                  // 이미 문제 카드로 업로드된 에셋 해시 0ms 동기 매칭 -> 카드 닫힘과 스탬프 생성이 동일 프레임 무깜빡임 전환!
+                  defineNonEnumProp(gs, '_liveAssetHash', syncKnownHash);
+                  defineNonEnumProp(gs, '_liveAssetSourceUrl', String(gs.dataUrl || ''));
+                } else {
+                  const inlineReady = (
+                    typeof gs.dataUrl === 'string' &&
+                    gs.dataUrl.startsWith('data:image/') &&
+                    gs.dataUrl.length <= 90000
+                  );
+                  if (!gs._liveUploadInFlight && !gs._liveUploadFailed) {
+                    const targetSrcUrl = String(gs.dataUrl || '');
+                    defineNonEnumProp(gs, '_liveUploadInFlight', true);
+                    this._prepareAndUploadHostLiveAsset(stampSrc).then((h) => {
+                      if (!st.graphStamp) return;
+                      defineNonEnumProp(st.graphStamp, '_liveUploadInFlight', false);
+                      if (h) {
+                        defineNonEnumProp(st.graphStamp, '_liveAssetHash', h);
+                        defineNonEnumProp(st.graphStamp, '_liveAssetSourceUrl', targetSrcUrl);
+                      } else {
+                        defineNonEnumProp(st.graphStamp, '_liveUploadFailed', true);
+                      }
+                    }).catch(() => {
+                      if (st.graphStamp) {
+                        defineNonEnumProp(st.graphStamp, '_liveUploadInFlight', false);
+                        defineNonEnumProp(st.graphStamp, '_liveUploadFailed', true);
+                      }
+                    });
+                  }
+                  if (!inlineReady && !gs._liveUploadFailed) {
+                    continue;
+                  }
+                }
+              }
+            }
+
             const revSig = this._computeHostStrokeRevisionSig(st, isCard);
             if (prevSigMap.get(key) !== revSig) {
               if (typeof st._liveT0 === 'number') {
@@ -2829,26 +3140,500 @@
       return null;
     }
 
+    // 🎯 [▶ 영상보기 100% 직결 시맨틱 포인터 분류기]:
+    //   - 13종 커서 전환(pen, pen_dashed, highlighter, eraser, laser, arrow, pointer, grab, grabbing, crosshair, move, nwse-resize, nesw-resize, search)
+    //   - 툴바·서랍·미니리모컨·카드 헤더·시각화 모달 버튼 시맨틱 식별자(uiBtnKey, bnx/bny, tkModalId, tkNx/tkNy, cardKey, nx/ny) 추출
+    _classifyHostLivePointerEvent(e, phase = 'move') {
+      if (!e || typeof e.clientX !== 'number' || typeof e.clientY !== 'number') return;
+      const forceClickDown = (phase === 'down');
+      const isPointerUp = (phase === 'up');
+      const rawPointerType = (typeof e.pointerType === 'string' && e.pointerType) ? e.pointerType : 'mouse';
+      const ptCode = rawPointerType === 'pen' ? 'p' : (rawPointerType === 'touch' ? 't' : 'm');
+
+      const cPos = (typeof this._clientToStageCanvasPos === 'function')
+        ? this._clientToStageCanvasPos(e.clientX, e.clientY)
+        : { x: e.clientX, y: e.clientY };
+
+      const ptr = this._hostPointerState;
+      ptr.x = r1(cPos.x);
+      ptr.y = r1(cPos.y);
+      ptr.pointerType = rawPointerType;
+      ptr.pt = ptCode;
+      ptr.inside = true;
+      ptr.updatedAt = Date.now();
+
+      const applyClassified = (downVal, meta = null) => {
+        const m = meta || {};
+        ptr.down = Boolean(downVal);
+        ptr.hidden = Boolean(m.hidden);
+        ptr.uiScreen = Boolean(m.uiScreen);
+        ptr.uiBarId = m.uiBarId ? String(m.uiBarId) : '';
+        ptr.uiBtnKey = m.uiBtnKey ? String(m.uiBtnKey) : '';
+        ptr.unx = typeof m.unx === 'number' ? m.unx : null;
+        ptr.uny = typeof m.uny === 'number' ? m.uny : null;
+        ptr.bnx = typeof m.bnx === 'number' ? m.bnx : null;
+        ptr.bny = typeof m.bny === 'number' ? m.bny : null;
+        ptr.tkModalId = m.tkModalId ? String(m.tkModalId) : '';
+        ptr.tkNx = typeof m.tkNx === 'number' ? m.tkNx : null;
+        ptr.tkNy = typeof m.tkNy === 'number' ? m.tkNy : null;
+        ptr.cardKey = m.cardKey ? String(m.cardKey) : '';
+        ptr.nx = typeof m.nx === 'number' ? m.nx : null;
+        ptr.ny = typeof m.ny === 'number' ? m.ny : null;
+        ptr.isLaser = Boolean(m.isLaser);
+        ptr.cursorKind = m.hidden
+          ? 'hidden'
+          : ((typeof this._detectCurrentAudioCursorKind === 'function')
+            ? this._detectCurrentAudioCursorKind(Boolean(downVal), { ...m, isRelease: isPointerUp, pointerType: rawPointerType })
+            : (m.cursorKind || 'arrow'));
+      };
+
+      const tEl = e.target;
+      const isMainCanvasLassoActive = Boolean(
+        !isPointerUp &&
+        (this.isLassoSelecting || this.isDraggingLassoSelection || this.isResizingLassoSelection || this.isRotatingLassoSelection)
+      );
+      const activeCardLassoObj = (
+        !isPointerUp &&
+        this._activeCardLasso &&
+        (this._activeCardLasso.isSelecting || this._activeCardLasso.isDragging || this._activeCardLasso.isResizing || this._activeCardLasso.isRotating)
+      ) ? this._activeCardLasso : null;
+      const activeCardLassoWidget = activeCardLassoObj ? activeCardLassoObj.widgetEl : null;
+      const activeDraggingCardEl = (typeof document !== 'undefined')
+        ? document.querySelector('#problemCardWidget.is-dragging-card, #graphCardWidget.is-dragging-card, .extra-problem-card-widget.is-dragging-card, .extra-graph-card-widget.is-dragging-card')
+        : null;
+      const isActiveCardDragOrManipGesture = Boolean(
+        !forceClickDown && (
+          activeDraggingCardEl ||
+          (this._isDraggingOrResizingAnyCard && this._activeCardResizeEl) ||
+          (this._isInteractingWithPipCard && this._activePipInteractionCardEl)
+        )
+      );
+      const isActiveLassoDragGesture = Boolean(!forceClickDown && (isMainCanvasLassoActive || activeCardLassoWidget));
+      const isActiveMainCanvasPan = Boolean(
+        !forceClickDown &&
+        !isPointerUp &&
+        !(rawPointerType === 'mouse' && typeof e.buttons === 'number' && e.buttons === 0) &&
+        !this.isDrawingInk &&
+        !this._isTemporaryStylusEraser &&
+        (this.isPanning || this.isBoardPanning)
+      );
+
+      // 1) 호스트 전용 컨트롤(상단 🔴 LIVE 알약, 녹화 버튼, PDF 뷰어 모달, 타이틀바, 보관함/공유 버튼) 위에서는 포인터 숨김
+      const hasOpenConfirmBackdrop = Boolean(
+        typeof document !== 'undefined' && (
+          document.getElementById('modalCloudDupResolve') ||
+          document.querySelector('.cloud-dup-modal-backdrop') ||
+          document.querySelector('#gdeskExitConfirmOverlay.is-open')
+        )
+      );
+      const isHostOnlyHiddenTarget = !isActiveLassoDragGesture && !isActiveCardDragOrManipGesture && !isActiveMainCanvasPan && Boolean(
+        this.isPdfModalOpen ||
+        hasOpenConfirmBackdrop ||
+        (tEl && typeof tEl.closest === 'function' && (
+          tEl.closest('#liveBroadcastStatusPill') ||
+          tEl.closest('.pdf-modal-backdrop') ||
+          tEl.closest('#modalPdfViewer') ||
+          tEl.closest('.cloud-dup-modal-backdrop') ||
+          tEl.closest('#modalCloudDupResolve') ||
+          tEl.closest('#gdeskExitConfirmOverlay') ||
+          tEl.closest('#gdeskUpdatePopover') ||
+          tEl.closest('#graphlyDesktopTitlebar') ||
+          tEl.closest('.audio-sync-floating-bar') ||
+          tEl.closest('#audioSyncFloatingBar') ||
+          tEl.closest('#btnAudioCenterPlayPause') ||
+          tEl.closest('#wrapAudioRecordToggle') ||
+          tEl.closest('#panelAudioRecordActions') ||
+          tEl.closest('#wrapStealthRecordDot') ||
+          tEl.closest('#panelStealthRecordActions') ||
+          tEl.closest('#btnQuickOpenViewer') ||
+          tEl.closest('#btnQuickOriginSolution') ||
+          tEl.closest('#btnExport') ||
+          tEl.closest('#btnCloudHub')
+        ))
+      );
+      if (isHostOnlyHiddenTarget) {
+        applyClassified(false, { hidden: true });
+        return;
+      }
+
+      // 2) 카드 이동·리사이즈 중 최우선 포인터 잠금
+      if (activeDraggingCardEl) {
+        const barKey = (typeof this.getAudioCardKey === 'function' && this.getAudioCardKey(activeDraggingCardEl)) || activeDraggingCardEl.id || '';
+        applyClassified(!isPointerUp, {
+          uiBarId: barKey,
+          cursorKind: isPointerUp ? 'grab' : 'grabbing',
+          uiScreen: true
+        });
+        return;
+      }
+      if (this._isDraggingOrResizingAnyCard && this._activeCardResizeEl) {
+        const rzEl = this._activeCardResizeEl;
+        const barKey = (typeof this.getAudioCardKey === 'function' && this.getAudioCardKey(rzEl)) || rzEl.id || '';
+        applyClassified(!isPointerUp, {
+          uiBarId: barKey,
+          cursorKind: 'nwse-resize',
+          uiScreen: true
+        });
+        return;
+      }
+
+      // 3) 칠판 노란 가림막 스티커 호버/클릭 (손가락 pointer)
+      const blindStickerHit = (!isMainCanvasLassoActive && !activeCardLassoWidget && !isActiveMainCanvasPan && (!this.isInkMode || (this.activeInkTool !== 'sticker' && this.activeInkTool !== 'eraser')))
+        ? (tEl && typeof tEl.closest === 'function' && tEl.closest('.workspace-sticker-item:not(.revealed), .card-sticker-item:not(.revealed)'))
+        : null;
+      if (blindStickerHit && !blindStickerHit.closest('#problemCardWidget, #graphCardWidget, .extra-problem-card-widget, .extra-graph-card-widget')) {
+        const isDownSt = isPointerUp ? false : Boolean(forceClickDown || (typeof e.buttons === 'number' && e.buttons > 0));
+        applyClassified(isDownSt, { cursorKind: 'pointer' });
+        return;
+      }
+
+      // 4) 600ms 2단 도넛 퀵 팔레트 (#quickDonutPaletteOverlay)
+      if (
+        this.isQuickDonutPaletteOpen &&
+        (this._quickDonutIsSwipeSelecting || (tEl && typeof tEl.closest === 'function' && tEl.closest('#quickDonutPaletteOverlay')))
+      ) {
+        const qdCenter = this._quickDonutCenter;
+        const unx = qdCenter ? r4((e.clientX - (qdCenter.x - 104)) / 208) : undefined;
+        const uny = qdCenter ? r4((e.clientY - (qdCenter.y - 104)) / 208) : undefined;
+        const isDownQd = isPointerUp
+          ? false
+          : Boolean(this._quickDonutIsSwipeSelecting || forceClickDown || (typeof e.buttons === 'number' && e.buttons > 0));
+        const qdHit = (typeof this.hitTestQuickDonutPaletteAt === 'function')
+          ? this.hitTestQuickDonutPaletteAt(e.clientX, e.clientY)
+          : null;
+        applyClassified(isDownQd, {
+          uiBarId: 'quickDonutPaletteOverlay',
+          unx,
+          uny,
+          cursorKind: (this._quickDonutIsSwipeSelecting || qdHit) ? 'pointer' : 'arrow',
+          uiScreen: true
+        });
+        return;
+      }
+
+      // 5) 리플레이 표준 규격 시각화 도구 모달 (N축 합성함수 · 쌓기나무 · 정규분포 · 입체도형 전개도)
+      const activeReplayTool = (typeof this._getActiveReplayableToolkitTool === 'function')
+        ? this._getActiveReplayableToolkitTool()
+        : null;
+      const activeReplayModalEl = (activeReplayTool && typeof activeReplayTool.getModalBackdropElement === 'function')
+        ? activeReplayTool.getModalBackdropElement()
+        : null;
+      if (activeReplayTool && activeReplayModalEl && activeReplayModalEl.style.display !== 'none') {
+        const isDownTk = isPointerUp ? false : Boolean(forceClickDown || (typeof e.buttons === 'number' && e.buttons > 0));
+        const tkKind = (typeof activeReplayTool.getActiveCursorKind === 'function')
+          ? activeReplayTool.getActiveCursorKind(tEl, isDownTk, e.clientX, e.clientY)
+          : (isDownTk ? 'pointer' : 'arrow');
+        const boxEl = (typeof activeReplayTool.getModalBoxElement === 'function')
+          ? activeReplayTool.getModalBoxElement()
+          : activeReplayModalEl;
+        let tkNx;
+        let tkNy;
+        if (boxEl && typeof boxEl.getBoundingClientRect === 'function') {
+          const br = boxEl.getBoundingClientRect();
+          if (br.width > 4 && br.height > 4) {
+            tkNx = r4(Math.max(-0.5, Math.min(1.5, (e.clientX - br.left) / br.width)));
+            tkNy = r4(Math.max(-0.5, Math.min(1.5, (e.clientY - br.top) / br.height)));
+          }
+        }
+        const isCanvasOrRangeManip = Boolean(
+          tkKind === 'grabbing' ||
+          tkKind === 'grab' ||
+          tkKind === 'crosshair' ||
+          (tEl && tEl.tagName === 'INPUT')
+        );
+        const modalBarId = activeReplayModalEl.id || activeReplayTool.id;
+        const uiMeta = (isCanvasOrRangeManip || typeof this._extractAudioUiTargetMeta !== 'function')
+          ? { uiBarId: modalBarId }
+          : this._extractAudioUiTargetMeta(tEl, e.clientX, e.clientY);
+        applyClassified(isDownTk, {
+          ...uiMeta,
+          uiBarId: modalBarId,
+          tkModalId: activeReplayTool.id,
+          tkNx,
+          tkNy,
+          cursorKind: tkKind,
+          uiScreen: true
+        });
+        return;
+      }
+
+      // 6) 학생 화면에 표시되지 않는 호스트 전용 팝업/모달(내 클립, 슬라이드 그리드, 설정/보관함/공유 모달) 조작 시 [▶ 영상보기]와 동일하게 🔍 탐색(search) 커서 표시
+      const unrenderedPopKind = (typeof this._detectActiveUnrenderedPopupKind === 'function')
+        ? this._detectActiveUnrenderedPopupKind()
+        : null;
+      const isInsideUnrenderedPopup = Boolean(
+        unrenderedPopKind &&
+        tEl &&
+        typeof tEl.closest === 'function' &&
+        tEl.closest('#inkClipsPopover, .ink-clips-popover, #modalSaveInkClip, #panelQuickExport, #pdfBoardGridPopover, #playlistGridPopover, #playlistAddSlideMenu, .smart-modal-backdrop:not([data-toolkit-replay-modal])')
+      );
+      if (isInsideUnrenderedPopup) {
+        applyClassified(false, { cursorKind: 'search', uiScreen: true });
+        return;
+      }
+
+      // 7) 툴바 · 레일 · 서랍 · 미니리모컨 · 슬라이드바 · 컨텍스트바 · 팝오버 시맨틱 버튼 호버 & 클릭!
+      const directUiHit = !(this._isInteractingWithPipCard && this._activePipInteractionCardEl) &&
+        !isMainCanvasLassoActive &&
+        !activeCardLassoWidget &&
+        !isActiveMainCanvasPan &&
+        Boolean(tEl && typeof tEl.closest === 'function' && (
+          tEl.closest('.quick-pill-remote') ||
+          tEl.closest('#quickPillRemote') ||
+          tEl.closest('.sidebar-rail') ||
+          tEl.closest('#sidebarRail') ||
+          tEl.closest('.rail-dock') ||
+          tEl.closest('#railDock') ||
+          tEl.closest('.rail-drawer') ||
+          tEl.closest('#railDrawer') ||
+          tEl.closest('#railAddTargetPopover') ||
+          tEl.closest('#railResetBoardPopover') ||
+          tEl.closest('.canvas-quick-toolbar') ||
+          tEl.closest('#rightActionToolbar') ||
+          tEl.closest('.quick-flyout-panel') ||
+          tEl.closest('#panelQuickTheme') ||
+          tEl.closest('.ink-floating-toolbar') ||
+          tEl.closest('#inkFloatingToolbar') ||
+          tEl.closest('#inkSizeFlyout') ||
+          tEl.closest('.ink-size-flyout') ||
+          tEl.closest('.lesson-playlist-nav-bar') ||
+          tEl.closest('#lessonPlaylistNavBar') ||
+          tEl.closest('.curve-context-bar') ||
+          tEl.closest('#curveContextBar') ||
+          tEl.closest('#ctxSymmetryPopover') ||
+          tEl.closest('#ctxAbsPopover') ||
+          tEl.closest('.lasso-action-floating-bar') ||
+          tEl.closest('#lassoActionFloatingBar') ||
+          tEl.closest('#inkShapesPopover') ||
+          tEl.closest('.ink-shapes-popover') ||
+          tEl.closest('.graph-snap-floating-bar') ||
+          tEl.closest('#graphSnapFloatingBar') ||
+          tEl.closest('#pdfToGraphCropFloatingBar') ||
+          tEl.closest('.pw-region-popover') ||
+          tEl.closest('#pwRegionPopover') ||
+          tEl.closest('#btnRestoreAllUITab') ||
+          tEl.closest('#headerShowTab') ||
+          tEl.closest('header')
+        ));
+      if (directUiHit) {
+        const isDragHandle = Boolean(tEl.closest('.ink-dock-drag-handle, .pill-drag-handle, .pill-remote-drag-handle'));
+        const isInteractiveBtn = Boolean(tEl.closest(
+          'button, a, label, input, select, summary, [role="button"], .func-btn, .preset-card, .rail-btn, .ink-tool-btn, .ink-color-dot, .lasso-color-dot, .pill-mod-chip, .pill-remote-btn, .pill-color-dot, .pill-remote-swap-btn, .pill-remote-expand-btn, .pill-remote-close-btn, .theme-chip, .ink-size-btn, .single-line-step-btn, .quick-fab-btn, .slide-num-chip, .cat-tab-btn, .card-btn, .pip-pop-btn, .ctx-btn, .lasso-action-btn, .pw-popover-item, .custom-preset-chip, .export-preset-btn'
+        ));
+        const isDownUI = isPointerUp ? false : Boolean(forceClickDown || (typeof e.buttons === 'number' && e.buttons > 0));
+        const uiCursorKind = isDragHandle
+          ? (isDownUI ? 'grabbing' : 'grab')
+          : (isInteractiveBtn ? 'pointer' : 'arrow');
+        const uiMeta = (typeof this._extractAudioUiTargetMeta === 'function')
+          ? this._extractAudioUiTargetMeta(tEl, e.clientX, e.clientY)
+          : {};
+        applyClassified(isDownUI, { ...uiMeta, cursorKind: uiCursorKind, uiScreen: true });
+        return;
+      }
+
+      // 8) 문제 카드 & PiP 그래프 카드 (리사이즈 핸들 · 상단 버튼 · 본문 필기/조작 · 헤더 드래그)
+      const cardEl = (isMainCanvasLassoActive || isActiveMainCanvasPan)
+        ? null
+        : ((this._isInteractingWithPipCard && this._activePipInteractionCardEl)
+          ? this._activePipInteractionCardEl
+          : (activeCardLassoWidget || ((tEl && typeof tEl.closest === 'function')
+            ? tEl.closest('#problemCardWidget, #graphCardWidget, .extra-problem-card-widget, .extra-graph-card-widget')
+            : null)));
+      if (cardEl) {
+        const isCardLockedGesture = Boolean(this._isInteractingWithPipCard || activeCardLassoWidget === cardEl);
+        const isDownCard = isPointerUp
+          ? false
+          : Boolean(forceClickDown || isCardLockedGesture || (typeof e.buttons === 'number' && e.buttons > 0));
+        const cardBarKey = (typeof this.getAudioCardKey === 'function' && this.getAudioCardKey(cardEl)) || cardEl.id || '';
+
+        if (!isCardLockedGesture && tEl && typeof tEl.closest === 'function' && tEl.closest('.problem-card-resize-handle, .card-resize-handle')) {
+          applyClassified(isDownCard, { uiBarId: cardBarKey, cursorKind: 'nwse-resize', uiScreen: true });
+          return;
+        }
+        if (!isCardLockedGesture && tEl && typeof tEl.closest === 'function' && tEl.closest('button, .card-btn, .pip-pop-btn, .pip-hdr-popover, .problem-card-actions button')) {
+          const uiMeta = (typeof this._extractAudioUiTargetMeta === 'function')
+            ? this._extractAudioUiTargetMeta(tEl, e.clientX, e.clientY)
+            : {};
+          applyClassified(isDownCard, { ...uiMeta, uiBarId: uiMeta.uiBarId || cardBarKey, cursorKind: 'pointer', uiScreen: true });
+          return;
+        }
+        if (!cardEl.classList.contains('minimized')) {
+          const bodyEl = cardEl.querySelector('.problem-card-body');
+          if (bodyEl) {
+            const rect = bodyEl.getBoundingClientRect();
+            const inBodyRect = Boolean(
+              rect.width > 0 &&
+              rect.height > 0 &&
+              (isCardLockedGesture || (e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom))
+            );
+            if (inBodyRect) {
+              const clampMin = isCardLockedGesture ? -0.25 : 0;
+              const clampMax = isCardLockedGesture ? 1.25 : 1;
+              const nx = r4(Math.max(clampMin, Math.min(clampMax, (e.clientX - rect.left) / rect.width)));
+              const ny = r4(Math.max(clampMin, Math.min(clampMax, (e.clientY - rect.top) / rect.height)));
+              const isLaser = Boolean((this.isInkMode && this.activeInkTool === 'laser') || cardEl.classList.contains('card-laser-active'));
+              const isCardStickerClick = Boolean(blindStickerHit && blindStickerHit.closest('.problem-card-body') === bodyEl);
+              const isCardInkOn = Boolean(
+                cardEl.classList.contains('card-ink-active') &&
+                this.isInkMode &&
+                (this.activeInkTool === 'pen' || this.activeInkTool === 'highlighter' || this.activeInkTool === 'eraser' || this.activeInkTool === 'lasso' || this.activeInkTool === 'sticker')
+              );
+              let cardBodyKind = isDownCard ? 'grabbing' : 'grab';
+              if (isCardStickerClick) {
+                cardBodyKind = 'pointer';
+              } else if (isLaser) {
+                cardBodyKind = 'laser';
+              } else if (isCardInkOn) {
+                if (this.activeInkTool === 'sticker') {
+                  cardBodyKind = 'crosshair';
+                } else if (this.activeInkTool === 'lasso') {
+                  const lc = (cardEl.dataset && cardEl.dataset.lassoCursor) || 'crosshair';
+                  cardBodyKind = lc === 'rotating'
+                    ? (isPointerUp ? 'grab' : 'grabbing')
+                    : (lc === 'rotate' ? 'grab' : (lc === 'nwse' ? 'nwse-resize' : (lc === 'nesw' ? 'nesw-resize' : (lc === 'move' ? 'move' : 'crosshair'))));
+                } else if (this.activeInkTool === 'pen') {
+                  cardBodyKind = this.isPenDashed ? 'pen_dashed' : 'pen';
+                } else {
+                  cardBodyKind = this.activeInkTool;
+                }
+              }
+              applyClassified(isDownCard, {
+                cardKey: cardBarKey,
+                nx,
+                ny,
+                isLaser,
+                cursorKind: cardBodyKind
+              });
+              return;
+            }
+          }
+        }
+        applyClassified(isDownCard, {
+          uiBarId: cardBarKey,
+          cursorKind: isDownCard ? 'grabbing' : 'grab',
+          uiScreen: true
+        });
+        return;
+      }
+
+      // 9) 메인 칠판 / 좌표계 캔버스 호버 & 그래프 극점 · 곡선 · 올가미 · 필기 조작
+      const isDownCanvas = isPointerUp
+        ? false
+        : Boolean(
+          forceClickDown ||
+          this.isDrawingInk ||
+          this.isStylusDrawing ||
+          this.isLassoSelecting ||
+          this.isDraggingLassoSelection ||
+          this.isResizingLassoSelection ||
+          this.isRotatingLassoSelection ||
+          this.draggedHandleIdx !== null ||
+          this.isDraggingCurve ||
+          this.activePwDragIdx !== null ||
+          this.isPanning ||
+          this.isBoardPanning ||
+          this._isInteractingWithPipCard ||
+          (typeof e.buttons === 'number' && e.buttons > 0)
+        );
+      const isExplicitForceCanvasPanDown = Boolean(
+        forceClickDown &&
+        !isPointerUp &&
+        tEl === this.canvas &&
+        !this.isScreenAnnotateMode &&
+        (
+          (this.isSpacePressed && (rawPointerType === 'pen' || rawPointerType === 'touch' || e.button === 0)) ||
+          e.button === 1
+        )
+      );
+      applyClassified(isDownCanvas, isExplicitForceCanvasPanDown ? { cursorKind: 'grabbing' } : null);
+    }
+
     _resolveHostCursorMode(activeInfo, laserInfo) {
       if (laserInfo) return 'laser';
       const ptr = this._hostPointerState;
-      if (ptr.overLivePill && !activeInfo) return 'hidden';
-      if (!ptr.inside && !activeInfo) return 'hidden';
+      if ((ptr.hidden || !ptr.inside) && !activeInfo) return 'hidden';
       if (ptr.pointerType === 'touch' && !ptr.down && !activeInfo) return 'hidden';
-      if (this.isErasingInk || this._problemCardStylusEraser || this._nativeCursorTempEraser) return 'eraser';
-      if (this.isPanning || this.isBoardPanning || this.isDraggingCurve || this.draggedHandleIdx !== null) {
-        return ptr.down ? 'grabbing' : 'grab';
+      if (this.isErasingInk || this._problemCardStylusEraser || this._nativeCursorTempEraser || this._isTemporaryStylusEraser) {
+        if (!ptr.uiScreen) return 'eraser';
       }
-      if (!this.isInkMode || this.activeInkTool === 'select') {
-        return ptr.down ? 'pointer' : 'hover';
+      if (activeInfo && activeInfo.stroke) {
+        if (activeInfo.stroke.isHighlighter) return 'highlighter';
+        return activeInfo.stroke.isDashed ? 'pen_dashed' : 'pen';
       }
-      if (this.activeInkTool === 'highlighter') return 'highlighter';
-      if (this.activeInkTool === 'eraser') return 'eraser';
-      if (this.activeInkTool === 'laser') return 'laser';
-      if (this.activeInkTool === 'pen') {
-        return this.isPenDashed ? 'pen_dashed' : 'pen';
+      return ptr.cursorKind || 'arrow';
+    }
+
+    _buildHostSemanticCursorPacket(hostNowMs, activeInfo, laserInfo) {
+      const ptr = this._hostPointerState;
+      const cursorMode = this._resolveHostCursorMode(activeInfo, laserInfo);
+      const isDrawingNow = Boolean(activeInfo || laserInfo || ptr.down);
+      const effColor = (cursorMode === 'laser' || ptr.isLaser)
+        ? '#dc2626'
+        : String(this.currentInkColor || '#00d2d3');
+
+      const pkt = {
+        t: hostNowMs,
+        mode: cursorMode,
+        cursorKind: cursorMode,
+        x: ptr.x,
+        y: ptr.y,
+        drawing: isDrawingNow,
+        color: effColor,
+        pt: ptr.pt || 'm',
+        target: laserInfo ? laserInfo.target : (activeInfo ? activeInfo.target : 'main')
+      };
+
+      if (cursorMode !== 'hidden') {
+        if (ptr.uiScreen) {
+          pkt.uiScreen = true;
+          if (ptr.uiBarId) pkt.uiBarId = ptr.uiBarId;
+          if (ptr.uiBtnKey) pkt.uiBtnKey = ptr.uiBtnKey;
+          if (typeof ptr.unx === 'number') pkt.unx = ptr.unx;
+          if (typeof ptr.uny === 'number') pkt.uny = ptr.uny;
+          if (typeof ptr.bnx === 'number') pkt.bnx = ptr.bnx;
+          if (typeof ptr.bny === 'number') pkt.bny = ptr.bny;
+          if (ptr.tkModalId) {
+            pkt.tkModalId = ptr.tkModalId;
+            if (typeof ptr.tkNx === 'number') pkt.tkNx = ptr.tkNx;
+            if (typeof ptr.tkNy === 'number') pkt.tkNy = ptr.tkNy;
+          }
+        } else if (ptr.cardKey && typeof ptr.nx === 'number' && typeof ptr.ny === 'number') {
+          pkt.cardKey = ptr.cardKey;
+          pkt.nx = ptr.nx;
+          pkt.ny = ptr.ny;
+        }
+        if (laserInfo) {
+          pkt.laserId = laserInfo.laserId;
+          pkt.laserPts = laserInfo.pts;
+        }
       }
-      return 'hover';
+      return sanitizeForRtdb(pkt);
+    }
+
+    // 버튼 진입(아이콘 전환/호버 점등) 및 클릭(down/up) 상태 전이 시 36ms 폴링을 기다리지 않고 즉시 송출!
+    _flushHostSemanticCursorImmediateIfNeeded(phase = 'move') {
+      if (!this.isLiveBroadcasting || !this._liveRoomRef || this._liveIsRtdbReconnecting || this._hostInScreenAnnotatePause) return;
+      if ((this._liveViewerCount || 0) <= 0 || this._hostSlideSwitchDebounceTimer || this._hostFullSnapshotInFlight) return;
+      if (this.isDrawingInk || this._isDrawingCardInk) return;
+
+      const ptr = this._hostPointerState;
+      const stateSig = `${ptr.hidden ? 1 : 0}|${ptr.cursorKind}|${ptr.down ? 1 : 0}|${ptr.uiBtnKey}|${ptr.uiBarId}|${ptr.tkModalId}|${ptr.cardKey}`;
+      if (stateSig === this._hostLastImmediateCursorStateSig) return;
+
+      const pNow = nowPerfMs();
+      const isClickTransition = (phase === 'down' || phase === 'up' || phase === 'leave');
+      if (!isClickTransition && (pNow - (this._hostLastImmediateCursorPerfMs || 0) < 16)) return;
+
+      this._hostLastImmediateCursorStateSig = stateSig;
+      this._hostLastImmediateCursorPerfMs = pNow;
+
+      const hostNowMs = this._getHostLiveClockMs();
+      const laserInfo = this._detectHostActiveLaserInfo();
+      const cursorPkt = this._buildHostSemanticCursorPacket(hostNowMs, null, laserInfo);
+      this._hostLastCursorPos = { x: ptr.x, y: ptr.y };
+      this._hostLastSentCursorAtMs = hostNowMs;
+      this._hostLastCursorSig = `${stateSig}|${ptr.x},${ptr.y}|${this.currentInkColor || ''}`;
+      this._liveRoomRef.child('stream/cursor').set(cursorPkt).catch(() => { });
     }
 
     _tickHostLiveBroadcaster() {
@@ -2913,39 +3698,32 @@
         }
       }
 
-      // Track A-3: 레이저 포인터 & 가상 스타일러스 펜촉 타임스탬프 스트림
+      // Track A-3: 레이저 포인터 · 13종 시맨틱 커서 · 버튼 호버/클릭 하이라이트 타임스탬프 스트림
       const laserInfo = this._detectHostActiveLaserInfo();
       const cursorMode = this._resolveHostCursorMode(activeInfo, laserInfo);
-      const isPureHover = (!activeInfo && !laserInfo && !this._hostPointerState.down);
+      const ptr = this._hostPointerState;
+      const isPureHover = (!activeInfo && !laserInfo && !ptr.down);
       const effCursorInterval = isPureHover ? cadence.hoverMs : cadence.cursorMs;
 
       if (hostNowMs - this._hostLastSentCursorAtMs >= effCursorInterval) {
-        const px = this._hostPointerState.x;
-        const py = this._hostPointerState.y;
+        const px = ptr.x;
+        const py = ptr.y;
         const moveDist = Math.hypot(px - this._hostLastCursorPos.x, py - this._hostLastCursorPos.y);
-        const allowByDist = !isPureHover || cursorMode === 'hidden' || moveDist >= cadence.hoverMinDist;
+        const semanticSig = `${cursorMode}|${ptr.down ? 1 : 0}|${ptr.uiBtnKey}|${ptr.uiBarId}|${ptr.tkModalId}|${ptr.cardKey}`;
+        const prevSemChanged = (semanticSig !== this._hostLastImmediateCursorStateSig);
+        const allowByDist = !isPureHover || cursorMode === 'hidden' || prevSemChanged || moveDist >= cadence.hoverMinDist;
 
         if (allowByDist) {
-          const isDrawingNow = Boolean(activeInfo || laserInfo || this._hostPointerState.down);
+          const isDrawingNow = Boolean(activeInfo || laserInfo || ptr.down);
           const laserTail = (laserInfo && laserInfo.pts.length > 0) ? laserInfo.pts[laserInfo.pts.length - 1].join(',') : '';
-          const cSig = `${cursorMode}|${isDrawingNow ? 1 : 0}|${px},${py}|${this.currentInkColor || ''}|${laserInfo ? `${laserInfo.laserId}:${laserInfo.pts.length}:${laserTail}` : ''}`;
+          const cSig = `${semanticSig}|${isDrawingNow ? 1 : 0}|${px},${py}|${ptr.nx},${ptr.ny}|${ptr.tkNx},${ptr.tkNy}|${this.currentInkColor || ''}|${laserInfo ? `${laserInfo.laserId}:${laserInfo.pts.length}:${laserTail}` : ''}`;
           if (cSig !== this._hostLastCursorSig) {
+            this._hostLastImmediateCursorStateSig = semanticSig;
             this._hostLastCursorSig = cSig;
             this._hostLastCursorPos = { x: px, y: py };
             this._hostLastSentCursorAtMs = hostNowMs;
 
-            const cursorPkt = sanitizeForRtdb({
-              t: hostNowMs,
-              mode: cursorMode,
-              x: px,
-              y: py,
-              drawing: isDrawingNow,
-              color: String(this.currentInkColor || '#00d2d3'),
-              size: r1(this.activeInkTool === 'highlighter' ? (this.currentHighlighterSize || 16) : (this.currentInkSize || 3.0)),
-              target: laserInfo ? laserInfo.target : (activeInfo ? activeInfo.target : 'main'),
-              laserId: laserInfo ? laserInfo.laserId : '',
-              laserPts: laserInfo ? laserInfo.pts : null
-            });
+            const cursorPkt = this._buildHostSemanticCursorPacket(hostNowMs, activeInfo, laserInfo);
             this._liveRoomRef.child('stream/cursor').set(cursorPkt).catch(() => { });
           }
         }
@@ -3833,23 +4611,34 @@
           };
           this.problemCardAspect = Number(pRef.aspect) || 0.65;
           if (pTitleEl && pRef.titleText) pTitleEl.textContent = pRef.titleText;
-          if (pImgEl && pImgEl.getAttribute('src') !== pUrl) {
-            await new Promise((resolve) => {
-              pImgEl.onload = () => {
-                if (pImgEl.naturalWidth > 0 && pImgEl.naturalHeight > 0) {
-                  this.problemCardAspect = pImgEl.naturalHeight / pImgEl.naturalWidth;
-                }
-                if (typeof this.syncProblemCardRectFromWidget === 'function') this.syncProblemCardRectFromWidget();
-                resolve();
-              };
-              pImgEl.onerror = () => resolve();
-              pImgEl.src = pUrl;
-            });
+          if (pImgEl) {
+            if (pImgEl.getAttribute('src') !== pUrl) {
+              await new Promise((resolve) => {
+                pImgEl.onload = () => {
+                  if (pImgEl.naturalWidth > 0 && pImgEl.naturalHeight > 0) {
+                    this.problemCardAspect = pImgEl.naturalHeight / pImgEl.naturalWidth;
+                  }
+                  this.problemCardImage = pImgEl;
+                  this._whiteCardRectsCacheSig = null;
+                  if (typeof this.updateProblemCardPosition === 'function') this.updateProblemCardPosition();
+                  if (typeof this.syncProblemCardRectFromWidget === 'function') this.syncProblemCardRectFromWidget();
+                  this._inkBakeDirty = true;
+                  resolve();
+                };
+                pImgEl.onerror = () => resolve();
+                pImgEl.src = pUrl;
+              });
+            } else if (pImgEl.complete && pImgEl.naturalWidth > 0) {
+              this.problemCardImage = pImgEl;
+              this._whiteCardRectsCacheSig = null;
+            }
           }
         }
       } else if (pWidget && (!kf || !kf.probCardVisible)) {
         this.problemCardData = null;
+        this.problemCardImage = null;
         this.problemCardRect = null;
+        this._whiteCardRectsCacheSig = null;
         pWidget.style.display = 'none';
       }
 
@@ -3875,6 +4664,10 @@
               const epUrl = await this._fetchStudentAssetByHash(ep.assetHash);
               const imgEl = ex.el && ex.el.querySelector('.problem-card-img');
               if (epUrl && imgEl && imgEl.getAttribute('src') !== epUrl) {
+                imgEl.onload = () => {
+                  this._whiteCardRectsCacheSig = null;
+                  if (typeof this.requestRender === 'function') this.requestRender();
+                };
                 imgEl.src = epUrl;
               }
             }
@@ -3898,11 +4691,21 @@
             );
             if (spawned) {
               spawned.cardUid = ep.uid;
-              if (spawned.el) spawned.el._cardUid = ep.uid;
+              if (spawned.el) {
+                spawned.el._cardUid = ep.uid;
+                const spImg = spawned.el.querySelector('.problem-card-img');
+                if (spImg) {
+                  spImg.addEventListener('load', () => {
+                    this._whiteCardRectsCacheSig = null;
+                    if (typeof this.requestRender === 'function') this.requestRender();
+                  }, { once: true });
+                }
+              }
             }
           }
         }
         this.extraProblemCards = nextArr;
+        this._whiteCardRectsCacheSig = null;
       }
 
       const gWidget = (typeof document !== 'undefined') ? document.getElementById('graphCardWidget') : null;
@@ -4026,6 +4829,56 @@
       return null;
     }
 
+    _normalizePipSnapFromRtdb(snap) {
+      if (!snap || typeof snap !== 'object') return snap;
+      const out = { ...snap };
+      ['graphs', 'piecewiseBoundaries', 'piecewiseFuncMap', 'piecewiseInclusions', 'dropLines', 'textLabels', 'snappedPoints'].forEach((k) => {
+        if (out[k] !== undefined) {
+          out[k] = ensureArrayFromRtdb(out[k]);
+        } else if (k === 'graphs' || k === 'dropLines' || k === 'textLabels') {
+          out[k] = [];
+        }
+      });
+      if (Array.isArray(out.graphs)) {
+        out.graphs = out.graphs.map((g) => {
+          if (!g || typeof g !== 'object') return g;
+          const cg = { ...g };
+          cg.handles = ensureArrayFromRtdb(cg.handles);
+          if (cg.transforms !== undefined) cg.transforms = ensureArrayFromRtdb(cg.transforms);
+          return cg;
+        });
+      }
+      return out;
+    }
+
+    _normalizeCardStrokesFromRtdb(rawCardStrokes) {
+      const list = ensureArrayFromRtdb(rawCardStrokes);
+      if (list.length === 0) return [];
+      const out = [];
+      for (let i = 0; i < list.length; i++) {
+        const cs = list[i];
+        if (!cs || typeof cs !== 'object') continue;
+        const copyCs = { ...cs };
+        const rawPts = ensureArrayFromRtdb(cs.points || cs.pts);
+        copyCs.points = rawPts.map((pt) => {
+          if (Array.isArray(pt)) {
+            const obj = { nx: Number(pt[0]) || 0, ny: Number(pt[1]) || 0, p: typeof pt[2] === 'number' ? pt[2] : 0.5 };
+            if (pt.length >= 5) {
+              obj.mx = Number(pt[3]) || 0;
+              obj.my = Number(pt[4]) || 0;
+            }
+            return obj;
+          }
+          return (pt && typeof pt === 'object') ? { ...pt } : null;
+        }).filter(Boolean);
+        if (copyCs.isShape && copyCs.cardShape && copyCs.points.length === 0 && typeof this._buildNormalizedPointsFromCardShape === 'function') {
+          copyCs.points = this._buildNormalizedPointsFromCardShape(copyCs.cardShape, undefined, undefined, copyCs.shapePressure);
+        }
+        out.push(copyCs);
+      }
+      return out;
+    }
+
     _hydrateDeserializedStrokeFromRtdb(raw, forceIsCard = null) {
       if (!raw || typeof raw !== 'object') return null;
       const isCard = (typeof forceIsCard === 'boolean') ? forceIsCard : Boolean(raw.isCard);
@@ -4057,6 +4910,7 @@
       if (!isCard) {
         st.target = String(raw.layerTarget || raw.target || 'board');
         if (st.target === 'main') st.target = (this.isGraphCovered && !this.pdfPageBoardData) ? 'board' : 'graph';
+        st.isBoard = (typeof raw.isBoard === 'boolean') ? raw.isBoard : (st.target === 'board');
         st.onPdfBoard = Boolean(raw.onPdfBoard);
         if (typeof raw.zoom === 'number') st.zoom = raw.zoom;
         if (typeof raw.pdfUnitScale === 'number') st.pdfUnitScale = raw.pdfUnitScale;
@@ -4081,8 +4935,17 @@
 
       if (!isCard && (raw.isProblemStamp || raw.isGraphStamp) && raw.graphStamp) {
         st.isProblemStamp = Boolean(raw.isProblemStamp);
-        st.isGraphStamp = Boolean(raw.isGraphStamp);
-        const gs = { ...raw.graphStamp };
+        // _renderGraphStampStroke 분기는 stroke.isGraphStamp 플래그를 기준으로 동작하므로 항상 true 보장
+        st.isGraphStamp = Boolean(raw.isGraphStamp || raw.isProblemStamp);
+        const gs = JSON.parse(JSON.stringify(raw.graphStamp));
+        if (typeof gs.dataUrl === 'string' && gs.dataUrl.startsWith('blob:')) {
+          gs.dataUrl = '';
+        }
+        if (gs.snap && typeof gs.snap === 'object') {
+          gs.snap = this._normalizePipSnapFromRtdb(gs.snap);
+        }
+        gs.cardStrokes = this._normalizeCardStrokesFromRtdb(gs.cardStrokes);
+
         if (gs.assetHash) {
           const cachedUrl = this._studentLiveAssetCache.get(gs.assetHash);
           if (cachedUrl) {
@@ -4091,6 +4954,15 @@
             this._fetchStudentAssetByHash(gs.assetHash).then((url) => {
               if (url && st.graphStamp) {
                 st.graphStamp.dataUrl = url;
+                // ⚠️ 핵심 버그 수정: 비동기 도착 전 빈 캔버스로 굳어졌던 _stampCache.key를 반드시 초기화해야 즉시 재렌더링됨!
+                if (st._stampCache) {
+                  st._stampCache.key = '';
+                  st._stampCache.img = null;
+                  st._stampCache.imgUrl = '';
+                }
+                if (typeof this._invalidateInkOverview === 'function') {
+                  this._invalidateInkOverview();
+                }
                 this._inkBakeDirty = true;
                 if (typeof this.requestRender === 'function') this.requestRender();
               }
@@ -4128,6 +5000,9 @@
           return cg;
         });
       }
+      if (out.graphCardPipSnap && typeof out.graphCardPipSnap === 'object') {
+        out.graphCardPipSnap = this._normalizePipSnapFromRtdb(out.graphCardPipSnap);
+      }
       if (out.lassoState && typeof out.lassoState === 'object') {
         const cl = { ...out.lassoState };
         if (cl.pts !== undefined && cl.pts !== null) cl.pts = ensureArrayFromRtdb(cl.pts);
@@ -4139,7 +5014,14 @@
         out.lassoState = cl;
       }
       if (Array.isArray(out.extraGraphStates)) {
-        out.extraGraphStates = out.extraGraphStates.map((s) => (s && typeof s === 'object') ? { ...s, stickers: ensureArrayFromRtdb(s.stickers) } : s);
+        out.extraGraphStates = out.extraGraphStates.map((s) => {
+          if (!s || typeof s !== 'object') return s;
+          const cs = { ...s, stickers: ensureArrayFromRtdb(s.stickers) };
+          if (cs.pipSnap && typeof cs.pipSnap === 'object') {
+            cs.pipSnap = this._normalizePipSnapFromRtdb(cs.pipSnap);
+          }
+          return cs;
+        });
       }
       if (Array.isArray(out.extraProbStates)) {
         out.extraProbStates = out.extraProbStates.map((s) => (s && typeof s === 'object') ? { ...s, stickers: ensureArrayFromRtdb(s.stickers) } : s);
@@ -4283,12 +5165,71 @@
         if (typeof this._applyReplayToolkitModalKeyframe === 'function') {
           this._applyReplayToolkitModalKeyframe(kf);
         }
+        this._syncStudentLiveShapesPopover(kf);
       } finally {
         this._isAudioReplayActive = prevReplayFlag;
       }
 
       if (typeof this.syncToolbarHiddenIconsDOM === 'function') {
         this.syncToolbarHiddenIconsDOM(false);
+      }
+    }
+
+    _syncStudentLiveShapesPopover(kf) {
+      if (typeof document === 'undefined') return;
+      const shapesPop = document.getElementById('inkShapesPopover');
+      if (!shapesPop) return;
+      const shouldOpen = Boolean(kf && kf.inkShapesPopOpen);
+      const fromPill = Boolean(kf && (kf.inkShapesFromPill || kf.pillRemoteOpen));
+      const btnInkShapes = document.getElementById('btnInkShapes');
+      const btnPillShapes = document.getElementById('btnPillShapes');
+      const anchorBtn = fromPill ? (btnPillShapes || btnInkShapes) : (btnInkShapes || btnPillShapes);
+
+      if (shouldOpen) {
+        const dockPos = (kf && kf.inkBarDockPos) || this.inkBarDockPos || 'bottom';
+        const isVerticalDock = !fromPill && (dockPos === 'left' || dockPos === 'right');
+        shapesPop.classList.toggle('is-vertical-stream', isVerticalDock);
+        const curShape = (kf && kf.quickShapeMode) || this.quickShapeMode || null;
+        shapesPop.querySelectorAll('.ink-shape-pop-btn[data-shape]').forEach((b) => {
+          b.classList.toggle('active', Boolean(curShape && b.dataset.shape === curShape));
+        });
+        shapesPop.style.display = 'flex';
+        shapesPop._liveShapesForcedOpen = true;
+        if (btnInkShapes) btnInkShapes.classList.toggle('is-popover-open', !fromPill);
+        if (btnPillShapes) btnPillShapes.classList.toggle('is-popover-open', fromPill);
+
+        const sw = this.screenWidth || 1440;
+        const sh = this.screenHeight || 900;
+        const popRect = (typeof this._getStageElementRect === 'function') ? this._getStageElementRect(shapesPop) : null;
+        const popW = (popRect && popRect.width > 20) ? popRect.width : (isVerticalDock ? 44 : 196);
+        const popH = (popRect && popRect.height > 20) ? popRect.height : (isVerticalDock ? 196 : 44);
+        let left = (sw - popW) * 0.5;
+        let top = sh - popH - 80;
+
+        if (anchorBtn && typeof this._getStageElementRect === 'function') {
+          const br = this._getStageElementRect(anchorBtn);
+          if (br && br.width > 4 && br.height > 4) {
+            if (!fromPill && dockPos === 'left') {
+              left = br.right + 10;
+              top = br.top + br.height * 0.5 - popH * 0.5;
+            } else if (!fromPill && dockPos === 'right') {
+              left = br.left - popW - 10;
+              top = br.top + br.height * 0.5 - popH * 0.5;
+            } else {
+              left = br.left + br.width * 0.5 - popW * 0.5;
+              top = br.top - popH - 10;
+            }
+          }
+        }
+        left = Math.max(10, Math.min(sw - popW - 10, left));
+        top = Math.max(52, Math.min(sh - popH - 10, top));
+        shapesPop.style.left = `${Math.round(left)}px`;
+        shapesPop.style.top = `${Math.round(top)}px`;
+      } else if (shapesPop._liveShapesForcedOpen) {
+        shapesPop._liveShapesForcedOpen = false;
+        shapesPop.style.display = 'none';
+        if (btnInkShapes) btnInkShapes.classList.remove('is-popover-open');
+        if (btnPillShapes) btnPillShapes.classList.remove('is-popover-open');
       }
     }
 
@@ -4948,18 +5889,35 @@
       const tl = this._studentLiveCursorTimeline;
       const prevT = tl.length > 0 ? tl[tl.length - 1].t : -1;
       const sampleT = Math.max(prevT + 1, rawT);
+      const rawMode = String(pkt.cursorKind || pkt.mode || 'arrow');
 
       tl.push({
         t: sampleT,
-        visible: pkt.mode !== 'hidden',
+        visible: rawMode !== 'hidden' && pkt.mode !== 'hidden',
         x: Number(pkt.x) || 0,
         y: Number(pkt.y) || 0,
-        mode: String(pkt.mode || 'pen'),
+        mode: rawMode === 'hover' ? 'arrow' : rawMode,
+        cursorKind: rawMode === 'hover' ? 'arrow' : rawMode,
         drawing: Boolean(pkt.drawing),
+        isDrawing: Boolean(pkt.drawing),
         color: String(pkt.color || '#00d2d3'),
+        pt: String(pkt.pt || 'm'),
+        uiScreen: Boolean(pkt.uiScreen),
+        uiBarId: pkt.uiBarId ? String(pkt.uiBarId) : '',
+        uiBtnKey: pkt.uiBtnKey ? String(pkt.uiBtnKey) : '',
+        unx: typeof pkt.unx === 'number' ? pkt.unx : undefined,
+        uny: typeof pkt.uny === 'number' ? pkt.uny : undefined,
+        bnx: typeof pkt.bnx === 'number' ? pkt.bnx : undefined,
+        bny: typeof pkt.bny === 'number' ? pkt.bny : undefined,
+        tkModalId: pkt.tkModalId ? String(pkt.tkModalId) : '',
+        tkNx: typeof pkt.tkNx === 'number' ? pkt.tkNx : undefined,
+        tkNy: typeof pkt.tkNy === 'number' ? pkt.tkNy : undefined,
+        cardKey: pkt.cardKey ? String(pkt.cardKey) : '',
+        nx: typeof pkt.nx === 'number' ? pkt.nx : undefined,
+        ny: typeof pkt.ny === 'number' ? pkt.ny : undefined,
         target: String(pkt.target || 'main'),
         laserId: pkt.laserId ? String(pkt.laserId) : '',
-        laserPts: (pkt.mode === 'laser' && pkt.laserId && pkt.laserPts) ? ensureArrayFromRtdb(pkt.laserPts) : null
+        laserPts: (rawMode === 'laser' && pkt.laserId && pkt.laserPts) ? ensureArrayFromRtdb(pkt.laserPts) : null
       });
 
       while (tl.length > LIVE_CURSOR_TIMELINE_MAX_LEN) {
@@ -4967,6 +5925,150 @@
       }
 
       this._ensureStudentLiveViewerRaf();
+    }
+
+    // [▶ 영상보기] _resolveCursorEventScreenPos와 100% 동일한 시맨틱 좌표 역투영기 (학생 리플로우·모달·카드 완벽 대응)
+    _resolveStudentLiveCursorStagePos(ev) {
+      if (!ev) return { x: 0, y: 0 };
+      const isHiddenEl = (el) => (typeof this._isElementHiddenForReplayCursor === 'function')
+        ? this._isElementHiddenForReplayCursor(el)
+        : Boolean(!el || (el.style && el.style.display === 'none'));
+
+      if (ev.uiScreen && typeof this._getStageElementRect === 'function') {
+        if (ev.uiBtnKey && typeof this._findAudioUiButtonByKey === 'function') {
+          const btnEl = this._findAudioUiButtonByKey(ev.uiBtnKey, ev.uiBarId);
+          if (btnEl && !isHiddenEl(btnEl)) {
+            const r = this._getStageElementRect(btnEl);
+            if (r && r.width > 2 && r.height > 2 && r.right > 0 && r.bottom > 0) {
+              const isActiveCls = Boolean(btnEl.classList && btnEl.classList.contains('replay-ui-btn-active'));
+              const cssScale = isActiveCls ? 0.96 : 1.0;
+              const baseW = r.width / cssScale;
+              const baseH = r.height / cssScale;
+              const bnx = typeof ev.bnx === 'number' ? ev.bnx : 0.5;
+              const bny = typeof ev.bny === 'number' ? ev.bny : 0.5;
+              return {
+                x: (r.left + r.width * 0.5) + (bnx - 0.5) * baseW,
+                y: (r.top + r.height * 0.5) + (bny - 0.5) * baseH
+              };
+            }
+          }
+        }
+        if (ev.tkModalId && typeof ev.tkNx === 'number' && typeof ev.tkNy === 'number' && typeof this.getRegisteredToolkitTool === 'function') {
+          const tkTool = this.getRegisteredToolkitTool(ev.tkModalId);
+          const tkBoxEl = (tkTool && typeof tkTool.getModalBoxElement === 'function') ? tkTool.getModalBoxElement() : null;
+          if (tkBoxEl && !isHiddenEl(tkBoxEl)) {
+            const br = this._getStageElementRect(tkBoxEl);
+            if (br && br.width > 4 && br.height > 4) {
+              return {
+                x: br.left + ev.tkNx * br.width,
+                y: br.top + ev.tkNy * br.height
+              };
+            }
+          }
+        }
+        if (
+          ev.uiBarId &&
+          ev.uiBarId !== 'railDrawer' &&
+          ev.uiBarId !== 'railDock' &&
+          ev.uiBarId !== 'sidebarRail' &&
+          typeof ev.unx === 'number' &&
+          typeof ev.uny === 'number' &&
+          typeof this._resolveAudioUiBarElement === 'function'
+        ) {
+          const barEl = this._resolveAudioUiBarElement(ev.uiBarId);
+          if (barEl && !isHiddenEl(barEl)) {
+            const br = this._getStageElementRect(barEl);
+            if (br && br.width > 2 && br.height > 2 && br.right > 0 && br.bottom > 0) {
+              return {
+                x: br.left + ev.unx * br.width,
+                y: br.top + ev.uny * br.height
+              };
+            }
+          }
+        }
+        return { x: ev.x, y: ev.y };
+      }
+
+      if (ev.cardKey && typeof ev.nx === 'number' && typeof ev.ny === 'number' && typeof this.getCardElementByAudioKey === 'function' && typeof this._getStageElementRect === 'function') {
+        const cardEl = this.getCardElementByAudioKey(ev.cardKey);
+        if (cardEl && cardEl.style.display !== 'none' && !cardEl.classList.contains('minimized')) {
+          const bodyEl = cardEl.querySelector('.problem-card-body');
+          if (bodyEl) {
+            const r = this._getStageElementRect(bodyEl);
+            if (r && r.width > 0 && r.height > 0) {
+              return {
+                x: r.left + ev.nx * r.width,
+                y: r.top + ev.ny * r.height
+              };
+            }
+          }
+        }
+      }
+
+      return { x: ev.x, y: ev.y };
+    }
+
+    // 스텔스 잠금 카드(.pip-stealth-locked) 상단 헤더 위로 선생님 포인터가 올라갈 때 자연스럽게 헤더 기상(Peek) 동기화
+    _syncStudentLiveCardStealthPeek(hoverCursor) {
+      if (typeof document === 'undefined') return;
+      const kf = this._studentLiveDisplayKf || this._currentAppliedAudioKeyframe || null;
+      const entries = [
+        {
+          el: document.getElementById('problemCardWidget'),
+          keys: ['problemCardWidget', 'problem_main', kf && kf.probCardUid].filter(Boolean),
+          baseStealth: Boolean(kf && kf.probCardStealth)
+        },
+        {
+          el: document.getElementById('graphCardWidget'),
+          keys: ['graphCardWidget', 'graph_main', kf && kf.graphCardUid].filter(Boolean),
+          baseStealth: Boolean(kf && kf.graphCardStealth)
+        },
+        ...((this.extraProblemCards || []).map((c, idx) => {
+          const st = (kf && Array.isArray(kf.extraProbStates))
+            ? (c && c.cardUid ? kf.extraProbStates.find((s) => s && s.uid === c.cardUid) : kf.extraProbStates[idx])
+            : null;
+          return {
+            el: c && c.el,
+            keys: [`problem_extra_${idx}`, c && c.cardUid, c && c.el && c.el.id].filter(Boolean),
+            baseStealth: Boolean(st && st.stealth)
+          };
+        })),
+        ...((this.extraGraphCards || []).map((c, idx) => {
+          const st = (kf && Array.isArray(kf.extraGraphStates))
+            ? (c && c.cardUid ? kf.extraGraphStates.find((s) => s && s.uid === c.cardUid) : kf.extraGraphStates[idx])
+            : null;
+          return {
+            el: c && c.el,
+            keys: [`graph_extra_${idx}`, c && c.cardUid, c && c.el && c.el.id].filter(Boolean),
+            baseStealth: Boolean(st && st.stealth)
+          };
+        }))
+      ];
+
+      entries.forEach((entry) => {
+        const el = entry.el;
+        if (!el || el.style.display === 'none') return;
+        let shouldPeek = false;
+        if (hoverCursor && hoverCursor.visible) {
+          if (hoverCursor.uiBarId && entry.keys.includes(hoverCursor.uiBarId)) {
+            shouldPeek = true;
+          } else if (typeof hoverCursor.x === 'number' && typeof hoverCursor.y === 'number' && typeof this._getStageElementRect === 'function') {
+            const cr = this._getStageElementRect(el);
+            if (cr && hoverCursor.x >= cr.left - 14 && hoverCursor.x <= cr.right + 14 && hoverCursor.y >= cr.top - 10 && hoverCursor.y <= cr.top + 44) {
+              shouldPeek = true;
+            }
+          }
+        }
+        if (shouldPeek) {
+          if (el.classList.contains('pip-stealth-locked')) {
+            el._livePeekForcedOpen = true;
+            el.classList.remove('pip-stealth-locked');
+          }
+        } else if (el._livePeekForcedOpen) {
+          el._livePeekForcedOpen = false;
+          el.classList.toggle('pip-stealth-locked', entry.baseStealth);
+        }
+      });
     }
 
     _applyStudentLiveLaserTrajectory(laserId, target, tuplePts) {
@@ -5418,6 +6520,10 @@
       }
 
       if (activeTipStagePos && activeDrawingItem && typeof this.positionReplayVirtualStylus === 'function') {
+        if (typeof this._syncAudioReplaySmartUiAt === 'function') {
+          this._syncAudioReplaySmartUiAt(playMs, null);
+        }
+        this._syncStudentLiveCardStealthPeek(null);
         const tipKind = activeDrawingItem.renderObj.isHighlighter
           ? 'highlighter'
           : (activeDrawingItem.renderObj.isDashed ? 'pen_dashed' : 'pen');
@@ -5428,17 +6534,23 @@
         if (curTl.length >= 2) {
           const cA = curTl[0];
           const cB = curTl[1];
+          const posA = this._resolveStudentLiveCursorStagePos(cA);
+          const posB = this._resolveStudentLiveCursorStagePos(cB);
           if (playMs <= cA.t) {
-            curSample = cA;
+            curSample = { ...cA, x: posA.x, y: posA.y };
           } else {
             const cSpan = Math.max(1, cB.t - cA.t);
             const u = Math.max(0, Math.min(1, (playMs - cA.t) / cSpan));
-            const jump = Math.hypot(cB.x - cA.x, cB.y - cA.y);
+            const jump = Math.hypot(posB.x - posA.x, posB.y - posA.y);
+            const activeMeta = (u < 0.72 && cA.visible) ? cA : cB;
             curSample = {
-              ...cB,
+              ...activeMeta,
+              laserId: cB.laserId,
+              laserPts: cB.laserPts,
+              target: cB.target,
               visible: u < 0.98 ? (cA.visible || cB.visible) : cB.visible,
-              x: (cA.visible && cB.visible && jump <= 260) ? (cA.x + (cB.x - cA.x) * u) : cB.x,
-              y: (cA.visible && cB.visible && jump <= 260) ? (cA.y + (cB.y - cA.y) * u) : cB.y
+              x: (cA.visible && cB.visible && jump <= 320) ? (posA.x + (posB.x - posA.x) * u) : posB.x,
+              y: (cA.visible && cB.visible && jump <= 320) ? (posA.y + (posB.y - posA.y) * u) : posB.y
             };
           }
           keepAlive = true;
@@ -5446,26 +6558,38 @@
           const cOnly = curTl[0];
           if (playMs < cOnly.t) {
             keepAlive = true;
-            curSample = this._studentLiveCursorLastApplied ? null : cOnly;
+            if (!this._studentLiveCursorLastApplied) {
+              const pOnly = this._resolveStudentLiveCursorStagePos(cOnly);
+              curSample = { ...cOnly, x: pOnly.x, y: pOnly.y };
+            }
           } else {
-            curSample = cOnly;
+            const pOnly = this._resolveStudentLiveCursorStagePos(cOnly);
+            curSample = { ...cOnly, x: pOnly.x, y: pOnly.y };
           }
         }
 
         if (curSample) {
           if (!curSample.visible) {
             this._finalizeAllActiveStudentLasers();
+            if (typeof this._syncAudioReplaySmartUiAt === 'function') {
+              this._syncAudioReplaySmartUiAt(playMs, null);
+            }
+            this._syncStudentLiveCardStealthPeek(null);
             if (this.virtualStylusEl) this.virtualStylusEl.style.display = 'none';
             this._studentLiveCursorLastApplied = { visible: false, x: curSample.x, y: curSample.y };
           } else {
-            if (curSample.mode === 'laser' && curSample.laserId && curSample.laserPts) {
+            this._syncStudentLiveCardStealthPeek(curSample);
+            if (typeof this._syncAudioReplaySmartUiAt === 'function') {
+              this._syncAudioReplaySmartUiAt(playMs, curSample);
+            }
+            if (curSample.cursorKind === 'laser' && curSample.laserId && curSample.laserPts) {
               this._applyStudentLiveLaserTrajectory(curSample.laserId, curSample.target || 'main_board', curSample.laserPts);
             } else {
               this._finalizeAllActiveStudentLasers();
             }
             if (typeof this.positionReplayVirtualStylus === 'function') {
-              const mapKind = (curSample.mode === 'hover') ? 'arrow' : curSample.mode;
-              this.positionReplayVirtualStylus(curSample.x, curSample.y, curSample.color, curSample.drawing, mapKind);
+              const mapKind = (curSample.cursorKind === 'hover') ? 'arrow' : (curSample.cursorKind || curSample.mode || 'arrow');
+              this.positionReplayVirtualStylus(curSample.x, curSample.y, curSample.color, Boolean(curSample.isDrawing), mapKind);
               this._studentLiveCursorLastApplied = { visible: true, x: curSample.x, y: curSample.y };
             }
           }
@@ -5488,6 +6612,10 @@
         this._unmountStudentActiveLiveStrokeOverlay(true);
         this._studentLiveStrokeQueue = [];
         this._finalizeAllActiveStudentLasers();
+        if (typeof this._syncAudioReplaySmartUiAt === 'function') {
+          this._syncAudioReplaySmartUiAt(0, null);
+        }
+        this._syncStudentLiveCardStealthPeek(null);
         if (this.virtualStylusEl) {
           this.virtualStylusEl.style.display = 'none';
         }
@@ -5670,6 +6798,11 @@
         if (typeof this._cleanupReplayToolkitModals === 'function') {
           this._cleanupReplayToolkitModals();
         }
+        if (typeof this._syncAudioReplaySmartUiAt === 'function') {
+          this._syncAudioReplaySmartUiAt(0, null);
+        }
+        this._syncStudentLiveCardStealthPeek(null);
+        this._syncStudentLiveShapesPopover(null);
         const prevReplayFlag = this._isAudioReplayActive;
         this._isAudioReplayActive = true;
         try {
