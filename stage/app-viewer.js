@@ -1165,20 +1165,9 @@
     refreshSharePromoMarquee() {
       if (typeof document === 'undefined') return;
       const modalShare = document.getElementById('modalShare');
-      if (!modalShare || !modalShare.classList.contains('show')) return;
-      const boxes = modalShare.querySelectorAll('.js-share-promo-marquee');
-      boxes.forEach((box) => {
-        const txtEl = box.querySelector('.c4-marquee-text');
-        if (!txtEl) return;
+      if (!modalShare) return;
+      modalShare.querySelectorAll('.js-share-promo-marquee.is-overflowing').forEach((box) => {
         box.classList.remove('is-overflowing');
-        const boxW = box.clientWidth;
-        const textW = txtEl.scrollWidth;
-        if (boxW > 20 && textW > boxW + 4) {
-          const speedPxPerSec = 36;
-          const dur = Math.max(7, Math.round((textW + 36) / speedPxPerSec));
-          box.style.setProperty('--marquee-dur', `${dur}s`);
-          box.classList.add('is-overflowing');
-        }
       });
     }
 

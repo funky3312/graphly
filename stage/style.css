@@ -27384,6 +27384,20 @@ body:not(.theme-light) #modalShortcutSettings .shortcut-save-btn.has-unsaved-cha
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
   padding: 16px;
+  height: 100vh;
+  height: 100dvh;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+}
+
+#modalShare.smart-modal-backdrop::before {
+  content: "";
+  display: block;
+  width: 100%;
+  flex: 0 1 max(0px, calc(50% - 150px));
+  min-height: 0;
+  pointer-events: none;
 }
 
 #modalPromoBannerSettings.smart-modal-backdrop {
@@ -35048,6 +35062,7 @@ html:not(.sa-remote-html) body.theme-light #quickPillRemote #pillSecExtra .pill-
 #modalShare .unified-export-modal-card.slim-c4-export-card {
   max-width: 416px !important;
   width: min(416px, 92vw) !important;
+  flex: 0 0 auto !important;
   display: flex !important;
   flex-direction: column !important;
 }
@@ -35911,7 +35926,7 @@ body:not(.theme-light) #modalShare .c4-promo-gear-btn:hover {
   color: #f8fafc;
 }
 
-/* 긴 배너 제목 자동 주르륵 마키(Marquee) 전광판 */
+/* 배너 요약 1줄 고정 말줄임 표시 (마키 애니메이션 비활성화) */
 #modalShare .c4-marquee-viewport {
   position: relative;
   overflow: hidden;
@@ -35922,58 +35937,33 @@ body:not(.theme-light) #modalShare .c4-promo-gear-btn:hover {
   height: 22px;
 }
 
-#modalShare .c4-marquee-viewport.is-overflowing {
-  -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 7%, #000 92%, transparent 100%);
-  mask-image: linear-gradient(to right, transparent 0%, #000 7%, #000 92%, transparent 100%);
-}
-
 #modalShare .c4-marquee-track {
-  display: inline-flex;
-  align-items: center;
-  white-space: nowrap;
-  will-change: transform;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-align: left;
 }
 
-#modalShare .c4-marquee-text,
-#modalShare .c4-marquee-clone {
+#modalShare .c4-marquee-text {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
   font-size: 11.5px;
   font-weight: 600;
   color: #64748b;
 }
 
-body:not(.theme-light) #modalShare .c4-marquee-text,
-body:not(.theme-light) #modalShare .c4-marquee-clone {
+body:not(.theme-light) #modalShare .c4-marquee-text {
   color: #94a3b8;
 }
 
 #modalShare .c4-marquee-clone {
-  display: none;
-}
-
-#modalShare .c4-marquee-viewport.is-overflowing .c4-marquee-text {
-  padding-right: 36px;
-}
-
-#modalShare .c4-marquee-viewport.is-overflowing .c4-marquee-clone {
-  display: inline;
-  padding-right: 36px;
-}
-
-#modalShare .c4-marquee-viewport.is-overflowing .c4-marquee-track {
-  animation: c4PromoMarqueeSlide var(--marquee-dur, 11s) linear infinite;
-}
-
-#modalShare .c4-marquee-viewport.is-overflowing:hover .c4-marquee-track {
-  animation-play-state: paused;
-}
-
-@keyframes c4PromoMarqueeSlide {
-  0% {
-    transform: translateX(0);
-  }
-  100% {
-    transform: translateX(-50%);
-  }
+  display: none !important;
 }
 
 /* 탭 1 하단 초슬림 1줄 배너 확인 바 (Premium 활성 시에만 표시) */
