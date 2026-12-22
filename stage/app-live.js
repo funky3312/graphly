@@ -200,7 +200,9 @@
       this._liveUnloadCleanupBound = null;
       this._liveActivityTrackerBound = null;
       this._liveVisibilityResumeBound = null;
+      this._livePageshowResumeBound = null;
       this._liveOnlineResumeBound = null;
+      this._hostHiddenAtMs = 0;
       this._liveCopyBtnResetTimer = null;
 
       // 호스트 송신 · 타임라인 클럭 · 스크린 판서 일시 대기 상태
@@ -298,7 +300,12 @@
       this._studentLiveAssetCache = new Map();
       this._studentLiveAssetInflight = new Map();
       this._studentLiveAppliedSnapshotSeq = -1;
+      this._studentLiveLatestRemoteSeq = -1;
       this._studentLiveAppliedFullSyncSeq = -1;
+      this._studentLastAppliedDynKfSeq = -1;
+      this._studentFullSnapReqToken = 0;
+      this._studentApplyingFullSnapToken = 0;
+      this._studentPendingDeltasDuringSnap = [];
       this._studentLiveCurrentSlideUid = '';
       this._studentLiveEnded = false;
       this._studentLiveScreenPaused = false;
@@ -1340,26 +1347,44 @@
       window.addEventListener('wheel', this._liveActivityTrackerBound, { capture: true, passive: true });
       window.addEventListener('touchstart', this._liveActivityTrackerBound, { capture: true, passive: true });
 
-      const resumeHostOnWakeOrOnline = () => {
+      const resumeHostOnWakeOrOnline = (forceFullSnapshot = false) => {
         if (!this.isLiveBroadcasting || !this._liveRoomId || !this._liveRoomRef) return;
         if (typeof document !== 'undefined' && document.hidden) return;
         const nowWakeMs = Date.now();
-        if (nowWakeMs - (this._hostLastForegroundResumeAtMs || 0) < 1200) return;
+        const hiddenDurMs = this._hostHiddenAtMs > 0 ? Math.max(0, nowWakeMs - this._hostHiddenAtMs) : 0;
+        this._hostHiddenAtMs = 0;
+        if (!forceFullSnapshot && (nowWakeMs - (this._hostLastForegroundResumeAtMs || 0) < 1200)) return;
         this._hostLastForegroundResumeAtMs = nowWakeMs;
         if (this._liveActiveRtdb && typeof this._liveActiveRtdb.goOnline === 'function') {
           try { this._liveActiveRtdb.goOnline(); } catch (_) { }
         }
         this._pollHostDesktopScreenAnnotateState();
         if (!this._hostInScreenAnnotatePause && (this._liveViewerCount || 0) > 0 && !this._liveIsRtdbReconnecting) {
-          this._pushHostFullLiveSnapshot('host_foreground_resume').catch(() => { });
+          const needFullSnap = Boolean(
+            forceFullSnapshot ||
+            this._liveHadSocketDisconnect ||
+            hiddenDurMs >= 15000
+          );
+          if (needFullSnap) {
+            this._pushHostFullLiveSnapshot('host_foreground_resume').catch(() => { });
+          } else {
+            this._onHostLiveAfterUiInteraction();
+          }
         }
       };
       this._liveVisibilityResumeBound = () => {
-        if (!document.hidden) resumeHostOnWakeOrOnline();
+        if (document.hidden) {
+          this._hostHiddenAtMs = Date.now();
+        } else {
+          resumeHostOnWakeOrOnline(false);
+        }
       };
-      this._liveOnlineResumeBound = () => resumeHostOnWakeOrOnline();
+      this._livePageshowResumeBound = (ev) => {
+        resumeHostOnWakeOrOnline(Boolean(ev && ev.persisted));
+      };
+      this._liveOnlineResumeBound = () => resumeHostOnWakeOrOnline(true);
       document.addEventListener('visibilitychange', this._liveVisibilityResumeBound);
-      window.addEventListener('pageshow', this._liveOnlineResumeBound);
+      window.addEventListener('pageshow', this._livePageshowResumeBound);
       window.addEventListener('online', this._liveOnlineResumeBound);
 
       this._liveHostResizeFlushBound = () => {
@@ -1529,8 +1554,11 @@
           window.removeEventListener('touchstart', this._liveActivityTrackerBound, { capture: true });
           this._liveActivityTrackerBound = null;
         }
+        if (this._livePageshowResumeBound) {
+          window.removeEventListener('pageshow', this._livePageshowResumeBound);
+          this._livePageshowResumeBound = null;
+        }
         if (this._liveOnlineResumeBound) {
-          window.removeEventListener('pageshow', this._liveOnlineResumeBound);
           window.removeEventListener('online', this._liveOnlineResumeBound);
           this._liveOnlineResumeBound = null;
         }
@@ -2093,7 +2121,7 @@
 
     async syncLiveSlideAssets() {
       if (!this.isLiveBroadcasting || !this._liveRoomRef) {
-        return { prob: null, extraProbs: [], graph: null, extraGraphs: [], pdfBoard: null };
+        return { prob: null, extraProbs: [], extraProbsCount: 0, graph: null, extraGraphs: [], extraGraphsCount: 0, pdfBoard: null };
       }
       if (typeof this._ensureLiveCardsHaveUids === 'function') {
         this._ensureLiveCardsHaveUids();
@@ -2102,8 +2130,10 @@
       const refs = {
         prob: null,
         extraProbs: [],
+        extraProbsCount: 0,
         graph: null,
         extraGraphs: [],
+        extraGraphsCount: 0,
         pdfBoard: null
       };
 
@@ -2206,6 +2236,7 @@
           }
         }
       }
+      refs.extraProbsCount = refs.extraProbs.length;
 
       // 4) 기본 그래프 카드 (#graphCardWidget)
       const gWidget = (typeof document !== 'undefined') ? document.getElementById('graphCardWidget') : null;
@@ -2260,6 +2291,7 @@
           });
         }
       }
+      refs.extraGraphsCount = refs.extraGraphs.length;
 
       // 6) 메인 칠판 도장 스탬프(isProblemStamp / isGraphStamp) 이미지 분리 업로드 (blob: 및 _stampCache.liveDrawable 캔버스 완벽 추출)
       if (Array.isArray(this.inkStrokes)) {
@@ -2974,6 +3006,7 @@
           seq: nextSeq,
           fullSyncSeq: nextFullSyncSeq,
           ht: hostNowMs,
+          kfHt: hostNowMs,
           reason: String(reason || 'sync').slice(0, 32),
           slideUid: String(idInfo.slideUid).slice(0, 120),
           screenAnnotatePaused: Boolean(this._hostInScreenAnnotatePause),
@@ -3065,6 +3098,18 @@
                       if (h) {
                         defineNonEnumProp(st.graphStamp, '_liveAssetHash', h);
                         defineNonEnumProp(st.graphStamp, '_liveAssetSourceUrl', targetSrcUrl);
+                        if (
+                          this.isLiveBroadcasting &&
+                          this._liveRoomRef &&
+                          (this._liveViewerCount || 0) > 0 &&
+                          !this._hostInScreenAnnotatePause &&
+                          !this._hostFullSnapshotInFlight &&
+                          !this._isHostActivelyTransformingMainLassoWithMatrix() &&
+                          !this._isHostActivelyTransformingMinorInks()
+                        ) {
+                          const curAct = this._detectHostActiveUncommittedStroke();
+                          this._syncHostCommittedInksIncremental(curAct, this._getHostLiveClockMs());
+                        }
                       } else {
                         defineNonEnumProp(st.graphStamp, '_liveUploadFailed', true);
                       }
@@ -3575,7 +3620,31 @@
         t: hostNowMs,
         slideUid: String(slideUid || '')
       };
-      if (cumPatchKeys.length > 0) dynPayload.patch = { ...dirtyState.patch };
+      if (cumPatchKeys.length > 0) {
+        dynPayload.patch = { ...dirtyState.patch };
+        // 🛡️ [시각화 도구 모달 자가 치유(Self-Healing) 동반 패킹]:
+        // 첫 오픈 패킷이 극단적 순단으로 유실되더라도 모달 내부 호버·조작 패킷(toolkitStatic/toolkitDyn)에
+        // 활성 toolkitModalId(~20B) 및 경량 staticState를 동봉하여 0.03초 내 창과 블록/도형을 즉시 자동 복구!
+        if (
+          cleanKf.toolkitModalId &&
+          typeof cleanKf.toolkitModalId === 'string' &&
+          (dynPayload.patch.toolkitStatic !== undefined || dynPayload.patch.toolkitDyn !== undefined)
+        ) {
+          if (dynPayload.patch.toolkitModalId === undefined) {
+            dynPayload.patch.toolkitModalId = cleanKf.toolkitModalId;
+          }
+          if (
+            dynPayload.patch.toolkitStatic === undefined &&
+            cleanKf.toolkitStatic &&
+            typeof cleanKf.toolkitStatic === 'object'
+          ) {
+            const cachedStJson = this._hostBaseKfFieldJson.get('toolkitStatic') || '';
+            if (cachedStJson.length > 0 && cachedStJson.length <= 1400) {
+              dynPayload.patch.toolkitStatic = cleanKf.toolkitStatic;
+            }
+          }
+        }
+      }
       if (cumEmptyArrs.length > 0) dynPayload.emptyArrs = cumEmptyArrs;
       if (cumNullKeys.length > 0) dynPayload.nullKeys = cumNullKeys;
 
@@ -3607,8 +3676,10 @@
           writeKeyCount++;
         }
         if (writeKeyCount === 0) return;
+        const commitNowMs = this._getHostLiveClockMs();
         kfUpdates['snapshot/seq'] = ++this._hostSnapshotSeq;
-        kfUpdates['snapshot/ht'] = this._getHostLiveClockMs();
+        kfUpdates['snapshot/ht'] = commitNowMs;
+        kfUpdates['snapshot/kfHt'] = commitNowMs;
         kfUpdates['stream/dynKf'] = null;
         this._liveRoomRef.update(kfUpdates).catch(() => { });
       }, 380);
@@ -3808,15 +3879,26 @@
       }
       this._setStudentLiveHudVisible(true, false);
 
-      const initialSnap = await roomRef.child('snapshot').once('value');
-      if (initialSnap && initialSnap.exists()) {
-        await this._applyStudentFullSnapshotObject(initialSnap.val());
-      } else {
-        this._hideStudentLiveStatusOverlay();
+      let subscriptionsAttached = false;
+      const attachSubsOnce = () => {
+        if (subscriptionsAttached || !this._isStudentLiveViewerActive || this._studentLiveEnded) return;
+        subscriptionsAttached = true;
+        this._attachStudentLiveRealtimeSubscriptions(rtdb, roomRef, presenceRoomRef, maxViewers);
+      };
+
+      await this._fetchAndApplyStudentFullSnapshot(roomRef, () => {
+        attachSubsOnce();
+      });
+      attachSubsOnce();
+      if (
+        this._isStudentLiveViewerActive &&
+        !this._studentLiveEnded &&
+        !this._studentApplyingFullSnapToken &&
+        this._studentLiveLatestRemoteSeq > this._studentLiveAppliedSnapshotSeq
+      ) {
+        await this._fetchAndApplyStudentFullSnapshot(roomRef);
       }
       this._releaseSharedViewerBootVeilSafe();
-
-      this._attachStudentLiveRealtimeSubscriptions(rtdb, roomRef, presenceRoomRef, maxViewers);
     }
 
     async _claimStudentLivePresenceSlot(presenceRoomRef, maxViewers) {
@@ -4173,14 +4255,26 @@
         this._setStudentScreenAnnotatePauseBanner(isPaused);
       });
 
+      this._registerStudentRtdbListener(roomRef.child('snapshot/seq'), 'value', (snap) => {
+        if (!this._isStudentLiveViewerActive || this._studentLiveEnded) return;
+        const sVal = Number(snap && snap.val());
+        if (!Number.isFinite(sVal) || sVal < 0) return;
+        this._studentLiveLatestRemoteSeq = sVal;
+        if (
+          !this._studentApplyingFullSnapToken &&
+          (typeof document === 'undefined' || !document.hidden) &&
+          !this._studentLiveHadSocketDisconnect &&
+          !this._studentLiveIsReconnecting
+        ) {
+          this._studentLiveAppliedSnapshotSeq = sVal;
+        }
+      });
+
       this._registerStudentRtdbListener(roomRef.child('snapshot/fullSyncSeq'), 'value', async (snap) => {
         if (!this._isStudentLiveViewerActive || this._studentLiveEnded) return;
         const fSeq = Number(snap && snap.val());
         if (!Number.isFinite(fSeq) || fSeq <= 0 || fSeq === this._studentLiveAppliedFullSyncSeq) return;
-        const fullSnap = await roomRef.child('snapshot').once('value');
-        if (fullSnap && fullSnap.exists()) {
-          await this._applyStudentFullSnapshotObject(fullSnap.val());
-        }
+        await this._fetchAndApplyStudentFullSnapshot(roomRef);
       });
 
       this._registerStudentRtdbListener(roomRef.child('snapshot/hiddenTools'), 'value', (snap) => {
@@ -4197,20 +4291,14 @@
 
       this._registerStudentRtdbListener(roomRef.child('snapshot/cardAssetRefs'), 'value', async (snap) => {
         if (!this._isStudentLiveViewerActive || this._studentLiveEnded) return;
-        const refs = (snap && snap.exists()) ? snap.val() : null;
-        if (refs) {
-          try {
-            await this._bindStudentSlideCardAssets(refs, this._studentLiveLatestTargetKf || this._currentAppliedAudioKeyframe);
-            if (!this._isStudentLiveViewerActive || this._studentLiveEnded) return;
-            this._rebuildStudentBucketStrokes('prob');
-            this._rebuildStudentBucketStrokes('graph');
-            this._rebuildStudentExtraCardBuckets();
-            this._ensureStudentAllCardCanvasesHiDpi();
-            this._lastAppliedAudioStateObj = null;
-            this._studentNeedsImmediateRender = true;
-            this._ensureStudentLiveViewerRaf();
-          } catch (_) { }
+        const refs = (snap && snap.exists())
+          ? snap.val()
+          : { prob: null, extraProbs: [], extraProbsCount: 0, graph: null, extraGraphs: [], extraGraphsCount: 0, pdfBoard: null };
+        if (this._studentApplyingFullSnapToken) {
+          this._enqueueStudentDeltaDuringFullSnap({ kind: 'card_assets', refs });
+          return;
         }
+        await this._applyStudentCardAssetRefsUpdate(refs);
       });
 
       // 확정 획 키 맵 O(1) 분리 증분 구독 (플레이아웃 큐 드레인 및 1획 증분 오프스크린 베이킹 연동!)
@@ -4303,10 +4391,7 @@
           );
           return;
         }
-        const fullSnap = await roomRef.child('snapshot').once('value');
-        if (fullSnap && fullSnap.exists()) {
-          await this._applyStudentFullSnapshotObject(fullSnap.val());
-        }
+        await this._fetchAndApplyStudentFullSnapshot(roomRef);
         this._syncStudentLiveStageAfterViewportChange();
       } finally {
         this._studentLiveResyncInFlight = false;
@@ -4540,8 +4625,9 @@
       }
 
       const extraGraphRefs = ensureArrayFromRtdb(cardAssetRefs.extraGraphs);
+      const hasExplicitExtraGraphCount = (typeof cardAssetRefs.extraGraphsCount === 'number' && Number.isFinite(cardAssetRefs.extraGraphsCount));
       const kfExtraGStates = (kf && Array.isArray(kf.extraGraphStates)) ? kf.extraGraphStates : [];
-      const mergedExtraGSpecs = extraGraphRefs.length > 0
+      const mergedExtraGSpecs = (extraGraphRefs.length > 0 || hasExplicitExtraGraphCount)
         ? extraGraphRefs
         : kfExtraGStates.filter((s) => s && s.uid).map((s, idx) => ({
           uid: s.uid,
@@ -5191,8 +5277,127 @@
       applyList(this.extraGraphCards, true);
     }
 
-    async _applyStudentFullSnapshotObject(snapObj) {
+    _enqueueStudentDeltaDuringFullSnap(entry) {
+      if (!this._studentApplyingFullSnapToken || !entry) return false;
+      if (!Array.isArray(this._studentPendingDeltasDuringSnap)) {
+        this._studentPendingDeltasDuringSnap = [];
+      }
+      if (this._studentPendingDeltasDuringSnap.length >= 256) {
+        this._studentPendingDeltasDuringSnap.shift();
+      }
+      this._studentPendingDeltasDuringSnap.push(entry);
+      return true;
+    }
+
+    async _applyStudentCardAssetRefsUpdate(refs) {
+      if (!refs || !this._isStudentLiveViewerActive || this._studentLiveEnded) return;
+      try {
+        await this._bindStudentSlideCardAssets(refs, this._studentLiveLatestTargetKf || this._currentAppliedAudioKeyframe);
+        if (!this._isStudentLiveViewerActive || this._studentLiveEnded) return;
+        this._rebuildStudentBucketStrokes('prob');
+        this._rebuildStudentBucketStrokes('graph');
+        this._rebuildStudentExtraCardBuckets();
+        this._ensureStudentAllCardCanvasesHiDpi();
+        this._lastAppliedAudioStateObj = null;
+        this._studentNeedsImmediateRender = true;
+        this._ensureStudentLiveViewerRaf();
+      } catch (_) { }
+    }
+
+    async _fetchAndApplyStudentFullSnapshot(roomRef, onBeforeApply = null) {
+      if (!roomRef || !this._isStudentLiveViewerActive || this._studentLiveEnded) return false;
+      const reqToken = ++this._studentFullSnapReqToken;
+      this._studentApplyingFullSnapToken = reqToken;
+      this._studentPendingDeltasDuringSnap = [];
+      let pendingCardAssetRefs = null;
+
+      try {
+        const [fullSnap, dynSnap] = await Promise.all([
+          roomRef.child('snapshot').once('value'),
+          roomRef.child('stream/dynKf').once('value').catch(() => null)
+        ]);
+        if (reqToken !== this._studentFullSnapReqToken || !this._isStudentLiveViewerActive || this._studentLiveEnded) {
+          return false;
+        }
+
+        const snapVal = (fullSnap && fullSnap.exists()) ? fullSnap.val() : null;
+        const wireDynPkt = (dynSnap && dynSnap.exists()) ? dynSnap.val() : null;
+
+        if (snapVal && typeof snapVal.fullSyncSeq === 'number') {
+          this._studentLiveAppliedFullSyncSeq = snapVal.fullSyncSeq;
+        }
+        if (snapVal && typeof snapVal.seq === 'number') {
+          this._studentLiveAppliedSnapshotSeq = snapVal.seq;
+        }
+
+        if (typeof onBeforeApply === 'function') {
+          onBeforeApply(snapVal);
+        }
+
+        if (snapVal) {
+          await this._applyStudentFullSnapshotObject(snapVal, { reqToken, wireDynPkt });
+        } else {
+          this._hideStudentLiveStatusOverlay();
+        }
+
+        if (reqToken !== this._studentFullSnapReqToken || !this._isStudentLiveViewerActive || this._studentLiveEnded) {
+          return false;
+        }
+
+        const queued = Array.isArray(this._studentPendingDeltasDuringSnap)
+          ? this._studentPendingDeltasDuringSnap.slice()
+          : [];
+        this._studentPendingDeltasDuringSnap = [];
+        this._studentApplyingFullSnapToken = 0;
+
+        const hasExplicitKfHt = Boolean(snapVal && typeof snapVal.kfHt === 'number' && Number.isFinite(snapVal.kfHt));
+        const snapKfHt = hasExplicitKfHt ? snapVal.kfHt : 0;
+        const snapSlideUid = (snapVal && snapVal.slideUid) ? String(snapVal.slideUid) : '';
+
+        for (let i = 0; i < queued.length; i++) {
+          const item = queued[i];
+          if (!item) continue;
+          if (item.kind === 'dyn_kf' && item.pkt) {
+            const p = item.pkt;
+            if (p.slideUid && snapSlideUid && String(p.slideUid) !== snapSlideUid) continue;
+            if (hasExplicitKfHt && typeof p.t === 'number' && p.t < snapKfHt) continue;
+            this._onStudentReceiveDynKfPatch(p);
+          } else if (item.kind === 'ink_upsert') {
+            const map = this._studentLiveInksMaps[item.bucketName];
+            const prev = map ? map.get(item.key) : null;
+            if (prev && JSON.stringify(prev) === JSON.stringify(item.rawVal)) continue;
+            this._onStudentCommittedStrokeUpserted(item.bucketName, item.key, item.rawVal, item.isAddedEvent);
+          } else if (item.kind === 'ink_remove') {
+            this._onStudentCommittedStrokeRemoved(item.bucketName, item.key);
+          } else if (item.kind === 'extra_inks') {
+            this._onStudentExtraCardsInksSnapshot(item.rawExtra);
+          } else if (item.kind === 'live_stroke') {
+            this._onStudentReceiveLiveStrokePacket(item.pkt);
+          } else if (item.kind === 'card_assets') {
+            pendingCardAssetRefs = item.refs;
+          }
+        }
+
+        if (
+          pendingCardAssetRefs !== null &&
+          (!snapVal || JSON.stringify(pendingCardAssetRefs) !== JSON.stringify(snapVal.cardAssetRefs || null))
+        ) {
+          await this._applyStudentCardAssetRefsUpdate(pendingCardAssetRefs);
+        }
+        return true;
+      } finally {
+        if (this._studentApplyingFullSnapToken === reqToken) {
+          this._studentApplyingFullSnapToken = 0;
+          this._studentPendingDeltasDuringSnap = [];
+        }
+      }
+    }
+
+    async _applyStudentFullSnapshotObject(snapObj, options = null) {
       if (!snapObj || typeof snapObj !== 'object' || !this._isStudentLiveViewerActive || this._studentLiveEnded) return;
+      const opts = (options && typeof options === 'object') ? options : {};
+      const reqToken = Number(opts.reqToken) || 0;
+      if (reqToken && reqToken !== this._studentFullSnapReqToken) return;
 
       this._isAudioReplayActive = true;
       this.audioReplayViewMode = 'video';
@@ -5208,9 +5413,7 @@
       if (typeof snapObj.fullSyncSeq === 'number') {
         this._studentLiveAppliedFullSyncSeq = snapObj.fullSyncSeq;
       }
-      const baseT = (typeof snapObj.ht === 'number' && Number.isFinite(snapObj.ht)) ? snapObj.ht : 0;
-      this._resetStudentPlayoutClock(typeof snapObj.ht === 'number' ? snapObj.ht : null);
-      this._studentMaxPlayoutTargetMs = baseT;
+      let baseT = (typeof snapObj.ht === 'number' && Number.isFinite(snapObj.ht)) ? snapObj.ht : 0;
 
       this._setStudentScreenAnnotatePauseBanner(Boolean(snapObj.screenAnnotatePaused));
       this._studentLiveCurrentSlideUid = String(snapObj.slideUid || '');
@@ -5224,7 +5427,43 @@
       this.mainLaserStrokes = [];
 
       this._liveViewerHiddenTools = ensureArrayFromRtdb(snapObj.hiddenTools);
-      const normKf = this._normalizeKeyframeArraysFromRtdb(snapObj.kf || {}, true);
+      this._studentLastAppliedDynKfSeq = -1;
+      let normKf = this._normalizeKeyframeArraysFromRtdb(snapObj.kf || {}, true);
+
+      // 🛡️ [380ms 미커밋 stream/dynKf 원자적 선병합]:
+      // snapshot 조회 시점에 아직 snapshot/kf로 커밋되기 전인 최신 stream/dynKf 패킷이 존재하면 유실 없이 즉시 병합!
+      const wireDynPkt = opts.wireDynPkt;
+      if (
+        wireDynPkt &&
+        typeof wireDynPkt === 'object' &&
+        (wireDynPkt.patch || wireDynPkt.emptyArrs || wireDynPkt.nullKeys) &&
+        (!wireDynPkt.slideUid || !this._studentLiveCurrentSlideUid || String(wireDynPkt.slideUid) === this._studentLiveCurrentSlideUid) &&
+        !(typeof snapObj.kfHt === 'number' && Number.isFinite(snapObj.kfHt) && typeof wireDynPkt.t === 'number' && wireDynPkt.t < snapObj.kfHt)
+      ) {
+        const rawWirePatch = (wireDynPkt.patch && typeof wireDynPkt.patch === 'object') ? { ...wireDynPkt.patch } : {};
+        const wireEmptyArrs = ensureArrayFromRtdb(wireDynPkt.emptyArrs);
+        for (let i = 0; i < wireEmptyArrs.length; i++) {
+          if (wireEmptyArrs[i]) rawWirePatch[wireEmptyArrs[i]] = [];
+        }
+        const wireNullKeys = ensureArrayFromRtdb(wireDynPkt.nullKeys);
+        for (let i = 0; i < wireNullKeys.length; i++) {
+          if (wireNullKeys[i]) rawWirePatch[wireNullKeys[i]] = null;
+        }
+        if (Object.keys(rawWirePatch).length > 0) {
+          const normWirePatch = this._normalizeKeyframeArraysFromRtdb(rawWirePatch, false);
+          normKf = { ...normKf, ...normWirePatch };
+        }
+        if (typeof wireDynPkt.t === 'number' && Number.isFinite(wireDynPkt.t) && wireDynPkt.t > baseT) {
+          baseT = wireDynPkt.t;
+        }
+        if (typeof wireDynPkt.seq === 'number' && Number.isFinite(wireDynPkt.seq) && wireDynPkt.seq > 0) {
+          this._studentLastAppliedDynKfSeq = wireDynPkt.seq;
+        }
+      }
+
+      const hasValidClockSeed = (typeof snapObj.ht === 'number' && Number.isFinite(snapObj.ht)) || baseT > 0;
+      this._resetStudentPlayoutClock(hasValidClockSeed ? baseT : null);
+      this._studentMaxPlayoutTargetMs = baseT;
 
       if (typeof normKf.stageW === 'number' && normKf.stageW >= 320 && typeof normKf.stageH === 'number' && normKf.stageH >= 240) {
         this._liveViewerStageSize = { w: Math.round(normKf.stageW), h: Math.round(normKf.stageH) };
@@ -5232,6 +5471,7 @@
 
       await this._bindStudentSlideCardAssets(snapObj.cardAssetRefs || {}, normKf);
       if (!this._isStudentLiveViewerActive || this._studentLiveEnded) return;
+      if (reqToken && reqToken !== this._studentFullSnapReqToken) return;
 
       this._studentLiveInksMaps.main.clear();
       this._studentLiveInksMaps.prob.clear();
@@ -5482,6 +5722,10 @@
     }
 
     _onStudentCommittedStrokeUpserted(bucketName, key, rawVal, isAddedEvent = true) {
+      if (this._studentApplyingFullSnapToken) {
+        this._enqueueStudentDeltaDuringFullSnap({ kind: 'ink_upsert', bucketName, key, rawVal, isAddedEvent });
+        return;
+      }
       if (typeof rawVal.tEnd === 'number') {
         this._observeHostTimestampOnStudent(rawVal.tEnd);
       } else if (typeof rawVal.t0 === 'number') {
@@ -5546,6 +5790,10 @@
     }
 
     _onStudentCommittedStrokeRemoved(bucketName, key) {
+      if (this._studentApplyingFullSnapToken) {
+        this._enqueueStudentDeltaDuringFullSnap({ kind: 'ink_remove', bucketName, key });
+        return;
+      }
       const existedRaw = this._studentLiveInksMaps[bucketName].delete(key);
       const removedSt = this._studentHydratedBuckets[bucketName].get(key) || null;
       this._studentHydratedBuckets[bucketName].delete(key);
@@ -5582,6 +5830,10 @@
     }
 
     _onStudentExtraCardsInksSnapshot(rawExtra) {
+      if (this._studentApplyingFullSnapToken) {
+        this._enqueueStudentDeltaDuringFullSnap({ kind: 'extra_inks', rawExtra });
+        return;
+      }
       const nextCardUids = new Set();
       const safeRawObj = (rawExtra && typeof rawExtra === 'object') ? rawExtra : {};
 
@@ -5715,6 +5967,10 @@
 
     // 🎨 [진행 중 실시간 펜 획 수신]: 96점 baseIdx 슬라이딩 병합 + _isLiveActive 태깅으로 getPartialStrokeForReplay 직결!
     _onStudentReceiveLiveStrokePacket(pkt) {
+      if (this._studentApplyingFullSnapToken) {
+        this._enqueueStudentDeltaDuringFullSnap({ kind: 'live_stroke', pkt });
+        return;
+      }
       const pNow = nowPerfMs();
       if (!pkt) {
         for (const entry of this._studentActiveLiveStrokes.values()) {
@@ -6049,8 +6305,19 @@
     // 🎯 [키프레임 델타 패치 수신]: audioSyncData.timeline의 표준 state 이벤트로 변환해 _renderAudioReplayAtCurrentTime 단 1벌로 재생!
     _onStudentReceiveDynKfPatch(pkt) {
       if (!pkt) return;
+      if (this._studentApplyingFullSnapToken) {
+        this._enqueueStudentDeltaDuringFullSnap({ kind: 'dyn_kf', pkt });
+        return;
+      }
       if (pkt.slideUid && this._studentLiveCurrentSlideUid && pkt.slideUid !== this._studentLiveCurrentSlideUid) {
         return;
+      }
+      const pktSeq = (typeof pkt.seq === 'number' && Number.isFinite(pkt.seq)) ? pkt.seq : -1;
+      if (pktSeq > 0 && pktSeq <= this._studentLastAppliedDynKfSeq) {
+        return;
+      }
+      if (pktSeq > 0) {
+        this._studentLastAppliedDynKfSeq = pktSeq;
       }
       if (typeof pkt.t === 'number') {
         this._observeHostTimestampOnStudent(pkt.t);
@@ -6471,6 +6738,11 @@
         this._studentActiveLassoOpId = '';
         this._studentLiveLatestTargetKf = null;
         this._studentMaxPlayoutTargetMs = 0;
+        this._studentLiveLatestRemoteSeq = -1;
+        this._studentLastAppliedDynKfSeq = -1;
+        this._studentFullSnapReqToken++;
+        this._studentApplyingFullSnapToken = 0;
+        this._studentPendingDeltasDuringSnap = [];
         this._studentLiveAssetCache.clear();
         this._studentLiveAssetInflight.clear();
         this._studentLiveInksMaps.main.clear();
