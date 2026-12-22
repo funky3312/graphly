@@ -1697,12 +1697,6 @@
       this._livePresenceRef = presenceRef;
       this._liveConnectedRef = connectedRef;
 
-      const armHostOnDisconnectCleanups = () => {
-        try { presenceRef.onDisconnect().remove().catch(() => { }); } catch (_) { }
-        try { roomRef.onDisconnect().remove().catch(() => { }); } catch (_) { }
-      };
-      armHostOnDisconnectCleanups();
-
       this._startHostLiveStreamLoops();
       this._pushHostFullLiveSnapshot('room_start').catch(() => { });
 
@@ -1732,8 +1726,6 @@
           }
           if (shouldRecover) {
             this._handleHostLiveRtdbReconnected(roomId, roomRef, presenceRef);
-          } else {
-            armHostOnDisconnectCleanups();
           }
         } else if (this._liveHasEverConnectedRtdb) {
           this._liveHadSocketDisconnect = true;
@@ -1769,8 +1761,6 @@
           }
           return;
         }
-        try { presenceRef.onDisconnect().remove().catch(() => { }); } catch (_) { }
-        try { roomRef.onDisconnect().remove().catch(() => { }); } catch (_) { }
         await this._pushHostFullLiveSnapshot('rtdb_reconnected');
       } catch (_) { }
     }
