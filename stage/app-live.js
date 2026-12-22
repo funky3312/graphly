@@ -2251,6 +2251,8 @@
       this._hostLastCursorPos = { x: -9999, y: -9999 };
       this._hostLastImmediateCursorStateSig = '';
       this._hostLastImmediateCursorPerfMs = 0;
+      this._hostLastInputStampAtMs = 0;
+      this._hostDrawingPumpQueued = false;
       this._hostLastHiddenToolsJson = '';
       this._hostLastCardTopologySig = '';
       this._hostFullSnapshotInFlight = false;
@@ -2297,6 +2299,8 @@
       this._hostKfForceFlush = false;
       this._hostFullSnapshotInFlight = false;
       this._hostPendingFullSnapshotReason = '';
+      this._hostLastInputStampAtMs = 0;
+      this._hostDrawingPumpQueued = false;
     }
 
     _markHostLiveKeyframeDirty(force = false) {
@@ -2379,6 +2383,71 @@
 
       const immPhase = phaseHint === 'up' ? 'up' : (sample.isDrawing ? 'down' : 'move');
       this._flushHostSemanticCursorImmediateIfNeeded(immPhase);
+      if (phaseHint !== 'up') {
+        this._scheduleHostLiveActiveDrawingPump(Boolean(sample.isDrawing || sample.isLaser), immPhase);
+      }
+    }
+
+    // 🍎 [iPadOS WebKit 240Hz 펜슬 터치 중 setInterval 기아(Timer Starvation) 원천 우회]:
+    //   - 아이패드 실선 필기는 0ms 반응성을 위해 rAF 없이 pointermove에서 직접 캔버스에 그리므로, 연속 필기 중 WebKit이 setInterval(16ms)을 펜을 뗄 때까지 지연시킵니다.
+    //   - 마이크로태스크 1회 래칭으로 현재 이벤트 턴의 선 그리기·점 추가(points.push)가 모두 끝난 직후 O(1) 활성 획 1개(liveStroke)와 펜촉(cursor)만 송출합니다.
+    _scheduleHostLiveActiveDrawingPump(isDrawingSample, immPhase) {
+      if (!this.isLiveBroadcasting || !this._liveRoomRef || (this._liveViewerCount || 0) <= 0) return;
+      if (this._liveIsRtdbReconnecting || this._hostInScreenAnnotatePause || this._hostSlideSwitchDebounceTimer || this._hostFullSnapshotInFlight) return;
+      if (this._hostDrawingPumpQueued) return;
+      const mayBeActive = Boolean(
+        isDrawingSample ||
+        immPhase === 'down' ||
+        this.isDrawingInk ||
+        this._isDrawingCardInk ||
+        this.currentMainLaserStroke
+      );
+      if (!mayBeActive) return;
+
+      const isFreshStrokeStart = Boolean(
+        isDrawingSample &&
+        (
+          (!this.isDrawingInk && !this._isDrawingCardInk && !this.currentMainLaserStroke) ||
+          (this.currentInkStroke && !this.currentInkStroke._liveStampedLen)
+        )
+      );
+      const nowCheck = this._getHostLiveClockMs();
+      if (
+        !isFreshStrokeStart &&
+        (nowCheck - (this._hostLastInputStampAtMs || 0) < 15) &&
+        (nowCheck - (this._hostLastSentStrokeAtMs || 0) < 28) &&
+        (nowCheck - (this._hostLastSentCursorAtMs || 0) < 28)
+      ) {
+        return;
+      }
+
+      this._hostDrawingPumpQueued = true;
+      const runPump = () => {
+        this._hostDrawingPumpQueued = false;
+        if (!this.isLiveBroadcasting || !this._liveRoomRef || (this._liveViewerCount || 0) <= 0) return;
+        if (this._liveIsRtdbReconnecting || this._hostInScreenAnnotatePause || this._hostSlideSwitchDebounceTimer || this._hostFullSnapshotInFlight) return;
+        const ptr = this._hostPointerState;
+        if (!this.isDrawingInk && !this._isDrawingCardInk && !this.currentMainLaserStroke && !(ptr && ptr.isLaser)) {
+          return;
+        }
+        const idInfo = this._getCurrentHostSlideIdentity();
+        if (idInfo.slideSig !== this._hostActiveSlideSig) return;
+
+        const hostNowMs = this._getHostLiveClockMs();
+        this._hostLastInputStampAtMs = hostNowMs;
+        const cadence = this._getHostAdaptiveCadence();
+        const activeInfo = this._detectHostActiveUncommittedStroke();
+        if (activeInfo && activeInfo.stroke) {
+          this._stampHostStrokePointsTimeline(activeInfo.stroke, hostNowMs);
+        }
+        this._flushHostLiveActiveStrokeAndCursorTracks(activeInfo, hostNowMs, cadence);
+      };
+
+      if (typeof queueMicrotask === 'function') {
+        queueMicrotask(runPump);
+      } else {
+        Promise.resolve().then(runPump);
+      }
     }
 
     _loadImageElementForCompress(dataUrl) {
@@ -3984,6 +4053,49 @@
         this._liveRoomRef.child('stream/liveStroke').set(null).catch(() => { });
       }
 
+      this._flushHostLiveActiveStrokeAndCursorTracks(activeInfo, hostNowMs, cadence);
+
+      // Track B: 그래프 극점 · 곡선 이동 · 카드 · 미니리모컨 · 올가미 · 도넛 팔레트 · 시각화 모달 델타 (Dirty 신호 기반 + 연속 모션/480ms 안전망)
+      const isBusyDrawing = !this.isQuickDonutPaletteOpen && Boolean(this.isDrawingInk || this._isDrawingCardInk || this.currentMainLaserStroke);
+      if (!isBusyDrawing) {
+        const isContinuousHostMotion = Boolean(
+          this.draggedHandleIdx !== null ||
+          this.isDraggingCurve ||
+          this.activePwDragIdx !== null ||
+          this.isPanning ||
+          this.isBoardPanning ||
+          this._isZoomAnimating ||
+          this._pinchState ||
+          this.isGraphSnapDragging ||
+          this.isPdfToGraphCropDragging ||
+          this._isDraggingOrResizingAnyCard ||
+          this._isInteractingWithPipCard ||
+          this.isDrawingSticker ||
+          this._activeCardStickerDraft ||
+          this.isLassoSelecting ||
+          this.isDraggingLassoSelection ||
+          this.isResizingLassoSelection ||
+          this.isRotatingLassoSelection ||
+          this._lassoFlipAnim ||
+          this.isDraggingTextLabel ||
+          this.isQuickDonutPaletteOpen ||
+          this._lastLiveCompletedLassoEndOp ||
+          (typeof this._isToolkitActivelyAnimatingOrDragging === 'function' && this._isToolkitActivelyAnimatingOrDragging())
+        );
+        const safetyPollDue = (hostNowMs - (this._hostLastSafetyKfPollAtMs || 0) >= 480);
+        const shouldSampleKf = Boolean(this._hostKfDirty || isContinuousHostMotion || safetyPollDue);
+        const effKfInterval = this._hostKfForceFlush ? Math.min(28, cadence.dynKfMs) : cadence.dynKfMs;
+        if (shouldSampleKf && (hostNowMs - this._hostLastSentDynKfAtMs >= effKfInterval)) {
+          this._hostKfDirty = false;
+          this._hostKfForceFlush = false;
+          this._hostLastSafetyKfPollAtMs = hostNowMs;
+          this._hostLastSentDynKfAtMs = hostNowMs;
+          this._sampleAndPushHostDynKeyframeDelta(idInfo.slideUid, hostNowMs);
+        }
+      }
+    }
+
+    _flushHostLiveActiveStrokeAndCursorTracks(activeInfo, hostNowMs, cadence) {
       // Track A-2: 진행 중 펜 획 (30ms 간격 · 96점 슬라이딩 윈도우 + 점별 dt 송출)
       if (activeInfo && (hostNowMs - this._hostLastSentStrokeAtMs >= cadence.strokeMs)) {
         const pkt = this._buildLiveStrokeStreamPacket(activeInfo, hostNowMs);
@@ -4027,45 +4139,6 @@
             const cursorPkt = this._buildHostSemanticCursorPacket(hostNowMs, activeInfo, laserInfo);
             this._liveRoomRef.child('stream/cursor').set(cursorPkt).catch(() => { });
           }
-        }
-      }
-
-      // Track B: 그래프 극점 · 곡선 이동 · 카드 · 미니리모컨 · 올가미 · 도넛 팔레트 · 시각화 모달 델타 (Dirty 신호 기반 + 연속 모션/480ms 안전망)
-      const isBusyDrawing = !this.isQuickDonutPaletteOpen && Boolean(this.isDrawingInk || this._isDrawingCardInk || this.currentMainLaserStroke);
-      if (!isBusyDrawing) {
-        const isContinuousHostMotion = Boolean(
-          this.draggedHandleIdx !== null ||
-          this.isDraggingCurve ||
-          this.activePwDragIdx !== null ||
-          this.isPanning ||
-          this.isBoardPanning ||
-          this._isZoomAnimating ||
-          this._pinchState ||
-          this.isGraphSnapDragging ||
-          this.isPdfToGraphCropDragging ||
-          this._isDraggingOrResizingAnyCard ||
-          this._isInteractingWithPipCard ||
-          this.isDrawingSticker ||
-          this._activeCardStickerDraft ||
-          this.isLassoSelecting ||
-          this.isDraggingLassoSelection ||
-          this.isResizingLassoSelection ||
-          this.isRotatingLassoSelection ||
-          this._lassoFlipAnim ||
-          this.isDraggingTextLabel ||
-          this.isQuickDonutPaletteOpen ||
-          this._lastLiveCompletedLassoEndOp ||
-          (typeof this._isToolkitActivelyAnimatingOrDragging === 'function' && this._isToolkitActivelyAnimatingOrDragging())
-        );
-        const safetyPollDue = (hostNowMs - (this._hostLastSafetyKfPollAtMs || 0) >= 480);
-        const shouldSampleKf = Boolean(this._hostKfDirty || isContinuousHostMotion || safetyPollDue);
-        const effKfInterval = this._hostKfForceFlush ? Math.min(28, cadence.dynKfMs) : cadence.dynKfMs;
-        if (shouldSampleKf && (hostNowMs - this._hostLastSentDynKfAtMs >= effKfInterval)) {
-          this._hostKfDirty = false;
-          this._hostKfForceFlush = false;
-          this._hostLastSafetyKfPollAtMs = hostNowMs;
-          this._hostLastSentDynKfAtMs = hostNowMs;
-          this._sampleAndPushHostDynKeyframeDelta(idInfo.slideUid, hostNowMs);
         }
       }
     }
@@ -4256,10 +4329,14 @@
         this._studentClockInitialized &&
         (this._studentMaxPlayoutTargetMs || 0) > (this._studentLastPlayClockMs || 0) + 20
       );
-      const isIdleRestart = (
-        idleGap > 1100 &&
+      const isFastPacketAheadOnIdleBoard = (
         isPenInAir &&
-        !hasFutureMotion
+        !hasFutureMotion &&
+        (sampleOffset - this._studentClockOffsetMs) > 90
+      );
+      const isIdleRestart = (
+        (idleGap > 1100 && isPenInAir && !hasFutureMotion) ||
+        isFastPacketAheadOnIdleBoard
       );
       if (isIdleRestart) {
         this._studentClockOffsetMs = sampleOffset;
