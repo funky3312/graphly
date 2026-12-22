@@ -1470,7 +1470,7 @@
       if (typeof this.syncPresetDrawerHeaderTargetLabel === 'function') {
         this.syncPresetDrawerHeaderTargetLabel();
       }
-      if (this.isAudioRecording && !this._isDeserializingSlide && !this._isApplyingAudioTimelineState && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+      if ((this.isAudioRecording || this.isLiveBroadcasting) && !this._isDeserializingSlide && !this._isApplyingAudioTimelineState && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
         this._recordAudioWorkspaceStateIfNeeded(true);
       }
     }
@@ -1847,6 +1847,9 @@
           '↻ 이미지 캔버스 다시 추가됨'
         );
       }
+      if (!(this.isAudioRecording || this.isLiveBroadcasting) && typeof this._isCapturingLiveBroadcastNow === 'function' && this._isCapturingLiveBroadcastNow() && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+        this._recordAudioWorkspaceStateIfNeeded(true);
+      }
       this.syncLessonPlaylistNavBarUI();
       this.render();
 
@@ -2210,7 +2213,7 @@
           cardItem.baseY = Math.round(initY + (dy / dScale));
           this.updateProblemCardPosition(true, el);
         }
-        if (this.isAudioRecording) {
+        if ((this.isAudioRecording || this.isLiveBroadcasting)) {
           this._recordAudioWorkspaceStateIfNeeded(false);
         }
       });
@@ -2246,7 +2249,7 @@
           } else {
             el._stealthWakeTapStamp = null;
           }
-          if (this.isAudioRecording) {
+          if ((this.isAudioRecording || this.isLiveBroadcasting)) {
             this._recordAudioWorkspaceStateIfNeeded(true);
           }
           if (!this._isAudioReplayActive && !this.isStudentAudioVideoOnlyMode && typeof this.updateInkCursor === 'function') {
@@ -2291,7 +2294,7 @@
           if (el._cardLaserState && el._cardLaserState.strokes && el._cardLaserState.strokes.length > 0 && typeof el._syncCardLaserSize === 'function') {
             el._syncCardLaserSize();
           }
-          if (this.isAudioRecording) {
+          if ((this.isAudioRecording || this.isLiveBroadcasting)) {
             this._recordAudioWorkspaceStateIfNeeded(false);
           }
         };
@@ -2422,7 +2425,7 @@
           } else {
             el._stealthWakeTapStamp = null;
           }
-          if (this.isAudioRecording) {
+          if ((this.isAudioRecording || this.isLiveBroadcasting)) {
             this._recordAudioWorkspaceStateIfNeeded(true);
           }
         };
@@ -2484,7 +2487,7 @@
           el.remove();
           this.extraProblemCards = this.extraProblemCards.filter(c => c !== cardItem);
           this._syncBoardDarkContrastAfterProblemCardChange(null);
-          if (this.isAudioRecording) {
+          if ((this.isAudioRecording || this.isLiveBroadcasting)) {
             this._recordAudioWorkspaceStateIfNeeded(true);
           }
           this.showToast('🗑️ 문제 카드를 닫았습니다 (되돌리기 ↺로 복원 가능)');
@@ -2497,7 +2500,7 @@
           this.toggleInkMode(true);
         }
         this.setActiveInkTool('pen');
-        if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+        if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
           this._recordAudioWorkspaceStateIfNeeded(true);
         }
         this.render();
@@ -2608,7 +2611,7 @@
 
       this.updateProblemCardPosition();
       this.renderProblemCardCanvas();
-      if (this.isAudioRecording && !this.isPdfModalOpen && !this._isBuildingBatchCropSlide && !this._isDeserializingSlide && !this._isApplyingAudioTimelineState && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+      if ((this.isAudioRecording || this.isLiveBroadcasting) && !this.isPdfModalOpen && !this._isBuildingBatchCropSlide && !this._isDeserializingSlide && !this._isApplyingAudioTimelineState && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
         this._recordAudioWorkspaceStateIfNeeded(true);
       }
       this.render();
@@ -2859,6 +2862,10 @@
             if (recT !== undefined) {
               currentStroke.shapeSnapAt = recT;
             }
+            const liveCardShiftT = this._getLiveCaptureClockMs();
+            if (liveCardShiftT !== null) {
+              this._setLiveNonEnumProp(currentStroke, '_liveShapeSnapAt', liveCardShiftT);
+            }
             currentStroke.cardShape = {
               type: 'line',
               start: { nx: pos.nx, ny: pos.ny },
@@ -2915,10 +2922,14 @@
           const recT = this.isAudioRecording ? this.getAudioRecordElapsedMs() : undefined;
           if (recT !== undefined) {
             currentStroke.tEnd = recT;
-            this.recordAudioCursorPoint(e.clientX, e.clientY, currentStroke.color, true, {
+          }
+          if (recT !== undefined || this._isCapturingLiveBroadcastNow()) {
+            const stPos = (typeof this._clientToStageCanvasPos === 'function') ? this._clientToStageCanvasPos(e.clientX, e.clientY) : { x: e.clientX, y: e.clientY };
+            this.recordAudioCursorPoint(stPos.x, stPos.y, currentStroke.color, true, {
               cardKey: this.getAudioCardKey(widget),
               nx: pos.nx,
-              ny: pos.ny
+              ny: pos.ny,
+              pointerType: (e && e.pointerType) || 'mouse'
             });
           }
 
@@ -3181,7 +3192,7 @@
             this.problemCardBaseY = Math.round(initialBaseY + (dy / dScale));
             this.updateProblemCardPosition(true, widget);
           }
-          if (this.isAudioRecording) {
+          if ((this.isAudioRecording || this.isLiveBroadcasting)) {
             this._recordAudioWorkspaceStateIfNeeded(false);
           }
         });
@@ -3219,7 +3230,7 @@
             } else {
               widget._stealthWakeTapStamp = null;
             }
-            if (this.isAudioRecording) {
+            if ((this.isAudioRecording || this.isLiveBroadcasting)) {
               this._recordAudioWorkspaceStateIfNeeded(true);
             }
           }
@@ -3284,7 +3295,7 @@
           if (widget._cardLaserState && widget._cardLaserState.strokes && widget._cardLaserState.strokes.length > 0 && typeof widget._syncCardLaserSize === 'function') {
             widget._syncCardLaserSize();
           }
-          if (this.isAudioRecording) {
+          if ((this.isAudioRecording || this.isLiveBroadcasting)) {
             this._recordAudioWorkspaceStateIfNeeded(false);
           }
         };
@@ -3409,7 +3420,7 @@
               widget._stealthWakeTapStamp = null;
             }
           }
-          if (this.isAudioRecording) {
+          if ((this.isAudioRecording || this.isLiveBroadcasting)) {
             this._recordAudioWorkspaceStateIfNeeded(true);
           }
         };
@@ -3559,7 +3570,7 @@
         this.problemCardBaseY = 18;
         this._whiteCardRectsCacheSig = null;
       }
-      if (this.isAudioRecording && !this._isDeserializingSlide && !this._isApplyingAudioTimelineState && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+      if ((this.isAudioRecording || this.isLiveBroadcasting) && !this._isDeserializingSlide && !this._isApplyingAudioTimelineState && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
         this._recordAudioWorkspaceStateIfNeeded(true);
       }
       this.render();
@@ -3613,7 +3624,7 @@
           targetEl.style.zIndex = nextTopZ;
         }
         this.highestProblemCardZIndex = topZ;
-        if (this.isAudioRecording && !this._isApplyingAudioTimelineState && !this._isDeserializingSlide && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+        if ((this.isAudioRecording || this.isLiveBroadcasting) && !this._isApplyingAudioTimelineState && !this._isDeserializingSlide && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
           this._recordAudioWorkspaceStateIfNeeded(false);
         }
       } else {
@@ -4108,6 +4119,10 @@
             if (recT !== undefined) {
               curExtraStroke.shapeSnapAt = recT;
             }
+            const liveExtraShiftT = this._getLiveCaptureClockMs();
+            if (liveExtraShiftT !== null) {
+              this._setLiveNonEnumProp(curExtraStroke, '_liveShapeSnapAt', liveExtraShiftT);
+            }
             curExtraStroke.cardShape = {
               type: 'line',
               start: { nx, ny },
@@ -4168,10 +4183,14 @@
           const recT = this.isAudioRecording ? this.getAudioRecordElapsedMs() : undefined;
           if (recT !== undefined) {
             curExtraStroke.tEnd = recT;
-            this.recordAudioCursorPoint(e.clientX, e.clientY, curExtraStroke.color, true, {
+          }
+          if (recT !== undefined || this._isCapturingLiveBroadcastNow()) {
+            const stPos = (typeof this._clientToStageCanvasPos === 'function') ? this._clientToStageCanvasPos(e.clientX, e.clientY) : { x: e.clientX, y: e.clientY };
+            this.recordAudioCursorPoint(stPos.x, stPos.y, curExtraStroke.color, true, {
               cardKey: this.getAudioCardKey(cardWidgetEl),
               nx,
-              ny
+              ny,
+              pointerType: (e && e.pointerType) || 'mouse'
             });
           }
 
@@ -4355,7 +4374,7 @@
         } else if (typeof this.scheduleProblemCardStealth === 'function') {
           this.scheduleProblemCardStealth(cardWidgetEl, 3000);
         }
-        if (this.isAudioRecording) {
+        if ((this.isAudioRecording || this.isLiveBroadcasting)) {
           this._recordAudioWorkspaceStateIfNeeded(true);
         }
       };
@@ -4411,7 +4430,12 @@
             points: [{ nx: pos.nx, ny: pos.ny, t: recT }]
           };
           this.audioLaserStrokes.push(recLaserStroke);
-          this.recordAudioCursorPoint(e.clientX, e.clientY, '#dc2626', true, { cardKey, nx: pos.nx, ny: pos.ny, isLaser: true });
+          const stPos = (typeof this._clientToStageCanvasPos === 'function') ? this._clientToStageCanvasPos(e.clientX, e.clientY) : { x: e.clientX, y: e.clientY };
+          this.recordAudioCursorPoint(stPos.x, stPos.y, '#dc2626', true, { cardKey, nx: pos.nx, ny: pos.ny, isLaser: true, pointerType: (e && e.pointerType) || 'mouse' });
+        } else if (this._isCapturingLiveBroadcastNow()) {
+          const cardKey = this.getAudioCardKey(cardWidgetEl);
+          const stPos = (typeof this._clientToStageCanvasPos === 'function') ? this._clientToStageCanvasPos(e.clientX, e.clientY) : { x: e.clientX, y: e.clientY };
+          this.recordAudioCursorPoint(stPos.x, stPos.y, '#dc2626', true, { cardKey, nx: pos.nx, ny: pos.ny, isLaser: true, pointerType: (e && e.pointerType) || 'mouse' });
         }
         const stroke = {
           finished: false,
@@ -4483,11 +4507,15 @@
               }
             }
           }
-          if (recT !== undefined) {
-            this.recordAudioCursorPoint(e.clientX, e.clientY, '#dc2626', true, { cardKey, nx: pos.nx, ny: pos.ny, isLaser: true });
+          if (recT !== undefined || this._isCapturingLiveBroadcastNow()) {
+            const effCardKey = cardKey || this.getAudioCardKey(cardWidgetEl);
+            const stPos = (typeof this._clientToStageCanvasPos === 'function') ? this._clientToStageCanvasPos(e.clientX, e.clientY) : { x: e.clientX, y: e.clientY };
+            this.recordAudioCursorPoint(stPos.x, stPos.y, '#dc2626', true, { cardKey: effCardKey, nx: pos.nx, ny: pos.ny, isLaser: true, pointerType: (e && e.pointerType) || 'mouse' });
           }
-        } else if (recT !== undefined) {
-          this.recordAudioCursorPoint(e.clientX, e.clientY, '#dc2626', false, { cardKey, nx: pos.nx, ny: pos.ny, isLaser: true });
+        } else if (recT !== undefined || this._isCapturingLiveBroadcastNow()) {
+          const effCardKey = cardKey || this.getAudioCardKey(cardWidgetEl);
+          const stPos = (typeof this._clientToStageCanvasPos === 'function') ? this._clientToStageCanvasPos(e.clientX, e.clientY) : { x: e.clientX, y: e.clientY };
+          this.recordAudioCursorPoint(stPos.x, stPos.y, '#dc2626', false, { cardKey: effCardKey, nx: pos.nx, ny: pos.ny, isLaser: true, pointerType: (e && e.pointerType) || 'mouse' });
         }
         ensureLoop();
       });
@@ -4596,7 +4624,7 @@
               if (this.undoStack.length > this.maxHistory) this.undoStack.shift();
               this.redoStack = [];
               this.updateUndoRedoUI();
-              if (this.isAudioRecording) this._recordAudioWorkspaceStateIfNeeded(true);
+              if ((this.isAudioRecording || this.isLiveBroadcasting)) this._recordAudioWorkspaceStateIfNeeded(true);
               renderCardStickers();
             }
           };
@@ -4655,7 +4683,7 @@
               stk.revealed = !stk.revealed;
               itemEl.classList.toggle('revealed', stk.revealed);
               badgeEl.innerHTML = renderBadgeHtml(stk.revealed);
-              if (this.isAudioRecording) this._recordAudioWorkspaceStateIfNeeded(true);
+              if ((this.isAudioRecording || this.isLiveBroadcasting)) this._recordAudioWorkspaceStateIfNeeded(true);
             }
           });
 
@@ -4731,7 +4759,7 @@
           nw,
           nh
         };
-        if (this.isAudioRecording) {
+        if ((this.isAudioRecording || this.isLiveBroadcasting)) {
           this._recordAudioWorkspaceStateIfNeeded(false);
         }
       };
@@ -4791,11 +4819,11 @@
           if (this.undoStack.length > this.maxHistory) this.undoStack.shift();
           this.redoStack = [];
           this.updateUndoRedoUI();
-          if (this.isAudioRecording) this._recordAudioWorkspaceStateIfNeeded(true);
+          if ((this.isAudioRecording || this.isLiveBroadcasting)) this._recordAudioWorkspaceStateIfNeeded(true);
           renderCardStickers();
         } else if (tappedExistingCardSticker) {
           tappedExistingCardSticker.revealed = !tappedExistingCardSticker.revealed;
-          if (this.isAudioRecording) this._recordAudioWorkspaceStateIfNeeded(true);
+          if ((this.isAudioRecording || this.isLiveBroadcasting)) this._recordAudioWorkspaceStateIfNeeded(true);
           renderCardStickers();
         }
         tappedExistingCardSticker = null;
@@ -5719,7 +5747,7 @@
       this.syncWorkspaceModeUI();
       this.syncGraphSnapBarUI();
       this._inkBakeDirty = true;
-      if (this.isAudioRecording) {
+      if ((this.isAudioRecording || this.isLiveBroadcasting)) {
         this._recordAudioWorkspaceStateIfNeeded(true);
       }
     }
@@ -5856,7 +5884,7 @@
       this.renderLayerList();
       this.renderFuncList();
       this.render();
-      if (this.isAudioRecording) {
+      if ((this.isAudioRecording || this.isLiveBroadcasting)) {
         this._recordAudioWorkspaceStateIfNeeded(true);
       }
     }
@@ -5890,7 +5918,7 @@
         this.virtualStylusEl.style.display = 'none';
       }
       this.syncGraphSnapBarUI();
-      if (this.isAudioRecording) {
+      if ((this.isAudioRecording || this.isLiveBroadcasting)) {
         this._recordAudioWorkspaceStateIfNeeded(true);
       }
       this.render();
@@ -5910,7 +5938,7 @@
       }
       this.updateInkCursor();
       this.syncGraphSnapBarUI();
-      if (this.isAudioRecording) {
+      if ((this.isAudioRecording || this.isLiveBroadcasting)) {
         this._recordAudioWorkspaceStateIfNeeded(true);
       }
       this.render();
@@ -6038,7 +6066,7 @@
         // 🌟 [대표님 피드백 반영]: 선택하자마자 즉시 그래프 추가 서랍(panelPresets)을 열어 동선을 절반으로 단축!
         this.openDrawer('panelPresets');
       }
-      if (this.isAudioRecording) {
+      if ((this.isAudioRecording || this.isLiveBroadcasting)) {
         this._recordAudioWorkspaceStateIfNeeded(true);
       }
     }
@@ -6170,7 +6198,7 @@
       }
       this.setActiveInkTool('pen');
       this.render();
-      if (this.isAudioRecording) {
+      if ((this.isAudioRecording || this.isLiveBroadcasting)) {
         this._recordAudioWorkspaceStateIfNeeded(true);
       }
     }
@@ -6328,7 +6356,7 @@
         this.updateInkCursor();
       }
       this.syncGraphSnapBarUI();
-      if (this.isAudioRecording) {
+      if ((this.isAudioRecording || this.isLiveBroadcasting)) {
         this._recordAudioWorkspaceStateIfNeeded(true);
       }
       this.render();
@@ -6597,7 +6625,7 @@
 
       this.updateProblemCardPosition();
       this.render();
-      if (this.isAudioRecording) {
+      if ((this.isAudioRecording || this.isLiveBroadcasting)) {
         this._recordAudioWorkspaceStateIfNeeded(true);
       }
       if (!(options && options.silentToast)) {
@@ -6954,7 +6982,7 @@
             this._renderGraphStampSnapGuides(stampSnapCtx, snapStep, el);
           }
         }
-        if (this.isAudioRecording) {
+        if ((this.isAudioRecording || this.isLiveBroadcasting)) {
           this._recordAudioWorkspaceStateIfNeeded(false);
         }
       });
@@ -6989,7 +7017,7 @@
           } else {
             el._stealthWakeTapStamp = null;
           }
-          if (this.isAudioRecording) {
+          if ((this.isAudioRecording || this.isLiveBroadcasting)) {
             this._recordAudioWorkspaceStateIfNeeded(true);
           }
           if (!this._isAudioReplayActive && !this.isStudentAudioVideoOnlyMode && typeof this.updateInkCursor === 'function') {
@@ -7078,7 +7106,7 @@
               pendingResizeEv = null;
               if (!isResizing || !resizeStartState || !ev || el.isConnected === false) return;
               this.applyPipCardResizeStep(cardItem, ev, resizeStartState);
-              if (this.isAudioRecording) {
+              if ((this.isAudioRecording || this.isLiveBroadcasting)) {
                 this._recordAudioWorkspaceStateIfNeeded(false);
               }
             });
@@ -7118,7 +7146,7 @@
           } else {
             el._stealthWakeTapStamp = null;
           }
-          if (this.isAudioRecording) {
+          if ((this.isAudioRecording || this.isLiveBroadcasting)) {
             this._recordAudioWorkspaceStateIfNeeded(true);
           }
         };
@@ -7182,7 +7210,7 @@
         if (typeof this.syncPresetDrawerHeaderTargetLabel === 'function') {
           this.syncPresetDrawerHeaderTargetLabel();
         }
-        if (this.isAudioRecording) {
+        if ((this.isAudioRecording || this.isLiveBroadcasting)) {
           this._recordAudioWorkspaceStateIfNeeded(true);
         }
         if (!this._hasPrimaryGraphCard && this.extraGraphCards.length === 0 && !this.hasBoardStateToReturn()) {
@@ -7383,7 +7411,7 @@
       this.syncWorkspaceModeUI();
       this.syncGraphSnapBarUI();
       this.render();
-      if (this.isAudioRecording) {
+      if ((this.isAudioRecording || this.isLiveBroadcasting)) {
         this._recordAudioWorkspaceStateIfNeeded(true);
       }
       if (!silent) {
@@ -7800,6 +7828,10 @@
             if (recT !== undefined) {
               currentStroke.shapeSnapAt = recT;
             }
+            const liveCardShiftT = this._getLiveCaptureClockMs();
+            if (liveCardShiftT !== null) {
+              this._setLiveNonEnumProp(currentStroke, '_liveShapeSnapAt', liveCardShiftT);
+            }
             currentStroke.cardShape = {
               type: 'line',
               start: { nx: pos.nx, ny: pos.ny },
@@ -7858,10 +7890,14 @@
           const recT = this.isAudioRecording ? this.getAudioRecordElapsedMs() : undefined;
           if (recT !== undefined) {
             currentStroke.tEnd = recT;
-            this.recordAudioCursorPoint(e.clientX, e.clientY, currentStroke.color, true, {
+          }
+          if (recT !== undefined || this._isCapturingLiveBroadcastNow()) {
+            const stPos = (typeof this._clientToStageCanvasPos === 'function') ? this._clientToStageCanvasPos(e.clientX, e.clientY) : { x: e.clientX, y: e.clientY };
+            this.recordAudioCursorPoint(stPos.x, stPos.y, currentStroke.color, true, {
               cardKey: this.getAudioCardKey(widget),
               nx: pos.nx,
-              ny: pos.ny
+              ny: pos.ny,
+              pointerType: (e && e.pointerType) || 'mouse'
             });
           }
 
@@ -8221,7 +8257,7 @@
               this._renderGraphStampSnapGuides(stampSnapCtx, snapStep, widget);
             }
           }
-          if (this.isAudioRecording) {
+          if ((this.isAudioRecording || this.isLiveBroadcasting)) {
             this._recordAudioWorkspaceStateIfNeeded(false);
           }
         });
@@ -8258,7 +8294,7 @@
             } else {
               widget._stealthWakeTapStamp = null;
             }
-            if (this.isAudioRecording) {
+            if ((this.isAudioRecording || this.isLiveBroadcasting)) {
               this._recordAudioWorkspaceStateIfNeeded(true);
             }
             if (!this._isAudioReplayActive && !this.isStudentAudioVideoOnlyMode && typeof this.updateInkCursor === 'function') {
@@ -8349,7 +8385,7 @@
               pendingResizeEv = null;
               if (!isResizing || !resizeStartState || !ev) return;
               this.applyPipCardResizeStep('primary', ev, resizeStartState);
-              if (this.isAudioRecording) {
+              if ((this.isAudioRecording || this.isLiveBroadcasting)) {
                 this._recordAudioWorkspaceStateIfNeeded(false);
               }
             });
@@ -8390,7 +8426,7 @@
           } else if (widget) {
             widget._stealthWakeTapStamp = null;
           }
-          if (this.isAudioRecording) {
+          if ((this.isAudioRecording || this.isLiveBroadcasting)) {
             this._recordAudioWorkspaceStateIfNeeded(true);
           }
         };
@@ -8461,7 +8497,7 @@
           if (typeof this.syncPresetDrawerHeaderTargetLabel === 'function') {
             this.syncPresetDrawerHeaderTargetLabel();
           }
-          if (this.isAudioRecording) {
+          if ((this.isAudioRecording || this.isLiveBroadcasting)) {
             this._recordAudioWorkspaceStateIfNeeded(true);
           }
           if ((!this.extraGraphCards || this.extraGraphCards.length === 0) && !this.hasBoardStateToReturn()) {
@@ -9634,7 +9670,7 @@
           !this._isDraggingOrResizingAnyCard
         ) {
           widgetEl.classList.add('pip-stealth-locked');
-          if (this.isAudioRecording && !this._isApplyingAudioTimelineState) {
+          if ((this.isAudioRecording || this.isLiveBroadcasting) && !this._isApplyingAudioTimelineState) {
             this._recordAudioWorkspaceStateIfNeeded(true);
           }
         }
@@ -9649,7 +9685,7 @@
       if (restartTimer) {
         this.scheduleProblemCardStealth(widgetEl, 3000);
       }
-      if (wasStealth && this.isAudioRecording && !this._isApplyingAudioTimelineState) {
+      if (wasStealth && (this.isAudioRecording || this.isLiveBroadcasting) && !this._isApplyingAudioTimelineState) {
         this._recordAudioWorkspaceStateIfNeeded(true);
       }
     }
@@ -9680,7 +9716,7 @@
         this.scheduleProblemCardStealth(widgetEl, 3000);
       }
       this.syncProblemCardLockUI(widgetEl);
-      if (this.isAudioRecording && !this._isApplyingAudioTimelineState) {
+      if ((this.isAudioRecording || this.isLiveBroadcasting) && !this._isApplyingAudioTimelineState) {
         this._recordAudioWorkspaceStateIfNeeded(true);
       }
       if (showToast) {
@@ -9725,7 +9761,7 @@
           !this._isDraggingOrResizingAnyCard
         ) {
           widget.classList.add('pip-stealth-locked');
-          if (this.isAudioRecording && !this._isApplyingAudioTimelineState) {
+          if ((this.isAudioRecording || this.isLiveBroadcasting) && !this._isApplyingAudioTimelineState) {
             this._recordAudioWorkspaceStateIfNeeded(true);
           }
         }
@@ -9813,7 +9849,7 @@
       if (restartTimer) {
         this.schedulePipGraphCardStealth(cardRef, 3000);
       }
-      if (wasStealth && this.isAudioRecording && !this._isApplyingAudioTimelineState) {
+      if (wasStealth && (this.isAudioRecording || this.isLiveBroadcasting) && !this._isApplyingAudioTimelineState) {
         this._recordAudioWorkspaceStateIfNeeded(true);
       }
     }
@@ -9867,7 +9903,7 @@
       this._savePipCardSnapshot(cardRef, snap);
       this.renderPipGraphCard(cardRef);
       this.scheduleBakePipGraphCardToImg(cardRef);
-      if (this.isAudioRecording) {
+      if ((this.isAudioRecording || this.isLiveBroadcasting)) {
         this._recordAudioWorkspaceStateIfNeeded(true);
       }
 
@@ -9907,7 +9943,7 @@
           }
         }
       });
-      if (anyClosed && this.isAudioRecording && !this._isApplyingAudioTimelineState) {
+      if (anyClosed && (this.isAudioRecording || this.isLiveBroadcasting) && !this._isApplyingAudioTimelineState) {
         this._recordAudioWorkspaceStateIfNeeded(true);
       }
     }
@@ -11011,7 +11047,7 @@
       if (anyDropLineTurnedOff) {
         this.showToast('📍 수선 그리기 꺼짐');
       }
-      if (anyChanged && this.isAudioRecording) {
+      if (anyChanged && (this.isAudioRecording || this.isLiveBroadcasting)) {
         this._recordAudioWorkspaceStateIfNeeded(true);
       }
     }
@@ -11112,7 +11148,7 @@
         this.syncPipCardLockUI(cardRef);
         this.renderPipGraphCard(cardRef);
         this.scheduleBakePipGraphCardToImg(cardRef);
-        if (this.isAudioRecording) this._recordAudioWorkspaceStateIfNeeded(true);
+        if ((this.isAudioRecording || this.isLiveBroadcasting)) this._recordAudioWorkspaceStateIfNeeded(true);
         this.showToast('🗑️ 선택한 함수를 삭제했습니다 (되돌리기 ↺로 복원 가능)');
         return true;
       } else {
@@ -11162,7 +11198,7 @@
         this._savePipCardSnapshot(cardRef, snap);
         this.renderPipGraphCard(cardRef);
         this.scheduleBakePipGraphCardToImg(cardRef);
-        if (this.isAudioRecording) this._recordAudioWorkspaceStateIfNeeded(true);
+        if ((this.isAudioRecording || this.isLiveBroadcasting)) this._recordAudioWorkspaceStateIfNeeded(true);
         return true;
       }
 
@@ -11188,7 +11224,7 @@
           this._savePipCardSnapshot(cardRef, snap);
           this.renderPipGraphCard(cardRef);
           this.scheduleBakePipGraphCardToImg(cardRef);
-          if (this.isAudioRecording) this._recordAudioWorkspaceStateIfNeeded(true);
+          if ((this.isAudioRecording || this.isLiveBroadcasting)) this._recordAudioWorkspaceStateIfNeeded(true);
           return true;
         }
         return false;
@@ -11275,7 +11311,7 @@
         this._pipArrowModifiedCardRef = cardRef;
         this.renderPipGraphCard(cardRef);
         this.scheduleBakePipGraphCardToImg(cardRef);
-        if (this.isAudioRecording) {
+        if ((this.isAudioRecording || this.isLiveBroadcasting)) {
           this._recordAudioWorkspaceStateIfNeeded(false);
         }
         return true;
@@ -11355,7 +11391,7 @@
       this.syncPipCardLockUI(target.cardRef);
       this.renderPipGraphCard(target.cardRef);
       this.bakePipGraphCardToImg(target.cardRef);
-      if (this.isAudioRecording) {
+      if ((this.isAudioRecording || this.isLiveBroadcasting)) {
         this._recordAudioWorkspaceStateIfNeeded(true);
       }
       return true;
@@ -11699,7 +11735,7 @@
         }, 220);
       }
 
-      if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+      if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
         this._recordAudioWorkspaceStateIfNeeded(true);
       }
 
@@ -12473,7 +12509,7 @@
       if (this.isLessonPlaylistActive && typeof this.saveCurrentSlideIntoPlaylist === 'function') {
         this.saveCurrentSlideIntoPlaylist();
       }
-      if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+      if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
         this._recordAudioWorkspaceStateIfNeeded(true);
       }
 
@@ -13438,7 +13474,7 @@
         if (createdWidget) {
           this.bringCardToFront(createdWidget);
         }
-        if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+        if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
           this._recordAudioWorkspaceStateIfNeeded(true);
         }
         if (!this._isAudioReplayActive && !this.isStudentAudioVideoOnlyMode && typeof this.updateInkCursor === 'function') {
@@ -13711,7 +13747,7 @@
         }
         this.updateProblemCardPosition(true);
         this.render();
-        if (this.isAudioRecording) {
+        if ((this.isAudioRecording || this.isLiveBroadcasting)) {
           this._recordAudioWorkspaceStateIfNeeded(true);
         }
         const newCaseNum = (createdRef === 'primary') ? 1 : (createdRef.caseIdx || (this.extraGraphCards.length + 1));
@@ -13796,7 +13832,7 @@
       if (typeof this.syncPresetDrawerHeaderTargetLabel === 'function') {
         this.syncPresetDrawerHeaderTargetLabel();
       }
-      if (this.isAudioRecording) {
+      if ((this.isAudioRecording || this.isLiveBroadcasting)) {
         this._recordAudioWorkspaceStateIfNeeded(true);
       }
       this.render();
@@ -13928,7 +13964,7 @@
       this.syncPipCardLockUI(target);
       this.renderPipGraphCard(target);
       this.scheduleBakePipGraphCardToImg(target);
-      if (this.isAudioRecording) {
+      if ((this.isAudioRecording || this.isLiveBroadcasting)) {
         this._recordAudioWorkspaceStateIfNeeded(true);
       }
     }
@@ -13999,7 +14035,7 @@
             this.syncPresetDrawerHeaderTargetLabel();
           }
           // 🌟 [대표님 핵심 UX 기획]: 함수 추가 서랍이 열린 상태에서는 닫지 않고 유지하여 연속으로 누르는 함수를 한 창에 모두 담기! ([✕] 수동 닫기)
-          if (this.isAudioRecording) {
+          if ((this.isAudioRecording || this.isLiveBroadcasting)) {
             this._recordAudioWorkspaceStateIfNeeded(true);
           }
           this.showToast(`✨ 카드에 f${snap.graphs.length}(x) (${this.meta[nextType].name}) 추가됨! 이어서 더 담거나 [✕]로 닫으세요.`);
@@ -14184,7 +14220,7 @@
             if (typeof this.syncPresetDrawerHeaderTargetLabel === 'function') {
               this.syncPresetDrawerHeaderTargetLabel();
             }
-            if (this.isAudioRecording) {
+            if ((this.isAudioRecording || this.isLiveBroadcasting)) {
               this._recordAudioWorkspaceStateIfNeeded(true);
             }
             this.showToast(`⭐ 카드에 [${item.name}] 프리셋이 추가되었습니다! 이어서 더 담거나 [✕]로 닫으세요.`);
@@ -14346,7 +14382,7 @@
       if (!keepDrawerOpen && typeof this.closeDrawer === 'function' && !this.isDrawerCollapsed) {
         this.closeDrawer();
       }
-      if (this.isAudioRecording) {
+      if ((this.isAudioRecording || this.isLiveBroadcasting)) {
         this._recordAudioWorkspaceStateIfNeeded(true);
       }
       if (toastMsg) {
@@ -14389,7 +14425,7 @@
             this.openDrawer('panelPresets');
             this.showToast('➕ 이 카드에 함께 그릴 함수를 선택하세요! 다 담았으면 [✕]로 닫으세요.');
           }
-          if (this.isAudioRecording) {
+          if ((this.isAudioRecording || this.isLiveBroadcasting)) {
             this._recordAudioWorkspaceStateIfNeeded(true);
           }
         });
@@ -14480,7 +14516,7 @@
           this.syncPipCardLockUI(cardRef);
           this.renderPipGraphCard(cardRef);
           this.scheduleBakePipGraphCardToImg(cardRef);
-          if (this.isAudioRecording) {
+          if ((this.isAudioRecording || this.isLiveBroadcasting)) {
             this._recordAudioWorkspaceStateIfNeeded(true);
           }
         });
@@ -14607,7 +14643,7 @@
             }
             widget._lastPipLockUiSig = '';
             this.syncPipCardLockUI(cardRef);
-            if (this.isAudioRecording) {
+            if ((this.isAudioRecording || this.isLiveBroadcasting)) {
               this._recordAudioWorkspaceStateIfNeeded(true);
             }
           };
@@ -14653,7 +14689,7 @@
               this._savePipCardSnapshot(cardRef, snap);
               this.renderPipGraphCard(cardRef);
               this.scheduleBakePipGraphCardToImg(cardRef);
-              if (this.isAudioRecording) this._recordAudioWorkspaceStateIfNeeded(true);
+              if ((this.isAudioRecording || this.isLiveBroadcasting)) this._recordAudioWorkspaceStateIfNeeded(true);
               if (msg) this.showToast(msg);
             } else if (act === 'flipYX') {
               if (this._cloneInverseGraphInPipSnap(snap)) {
@@ -14662,7 +14698,7 @@
                 this.syncPipCardLockUI(cardRef);
                 this.renderPipGraphCard(cardRef);
                 this.scheduleBakePipGraphCardToImg(cardRef);
-                if (this.isAudioRecording) this._recordAudioWorkspaceStateIfNeeded(true);
+                if ((this.isAudioRecording || this.isLiveBroadcasting)) this._recordAudioWorkspaceStateIfNeeded(true);
               }
             } else if (act === 'unlinkInverse') {
               if (this._toggleInverseLinkInPipSnap(snap)) {
@@ -14671,7 +14707,7 @@
                 this.syncPipCardLockUI(cardRef);
                 this.renderPipGraphCard(cardRef);
                 this.scheduleBakePipGraphCardToImg(cardRef);
-                if (this.isAudioRecording) this._recordAudioWorkspaceStateIfNeeded(true);
+                if ((this.isAudioRecording || this.isLiveBroadcasting)) this._recordAudioWorkspaceStateIfNeeded(true);
               }
             } else if (act === 'abs') {
               const msg = this._applyGraphToggleAbsolute(g, snap.graphs);
@@ -14680,7 +14716,7 @@
               this._savePipCardSnapshot(cardRef, snap);
               this.renderPipGraphCard(cardRef);
               this.scheduleBakePipGraphCardToImg(cardRef);
-              if (this.isAudioRecording) this._recordAudioWorkspaceStateIfNeeded(true);
+              if ((this.isAudioRecording || this.isLiveBroadcasting)) this._recordAudioWorkspaceStateIfNeeded(true);
               if (msg) this.showToast(msg);
             } else if (act === 'deleteCurve') {
               this._deleteSelectedGraphInPipCard({ cardRef, widget, snap, isPrimary });
@@ -14886,7 +14922,7 @@
           panInit = { x: snap.panX || 0, y: snap.panY || 0 };
           liveCanvas.style.cursor = 'move';
           this.renderPipGraphCard(cardRef);
-          if (this.isAudioRecording) this._recordAudioWorkspaceStateIfNeeded(true);
+          if ((this.isAudioRecording || this.isLiveBroadcasting)) this._recordAudioWorkspaceStateIfNeeded(true);
           return;
         }
 
@@ -14916,7 +14952,7 @@
             e.stopPropagation();
             this.renderPipGraphCard(cardRef);
             this.scheduleBakePipGraphCardToImg(cardRef);
-            if (this.isAudioRecording) this._recordAudioWorkspaceStateIfNeeded(true);
+            if ((this.isAudioRecording || this.isLiveBroadcasting)) this._recordAudioWorkspaceStateIfNeeded(true);
             this.showToast('✂️ 수선 삭제 완료');
             return;
           }
@@ -14931,7 +14967,7 @@
             this._activePipInteractionCardEl = widget;
             liveCanvas.style.cursor = 'crosshair';
             this.renderPipGraphCard(cardRef);
-            if (this.isAudioRecording) this._recordAudioWorkspaceStateIfNeeded(true);
+            if ((this.isAudioRecording || this.isLiveBroadcasting)) this._recordAudioWorkspaceStateIfNeeded(true);
             return;
           }
         }
@@ -14977,7 +15013,7 @@
           this._activePipInteractionCardEl = widget;
           liveCanvas.style.cursor = 'pointer';
           this.renderPipGraphCard(cardRef);
-          if (this.isAudioRecording) this._recordAudioWorkspaceStateIfNeeded(true);
+          if ((this.isAudioRecording || this.isLiveBroadcasting)) this._recordAudioWorkspaceStateIfNeeded(true);
           return;
         }
 
@@ -15033,7 +15069,7 @@
           });
           liveCanvas.style.cursor = 'move';
           this.renderPipGraphCard(cardRef);
-          if (this.isAudioRecording) this._recordAudioWorkspaceStateIfNeeded(true);
+          if ((this.isAudioRecording || this.isLiveBroadcasting)) this._recordAudioWorkspaceStateIfNeeded(true);
           return;
         }
 
@@ -15048,7 +15084,7 @@
         this._activePipInteractionCardEl = widget;
         panInit = { x: snap.panX || 0, y: snap.panY || 0 };
         liveCanvas.style.cursor = 'default';
-        if (this.isAudioRecording) this._recordAudioWorkspaceStateIfNeeded(true);
+        if ((this.isAudioRecording || this.isLiveBroadcasting)) this._recordAudioWorkspaceStateIfNeeded(true);
       });
 
       liveCanvas.addEventListener('pointermove', (e) => {
@@ -15090,7 +15126,7 @@
             liveCanvas.style.cursor = overScissors ? 'pointer' : 'crosshair';
             if (scChanged || candChanged) {
               this.requestPipGraphCardRender(cardRef);
-              if (this.isAudioRecording && candChanged) {
+              if ((this.isAudioRecording || this.isLiveBroadcasting) && candChanged) {
                 this._recordAudioWorkspaceStateIfNeeded(false);
               }
             }
@@ -15118,7 +15154,7 @@
             snap._pipDropLineHoverCand = this.findNearestDropLineTarget({ x: pos.x, y: pos.y }, 22);
           });
           this.requestPipGraphCardRender(cardRef);
-          if (this.isAudioRecording) this._recordAudioWorkspaceStateIfNeeded(false);
+          if ((this.isAudioRecording || this.isLiveBroadcasting)) this._recordAudioWorkspaceStateIfNeeded(false);
           return;
         }
 
@@ -15130,7 +15166,7 @@
           snap.panY = panInit.y + (pos.y - downPos.y);
           widget._pendingPipInkReproject = { w: pos.cardW, h: pos.cardH };
           this.requestPipGraphCardRender(cardRef);
-          if (this.isAudioRecording) this._recordAudioWorkspaceStateIfNeeded(false);
+          if ((this.isAudioRecording || this.isLiveBroadcasting)) this._recordAudioWorkspaceStateIfNeeded(false);
           return;
         }
 
@@ -15172,7 +15208,7 @@
             }
           });
           this.requestPipGraphCardRender(cardRef);
-          if (this.isAudioRecording) this._recordAudioWorkspaceStateIfNeeded(false);
+          if ((this.isAudioRecording || this.isLiveBroadcasting)) this._recordAudioWorkspaceStateIfNeeded(false);
           return;
         }
 
@@ -15422,7 +15458,7 @@
             }
           });
           this.requestPipGraphCardRender(cardRef);
-          if (this.isAudioRecording) this._recordAudioWorkspaceStateIfNeeded(false);
+          if ((this.isAudioRecording || this.isLiveBroadcasting)) this._recordAudioWorkspaceStateIfNeeded(false);
         }
       });
 
@@ -15545,7 +15581,7 @@
           }
         }
         this.scheduleBakePipGraphCardToImg(cardRef);
-        if (this.isAudioRecording) {
+        if ((this.isAudioRecording || this.isLiveBroadcasting)) {
           this._recordAudioWorkspaceStateIfNeeded(true);
         }
       };
@@ -15579,7 +15615,7 @@
         this._reprojectPipCardInkFromMathCoords(cardRef, cardW, cardH);
         this.renderPipGraphCard(cardRef);
         this.scheduleBakePipGraphCardToImg(cardRef);
-        if (this.isAudioRecording) {
+        if ((this.isAudioRecording || this.isLiveBroadcasting)) {
           this._recordAudioWorkspaceStateIfNeeded(false);
         }
       }, { passive: false });

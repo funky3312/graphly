@@ -26,11 +26,14 @@
   const LIVE_STUDENT_ASSET_CACHE_MAX = 36;
   const LIVE_TRANSPARENT_1PX_GIF = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 
-  // 🎯 [60fps 무끊김 · 1.00x 등속 재생 핵심 상수]: 180ms 등속 플레이아웃 지터 버퍼 & 96점 슬라이딩 중첩 윈도우
+  // 🎯 [60fps 무끊김 · 1.00x 등속 재생 핵심 상수]: 180ms 등속 플레이아웃 지터 버퍼 & 슬라이딩 윈도우 audioSyncData 어댑터
   const LIVE_PLAYOUT_BUFFER_MS = 180;
   const LIVE_STROKE_SLIDING_WINDOW_PTS = 96;
-  const LIVE_KF_TIMELINE_MAX_LEN = 30;
-  const LIVE_CURSOR_TIMELINE_MAX_LEN = 36;
+  const LIVE_SYNC_TIMELINE_WINDOW_MS = 8000;
+  const LIVE_SYNC_TIMELINE_MAX_EVENTS = 240;
+  const LIVE_ERASED_RETENTION_MS = 2500;
+  const LIVE_LASER_HOLD_MS = 1650;
+  const LIVE_LASER_FADE_MS = 750;
 
   function defineNonEnumProp(obj, prop, val) {
     if (!obj || (typeof obj !== 'object' && typeof obj !== 'function')) return;
@@ -146,11 +149,6 @@
   function sanitizeRtdbChildKey(rawKey) {
     return String(rawKey || '').trim().replace(/[.#$/\[\]\s]/g, '_').slice(0, 96);
   }
-
-  const CAMERA_MOTION_CHECK_KEYS = [
-    'panX', 'panY', 'zoomLevel', 'xSpan', 'ySpan',
-    'boardPanX', 'boardPanY', 'boardZoom', 'boardZoomOffsetX', 'boardZoomOffsetY'
-  ];
 
   const _desc = Object.getOwnPropertyDescriptors(class {
     initLiveBoardModule() {
@@ -276,7 +274,7 @@
       this._hostFullSnapshotInFlight = false;
       this._hostPendingFullSnapshotReason = '';
 
-      // 학생 라이브 뷰어 · 135ms 타임라인 플레이아웃 상태
+      // 학생 라이브 뷰어 · 180ms 등속 PLL 클럭 & 슬라이딩 audioSyncData 단일 리플레이 어댑터 상태
       this._isStudentLiveViewerActive = Boolean(this._isStudentLiveViewerActive);
       this._liveViewerStageSize = this._liveViewerStageSize || { w: 1440, h: 900 };
       this._liveViewerHiddenTools = [];
@@ -312,35 +310,26 @@
       this._studentLiveResyncPending = false;
       this._studentLiveReconnectTimer = null;
 
-      // 학생 플레이아웃 클럭 & 타임라인 버퍼
+      // 학생 플레이아웃 클럭 & 단일 리플레이 파이프라인(audioSyncData) 어댑터 맵
       this._studentClockInitialized = false;
       this._studentClockOffsetMs = 0;
+      this._studentTargetOffsetMs = 0;
       this._studentLastPlayClockMs = 0;
+      this._studentLastClockEvalPerfMs = 0;
       this._studentLastPacketPerfMs = 0;
+      this._studentMaxPlayoutTargetMs = 0;
       this._studentLiveInksMaps = { main: new Map(), prob: new Map(), graph: new Map(), extraByUid: new Map() };
-      this._studentHydratedMainCache = new Map();
-      this._studentPendingCommitKeys = { main: new Set(), prob: new Set(), graph: new Set(), extraByUid: new Map() };
-      this._studentLiveStrokeQueue = [];
-      this._studentMountedLiveOverlay = null;
-      this._studentLiveCursorTimeline = [];
-      this._studentLiveCursorLastApplied = null;
-      this._studentLiveLaserTracker = new Map();
-      this._studentLiveDisplayKf = null;
+      this._studentHydratedBuckets = { main: new Map(), prob: new Map(), graph: new Map(), extraByUid: new Map() };
+      this._studentActiveLiveStrokes = new Map();
       this._studentLiveLatestTargetKf = null;
-      this._studentLiveKfTimeline = [];
-      this._studentLastPrimaryPipSnapSig = '';
-      this._studentLastInkCameraSig = '';
-      this._studentLiveWasCameraLerping = false;
+      this._studentLiveLaserById = new Map();
+      this._studentLiveLassoOps = new Map();
       this._studentActiveLassoOpId = '';
-      this._studentActiveLassoState = null;
-      this._studentActiveLassoStrokes = [];
-      this._studentActiveLassoKeySet = new Set();
-      this._studentDeferredLassoStrokeUpdates = new Map();
+      this._studentNeedsImmediateRender = false;
       this._studentLiveRafId = null;
 
       this._hookLiveBoardShareModalAndAuthLifecycle();
       this._hookLiveBoardWorkspaceAndScreenLifecycle();
-      this._hookStudentLiveLassoOverlay();
       this._bindLiveBoardDomControls();
       this._bindStudentLiveViewerDomControls();
       this.syncLiveBoardShareModalButtonUI();
@@ -593,104 +582,6 @@
         this._liveLastHostInputAtMs = Date.now();
         this._liveIdleWarnShown = false;
         this._pushHostFullLiveSnapshot(reason || 'screen_annotate_resumed').catch(() => { });
-      }
-    }
-
-    _drawStudentLiveLassoTransformedStrokes(ctx) {
-      if (!ctx || !this._studentActiveLassoOpId || !this._studentActiveLassoState) return;
-      const strokes = this._studentActiveLassoStrokes;
-      if (!Array.isArray(strokes) || strokes.length === 0) return;
-
-      const ls = this._studentActiveLassoState;
-      const isCoveredPlainBoard = Boolean(this.isGraphCovered && !this.pdfPageBoardData);
-      const isPdfBoardMode = Boolean(this.isGraphCovered && this.pdfPageBoardData);
-      const pdfClipRect = (isPdfBoardMode && this._lastPdfPageScreenRect && this._lastPdfPageScreenRect.w > 2)
-        ? this._lastPdfPageScreenRect
-        : null;
-
-      ctx.save();
-      if (pdfClipRect) {
-        ctx.beginPath();
-        ctx.rect(pdfClipRect.x, pdfClipRect.y, pdfClipRect.w, pdfClipRect.h);
-        ctx.clip();
-      }
-
-      const ax = Number(ls.ax) || 0;
-      const ay = Number(ls.ay) || 0;
-      if (ls.mode === 'resize') {
-        const sc = Math.max(0.1, Number(ls.scale) || 1);
-        ctx.translate(ax, ay);
-        ctx.scale(sc, sc);
-        ctx.translate(-ax, -ay);
-      } else if (ls.mode === 'rotate') {
-        const ang = Number(ls.angle) || 0;
-        ctx.translate(ax, ay);
-        ctx.rotate(ang);
-        ctx.translate(-ax, -ay);
-      } else if (ls.mode === 'flipX' || ls.mode === 'flipY') {
-        const rawFs = typeof ls.flipScale === 'number' ? ls.flipScale : 1;
-        const fs = Math.abs(rawFs) < 0.04 ? (rawFs < 0 ? -0.04 : 0.04) : rawFs;
-        ctx.translate(ax, ay);
-        if (ls.mode === 'flipX') ctx.scale(fs, 1);
-        else ctx.scale(1, fs);
-        ctx.translate(-ax, -ay);
-      } else {
-        ctx.translate(Number(ls.dx) || 0, Number(ls.dy) || 0);
-      }
-
-      for (let pass = 0; pass < 4; pass++) {
-        for (let i = 0; i < strokes.length; i++) {
-          const st = strokes[i];
-          if (!st) continue;
-          const t = st.target || 'board';
-          if (isCoveredPlainBoard && t !== 'board') continue;
-          if (!this.isGraphCovered && t !== 'graph') continue;
-          if (t === 'graph' && Boolean(st.onPdfBoard) !== Boolean(this.pdfPageBoardData)) continue;
-          if (typeof this._getStrokeRenderPass === 'function' && this._getStrokeRenderPass(st) !== pass) continue;
-          if (typeof this.renderSingleStroke === 'function') {
-            this.renderSingleStroke(ctx, st, null, true);
-          }
-        }
-      }
-      ctx.restore();
-    }
-
-    _hookStudentLiveLassoOverlay() {
-      const origDrawLasso = this.drawLassoOverlay;
-      if (typeof origDrawLasso === 'function' && !origDrawLasso._liveViewerWrapped) {
-        const wrappedLasso = function (ctx) {
-          if (this._isStudentLiveViewerActive) {
-            this._drawStudentLiveLassoTransformedStrokes(ctx);
-            const prevFlag = this._isAudioReplayActive;
-            this._isAudioReplayActive = true;
-            try {
-              return origDrawLasso.call(this, ctx);
-            } finally {
-              this._isAudioReplayActive = prevFlag;
-            }
-          }
-          return origDrawLasso.call(this, ctx);
-        };
-        wrappedLasso._liveViewerWrapped = true;
-        this.drawLassoOverlay = wrappedLasso;
-      }
-
-      const origSyncLassoBar = this.syncLassoActionBarUI;
-      if (typeof origSyncLassoBar === 'function' && !origSyncLassoBar._liveViewerWrapped) {
-        const wrappedSyncLassoBar = function (...args) {
-          if (this._isStudentLiveViewerActive) {
-            const prevFlag = this._isAudioReplayActive;
-            this._isAudioReplayActive = true;
-            try {
-              return origSyncLassoBar.apply(this, args);
-            } finally {
-              this._isAudioReplayActive = prevFlag;
-            }
-          }
-          return origSyncLassoBar.apply(this, args);
-        };
-        wrappedSyncLassoBar._liveViewerWrapped = true;
-        this.syncLassoActionBarUI = wrappedSyncLassoBar;
       }
     }
 
@@ -1481,6 +1372,7 @@
           if (!this.isLiveBroadcasting || !this._liveRoomRef || this._hostInScreenAnnotatePause) return;
           requestAnimationFrame(() => {
             if (!this.isLiveBroadcasting || !this._liveRoomRef || this._hostInScreenAnnotatePause) return;
+            this._markHostLiveKeyframeDirty(true);
             this._hostLastSentDynKfAtMs = 0;
             this._tickHostLiveBroadcaster();
           });
@@ -1824,93 +1716,16 @@
       this._hostLastCardTopologySig = '';
       this._hostFullSnapshotInFlight = false;
       this._hostPendingFullSnapshotReason = '';
+      this._hostKfDirty = true;
+      this._hostKfForceFlush = false;
+      this._hostLastSafetyKfPollAtMs = 0;
 
       const idInfo = this._getCurrentHostSlideIdentity();
       this._hostActiveSlideUid = idInfo.slideUid;
       this._hostActiveSlideSig = idInfo.slideSig;
 
-      if (typeof window !== 'undefined') {
-        const handlePtr = (ev, phase) => {
-          this._classifyHostLivePointerEvent(ev, phase);
-          this._flushHostSemanticCursorImmediateIfNeeded(phase);
-        };
-
-        this._hostPointerMoveBound = (ev) => handlePtr(ev, 'move');
-        this._hostPointerDownBound = (ev) => handlePtr(ev, 'down');
-        this._hostPointerUpBound = (ev) => {
-          handlePtr(ev, 'up');
-          if (ev && ev.pointerType === 'touch') {
-            this._hostPointerState.inside = false;
-            this._hostPointerState.hidden = true;
-          }
-        };
-        this._hostPointerLeaveBound = () => {
-          this._hostPointerState.inside = false;
-          this._hostPointerState.down = false;
-          this._hostPointerState.hidden = true;
-          this._hostPointerState.uiBtnKey = '';
-          this._flushHostSemanticCursorImmediateIfNeeded('leave');
-        };
-
-        this._hostUiInteractBound = (ev) => {
-          if (!this.isLiveBroadcasting || (this._liveViewerCount || 0) <= 0 || this._hostInScreenAnnotatePause) return;
-          if (this.isDrawingInk || this._isDrawingCardInk || this.currentMainLaserStroke) return;
-          const tEl = ev && ev.target;
-          if (tEl && typeof tEl.closest === 'function' && tEl.closest('#liveBroadcastStatusPill, .pdf-modal-backdrop, #modalPdfViewer, #graphlyDesktopTitlebar')) {
-            return;
-          }
-          const flushUiDelta = () => {
-            if (!this.isLiveBroadcasting || (this._liveViewerCount || 0) <= 0 || this._hostInScreenAnnotatePause || this._hostFullSnapshotInFlight) return;
-            const curId = this._getCurrentHostSlideIdentity();
-            if (curId.slideSig !== this._hostActiveSlideSig) return;
-            const nowClock = this._getHostLiveClockMs();
-            const act = this._detectHostActiveUncommittedStroke();
-            if (!this._isHostActivelyTransformingCommittedStrokes()) {
-              this._syncHostCommittedInksIncremental(act, nowClock);
-            }
-            this._hostLastSentDynKfAtMs = nowClock;
-            this._sampleAndPushHostDynKeyframeDelta(curId.slideUid, nowClock);
-          };
-          if (this._hostPostUiTimer0) clearTimeout(this._hostPostUiTimer0);
-          if (this._hostPostUiTimer40) clearTimeout(this._hostPostUiTimer40);
-          this._hostPostUiTimer0 = setTimeout(() => {
-            this._hostPostUiTimer0 = null;
-            flushUiDelta();
-          }, 0);
-          this._hostPostUiTimer40 = setTimeout(() => {
-            this._hostPostUiTimer40 = null;
-            flushUiDelta();
-          }, 40);
-        };
-
-        this._hostDrawerScrollBound = (ev) => {
-          if (!this.isLiveBroadcasting || (this._liveViewerCount || 0) <= 0 || this._hostInScreenAnnotatePause) return;
-          const tEl = ev && ev.target;
-          if (tEl && typeof tEl.closest === 'function' && tEl.closest('#railDrawer')) {
-            const nowClock = this._getHostLiveClockMs();
-            if (nowClock - this._hostLastSentDynKfAtMs >= 32) {
-              const curId = this._getCurrentHostSlideIdentity();
-              if (curId.slideSig === this._hostActiveSlideSig) {
-                this._hostLastSentDynKfAtMs = nowClock;
-                this._sampleAndPushHostDynKeyframeDelta(curId.slideUid, nowClock);
-              }
-            }
-          }
-        };
-
-        window.addEventListener('pointermove', this._hostPointerMoveBound, { capture: true, passive: true });
-        window.addEventListener('pointerdown', this._hostPointerDownBound, { capture: true, passive: true });
-        window.addEventListener('pointerup', this._hostPointerUpBound, { capture: true, passive: true });
-        window.addEventListener('pointercancel', this._hostPointerUpBound, { capture: true, passive: true });
-        window.addEventListener('pointerup', this._hostUiInteractBound, { capture: true, passive: true });
-        window.addEventListener('click', this._hostUiInteractBound, { capture: true, passive: true });
-        if (typeof document !== 'undefined') {
-          document.addEventListener('pointerleave', this._hostPointerLeaveBound, { passive: true });
-          document.addEventListener('scroll', this._hostDrawerScrollBound, { capture: true, passive: true });
-        }
-      }
-
-      // 16ms(60Hz) 경량 관측 루프 (패킷 송출은 30~160ms 적응형 게이트 적용)
+      // 포인터 13종 분류 · UI 클릭 · 서랍 스크롤 채집은 app.js 단일 캡처 파이프라인(initAudioSyncControls)에서 팬아웃 수신하며,
+      // 본 16ms(60Hz) 경량 송신 루프는 시청자 인원별 적응형 쓰로틀(30~180ms)과 0명 휴면 필터만 전담합니다.
       this._hostLiveLoopTimer = setInterval(() => {
         this._tickHostLiveBroadcaster();
       }, 16);
@@ -1929,44 +1744,6 @@
         clearTimeout(this._hostDynKfCommitIdleTimer);
         this._hostDynKfCommitIdleTimer = null;
       }
-      if (this._hostPostUiTimer0) {
-        clearTimeout(this._hostPostUiTimer0);
-        this._hostPostUiTimer0 = null;
-      }
-      if (this._hostPostUiTimer40) {
-        clearTimeout(this._hostPostUiTimer40);
-        this._hostPostUiTimer40 = null;
-      }
-      if (typeof window !== 'undefined') {
-        if (this._hostPointerMoveBound) {
-          window.removeEventListener('pointermove', this._hostPointerMoveBound, { capture: true });
-          this._hostPointerMoveBound = null;
-        }
-        if (this._hostPointerDownBound) {
-          window.removeEventListener('pointerdown', this._hostPointerDownBound, { capture: true });
-          this._hostPointerDownBound = null;
-        }
-        if (this._hostPointerUpBound) {
-          window.removeEventListener('pointerup', this._hostPointerUpBound, { capture: true });
-          window.removeEventListener('pointercancel', this._hostPointerUpBound, { capture: true });
-          this._hostPointerUpBound = null;
-        }
-        if (this._hostUiInteractBound) {
-          window.removeEventListener('pointerup', this._hostUiInteractBound, { capture: true });
-          window.removeEventListener('click', this._hostUiInteractBound, { capture: true });
-          this._hostUiInteractBound = null;
-        }
-      }
-      if (typeof document !== 'undefined') {
-        if (this._hostPointerLeaveBound) {
-          document.removeEventListener('pointerleave', this._hostPointerLeaveBound);
-          this._hostPointerLeaveBound = null;
-        }
-        if (this._hostDrawerScrollBound) {
-          document.removeEventListener('scroll', this._hostDrawerScrollBound, { capture: true });
-          this._hostDrawerScrollBound = null;
-        }
-      }
       if (this._hostAssetCompressCanvas) {
         this._hostAssetCompressCanvas.width = 0;
         this._hostAssetCompressCanvas.height = 0;
@@ -1977,8 +1754,92 @@
       this._hostCommittedSigs = { main: new Map(), prob: new Map(), graph: new Map(), extraByUid: new Map() };
       this._hostBaseKfFieldJson = new Map();
       this._hostDirtyDynKfState = null;
+      this._hostKfDirty = false;
+      this._hostKfForceFlush = false;
       this._hostFullSnapshotInFlight = false;
       this._hostPendingFullSnapshotReason = '';
+    }
+
+    _markHostLiveKeyframeDirty(force = false) {
+      this._hostKfDirty = true;
+      if (force) {
+        this._hostKfForceFlush = true;
+      }
+    }
+
+    _onHostLiveAfterUiInteraction() {
+      if (!this.isLiveBroadcasting || (this._liveViewerCount || 0) <= 0 || this._hostInScreenAnnotatePause || this._hostFullSnapshotInFlight) return;
+      const curId = this._getCurrentHostSlideIdentity();
+      if (curId.slideSig !== this._hostActiveSlideSig) return;
+      const nowClock = this._getHostLiveClockMs();
+      const act = this._detectHostActiveUncommittedStroke();
+      if (!this._isHostActivelyTransformingMainLassoWithMatrix() && !this._isHostActivelyTransformingMinorInks()) {
+        this._syncHostCommittedInksIncremental(act, nowClock);
+      }
+      this._hostKfDirty = false;
+      this._hostKfForceFlush = false;
+      this._hostLastSafetyKfPollAtMs = nowClock;
+      this._hostLastSentDynKfAtMs = nowClock;
+      this._sampleAndPushHostDynKeyframeDelta(curId.slideUid, nowClock);
+    }
+
+    _onHostLivePointerLeaveOrTouchEnd(reason = 'leave') {
+      const ptr = this._hostPointerState;
+      if (!ptr) return;
+      ptr.inside = false;
+      ptr.down = false;
+      ptr.hidden = true;
+      if (reason === 'leave') {
+        ptr.uiBtnKey = '';
+        this._flushHostSemanticCursorImmediateIfNeeded('leave');
+      }
+    }
+
+    _onHostLiveCapturedCursorSample(sample, phaseHint = 'move') {
+      if (!sample || !this._hostPointerState) return;
+      const ptr = this._hostPointerState;
+      ptr.updatedAt = Date.now();
+      if (sample.pointerType) {
+        ptr.pointerType = String(sample.pointerType);
+        ptr.pt = sample.pt || (sample.pointerType === 'pen' ? 'p' : (sample.pointerType === 'touch' ? 't' : 'm'));
+      }
+      if (sample.hidden || sample.cursorKind === 'hidden') {
+        ptr.down = false;
+        ptr.hidden = true;
+        ptr.cursorKind = 'hidden';
+        ptr.uiScreen = false;
+        ptr.uiBarId = '';
+        ptr.uiBtnKey = '';
+        ptr.tkModalId = '';
+        ptr.cardKey = '';
+        ptr.isLaser = false;
+        this._flushHostSemanticCursorImmediateIfNeeded(phaseHint === 'up' ? 'up' : 'move');
+        return;
+      }
+
+      if (typeof sample.x === 'number') ptr.x = r1(sample.x);
+      if (typeof sample.y === 'number') ptr.y = r1(sample.y);
+      ptr.inside = true;
+      ptr.hidden = false;
+      ptr.down = Boolean(sample.isDrawing);
+      ptr.cursorKind = String(sample.cursorKind || 'arrow');
+      ptr.uiScreen = Boolean(sample.uiScreen);
+      ptr.uiBarId = sample.uiBarId ? String(sample.uiBarId) : '';
+      ptr.uiBtnKey = sample.uiBtnKey ? String(sample.uiBtnKey) : '';
+      ptr.unx = typeof sample.unx === 'number' ? r4(sample.unx) : null;
+      ptr.uny = typeof sample.uny === 'number' ? r4(sample.uny) : null;
+      ptr.bnx = typeof sample.bnx === 'number' ? r4(sample.bnx) : null;
+      ptr.bny = typeof sample.bny === 'number' ? r4(sample.bny) : null;
+      ptr.tkModalId = sample.tkModalId ? String(sample.tkModalId) : '';
+      ptr.tkNx = typeof sample.tkNx === 'number' ? r4(sample.tkNx) : null;
+      ptr.tkNy = typeof sample.tkNy === 'number' ? r4(sample.tkNy) : null;
+      ptr.cardKey = sample.cardKey ? String(sample.cardKey) : '';
+      ptr.nx = typeof sample.nx === 'number' ? r4(sample.nx) : null;
+      ptr.ny = typeof sample.ny === 'number' ? r4(sample.ny) : null;
+      ptr.isLaser = Boolean(sample.isLaser);
+
+      const immPhase = phaseHint === 'up' ? 'up' : (sample.isDrawing ? 'down' : 'move');
+      this._flushHostSemanticCursorImmediateIfNeeded(immPhase);
     }
 
     _loadImageElementForCompress(dataUrl) {
@@ -2641,7 +2502,14 @@
       if (stroke.isShape) {
         const sh = isCard ? stroke.cardShape : stroke.shape;
         if (sh) {
-          shapeSig = JSON.stringify(sanitizeForRtdb(sh));
+          const cleanSh = sanitizeForRtdb(sh);
+          if (cleanSh && typeof cleanSh === 'object') {
+            delete cleanSh.endTrack;
+            delete cleanSh.arcTrack;
+          }
+          const lEtLen = Array.isArray(stroke._liveEndTrack) ? stroke._liveEndTrack.length : 0;
+          const lAtLen = Array.isArray(stroke._liveArcTrack) ? stroke._liveArcTrack.length : 0;
+          shapeSig = `${JSON.stringify(cleanSh)}|et:${lEtLen}|at:${lAtLen}`;
         }
       }
       let stampSig = '';
@@ -2690,16 +2558,98 @@
       return tuples;
     }
 
+    _serializeLiveShapeTracksIntoPayload(stroke, shapeOut, targetPayload, isCard, isBoardTarget, baseT0) {
+      if (!stroke || !targetPayload) return;
+      const t0 = typeof baseT0 === 'number' ? baseT0 : 0;
+      if (typeof stroke._liveShapeSnapAt === 'number') {
+        targetPayload.shapeSnapDt = Math.max(0, Math.round(stroke._liveShapeSnapAt - t0));
+      }
+      if (typeof stroke._liveArcLineEndAt === 'number') {
+        targetPayload.arcLineEndDt = Math.max(0, Math.round(stroke._liveArcLineEndAt - t0));
+      }
+      if (typeof stroke._liveArcEditStartAt === 'number') {
+        targetPayload.arcEditStartDt = Math.max(0, Math.round(stroke._liveArcEditStartAt - t0));
+      }
+      if (isCard || !shapeOut || typeof shapeOut !== 'object') return;
+      delete shapeOut.endTrack;
+      delete shapeOut.arcTrack;
+      const qCoord = (v) => (isBoardTarget ? r3(v) : r4(v));
+      if (Array.isArray(stroke._liveEndTrack) && stroke._liveEndTrack.length > 0) {
+        const et = stroke._liveEndTrack;
+        const stride = et.length > 120 ? Math.max(1, Math.floor(et.length / 120)) : 1;
+        const outEt = [];
+        for (let i = 0; i < et.length; i += stride) {
+          const ep = et[i];
+          if (!ep) continue;
+          const item = {
+            dt: Math.max(0, Math.round((typeof ep.lt === 'number' ? ep.lt : t0) - t0)),
+            x: qCoord(ep.x),
+            y: qCoord(ep.y)
+          };
+          if (ep.q) item.q = String(ep.q);
+          if (ep.m) item.m = Number(ep.m) || 0;
+          outEt.push(item);
+        }
+        if (stride > 1 && et.length > 1 && ((et.length - 1) % stride !== 0)) {
+          const lastEp = et[et.length - 1];
+          if (lastEp) {
+            const lastItem = {
+              dt: Math.max(0, Math.round((typeof lastEp.lt === 'number' ? lastEp.lt : t0) - t0)),
+              x: qCoord(lastEp.x),
+              y: qCoord(lastEp.y)
+            };
+            if (lastEp.q) lastItem.q = String(lastEp.q);
+            if (lastEp.m) lastItem.m = Number(lastEp.m) || 0;
+            outEt.push(lastItem);
+          }
+        }
+        if (outEt.length > 0) shapeOut.endTrack = outEt;
+      }
+      if (Array.isArray(stroke._liveArcTrack) && stroke._liveArcTrack.length > 0) {
+        const at = stroke._liveArcTrack;
+        const strideA = at.length > 120 ? Math.max(1, Math.floor(at.length / 120)) : 1;
+        const outAt = [];
+        for (let i = 0; i < at.length; i += strideA) {
+          const ap = at[i];
+          if (!ap) continue;
+          const itemA = {
+            dt: Math.max(0, Math.round((typeof ap.lt === 'number' ? ap.lt : t0) - t0)),
+            x: qCoord(ap.x),
+            y: qCoord(ap.y)
+          };
+          if (ap.a) itemA.a = 1;
+          outAt.push(itemA);
+        }
+        if (strideA > 1 && at.length > 1 && ((at.length - 1) % strideA !== 0)) {
+          const lastAp = at[at.length - 1];
+          if (lastAp) {
+            const lastItemA = {
+              dt: Math.max(0, Math.round((typeof lastAp.lt === 'number' ? lastAp.lt : t0) - t0)),
+              x: qCoord(lastAp.x),
+              y: qCoord(lastAp.y)
+            };
+            if (lastAp.a) lastItemA.a = 1;
+            outAt.push(lastItemA);
+          }
+        }
+        if (outAt.length > 0) shapeOut.arcTrack = outAt;
+      }
+    }
+
     _serializeCommittedStrokeForRtdb(stroke, isCard = false, isPipGraphCard = false, cardRef = null) {
       if (!stroke) return null;
       if (isCard && isPipGraphCard && typeof this._ensurePipCardInkMathCoords === 'function') {
         try { this._ensurePipCardInkMathCoords(cardRef || 'primary', false, stroke); } catch (_) { }
       }
+      const isInstantSpawn = Boolean(stroke._liveInstantSpawn);
       const isBoardTarget = !isCard && ((stroke.target || 'board') === 'board');
       const hasLiveTimeline = (typeof stroke._liveT0 === 'number');
       const t0 = hasLiveTimeline ? stroke._liveT0 : 0;
-      const tEnd = hasLiveTimeline ? Math.max(t0, Number(stroke._liveLastStampMs) || t0) : 0;
-      const pts = this._quantizeStrokePointsToTuples(stroke.points, isCard, isBoardTarget, 1800, hasLiveTimeline, t0, tEnd);
+      const tEnd = hasLiveTimeline
+        ? (isInstantSpawn ? t0 : Math.max(t0, Number(stroke._liveLastStampMs) || t0))
+        : 0;
+      const includePtDt = Boolean(hasLiveTimeline && !isInstantSpawn);
+      const pts = this._quantizeStrokePointsToTuples(stroke.points, isCard, isBoardTarget, 1800, includePtDt, t0, tEnd);
 
       const runtimeId = this._ensureHostStrokeRuntimeUid(stroke);
       const payload = {
@@ -2719,6 +2669,9 @@
       if (hasLiveTimeline) {
         payload.t0 = Math.round(t0);
         payload.tEnd = Math.round(tEnd);
+        if (isInstantSpawn) {
+          payload.instantSpawn = true;
+        }
       }
 
       if (typeof stroke.highlighterSize === 'number') {
@@ -2741,9 +2694,17 @@
         if (stroke._instantShapeType) payload._instantShapeType = String(stroke._instantShapeType);
         if (isCard && stroke.cardShape) {
           payload.cardShape = sanitizeForRtdb(stroke.cardShape);
+          if (!isInstantSpawn) {
+            this._serializeLiveShapeTracksIntoPayload(stroke, null, payload, true, false, t0);
+          }
         } else if (!isCard && stroke.shape) {
           const clonedShape = sanitizeForRtdb(stroke.shape);
-          if (clonedShape && clonedShape.endTrack) delete clonedShape.endTrack;
+          if (!isInstantSpawn) {
+            this._serializeLiveShapeTracksIntoPayload(stroke, clonedShape, payload, false, isBoardTarget, t0);
+          } else if (clonedShape && typeof clonedShape === 'object') {
+            delete clonedShape.endTrack;
+            delete clonedShape.arcTrack;
+          }
           payload.shape = clonedShape;
         }
       }
@@ -2805,7 +2766,6 @@
       const shapeObj = stroke.isShape
         ? sanitizeForRtdb(isCard ? stroke.cardShape : stroke.shape)
         : null;
-      if (shapeObj && shapeObj.endTrack) delete shapeObj.endTrack;
 
       const runtimeId = this._ensureHostStrokeRuntimeUid(stroke);
       const pkt = {
@@ -2840,6 +2800,7 @@
       }
       if (stroke.isShape) {
         if (typeof stroke.shapePressure === 'number') pkt.shapePressure = r3(stroke.shapePressure);
+        this._serializeLiveShapeTracksIntoPayload(stroke, isCard ? null : shapeObj, pkt, isCard, isBoardTarget, t0);
         if (isCard && shapeObj) pkt.cardShape = shapeObj;
         else if (!isCard && shapeObj) pkt.shape = shapeObj;
       }
@@ -2945,7 +2906,7 @@
 
     _captureSanitizedHostWorkspaceKeyframe() {
       const rawKf = (typeof this._captureAudioWorkspaceKeyframe === 'function')
-        ? this._captureAudioWorkspaceKeyframe()
+        ? this._captureAudioWorkspaceKeyframe(true)
         : {};
       if (rawKf && typeof rawKf === 'object') {
         if (this.isDraggingCurve) {
@@ -3071,6 +3032,7 @@
           for (let i = 0; i < strokeArr.length; i++) {
             const st = strokeArr[i];
             if (!st || st === activeStrokeRef) continue;
+            const hadPrevCommittedKey = Boolean(st._liveCommittedKey);
             const key = this._ensureHostStrokeKey(st);
             if (!key) continue;
             seenKeys.add(key);
@@ -3121,8 +3083,41 @@
             }
 
             const revSig = this._computeHostStrokeRevisionSig(st, isCard);
-            if (prevSigMap.get(key) !== revSig) {
-              if (typeof st._liveT0 === 'number') {
+            const isNewBucketEntry = !prevSigMap.has(key);
+            if (isNewBucketEntry || prevSigMap.get(key) !== revSig) {
+              if (isNewBucketEntry) {
+                if (hadPrevCommittedKey) {
+                  defineNonEnumProp(st, '_liveT0', hostNowMs);
+                  defineNonEnumProp(st, '_liveLastStampMs', hostNowMs);
+                  defineNonEnumProp(st, '_liveInstantSpawn', true);
+                } else if (typeof st._liveT0 === 'number') {
+                  defineNonEnumProp(st, '_liveInstantSpawn', false);
+                  this._stampHostStrokePointsTimeline(st, hostNowMs);
+                } else {
+                  const originPerf = this._hostClockOriginPerfMs || 0;
+                  const ptTimes = Array.isArray(st._ptTimes) ? st._ptTimes : null;
+                  const firstHwRel = (ptTimes && ptTimes.length > 0 && typeof ptTimes[0] === 'number' && Number.isFinite(ptTimes[0]))
+                    ? Math.round(ptTimes[0] - originPerf)
+                    : null;
+                  const isFreshPenTap = Boolean(
+                    !st.isProblemStamp &&
+                    !st.isGraphStamp &&
+                    (
+                      typeof st._liveLastStampMs === 'number' ||
+                      typeof st._liveShapeSnapAt === 'number' ||
+                      (firstHwRel !== null && firstHwRel >= Math.max(-30, hostNowMs - 1200) && firstHwRel <= hostNowMs + 60)
+                    )
+                  );
+                  if (isFreshPenTap) {
+                    defineNonEnumProp(st, '_liveInstantSpawn', false);
+                    this._stampHostStrokePointsTimeline(st, hostNowMs);
+                  } else {
+                    defineNonEnumProp(st, '_liveT0', hostNowMs);
+                    defineNonEnumProp(st, '_liveLastStampMs', hostNowMs);
+                    defineNonEnumProp(st, '_liveInstantSpawn', true);
+                  }
+                }
+              } else if (typeof st._liveT0 === 'number' && !st._liveInstantSpawn) {
                 this._stampHostStrokePointsTimeline(st, hostNowMs);
               }
               const ser = this._serializeCommittedStrokeForRtdb(st, isCard, isPipGraph, cardRef);
@@ -3274,414 +3269,6 @@
         }
       }
       return null;
-    }
-
-    // 🎯 [▶ 영상보기 100% 직결 시맨틱 포인터 분류기]:
-    //   - 13종 커서 전환(pen, pen_dashed, highlighter, eraser, laser, arrow, pointer, grab, grabbing, crosshair, move, nwse-resize, nesw-resize, search)
-    //   - 툴바·서랍·미니리모컨·카드 헤더·시각화 모달 버튼 시맨틱 식별자(uiBtnKey, bnx/bny, tkModalId, tkNx/tkNy, cardKey, nx/ny) 추출
-    _classifyHostLivePointerEvent(e, phase = 'move') {
-      if (!e || typeof e.clientX !== 'number' || typeof e.clientY !== 'number') return;
-      const forceClickDown = (phase === 'down');
-      const isPointerUp = (phase === 'up');
-      const rawPointerType = (typeof e.pointerType === 'string' && e.pointerType) ? e.pointerType : 'mouse';
-      const ptCode = rawPointerType === 'pen' ? 'p' : (rawPointerType === 'touch' ? 't' : 'm');
-
-      const cPos = (typeof this._clientToStageCanvasPos === 'function')
-        ? this._clientToStageCanvasPos(e.clientX, e.clientY)
-        : { x: e.clientX, y: e.clientY };
-
-      const ptr = this._hostPointerState;
-      ptr.x = r1(cPos.x);
-      ptr.y = r1(cPos.y);
-      ptr.pointerType = rawPointerType;
-      ptr.pt = ptCode;
-      ptr.inside = true;
-      ptr.updatedAt = Date.now();
-
-      const applyClassified = (downVal, meta = null) => {
-        const m = meta || {};
-        ptr.down = Boolean(downVal);
-        ptr.hidden = Boolean(m.hidden);
-        ptr.uiScreen = Boolean(m.uiScreen);
-        ptr.uiBarId = m.uiBarId ? String(m.uiBarId) : '';
-        ptr.uiBtnKey = m.uiBtnKey ? String(m.uiBtnKey) : '';
-        ptr.unx = typeof m.unx === 'number' ? m.unx : null;
-        ptr.uny = typeof m.uny === 'number' ? m.uny : null;
-        ptr.bnx = typeof m.bnx === 'number' ? m.bnx : null;
-        ptr.bny = typeof m.bny === 'number' ? m.bny : null;
-        ptr.tkModalId = m.tkModalId ? String(m.tkModalId) : '';
-        ptr.tkNx = typeof m.tkNx === 'number' ? m.tkNx : null;
-        ptr.tkNy = typeof m.tkNy === 'number' ? m.tkNy : null;
-        ptr.cardKey = m.cardKey ? String(m.cardKey) : '';
-        ptr.nx = typeof m.nx === 'number' ? m.nx : null;
-        ptr.ny = typeof m.ny === 'number' ? m.ny : null;
-        ptr.isLaser = Boolean(m.isLaser);
-        ptr.cursorKind = m.hidden
-          ? 'hidden'
-          : ((typeof this._detectCurrentAudioCursorKind === 'function')
-            ? this._detectCurrentAudioCursorKind(Boolean(downVal), { ...m, isRelease: isPointerUp, pointerType: rawPointerType })
-            : (m.cursorKind || 'arrow'));
-      };
-
-      const tEl = e.target;
-      const isMainCanvasLassoActive = Boolean(
-        !isPointerUp &&
-        (this.isLassoSelecting || this.isDraggingLassoSelection || this.isResizingLassoSelection || this.isRotatingLassoSelection)
-      );
-      const activeCardLassoObj = (
-        !isPointerUp &&
-        this._activeCardLasso &&
-        (this._activeCardLasso.isSelecting || this._activeCardLasso.isDragging || this._activeCardLasso.isResizing || this._activeCardLasso.isRotating)
-      ) ? this._activeCardLasso : null;
-      const activeCardLassoWidget = activeCardLassoObj ? activeCardLassoObj.widgetEl : null;
-      const activeDraggingCardEl = (typeof document !== 'undefined')
-        ? document.querySelector('#problemCardWidget.is-dragging-card, #graphCardWidget.is-dragging-card, .extra-problem-card-widget.is-dragging-card, .extra-graph-card-widget.is-dragging-card')
-        : null;
-      const isActiveCardDragOrManipGesture = Boolean(
-        !forceClickDown && (
-          activeDraggingCardEl ||
-          (this._isDraggingOrResizingAnyCard && this._activeCardResizeEl) ||
-          (this._isInteractingWithPipCard && this._activePipInteractionCardEl)
-        )
-      );
-      const isActiveLassoDragGesture = Boolean(!forceClickDown && (isMainCanvasLassoActive || activeCardLassoWidget));
-      const isActiveMainCanvasPan = Boolean(
-        !forceClickDown &&
-        !isPointerUp &&
-        !(rawPointerType === 'mouse' && typeof e.buttons === 'number' && e.buttons === 0) &&
-        !this.isDrawingInk &&
-        !this._isTemporaryStylusEraser &&
-        (this.isPanning || this.isBoardPanning)
-      );
-
-      // 1) 호스트 전용 컨트롤(상단 🔴 LIVE 알약, 녹화 버튼, PDF 뷰어 모달, 타이틀바, 보관함/공유 버튼) 위에서는 포인터 숨김
-      const hasOpenConfirmBackdrop = Boolean(
-        typeof document !== 'undefined' && (
-          document.getElementById('modalCloudDupResolve') ||
-          document.querySelector('.cloud-dup-modal-backdrop') ||
-          document.querySelector('#gdeskExitConfirmOverlay.is-open')
-        )
-      );
-      const isHostOnlyHiddenTarget = !isActiveLassoDragGesture && !isActiveCardDragOrManipGesture && !isActiveMainCanvasPan && Boolean(
-        this.isPdfModalOpen ||
-        hasOpenConfirmBackdrop ||
-        (tEl && typeof tEl.closest === 'function' && (
-          tEl.closest('#liveBroadcastStatusPill') ||
-          tEl.closest('.pdf-modal-backdrop') ||
-          tEl.closest('#modalPdfViewer') ||
-          tEl.closest('.cloud-dup-modal-backdrop') ||
-          tEl.closest('#modalCloudDupResolve') ||
-          tEl.closest('#gdeskExitConfirmOverlay') ||
-          tEl.closest('#gdeskUpdatePopover') ||
-          tEl.closest('#graphlyDesktopTitlebar') ||
-          tEl.closest('.audio-sync-floating-bar') ||
-          tEl.closest('#audioSyncFloatingBar') ||
-          tEl.closest('#btnAudioCenterPlayPause') ||
-          tEl.closest('#wrapAudioRecordToggle') ||
-          tEl.closest('#panelAudioRecordActions') ||
-          tEl.closest('#wrapStealthRecordDot') ||
-          tEl.closest('#panelStealthRecordActions') ||
-          tEl.closest('#btnQuickOpenViewer') ||
-          tEl.closest('#btnQuickOriginSolution') ||
-          tEl.closest('#btnExport') ||
-          tEl.closest('#btnCloudHub')
-        ))
-      );
-      if (isHostOnlyHiddenTarget) {
-        applyClassified(false, { hidden: true });
-        return;
-      }
-
-      // 2) 카드 이동·리사이즈 중 최우선 포인터 잠금
-      if (activeDraggingCardEl) {
-        const barKey = (typeof this.getAudioCardKey === 'function' && this.getAudioCardKey(activeDraggingCardEl)) || activeDraggingCardEl.id || '';
-        applyClassified(!isPointerUp, {
-          uiBarId: barKey,
-          cursorKind: isPointerUp ? 'grab' : 'grabbing',
-          uiScreen: true
-        });
-        return;
-      }
-      if (this._isDraggingOrResizingAnyCard && this._activeCardResizeEl) {
-        const rzEl = this._activeCardResizeEl;
-        const barKey = (typeof this.getAudioCardKey === 'function' && this.getAudioCardKey(rzEl)) || rzEl.id || '';
-        applyClassified(!isPointerUp, {
-          uiBarId: barKey,
-          cursorKind: 'nwse-resize',
-          uiScreen: true
-        });
-        return;
-      }
-
-      // 3) 칠판 노란 가림막 스티커 호버/클릭 (손가락 pointer)
-      const blindStickerHit = (!isMainCanvasLassoActive && !activeCardLassoWidget && !isActiveMainCanvasPan && (!this.isInkMode || (this.activeInkTool !== 'sticker' && this.activeInkTool !== 'eraser')))
-        ? (tEl && typeof tEl.closest === 'function' && tEl.closest('.workspace-sticker-item:not(.revealed), .card-sticker-item:not(.revealed)'))
-        : null;
-      if (blindStickerHit && !blindStickerHit.closest('#problemCardWidget, #graphCardWidget, .extra-problem-card-widget, .extra-graph-card-widget')) {
-        const isDownSt = isPointerUp ? false : Boolean(forceClickDown || (typeof e.buttons === 'number' && e.buttons > 0));
-        applyClassified(isDownSt, { cursorKind: 'pointer' });
-        return;
-      }
-
-      // 4) 600ms 2단 도넛 퀵 팔레트 (#quickDonutPaletteOverlay)
-      if (
-        this.isQuickDonutPaletteOpen &&
-        (this._quickDonutIsSwipeSelecting || (tEl && typeof tEl.closest === 'function' && tEl.closest('#quickDonutPaletteOverlay')))
-      ) {
-        const qdCenter = this._quickDonutCenter;
-        const unx = qdCenter ? r4((e.clientX - (qdCenter.x - 104)) / 208) : undefined;
-        const uny = qdCenter ? r4((e.clientY - (qdCenter.y - 104)) / 208) : undefined;
-        const isDownQd = isPointerUp
-          ? false
-          : Boolean(this._quickDonutIsSwipeSelecting || forceClickDown || (typeof e.buttons === 'number' && e.buttons > 0));
-        const qdHit = (typeof this.hitTestQuickDonutPaletteAt === 'function')
-          ? this.hitTestQuickDonutPaletteAt(e.clientX, e.clientY)
-          : null;
-        applyClassified(isDownQd, {
-          uiBarId: 'quickDonutPaletteOverlay',
-          unx,
-          uny,
-          cursorKind: (this._quickDonutIsSwipeSelecting || qdHit) ? 'pointer' : 'arrow',
-          uiScreen: true
-        });
-        return;
-      }
-
-      // 5) 리플레이 표준 규격 시각화 도구 모달 (N축 합성함수 · 쌓기나무 · 정규분포 · 입체도형 전개도)
-      const activeReplayTool = (typeof this._getActiveReplayableToolkitTool === 'function')
-        ? this._getActiveReplayableToolkitTool()
-        : null;
-      const activeReplayModalEl = (activeReplayTool && typeof activeReplayTool.getModalBackdropElement === 'function')
-        ? activeReplayTool.getModalBackdropElement()
-        : null;
-      if (activeReplayTool && activeReplayModalEl && activeReplayModalEl.style.display !== 'none') {
-        const isDownTk = isPointerUp ? false : Boolean(forceClickDown || (typeof e.buttons === 'number' && e.buttons > 0));
-        const tkKind = (typeof activeReplayTool.getActiveCursorKind === 'function')
-          ? activeReplayTool.getActiveCursorKind(tEl, isDownTk, e.clientX, e.clientY)
-          : (isDownTk ? 'pointer' : 'arrow');
-        const boxEl = (typeof activeReplayTool.getModalBoxElement === 'function')
-          ? activeReplayTool.getModalBoxElement()
-          : activeReplayModalEl;
-        let tkNx;
-        let tkNy;
-        if (boxEl && typeof boxEl.getBoundingClientRect === 'function') {
-          const br = boxEl.getBoundingClientRect();
-          if (br.width > 4 && br.height > 4) {
-            tkNx = r4(Math.max(-0.5, Math.min(1.5, (e.clientX - br.left) / br.width)));
-            tkNy = r4(Math.max(-0.5, Math.min(1.5, (e.clientY - br.top) / br.height)));
-          }
-        }
-        const isCanvasOrRangeManip = Boolean(
-          tkKind === 'grabbing' ||
-          tkKind === 'grab' ||
-          tkKind === 'crosshair' ||
-          (tEl && tEl.tagName === 'INPUT')
-        );
-        const modalBarId = activeReplayModalEl.id || activeReplayTool.id;
-        const uiMeta = (isCanvasOrRangeManip || typeof this._extractAudioUiTargetMeta !== 'function')
-          ? { uiBarId: modalBarId }
-          : this._extractAudioUiTargetMeta(tEl, e.clientX, e.clientY);
-        applyClassified(isDownTk, {
-          ...uiMeta,
-          uiBarId: modalBarId,
-          tkModalId: activeReplayTool.id,
-          tkNx,
-          tkNy,
-          cursorKind: tkKind,
-          uiScreen: true
-        });
-        return;
-      }
-
-      // 6) 학생 화면에 표시되지 않는 호스트 전용 팝업/모달(내 클립, 슬라이드 그리드, 설정/보관함/공유 모달) 조작 시 [▶ 영상보기]와 동일하게 🔍 탐색(search) 커서 표시
-      const unrenderedPopKind = (typeof this._detectActiveUnrenderedPopupKind === 'function')
-        ? this._detectActiveUnrenderedPopupKind()
-        : null;
-      const isInsideUnrenderedPopup = Boolean(
-        unrenderedPopKind &&
-        tEl &&
-        typeof tEl.closest === 'function' &&
-        tEl.closest('#inkClipsPopover, .ink-clips-popover, #modalSaveInkClip, #panelQuickExport, #pdfBoardGridPopover, #playlistGridPopover, #playlistAddSlideMenu, .smart-modal-backdrop:not([data-toolkit-replay-modal])')
-      );
-      if (isInsideUnrenderedPopup) {
-        applyClassified(false, { cursorKind: 'search', uiScreen: true });
-        return;
-      }
-
-      // 7) 툴바 · 레일 · 서랍 · 미니리모컨 · 슬라이드바 · 컨텍스트바 · 팝오버 시맨틱 버튼 호버 & 클릭!
-      const directUiHit = !(this._isInteractingWithPipCard && this._activePipInteractionCardEl) &&
-        !isMainCanvasLassoActive &&
-        !activeCardLassoWidget &&
-        !isActiveMainCanvasPan &&
-        Boolean(tEl && typeof tEl.closest === 'function' && (
-          tEl.closest('.quick-pill-remote') ||
-          tEl.closest('#quickPillRemote') ||
-          tEl.closest('.sidebar-rail') ||
-          tEl.closest('#sidebarRail') ||
-          tEl.closest('.rail-dock') ||
-          tEl.closest('#railDock') ||
-          tEl.closest('.rail-drawer') ||
-          tEl.closest('#railDrawer') ||
-          tEl.closest('#railAddTargetPopover') ||
-          tEl.closest('#railResetBoardPopover') ||
-          tEl.closest('.canvas-quick-toolbar') ||
-          tEl.closest('#rightActionToolbar') ||
-          tEl.closest('.quick-flyout-panel') ||
-          tEl.closest('#panelQuickTheme') ||
-          tEl.closest('.ink-floating-toolbar') ||
-          tEl.closest('#inkFloatingToolbar') ||
-          tEl.closest('#inkSizeFlyout') ||
-          tEl.closest('.ink-size-flyout') ||
-          tEl.closest('.lesson-playlist-nav-bar') ||
-          tEl.closest('#lessonPlaylistNavBar') ||
-          tEl.closest('.curve-context-bar') ||
-          tEl.closest('#curveContextBar') ||
-          tEl.closest('#ctxSymmetryPopover') ||
-          tEl.closest('#ctxAbsPopover') ||
-          tEl.closest('.lasso-action-floating-bar') ||
-          tEl.closest('#lassoActionFloatingBar') ||
-          tEl.closest('#inkShapesPopover') ||
-          tEl.closest('.ink-shapes-popover') ||
-          tEl.closest('.graph-snap-floating-bar') ||
-          tEl.closest('#graphSnapFloatingBar') ||
-          tEl.closest('#pdfToGraphCropFloatingBar') ||
-          tEl.closest('.pw-region-popover') ||
-          tEl.closest('#pwRegionPopover') ||
-          tEl.closest('#btnRestoreAllUITab') ||
-          tEl.closest('#headerShowTab') ||
-          tEl.closest('header')
-        ));
-      if (directUiHit) {
-        const isDragHandle = Boolean(tEl.closest('.ink-dock-drag-handle, .pill-drag-handle, .pill-remote-drag-handle'));
-        const isInteractiveBtn = Boolean(tEl.closest(
-          'button, a, label, input, select, summary, [role="button"], .func-btn, .preset-card, .rail-btn, .ink-tool-btn, .ink-color-dot, .lasso-color-dot, .pill-mod-chip, .pill-remote-btn, .pill-color-dot, .pill-remote-swap-btn, .pill-remote-expand-btn, .pill-remote-close-btn, .theme-chip, .ink-size-btn, .single-line-step-btn, .quick-fab-btn, .slide-num-chip, .cat-tab-btn, .card-btn, .pip-pop-btn, .ctx-btn, .lasso-action-btn, .pw-popover-item, .custom-preset-chip, .export-preset-btn'
-        ));
-        const isDownUI = isPointerUp ? false : Boolean(forceClickDown || (typeof e.buttons === 'number' && e.buttons > 0));
-        const uiCursorKind = isDragHandle
-          ? (isDownUI ? 'grabbing' : 'grab')
-          : (isInteractiveBtn ? 'pointer' : 'arrow');
-        const uiMeta = (typeof this._extractAudioUiTargetMeta === 'function')
-          ? this._extractAudioUiTargetMeta(tEl, e.clientX, e.clientY)
-          : {};
-        applyClassified(isDownUI, { ...uiMeta, cursorKind: uiCursorKind, uiScreen: true });
-        return;
-      }
-
-      // 8) 문제 카드 & PiP 그래프 카드 (리사이즈 핸들 · 상단 버튼 · 본문 필기/조작 · 헤더 드래그)
-      const cardEl = (isMainCanvasLassoActive || isActiveMainCanvasPan)
-        ? null
-        : ((this._isInteractingWithPipCard && this._activePipInteractionCardEl)
-          ? this._activePipInteractionCardEl
-          : (activeCardLassoWidget || ((tEl && typeof tEl.closest === 'function')
-            ? tEl.closest('#problemCardWidget, #graphCardWidget, .extra-problem-card-widget, .extra-graph-card-widget')
-            : null)));
-      if (cardEl) {
-        const isCardLockedGesture = Boolean(this._isInteractingWithPipCard || activeCardLassoWidget === cardEl);
-        const isDownCard = isPointerUp
-          ? false
-          : Boolean(forceClickDown || isCardLockedGesture || (typeof e.buttons === 'number' && e.buttons > 0));
-        const cardBarKey = (typeof this.getAudioCardKey === 'function' && this.getAudioCardKey(cardEl)) || cardEl.id || '';
-
-        if (!isCardLockedGesture && tEl && typeof tEl.closest === 'function' && tEl.closest('.problem-card-resize-handle, .card-resize-handle')) {
-          applyClassified(isDownCard, { uiBarId: cardBarKey, cursorKind: 'nwse-resize', uiScreen: true });
-          return;
-        }
-        if (!isCardLockedGesture && tEl && typeof tEl.closest === 'function' && tEl.closest('button, .card-btn, .pip-pop-btn, .pip-hdr-popover, .problem-card-actions button')) {
-          const uiMeta = (typeof this._extractAudioUiTargetMeta === 'function')
-            ? this._extractAudioUiTargetMeta(tEl, e.clientX, e.clientY)
-            : {};
-          applyClassified(isDownCard, { ...uiMeta, uiBarId: uiMeta.uiBarId || cardBarKey, cursorKind: 'pointer', uiScreen: true });
-          return;
-        }
-        if (!cardEl.classList.contains('minimized')) {
-          const bodyEl = cardEl.querySelector('.problem-card-body');
-          if (bodyEl) {
-            const rect = bodyEl.getBoundingClientRect();
-            const inBodyRect = Boolean(
-              rect.width > 0 &&
-              rect.height > 0 &&
-              (isCardLockedGesture || (e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom))
-            );
-            if (inBodyRect) {
-              const clampMin = isCardLockedGesture ? -0.25 : 0;
-              const clampMax = isCardLockedGesture ? 1.25 : 1;
-              const nx = r4(Math.max(clampMin, Math.min(clampMax, (e.clientX - rect.left) / rect.width)));
-              const ny = r4(Math.max(clampMin, Math.min(clampMax, (e.clientY - rect.top) / rect.height)));
-              const isLaser = Boolean((this.isInkMode && this.activeInkTool === 'laser') || cardEl.classList.contains('card-laser-active'));
-              const isCardStickerClick = Boolean(blindStickerHit && blindStickerHit.closest('.problem-card-body') === bodyEl);
-              const isCardInkOn = Boolean(
-                cardEl.classList.contains('card-ink-active') &&
-                this.isInkMode &&
-                (this.activeInkTool === 'pen' || this.activeInkTool === 'highlighter' || this.activeInkTool === 'eraser' || this.activeInkTool === 'lasso' || this.activeInkTool === 'sticker')
-              );
-              let cardBodyKind = isDownCard ? 'grabbing' : 'grab';
-              if (isCardStickerClick) {
-                cardBodyKind = 'pointer';
-              } else if (isLaser) {
-                cardBodyKind = 'laser';
-              } else if (isCardInkOn) {
-                if (this.activeInkTool === 'sticker') {
-                  cardBodyKind = 'crosshair';
-                } else if (this.activeInkTool === 'lasso') {
-                  const lc = (cardEl.dataset && cardEl.dataset.lassoCursor) || 'crosshair';
-                  cardBodyKind = lc === 'rotating'
-                    ? (isPointerUp ? 'grab' : 'grabbing')
-                    : (lc === 'rotate' ? 'grab' : (lc === 'nwse' ? 'nwse-resize' : (lc === 'nesw' ? 'nesw-resize' : (lc === 'move' ? 'move' : 'crosshair'))));
-                } else if (this.activeInkTool === 'pen') {
-                  cardBodyKind = this.isPenDashed ? 'pen_dashed' : 'pen';
-                } else {
-                  cardBodyKind = this.activeInkTool;
-                }
-              }
-              applyClassified(isDownCard, {
-                cardKey: cardBarKey,
-                nx,
-                ny,
-                isLaser,
-                cursorKind: cardBodyKind
-              });
-              return;
-            }
-          }
-        }
-        applyClassified(isDownCard, {
-          uiBarId: cardBarKey,
-          cursorKind: isDownCard ? 'grabbing' : 'grab',
-          uiScreen: true
-        });
-        return;
-      }
-
-      // 9) 메인 칠판 / 좌표계 캔버스 호버 & 그래프 극점 · 곡선 · 올가미 · 필기 조작
-      const isDownCanvas = isPointerUp
-        ? false
-        : Boolean(
-          forceClickDown ||
-          this.isDrawingInk ||
-          this.isStylusDrawing ||
-          this.isLassoSelecting ||
-          this.isDraggingLassoSelection ||
-          this.isResizingLassoSelection ||
-          this.isRotatingLassoSelection ||
-          this.draggedHandleIdx !== null ||
-          this.isDraggingCurve ||
-          this.activePwDragIdx !== null ||
-          this.isPanning ||
-          this.isBoardPanning ||
-          this._isInteractingWithPipCard ||
-          (typeof e.buttons === 'number' && e.buttons > 0)
-        );
-      const isExplicitForceCanvasPanDown = Boolean(
-        forceClickDown &&
-        !isPointerUp &&
-        tEl === this.canvas &&
-        !this.isScreenAnnotateMode &&
-        (
-          (this.isSpacePressed && (rawPointerType === 'pen' || rawPointerType === 'touch' || e.button === 0)) ||
-          e.button === 1
-        )
-      );
-      applyClassified(isDownCanvas, isExplicitForceCanvasPanDown ? { cursorKind: 'grabbing' } : null);
     }
 
     _resolveHostCursorMode(activeInfo, laserInfo) {
@@ -3876,11 +3463,43 @@
         }
       }
 
-      // Track B: 그래프 극점 · 곡선 이동 · 카드 · 미니리모컨 · 올가미 · 도넛 팔레트 · 시각화 모달 델타 (36ms 고밀도 송출)
+      // Track B: 그래프 극점 · 곡선 이동 · 카드 · 미니리모컨 · 올가미 · 도넛 팔레트 · 시각화 모달 델타 (Dirty 신호 기반 + 연속 모션/480ms 안전망)
       const isBusyDrawing = !this.isQuickDonutPaletteOpen && Boolean(this.isDrawingInk || this._isDrawingCardInk || this.currentMainLaserStroke);
-      if (!isBusyDrawing && (hostNowMs - this._hostLastSentDynKfAtMs >= cadence.dynKfMs)) {
-        this._hostLastSentDynKfAtMs = hostNowMs;
-        this._sampleAndPushHostDynKeyframeDelta(idInfo.slideUid, hostNowMs);
+      if (!isBusyDrawing) {
+        const isContinuousHostMotion = Boolean(
+          this.draggedHandleIdx !== null ||
+          this.isDraggingCurve ||
+          this.activePwDragIdx !== null ||
+          this.isPanning ||
+          this.isBoardPanning ||
+          this._isZoomAnimating ||
+          this._pinchState ||
+          this.isGraphSnapDragging ||
+          this.isPdfToGraphCropDragging ||
+          this._isDraggingOrResizingAnyCard ||
+          this._isInteractingWithPipCard ||
+          this.isDrawingSticker ||
+          this._activeCardStickerDraft ||
+          this.isLassoSelecting ||
+          this.isDraggingLassoSelection ||
+          this.isResizingLassoSelection ||
+          this.isRotatingLassoSelection ||
+          this._lassoFlipAnim ||
+          this.isDraggingTextLabel ||
+          this.isQuickDonutPaletteOpen ||
+          this._lastLiveCompletedLassoEndOp ||
+          (typeof this._isToolkitActivelyAnimatingOrDragging === 'function' && this._isToolkitActivelyAnimatingOrDragging())
+        );
+        const safetyPollDue = (hostNowMs - (this._hostLastSafetyKfPollAtMs || 0) >= 480);
+        const shouldSampleKf = Boolean(this._hostKfDirty || isContinuousHostMotion || safetyPollDue);
+        const effKfInterval = this._hostKfForceFlush ? Math.min(28, cadence.dynKfMs) : cadence.dynKfMs;
+        if (shouldSampleKf && (hostNowMs - this._hostLastSentDynKfAtMs >= effKfInterval)) {
+          this._hostKfDirty = false;
+          this._hostKfForceFlush = false;
+          this._hostLastSafetyKfPollAtMs = hostNowMs;
+          this._hostLastSentDynKfAtMs = hostNowMs;
+          this._sampleAndPushHostDynKeyframeDelta(idInfo.slideUid, hostNowMs);
+        }
       }
     }
 
@@ -4039,11 +3658,15 @@
       }
 
       const idleGap = pNow - (this._studentLastPacketPerfMs || pNow);
-      const isPenInAir = (this._studentLiveStrokeQueue.length === 0);
+      const isPenInAir = (!this._studentActiveLiveStrokes || this._studentActiveLiveStrokes.size === 0);
+      const hasFutureMotion = Boolean(
+        this._studentClockInitialized &&
+        (this._studentMaxPlayoutTargetMs || 0) > (this._studentLastPlayClockMs || 0) + 20
+      );
       const isIdleRestart = (
         idleGap > 1100 &&
         isPenInAir &&
-        this._studentLiveKfTimeline.length <= 1
+        !hasFutureMotion
       );
       if (isIdleRestart) {
         this._studentClockOffsetMs = sampleOffset;
@@ -4066,11 +3689,28 @@
 
       // 펜을 떼고 공중 이동 중인 휴지기에는 눈에 전혀 띄지 않으므로 오프셋 편차(>24ms)를 조용히 재정렬
       const targetDiff = this._studentTargetOffsetMs - this._studentClockOffsetMs;
-      if (isPenInAir && this._studentLiveKfTimeline.length <= 1 && Math.abs(targetDiff) > 24) {
+      if (isPenInAir && !hasFutureMotion && Math.abs(targetDiff) > 24) {
         this._studentClockOffsetMs += targetDiff * 0.35;
       }
 
       this._studentLastPacketPerfMs = pNow;
+    }
+
+    _getStudentEstimatedHostNowMs() {
+      if (!this._studentClockInitialized) return 0;
+      const pNow = nowPerfMs();
+      const off = (typeof this._studentTargetOffsetMs === 'number')
+        ? this._studentTargetOffsetMs
+        : this._studentClockOffsetMs;
+      return Math.max(0, Math.round(pNow + off));
+    }
+
+    _bumpStudentPlayoutHorizon(targetHostMs) {
+      if (typeof targetHostMs === 'number' && Number.isFinite(targetHostMs)) {
+        if (targetHostMs > (this._studentMaxPlayoutTargetMs || 0)) {
+          this._studentMaxPlayoutTargetMs = targetHostMs;
+        }
+      }
     }
 
     _getStudentPlayoutClockMs(perfTs = null) {
@@ -4107,12 +3747,14 @@
       }
 
       this._isStudentLiveViewerActive = true;
+      this._isAudioReplayActive = true;
+      this.audioReplayViewMode = 'video';
       this._studentLiveRoomId = cleanRoomId;
       this._studentLiveEnded = false;
       this._studentLiveSessionId = `vw_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
 
       if (typeof document !== 'undefined' && document.body) {
-        document.body.classList.add('student-live-viewer-mode');
+        document.body.classList.add('audio-replay-active', 'student-live-viewer-mode');
       }
 
       if (typeof document !== 'undefined') {
@@ -4144,6 +3786,10 @@
 
       const claimedSlot = await this._claimStudentLivePresenceSlot(presenceRoomRef, maxViewers);
       if (claimedSlot < 0) {
+        this._isAudioReplayActive = false;
+        if (typeof document !== 'undefined' && document.body) {
+          document.body.classList.remove('audio-replay-active');
+        }
         this._showStudentLiveStatusOverlay(
           'full',
           `현재 실시간 칠판 시청 인원(${maxViewers}명)이 가득 찼습니다.`,
@@ -4332,23 +3978,15 @@
       if (typeof this.updateCanvasRect === 'function') {
         this.updateCanvasRect();
       }
-      if (this._studentLiveDisplayKf) {
-        this._applyStudentKeyframeWithFullUiExtensions(this._studentLiveDisplayKf, true);
-      }
-      if (typeof this.syncProblemCardRectFromWidget === 'function') {
-        this.syncProblemCardRectFromWidget();
-      }
-      if (typeof this.syncGraphCardRectFromWidget === 'function') {
-        this.syncGraphCardRectFromWidget();
-      }
-      if (typeof this.renderProblemCardCanvas === 'function') {
-        this.renderProblemCardCanvas();
-      }
-      if (typeof this.renderGraphCardCanvas === 'function') {
-        this.renderGraphCardCanvas();
-      }
-      if (typeof this.render === 'function') {
-        this.render();
+      this._ensureStudentAllCardCanvasesHiDpi();
+      if (this.audioSyncData && typeof this._renderAudioReplayAtCurrentTime === 'function') {
+        this._lastAppliedAudioStateObj = null;
+        this._renderAudioReplayAtCurrentTime();
+        this._ensureStudentAllCardCanvasesHiDpi();
+      } else {
+        if (typeof this.syncProblemCardRectFromWidget === 'function') this.syncProblemCardRectFromWidget();
+        if (typeof this.syncGraphCardRectFromWidget === 'function') this.syncGraphCardRectFromWidget();
+        if (typeof this.render === 'function') this.render();
       }
     }
 
@@ -4549,6 +4187,9 @@
         if (!this._isStudentLiveViewerActive || this._studentLiveEnded) return;
         const list = ensureArrayFromRtdb(snap && snap.val());
         this._liveViewerHiddenTools = list;
+        if (this.audioSyncData) {
+          this.audioSyncData.hiddenTools = list;
+        }
         if (typeof this.syncToolbarHiddenIconsDOM === 'function') {
           this.syncToolbarHiddenIconsDOM(true);
         }
@@ -4559,15 +4200,15 @@
         const refs = (snap && snap.exists()) ? snap.val() : null;
         if (refs) {
           try {
-            await this._bindStudentSlideCardAssets(refs, this._studentLiveLatestTargetKf || this._studentLiveDisplayKf);
+            await this._bindStudentSlideCardAssets(refs, this._studentLiveLatestTargetKf || this._currentAppliedAudioKeyframe);
             if (!this._isStudentLiveViewerActive || this._studentLiveEnded) return;
-            if (this._studentLiveDisplayKf) {
-              this._applyStudentKeyframeWithFullUiExtensions(this._studentLiveDisplayKf, false);
-            }
-            this._rebuildAndRenderStudentCardBucket('prob');
-            this._rebuildAndRenderStudentCardBucket('graph');
-            this._rebuildAndRenderStudentExtraCardBuckets();
-            if (typeof this.requestRender === 'function') this.requestRender();
+            this._rebuildStudentBucketStrokes('prob');
+            this._rebuildStudentBucketStrokes('graph');
+            this._rebuildStudentExtraCardBuckets();
+            this._ensureStudentAllCardCanvasesHiDpi();
+            this._lastAppliedAudioStateObj = null;
+            this._studentNeedsImmediateRender = true;
+            this._ensureStudentLiveViewerRaf();
           } catch (_) { }
         }
       });
@@ -4611,17 +4252,7 @@
       this._registerStudentRtdbListener(roomRef.child('snapshot/inks/extraByUid'), 'value', (snap) => {
         if (!this._isStudentLiveViewerActive || this._studentLiveEnded) return;
         const rawExtra = (snap && snap.exists()) ? (snap.val() || {}) : {};
-        this._studentLiveInksMaps.extraByUid.clear();
-        Object.keys(rawExtra).forEach((cardUid) => {
-          const cardObj = rawExtra[cardUid];
-          if (!cardObj || typeof cardObj !== 'object') return;
-          const m = new Map();
-          Object.keys(cardObj).sort().forEach((sk) => {
-            if (cardObj[sk]) m.set(sk, cardObj[sk]);
-          });
-          this._studentLiveInksMaps.extraByUid.set(cardUid, m);
-        });
-        this._onStudentExtraCardsInksUpdated();
+        this._onStudentExtraCardsInksSnapshot(rawExtra);
       });
 
       this._registerStudentRtdbListener(roomRef.child('stream/liveStroke'), 'value', (snap) => {
@@ -4977,7 +4608,7 @@
       }
     }
 
-    _hydrateStrokePointTupleFromRtdb(tp, isCard, baseT0 = 0) {
+    _hydrateStrokePointTupleFromRtdb(tp, isCard, baseT0 = 0, hasTimeline = false) {
       if (!tp) return null;
       if (Array.isArray(tp)) {
         if (isCard) {
@@ -4989,12 +4620,14 @@
           if (tp.length >= 6) {
             ptObj.mx = Number(tp[3]) || 0;
             ptObj.my = Number(tp[4]) || 0;
-            defineNonEnumProp(ptObj, '_ht', baseT0 + Math.max(0, Number(tp[5]) || 0));
+            if (hasTimeline && typeof tp[5] === 'number') {
+              ptObj.t = baseT0 + Math.max(0, Math.round(Number(tp[5]) || 0));
+            }
           } else if (tp.length === 5) {
             ptObj.mx = Number(tp[3]) || 0;
             ptObj.my = Number(tp[4]) || 0;
-          } else if (tp.length === 4) {
-            defineNonEnumProp(ptObj, '_ht', baseT0 + Math.max(0, Number(tp[3]) || 0));
+          } else if (tp.length === 4 && hasTimeline && typeof tp[3] === 'number') {
+            ptObj.t = baseT0 + Math.max(0, Math.round(Number(tp[3]) || 0));
           }
           return ptObj;
         }
@@ -5003,8 +4636,8 @@
           y: Number(tp[1]) || 0,
           p: typeof tp[2] === 'number' ? tp[2] : 0.5
         };
-        if (tp.length >= 4 && typeof tp[3] === 'number') {
-          defineNonEnumProp(ptMain, '_ht', baseT0 + Math.max(0, Number(tp[3]) || 0));
+        if (hasTimeline && tp.length >= 4 && typeof tp[3] === 'number') {
+          ptMain.t = baseT0 + Math.max(0, Math.round(Number(tp[3]) || 0));
         }
         return ptMain;
       }
@@ -5067,15 +4700,44 @@
       return out;
     }
 
-    _hydrateDeserializedStrokeFromRtdb(raw, forceIsCard = null) {
+    _hydrateDeserializedStrokeFromRtdb(raw, forceIsCard = null, options = null) {
       if (!raw || typeof raw !== 'object') return null;
       const isCard = (typeof forceIsCard === 'boolean') ? forceIsCard : Boolean(raw.isCard);
-      const baseT0 = (typeof raw.t0 === 'number' && Number.isFinite(raw.t0)) ? raw.t0 : 0;
+      const forcePreExisting = Boolean(options && options.preExisting);
+      const hasTimeline = !forcePreExisting && (
+        (typeof raw.t0 === 'number' && Number.isFinite(raw.t0)) ||
+        (typeof raw.t === 'number' && Number.isFinite(raw.t))
+      );
+      const baseT0 = hasTimeline
+        ? (typeof raw.t0 === 'number' && Number.isFinite(raw.t0) ? raw.t0 : Number(raw.t) || 0)
+        : 0;
+      const rawEndCandidate = (typeof raw.tEnd === 'number' && Number.isFinite(raw.tEnd))
+        ? raw.tEnd
+        : ((typeof raw.t === 'number' && Number.isFinite(raw.t)) ? raw.t : baseT0);
+      const resolvedTEnd = hasTimeline ? Math.max(baseT0, rawEndCandidate) : 0;
+
       const rawPts = ensureArrayFromRtdb(raw.pts);
       const points = [];
       for (let i = 0; i < rawPts.length; i++) {
-        const pt = this._hydrateStrokePointTupleFromRtdb(rawPts[i], isCard, baseT0);
+        const pt = this._hydrateStrokePointTupleFromRtdb(rawPts[i], isCard, baseT0, hasTimeline);
         if (pt) points.push(pt);
+      }
+
+      if (hasTimeline && points.length > 0) {
+        let prevPtT = baseT0;
+        for (let i = 0; i < points.length; i++) {
+          const p = points[i];
+          if (typeof p.t === 'number' && Number.isFinite(p.t)) {
+            p.t = Math.max(prevPtT, p.t);
+            prevPtT = p.t;
+          } else {
+            const est = points.length <= 1
+              ? baseT0
+              : Math.round(baseT0 + ((resolvedTEnd - baseT0) * i) / (points.length - 1));
+            p.t = Math.max(prevPtT, est);
+            prevPtT = p.t;
+          }
+        }
       }
 
       const st = {
@@ -5093,8 +4755,19 @@
         points
       };
 
-      if (typeof raw.t0 === 'number') defineNonEnumProp(st, '_liveT0', raw.t0);
-      if (typeof raw.tEnd === 'number') defineNonEnumProp(st, '_liveTEnd', raw.tEnd);
+      if (forcePreExisting || !hasTimeline) {
+        st.preExisting = true;
+      } else {
+        st.tStart = baseT0;
+        const lastPtT = (points.length > 0 && typeof points[points.length - 1].t === 'number')
+          ? points[points.length - 1].t
+          : baseT0;
+        st.tEnd = Math.max(resolvedTEnd, lastPtT);
+        if (raw.instantSpawn) {
+          st._duplicatedInAudio = true;
+          st.tAppeared = baseT0;
+        }
+      }
 
       if (!isCard) {
         st.target = String(raw.layerTarget || raw.target || 'board');
@@ -5112,19 +4785,66 @@
         if (raw._isShiftLine) st._isShiftLine = true;
         if (raw._isQuickShapeStroke) st._isQuickShapeStroke = true;
         if (raw._instantShapeType) st._instantShapeType = raw._instantShapeType;
+
+        if (hasTimeline) {
+          if (typeof raw.shapeSnapDt === 'number') {
+            st.shapeSnapAt = baseT0 + Math.max(0, Math.round(raw.shapeSnapDt));
+          } else if (raw._isShiftLine || raw._isQuickShapeStroke || raw._instantShapeType) {
+            st.shapeSnapAt = baseT0;
+          } else {
+            st.shapeSnapAt = st.tEnd;
+          }
+          if (typeof raw.arcLineEndDt === 'number') {
+            st.arcLineEndAt = baseT0 + Math.max(0, Math.round(raw.arcLineEndDt));
+          }
+          if (typeof raw.arcEditStartDt === 'number') {
+            st.arcEditStartAt = baseT0 + Math.max(0, Math.round(raw.arcEditStartDt));
+          }
+        }
+
         if (isCard && raw.cardShape) {
           st.cardShape = JSON.parse(JSON.stringify(raw.cardShape));
           if (points.length === 0 && typeof this._buildNormalizedPointsFromCardShape === 'function') {
             st.points = this._buildNormalizedPointsFromCardShape(st.cardShape, undefined, undefined, st.shapePressure);
           }
         } else if (!isCard && raw.shape) {
-          st.shape = JSON.parse(JSON.stringify(raw.shape));
+          const shapeClone = JSON.parse(JSON.stringify(raw.shape));
+          if (shapeClone && typeof shapeClone === 'object') {
+            if (shapeClone.endTrack !== undefined) {
+              const rawEt = ensureArrayFromRtdb(shapeClone.endTrack);
+              shapeClone.endTrack = rawEt.map((ep) => {
+                if (!ep || typeof ep !== 'object') return null;
+                const tVal = (typeof ep.t === 'number')
+                  ? ep.t
+                  : (baseT0 + Math.max(0, Math.round(Number(ep.dt) || 0)));
+                const item = { t: tVal, x: Number(ep.x) || 0, y: Number(ep.y) || 0 };
+                if (ep.q) item.q = String(ep.q);
+                if (ep.m) item.m = Number(ep.m) || 0;
+                return item;
+              }).filter(Boolean);
+              if (hasTimeline && typeof raw.shapeSnapDt !== 'number' && shapeClone.endTrack.length > 0 && shapeClone.endTrack[0].q) {
+                st.shapeSnapAt = baseT0;
+              }
+            }
+            if (shapeClone.arcTrack !== undefined) {
+              const rawAt = ensureArrayFromRtdb(shapeClone.arcTrack);
+              shapeClone.arcTrack = rawAt.map((ap) => {
+                if (!ap || typeof ap !== 'object') return null;
+                const tVal = (typeof ap.t === 'number')
+                  ? ap.t
+                  : (baseT0 + Math.max(0, Math.round(Number(ap.dt) || 0)));
+                const itemA = { t: tVal, x: Number(ap.x) || 0, y: Number(ap.y) || 0 };
+                if (ap.a) itemA.a = 1;
+                return itemA;
+              }).filter(Boolean);
+            }
+          }
+          st.shape = shapeClone;
         }
       }
 
       if (!isCard && (raw.isProblemStamp || raw.isGraphStamp) && raw.graphStamp) {
         st.isProblemStamp = Boolean(raw.isProblemStamp);
-        // _renderGraphStampStroke 분기는 stroke.isGraphStamp 플래그를 기준으로 동작하므로 항상 true 보장
         st.isGraphStamp = Boolean(raw.isGraphStamp || raw.isProblemStamp);
         const gs = JSON.parse(JSON.stringify(raw.graphStamp));
         if (typeof gs.dataUrl === 'string' && gs.dataUrl.startsWith('blob:')) {
@@ -5141,9 +4861,8 @@
             gs.dataUrl = cachedUrl;
           } else {
             this._fetchStudentAssetByHash(gs.assetHash).then((url) => {
-              if (url && st.graphStamp) {
+              if (url && st.graphStamp && this._isStudentLiveViewerActive && !this._studentLiveEnded) {
                 st.graphStamp.dataUrl = url;
-                // ⚠️ 핵심 버그 수정: 비동기 도착 전 빈 캔버스로 굳어졌던 _stampCache.key를 반드시 초기화해야 즉시 재렌더링됨!
                 if (st._stampCache) {
                   st._stampCache.key = '';
                   st._stampCache.img = null;
@@ -5153,7 +4872,8 @@
                   this._invalidateInkOverview();
                 }
                 this._inkBakeDirty = true;
-                if (typeof this.requestRender === 'function') this.requestRender();
+                this._studentNeedsImmediateRender = true;
+                this._ensureStudentLiveViewerRaf();
               }
             }).catch(() => { });
           }
@@ -5200,6 +4920,12 @@
         if (cl.initBBox !== undefined && cl.initBBox !== null) cl.initBBox = ensureArrayFromRtdb(cl.initBBox);
         if (cl.initSubBoxes !== undefined && cl.initSubBoxes !== null) cl.initSubBoxes = ensureArrayFromRtdb(cl.initSubBoxes).map((sb) => ensureArrayFromRtdb(sb));
         if (cl.liveKeys !== undefined && cl.liveKeys !== null) cl.liveKeys = ensureArrayFromRtdb(cl.liveKeys);
+        if (cl.endOp && typeof cl.endOp === 'object') {
+          const eo = { ...cl.endOp };
+          if (eo.initBBox !== undefined && eo.initBBox !== null) eo.initBBox = ensureArrayFromRtdb(eo.initBBox);
+          if (eo.initSubBoxes !== undefined && eo.initSubBoxes !== null) eo.initSubBoxes = ensureArrayFromRtdb(eo.initSubBoxes).map((sb) => ensureArrayFromRtdb(sb));
+          cl.endOp = eo;
+        }
         out.lassoState = cl;
       }
       if (Array.isArray(out.extraGraphStates)) {
@@ -5218,165 +4944,9 @@
       return out;
     }
 
-    _syncStudentLiveLassoTransformOverlay(lassoState) {
-      const hasLiveTransform = Boolean(
-        lassoState &&
-        typeof lassoState === 'object' &&
-        lassoState.opId &&
-        Array.isArray(lassoState.liveKeys) &&
-        lassoState.liveKeys.length > 0
-      );
-
-      if (hasLiveTransform) {
-        const nextOpId = String(lassoState.opId);
-        this._studentActiveLassoState = lassoState;
-        if (this._studentActiveLassoOpId !== nextOpId) {
-          this._studentActiveLassoOpId = nextOpId;
-          this._studentActiveLassoKeySet = new Set(lassoState.liveKeys.map((k) => String(k)));
-          const targetStrokes = [];
-          for (const key of this._studentActiveLassoKeySet) {
-            const st = this._studentHydratedMainCache.get(key);
-            if (st) targetStrokes.push(st);
-          }
-          this._studentActiveLassoStrokes = targetStrokes;
-          if (targetStrokes.length > 0) {
-            this._lassoExcludedBakeSet = new Set(targetStrokes);
-            this.selectedInkStrokes = [];
-            this._inkBakeDirty = true;
-          }
-        }
-        return;
-      }
-
-      if (this._studentActiveLassoOpId) {
-        this._studentActiveLassoOpId = '';
-        this._studentActiveLassoState = null;
-        this._studentActiveLassoStrokes = [];
-        this._studentActiveLassoKeySet.clear();
-        if (this._lassoExcludedBakeSet) {
-          this._lassoExcludedBakeSet = null;
-          this._inkBakeDirty = true;
-        }
-        this.selectedInkStrokes = [];
-      }
-
-      if (this._studentDeferredLassoStrokeUpdates.size > 0 && !this._hasPendingLassoOpInStudentTimeline()) {
-        for (const [k, rawVal] of this._studentDeferredLassoStrokeUpdates.entries()) {
-          this._studentLiveInksMaps.main.set(k, rawVal);
-          const hyd = this._hydrateDeserializedStrokeFromRtdb(rawVal, false);
-          if (hyd) this._studentHydratedMainCache.set(k, hyd);
-        }
-        this._studentDeferredLassoStrokeUpdates.clear();
-        this._rebuildStudentMainStrokesArrayFromCache(true);
-      }
-    }
-
-    _hasPendingLassoOpInStudentTimeline(strokeKey = '') {
-      const kfTl = this._studentLiveKfTimeline;
-      if (!Array.isArray(kfTl) || kfTl.length === 0) return false;
-      for (let i = 0; i < kfTl.length; i++) {
-        const ev = kfTl[i];
-        if (!ev || ev._appliedFinal) continue;
-        const ls = ev.kf && ev.kf.lassoState;
-        if (ls && ls.opId && Array.isArray(ls.liveKeys) && ls.liveKeys.length > 0) {
-          if (!strokeKey || ls.liveKeys.includes(strokeKey)) {
-            return true;
-          }
-        }
-      }
-      return false;
-    }
-
-    _applyStudentKeyframeWithFullUiExtensions(kf, skipUnchangedPipSnap = false) {
-      if (!kf || typeof this._applyAudioWorkspaceKeyframe !== 'function') return;
-
-      if (typeof kf.stageW === 'number' && kf.stageW >= 320 && typeof kf.stageH === 'number' && kf.stageH >= 240) {
-        const nextW = Math.round(kf.stageW);
-        const nextH = Math.round(kf.stageH);
-        if (!this._liveViewerStageSize || this._liveViewerStageSize.w !== nextW || this._liveViewerStageSize.h !== nextH) {
-          this._liveViewerStageSize = { w: nextW, h: nextH };
-          if (typeof this._syncReplayFixedStageLayout === 'function') {
-            this._syncReplayFixedStageLayout();
-          }
-        }
-      }
-
-      if (kf.pdfBoardLayout && (this.pdfPageBoardData || (this._suspendedPdfBoardState && this._suspendedPdfBoardState.pdfPageBoardData))) {
-        const pbd = this.pdfPageBoardData || this._suspendedPdfBoardState.pdfPageBoardData;
-        const pl = kf.pdfBoardLayout;
-        if (typeof pl.cx === 'number') pbd.centerX = pl.cx;
-        if (typeof pl.cy === 'number') pbd.centerY = pl.cy;
-        if (typeof pl.mw === 'number' && pl.mw > 0) pbd.mathW = pl.mw;
-        if (typeof pl.mh === 'number' && pl.mh > 0) pbd.mathH = pl.mh;
-      }
-
-      const plForSig = kf.pdfBoardLayout || null;
-      const nextInkCamSig = [
-        Boolean(kf.isGraphCovered) ? 1 : 0,
-        String(kf.themeKey || ''),
-        Boolean(kf.isMonochromeMode) ? 1 : 0,
-        r3(kf.panX || 0), r3(kf.panY || 0), r4(kf.zoomLevel || 1),
-        r4(kf.xSpan || 8.5), r4(kf.ySpan || 6.0),
-        r3(kf.boardPanX || 0), r3(kf.boardPanY || 0), r4(kf.boardZoom || 1),
-        r3(kf.boardZoomOffsetX || 0), r3(kf.boardZoomOffsetY || 0),
-        plForSig ? `${plForSig.pageNum || 1}:${r4(plForSig.cx || 0)},${r4(plForSig.cy || 0)},${r4(plForSig.mw || 0)},${r4(plForSig.mh || 0)}` : 'nopdf'
-      ].join('|');
-      const inkCamChanged = (this._studentLastInkCameraSig !== nextInkCamSig);
-      this._studentLastInkCameraSig = nextInkCamSig;
-
-      const prevProbW = this._studentLastProbCardW || 0;
-      const prevGraphW = this._studentLastGraphCardW || 0;
-
-      // 60fps 연속 보간 프레임에서 가만히 있는 PiP 그래프 카드를 매 프레임 재렌더링하지 않도록 시그니처 캐시 적용
-      let kfToApply = kf;
-      if (kf.graphCardPipSnap) {
-        const pipSig = `${Math.round(kf.graphCardW || 0)}|${r3(kf.graphCardAspect || 0)}|${JSON.stringify(kf.graphCardPipSnap)}`;
-        if (skipUnchangedPipSnap && pipSig === this._studentLastPrimaryPipSnapSig) {
-          kfToApply = { ...kf, graphCardPipSnap: null };
-        } else {
-          this._studentLastPrimaryPipSnapSig = pipSig;
-        }
-      } else {
-        this._studentLastPrimaryPipSnapSig = '';
-      }
-
-      this._applyAudioWorkspaceKeyframe(kfToApply);
-      // 참조 보존(_currentAppliedAudioKeyframe은 lassoState 등이 살아있는 원본 kf를 가리키도록 유지)
-      this._currentAppliedAudioKeyframe = kf;
-
-      this._syncStudentLiveLassoTransformOverlay(kf.lassoState || null);
-
-      if (inkCamChanged) {
-        this._inkBakeDirty = true;
-      }
-
-      if (typeof kf.probCardW === 'number' && Math.abs(kf.probCardW - prevProbW) >= 1) {
-        this._studentLastProbCardW = kf.probCardW;
-      }
-      if (typeof kf.graphCardW === 'number' && Math.abs(kf.graphCardW - prevGraphW) >= 1) {
-        this._studentLastGraphCardW = kf.graphCardW;
-      }
-      this._ensureStudentAllCardCanvasesHiDpi();
-
-      const prevReplayFlag = this._isAudioReplayActive;
-      this._isAudioReplayActive = true;
-      try {
-        if (typeof this.applyReplayQuickDonutKeyframe === 'function') {
-          this.applyReplayQuickDonutKeyframe(kf.quickDonutPalette || null);
-        }
-        this._syncStudentLiveShapesPopover(kf);
-      } finally {
-        this._isAudioReplayActive = prevReplayFlag;
-      }
-
-      if (typeof this.syncToolbarHiddenIconsDOM === 'function') {
-        this.syncToolbarHiddenIconsDOM(false);
-      }
-    }
-
     // 🔍 [문제/그래프 카드 필기 캔버스 Retina Hi-DPI 완벽 보장]:
     //   - dynKf가 이미지 에셋보다 먼저 도착했을 때 #problemCardCanvas가 브라우저 기본 300×150 저해상도로 남던 레이스를 100% 원천 차단하고,
-    //   - 학생 모니터 확대 배율(_replayStageTotalScale)까지 반영해 카드 위 펜 글씨를 문제 이미지와 동일한 칼화질 Retina 해상도로 동기화!
+    //   - _isAudioReplayActive = true를 유지한 채 카드 버퍼 크기만 getCanvasDpr()로 정밀 동기화하여 미래 필기 깜빡임 0% 보장!
     _ensureStudentAllCardCanvasesHiDpi() {
       if (!this._isStudentLiveViewerActive || this._studentLiveEnded || typeof document === 'undefined') return;
       const targetCardDpr = (typeof this.getCanvasDpr === 'function') ? this.getCanvasDpr() : 2.0;
@@ -5395,13 +4965,7 @@
         );
         if (needProbSync && typeof this.syncProblemCardRectFromWidget === 'function') {
           pWidget._settledZoomBoost = 1.0;
-          const prevReplay = this._isAudioReplayActive;
-          this._isAudioReplayActive = false;
-          try {
-            this.syncProblemCardRectFromWidget();
-          } finally {
-            this._isAudioReplayActive = prevReplay;
-          }
+          this.syncProblemCardRectFromWidget();
         }
       }
 
@@ -5418,13 +4982,7 @@
         );
         if (needGraphSync && typeof this.syncGraphCardRectFromWidget === 'function') {
           gWidget._settledZoomBoost = 1.0;
-          const prevReplay = this._isAudioReplayActive;
-          this._isAudioReplayActive = false;
-          try {
-            this.syncGraphCardRectFromWidget();
-          } finally {
-            this._isAudioReplayActive = prevReplay;
-          }
+          this.syncGraphCardRectFromWidget();
         }
       }
 
@@ -5449,13 +5007,7 @@
             el._settledZoomBoost = 1.0;
             cvs._needsSizeSync = true;
             if (typeof el._renderCardInkCanvas === 'function') {
-              const prevReplay = this._isAudioReplayActive;
-              this._isAudioReplayActive = false;
-              try {
-                el._renderCardInkCanvas();
-              } finally {
-                this._isAudioReplayActive = prevReplay;
-              }
+              el._renderCardInkCanvas();
             }
           }
         }
@@ -5464,66 +5016,189 @@
       syncExtraList(this.extraGraphCards);
     }
 
-    _syncStudentLiveShapesPopover(kf) {
-      if (typeof document === 'undefined') return;
-      const shapesPop = document.getElementById('inkShapesPopover');
-      if (!shapesPop) return;
-      const shouldOpen = Boolean(kf && kf.inkShapesPopOpen);
-      const fromPill = Boolean(kf && (kf.inkShapesFromPill || kf.pillRemoteOpen));
-      const btnInkShapes = document.getElementById('btnInkShapes');
-      const btnPillShapes = document.getElementById('btnPillShapes');
-      const anchorBtn = fromPill ? (btnPillShapes || btnInkShapes) : (btnInkShapes || btnPillShapes);
-
-      if (shouldOpen) {
-        const dockPos = (kf && kf.inkBarDockPos) || this.inkBarDockPos || 'bottom';
-        const isVerticalDock = !fromPill && (dockPos === 'left' || dockPos === 'right');
-        shapesPop.classList.toggle('is-vertical-stream', isVerticalDock);
-        const curShape = (kf && kf.quickShapeMode) || this.quickShapeMode || null;
-        shapesPop.querySelectorAll('.ink-shape-pop-btn[data-shape]').forEach((b) => {
-          b.classList.toggle('active', Boolean(curShape && b.dataset.shape === curShape));
-        });
-        shapesPop.style.display = 'flex';
-        shapesPop._liveShapesForcedOpen = true;
-        if (btnInkShapes) btnInkShapes.classList.toggle('is-popover-open', !fromPill);
-        if (btnPillShapes) btnPillShapes.classList.toggle('is-popover-open', fromPill);
-
-        const sw = this.screenWidth || 1440;
-        const sh = this.screenHeight || 900;
-        const popRect = (typeof this._getStageElementRect === 'function') ? this._getStageElementRect(shapesPop) : null;
-        const popW = (popRect && popRect.width > 20) ? popRect.width : (isVerticalDock ? 44 : 196);
-        const popH = (popRect && popRect.height > 20) ? popRect.height : (isVerticalDock ? 196 : 44);
-        let left = (sw - popW) * 0.5;
-        let top = sh - popH - 80;
-
-        if (anchorBtn && typeof this._getStageElementRect === 'function') {
-          const br = this._getStageElementRect(anchorBtn);
-          if (br && br.width > 4 && br.height > 4) {
-            if (!fromPill && dockPos === 'left') {
-              left = br.right + 10;
-              top = br.top + br.height * 0.5 - popH * 0.5;
-            } else if (!fromPill && dockPos === 'right') {
-              left = br.left - popW - 10;
-              top = br.top + br.height * 0.5 - popH * 0.5;
-            } else {
-              left = br.left + br.width * 0.5 - popW * 0.5;
-              top = br.top - popH - 10;
-            }
+    _syncStudentStageAndPdfMetaFromKf(kf) {
+      if (!kf || typeof kf !== 'object') return;
+      if (typeof kf.stageW === 'number' && kf.stageW >= 320 && typeof kf.stageH === 'number' && kf.stageH >= 240) {
+        const nextW = Math.round(kf.stageW);
+        const nextH = Math.round(kf.stageH);
+        if (!this._liveViewerStageSize || this._liveViewerStageSize.w !== nextW || this._liveViewerStageSize.h !== nextH) {
+          this._liveViewerStageSize = { w: nextW, h: nextH };
+          if (this.audioSyncData) {
+            this.audioSyncData.stageW = nextW;
+            this.audioSyncData.stageH = nextH;
+          }
+          if (typeof this._syncReplayFixedStageLayout === 'function') {
+            this._syncReplayFixedStageLayout();
           }
         }
-        left = Math.max(10, Math.min(sw - popW - 10, left));
-        top = Math.max(52, Math.min(sh - popH - 10, top));
-        shapesPop.style.left = `${Math.round(left)}px`;
-        shapesPop.style.top = `${Math.round(top)}px`;
-      } else if (shapesPop._liveShapesForcedOpen) {
-        shapesPop._liveShapesForcedOpen = false;
-        shapesPop.style.display = 'none';
-        if (btnInkShapes) btnInkShapes.classList.remove('is-popover-open');
-        if (btnPillShapes) btnPillShapes.classList.remove('is-popover-open');
       }
+      if (kf.pdfBoardLayout && (this.pdfPageBoardData || (this._suspendedPdfBoardState && this._suspendedPdfBoardState.pdfPageBoardData))) {
+        const pbd = this.pdfPageBoardData || this._suspendedPdfBoardState.pdfPageBoardData;
+        const pl = kf.pdfBoardLayout;
+        if (typeof pl.cx === 'number') pbd.centerX = pl.cx;
+        if (typeof pl.cy === 'number') pbd.centerY = pl.cy;
+        if (typeof pl.mw === 'number' && pl.mw > 0) pbd.mathW = pl.mw;
+        if (typeof pl.mh === 'number' && pl.mh > 0) pbd.mathH = pl.mh;
+      }
+    }
+
+    _resolveStudentCardAudioKeyForBucket(bucketName) {
+      if (bucketName === 'prob') {
+        const pEl = (typeof document !== 'undefined') ? document.getElementById('problemCardWidget') : null;
+        return (pEl && typeof this.getAudioCardKey === 'function' ? this.getAudioCardKey(pEl) : null) || this.problemCardUid || 'problem_main';
+      }
+      if (bucketName === 'graph') {
+        const gEl = (typeof document !== 'undefined') ? document.getElementById('graphCardWidget') : null;
+        return (gEl && typeof this.getAudioCardKey === 'function' ? this.getAudioCardKey(gEl) : null) || this.graphCardUid || 'graph_main';
+      }
+      const entry = this._findStudentCardEntryByTarget(bucketName);
+      if (entry && entry.el && typeof this.getAudioCardKey === 'function') {
+        return this.getAudioCardKey(entry.el) || bucketName;
+      }
+      return String(bucketName || '');
+    }
+
+    _findStudentCardEntryByTarget(target) {
+      if (target === 'prob') {
+        const el = (typeof document !== 'undefined') ? document.getElementById('problemCardWidget') : null;
+        return el ? { kind: 'prob', el, strokesArr: this.problemInkStrokes } : null;
+      }
+      if (target === 'graph') {
+        const el = (typeof document !== 'undefined') ? document.getElementById('graphCardWidget') : null;
+        return el ? { kind: 'graph', el, strokesArr: this.graphInkStrokes } : null;
+      }
+      const cleanSafe = sanitizeRtdbChildKey(target);
+      const searchExtra = (cards) => {
+        if (!Array.isArray(cards)) return null;
+        for (let i = 0; i < cards.length; i++) {
+          const c = cards[i];
+          const uid = c && (c.cardUid || (c.el && c.el._cardUid));
+          if (uid && (uid === target || sanitizeRtdbChildKey(uid) === cleanSafe) && c.el) {
+            if (!Array.isArray(c.el._cardInkStrokes)) c.el._cardInkStrokes = [];
+            return {
+              kind: 'extra',
+              cardObj: c,
+              uid,
+              el: c.el,
+              strokesArr: c.el._cardInkStrokes
+            };
+          }
+        }
+        return null;
+      };
+      return searchExtra(this.extraProblemCards) || searchExtra(this.extraGraphCards);
+    }
+
+    _collectActiveLiveStrokesForTarget(target) {
+      if (!this._studentActiveLiveStrokes || this._studentActiveLiveStrokes.size === 0) return [];
+      const cleanSafe = sanitizeRtdbChildKey(target);
+      const out = [];
+      for (const entry of this._studentActiveLiveStrokes.values()) {
+        if (!entry || !entry.stroke) continue;
+        if (entry.target === target || (target !== 'main' && sanitizeRtdbChildKey(entry.target) === cleanSafe)) {
+          out.push(entry.stroke);
+        }
+      }
+      return out;
+    }
+
+    _rebuildStudentBucketStrokes(bucketName) {
+      if (bucketName === 'main') {
+        const map = this._studentHydratedBuckets.main;
+        const keys = Array.from(map.keys()).sort();
+        const nextMain = [];
+        for (let i = 0; i < keys.length; i++) {
+          const st = map.get(keys[i]);
+          if (st) nextMain.push(st);
+        }
+        const activeList = this._collectActiveLiveStrokesForTarget('main');
+        for (let i = 0; i < activeList.length; i++) {
+          nextMain.push(activeList[i]);
+        }
+        this.inkStrokes = nextMain;
+        this._inkBakeDirty = true;
+        return;
+      }
+
+      if (bucketName === 'prob') {
+        const map = this._studentHydratedBuckets.prob;
+        const keys = Array.from(map.keys()).sort();
+        const nextProb = [];
+        for (let i = 0; i < keys.length; i++) {
+          const st = map.get(keys[i]);
+          if (st) nextProb.push(st);
+        }
+        const activeList = this._collectActiveLiveStrokesForTarget('prob');
+        for (let i = 0; i < activeList.length; i++) {
+          nextProb.push(activeList[i]);
+        }
+        this.problemInkStrokes = nextProb;
+        return;
+      }
+
+      if (bucketName === 'graph') {
+        const map = this._studentHydratedBuckets.graph;
+        const keys = Array.from(map.keys()).sort();
+        const nextGraph = [];
+        for (let i = 0; i < keys.length; i++) {
+          const st = map.get(keys[i]);
+          if (st) nextGraph.push(st);
+        }
+        const activeList = this._collectActiveLiveStrokesForTarget('graph');
+        for (let i = 0; i < activeList.length; i++) {
+          nextGraph.push(activeList[i]);
+        }
+        this.graphInkStrokes = nextGraph;
+        const gWidget = (typeof document !== 'undefined') ? document.getElementById('graphCardWidget') : null;
+        if (gWidget && typeof this._reprojectPipCardInkFromMathCoords === 'function') {
+          const gw = parseFloat(gWidget.style.width) || gWidget.offsetWidth || 360;
+          const gh = Math.max(60, Math.round(gw * (this.graphCardAspect || 0.82)));
+          this._reprojectPipCardInkFromMathCoords('primary', gw, gh);
+        }
+      }
+    }
+
+    _rebuildStudentExtraCardBuckets() {
+      const applyList = (cards, isPipGraph) => {
+        if (!Array.isArray(cards)) return;
+        for (let cIdx = 0; cIdx < cards.length; cIdx++) {
+          const c = cards[cIdx];
+          if (!c || !c.el) continue;
+          const rawUid = c.cardUid || c.el._cardUid || '';
+          const safeUid = sanitizeRtdbChildKey(rawUid);
+          const hydMap = this._studentHydratedBuckets.extraByUid.get(safeUid);
+          const nextArr = [];
+          if (hydMap) {
+            const keys = Array.from(hydMap.keys()).sort();
+            for (let i = 0; i < keys.length; i++) {
+              const st = hydMap.get(keys[i]);
+              if (st) nextArr.push(st);
+            }
+          }
+          const activeList = this._collectActiveLiveStrokesForTarget(rawUid);
+          for (let i = 0; i < activeList.length; i++) {
+            nextArr.push(activeList[i]);
+          }
+          c.el._cardInkStrokes = nextArr;
+          if (isPipGraph && typeof this._reprojectPipCardInkFromMathCoords === 'function') {
+            const cw = parseFloat(c.el.style.width) || c.el.offsetWidth || 360;
+            const ch = Math.max(60, Math.round(cw * (c.aspect || 0.82)));
+            this._reprojectPipCardInkFromMathCoords(c, cw, ch);
+          }
+        }
+      };
+      applyList(this.extraProblemCards, false);
+      applyList(this.extraGraphCards, true);
     }
 
     async _applyStudentFullSnapshotObject(snapObj) {
       if (!snapObj || typeof snapObj !== 'object' || !this._isStudentLiveViewerActive || this._studentLiveEnded) return;
+
+      this._isAudioReplayActive = true;
+      this.audioReplayViewMode = 'video';
+      if (typeof document !== 'undefined' && document.body) {
+        document.body.classList.add('audio-replay-active', 'student-live-viewer-mode');
+      }
 
       this._hideStudentLiveStatusOverlay();
 
@@ -5533,27 +5208,19 @@
       if (typeof snapObj.fullSyncSeq === 'number') {
         this._studentLiveAppliedFullSyncSeq = snapObj.fullSyncSeq;
       }
-      if (typeof snapObj.ht === 'number') {
-        this._resetStudentPlayoutClock(snapObj.ht);
-      } else {
-        this._resetStudentPlayoutClock(null);
-      }
+      const baseT = (typeof snapObj.ht === 'number' && Number.isFinite(snapObj.ht)) ? snapObj.ht : 0;
+      this._resetStudentPlayoutClock(typeof snapObj.ht === 'number' ? snapObj.ht : null);
+      this._studentMaxPlayoutTargetMs = baseT;
 
       this._setStudentScreenAnnotatePauseBanner(Boolean(snapObj.screenAnnotatePaused));
-      const nextSlideUid = String(snapObj.slideUid || '');
-      this._studentLiveCurrentSlideUid = nextSlideUid;
+      this._studentLiveCurrentSlideUid = String(snapObj.slideUid || '');
 
-      // 슬라이드/전체 리싱크 시 진행 중이던 큐와 오버레이 완전 클리어
-      this._unmountStudentActiveLiveStrokeOverlay(false);
-      this._studentLiveStrokeQueue = [];
-      this._studentLiveCursorTimeline = [];
-      this._studentLiveKfTimeline = [];
-      this._studentPendingCommitKeys.main.clear();
-      this._studentPendingCommitKeys.prob.clear();
-      this._studentPendingCommitKeys.graph.clear();
-      this._studentPendingCommitKeys.extraByUid.clear();
-      this._studentDeferredLassoStrokeUpdates.clear();
-      this._syncStudentLiveLassoTransformOverlay(null);
+      this._studentActiveLiveStrokes.clear();
+      this._studentLiveLaserById.clear();
+      this._studentLiveLassoOps.clear();
+      this._studentActiveLassoOpId = '';
+      this.isDrawingInk = false;
+      this.currentInkStroke = null;
       this.mainLaserStrokes = [];
 
       this._liveViewerHiddenTools = ensureArrayFromRtdb(snapObj.hiddenTools);
@@ -5561,9 +5228,6 @@
 
       if (typeof normKf.stageW === 'number' && normKf.stageW >= 320 && typeof normKf.stageH === 'number' && normKf.stageH >= 240) {
         this._liveViewerStageSize = { w: Math.round(normKf.stageW), h: Math.round(normKf.stageH) };
-      }
-      if (typeof this._syncReplayFixedStageLayout === 'function') {
-        this._syncReplayFixedStageLayout();
       }
 
       await this._bindStudentSlideCardAssets(snapObj.cardAssetRefs || {}, normKf);
@@ -5573,18 +5237,23 @@
       this._studentLiveInksMaps.prob.clear();
       this._studentLiveInksMaps.graph.clear();
       this._studentLiveInksMaps.extraByUid.clear();
-      this._studentHydratedMainCache.clear();
+      this._studentHydratedBuckets.main.clear();
+      this._studentHydratedBuckets.prob.clear();
+      this._studentHydratedBuckets.graph.clear();
+      this._studentHydratedBuckets.extraByUid.clear();
 
       const rawInks = (snapObj.inks && typeof snapObj.inks === 'object') ? snapObj.inks : {};
       ['main', 'prob', 'graph'].forEach((bName) => {
         const bObj = rawInks[bName];
+        const isCard = (bName !== 'main');
         if (bObj && typeof bObj === 'object') {
           Object.keys(bObj).sort().forEach((k) => {
             if (bObj[k]) {
               this._studentLiveInksMaps[bName].set(k, bObj[k]);
-              if (bName === 'main') {
-                const hyd = this._hydrateDeserializedStrokeFromRtdb(bObj[k], false);
-                if (hyd) this._studentHydratedMainCache.set(k, hyd);
+              const hyd = this._hydrateDeserializedStrokeFromRtdb(bObj[k], isCard, { preExisting: true });
+              if (hyd) {
+                defineNonEnumProp(hyd, '_liveBucketKey', k);
+                this._studentHydratedBuckets[bName].set(k, hyd);
               }
             }
           });
@@ -5594,111 +5263,222 @@
         Object.keys(rawInks.extraByUid).forEach((cUid) => {
           const cObj = rawInks.extraByUid[cUid];
           if (cObj && typeof cObj === 'object') {
-            const m = new Map();
+            const rawMap = new Map();
+            const hydMap = new Map();
             Object.keys(cObj).sort().forEach((sk) => {
-              if (cObj[sk]) m.set(sk, cObj[sk]);
+              if (cObj[sk]) {
+                rawMap.set(sk, cObj[sk]);
+                const hyd = this._hydrateDeserializedStrokeFromRtdb(cObj[sk], true, { preExisting: true });
+                if (hyd) {
+                  defineNonEnumProp(hyd, '_liveBucketKey', sk);
+                  hydMap.set(sk, hyd);
+                }
+              }
             });
-            this._studentLiveInksMaps.extraByUid.set(cUid, m);
+            this._studentLiveInksMaps.extraByUid.set(cUid, rawMap);
+            this._studentHydratedBuckets.extraByUid.set(cUid, hydMap);
           }
         });
       }
 
-      const clonedKf = JSON.parse(JSON.stringify(normKf));
-      this._studentLiveDisplayKf = clonedKf;
+      const initKf = JSON.parse(JSON.stringify(normKf));
       this._studentLiveLatestTargetKf = JSON.parse(JSON.stringify(normKf));
-      const baseT = typeof snapObj.ht === 'number' ? snapObj.ht : 0;
-      this._studentLiveKfTimeline = [{ t: baseT, kf: JSON.parse(JSON.stringify(normKf)), _appliedFinal: true }];
-      if (this._studentLiveWasCameraLerping) {
-        this._studentLiveWasCameraLerping = false;
-        this._isZoomAnimating = false;
+      this._lastAppliedAudioStateObj = null;
+      if (typeof this._releaseAudioReplayInkCanvases === 'function') {
+        this._releaseAudioReplayInkCanvases();
       }
-      this._studentLastInkCameraSig = '';
-      this._studentLastPrimaryPipSnapSig = '';
 
-      this._applyStudentKeyframeWithFullUiExtensions(this._studentLiveDisplayKf, false);
-      this._rebuildStudentMainStrokesArrayFromCache(true);
-      this._rebuildAndRenderStudentCardBucket('prob');
-      this._rebuildAndRenderStudentCardBucket('graph');
-      this._rebuildAndRenderStudentExtraCardBuckets();
+      this.audioSyncData = {
+        stageW: this._liveViewerStageSize ? this._liveViewerStageSize.w : 1440,
+        stageH: this._liveViewerStageSize ? this._liveViewerStageSize.h : 900,
+        durationMs: Math.max(30000, baseT + 30000),
+        hiddenTools: this._liveViewerHiddenTools,
+        initialState: initKf,
+        initialStateTime: baseT,
+        timeline: [
+          { t: baseT, type: 'state', state: JSON.parse(JSON.stringify(normKf)) }
+        ],
+        erasedStrokes: [],
+        laserStrokes: [],
+        _liveRev: 1
+      };
 
-      if (typeof this.render === 'function') {
-        this.render();
+      if (normKf.lassoState && normKf.lassoState.opId && Array.isArray(normKf.lassoState.liveKeys) && normKf.lassoState.liveKeys.length > 0) {
+        this._registerOrUpdateStudentLassoOp(normKf.lassoState, baseT);
+      }
+
+      this._syncStudentStageAndPdfMetaFromKf(normKf);
+      if (typeof this._syncReplayFixedStageLayout === 'function') {
+        this._syncReplayFixedStageLayout();
+      }
+
+      this._rebuildStudentBucketStrokes('main');
+      this._rebuildStudentBucketStrokes('prob');
+      this._rebuildStudentBucketStrokes('graph');
+      this._rebuildStudentExtraCardBuckets();
+
+      const playMs = this._studentClockInitialized ? this._getStudentPlayoutClockMs() : baseT;
+      this.audioPlayCurrentMs = playMs;
+      this._ensureStudentAllCardCanvasesHiDpi();
+      if (typeof this._renderAudioReplayAtCurrentTime === 'function') {
+        this._renderAudioReplayAtCurrentTime();
+        this._ensureStudentAllCardCanvasesHiDpi();
       }
     }
 
-    _rebuildStudentMainStrokesArrayFromCache(markDirty = true) {
-      const nextMain = [];
-      const keys = Array.from(this._studentLiveInksMaps.main.keys()).sort();
-      for (let i = 0; i < keys.length; i++) {
-        const k = keys[i];
-        if (this._studentPendingCommitKeys.main.has(k)) continue;
-        let st = this._studentHydratedMainCache.get(k);
-        if (!st) {
-          st = this._hydrateDeserializedStrokeFromRtdb(this._studentLiveInksMaps.main.get(k), false);
-          if (st) this._studentHydratedMainCache.set(k, st);
+    _findStudentLassoOpForStrokeKey(key) {
+      if (!key || !this._studentLiveLassoOps || this._studentLiveLassoOps.size === 0) return null;
+      let matched = null;
+      for (const op of this._studentLiveLassoOps.values()) {
+        if (op && op.keys && op.keys.has(key)) {
+          matched = op;
         }
-        if (st) nextMain.push(st);
       }
-      this.inkStrokes = nextMain;
-      if (markDirty) {
-        this._inkBakeDirty = true;
-      }
+      return matched;
     }
 
-    // 🚀 [O(1) 1획 증분 오프스크린 베이킹]: 연속 수식 필기 시 기존 150획 재베이킹을 0회로 차단!
-    _commitSingleStrokeToStudentBucketNow(bucketName, key, hydratedStroke) {
-      if (!this._isStudentLiveViewerActive || this._studentLiveEnded || !key || !hydratedStroke) return;
+    _applyLassoStrokeAtomicSwap(op, key, rawVal) {
+      if (!op || !key || !rawVal || typeof op.endMs !== 'number') return false;
+      this._studentLiveInksMaps.main.set(key, rawVal);
+      const prevSt = this._studentHydratedBuckets.main.get(key);
+      if (prevSt && this.audioSyncData && Array.isArray(this.audioSyncData.erasedStrokes)) {
+        prevSt._lassoOpId = op.opId;
+        prevSt._lassoOpStartMs = op.startMs;
+        prevSt.erasedAt = op.endMs;
+        if (!this.audioSyncData.erasedStrokes.includes(prevSt)) {
+          this.audioSyncData.erasedStrokes.push(prevSt);
+        }
+      }
+      const hyd = this._hydrateDeserializedStrokeFromRtdb(rawVal, false, { preExisting: false });
+      if (!hyd) return false;
+      defineNonEnumProp(hyd, '_liveBucketKey', key);
+      hyd.preExisting = false;
+      hyd.tStart = op.endMs;
+      hyd.tEnd = op.endMs;
+      hyd.tAppeared = op.endMs;
+      hyd._duplicatedInAudio = true;
+      this._studentHydratedBuckets.main.set(key, hyd);
+      op.keys.delete(key);
+      this._bumpStudentPlayoutHorizon(op.endMs + 32);
+      return true;
+    }
 
-      if (bucketName === 'main') {
-        this._studentPendingCommitKeys.main.delete(key);
-        this._studentHydratedMainCache.set(key, hydratedStroke);
+    _registerOrUpdateStudentLassoOp(lassoState, sampleT) {
+      if (!lassoState || !lassoState.opId) return;
+      const nextOpId = String(lassoState.opId);
+      if (this._studentActiveLassoOpId && this._studentActiveLassoOpId !== nextOpId) {
+        this._finalizeStudentLassoOpAt(this._studentActiveLassoOpId, sampleT);
+      }
+      let op = this._studentLiveLassoOps.get(nextOpId);
+      if (!op) {
+        const keyList = Array.isArray(lassoState.liveKeys) ? lassoState.liveKeys.map((k) => String(k)) : [];
+        op = {
+          opId: nextOpId,
+          startMs: sampleT,
+          endMs: null,
+          keys: new Set(keyList),
+          deferredRawByKey: new Map()
+        };
+        this._studentLiveLassoOps.set(nextOpId, op);
+      } else if (Array.isArray(lassoState.liveKeys)) {
+        lassoState.liveKeys.forEach((k) => op.keys.add(String(k)));
+      }
+      for (const k of op.keys) {
+        const st = this._studentHydratedBuckets.main.get(k);
+        if (st) {
+          st._lassoOpId = nextOpId;
+          st._lassoOpStartMs = op.startMs;
+        }
+      }
+      op.lastEndOp = {
+        opId: nextOpId,
+        mode: lassoState.mode || 'move',
+        dx: typeof lassoState.dx === 'number' ? lassoState.dx : 0,
+        dy: typeof lassoState.dy === 'number' ? lassoState.dy : 0,
+        ax: typeof lassoState.ax === 'number' ? lassoState.ax : 0,
+        ay: typeof lassoState.ay === 'number' ? lassoState.ay : 0,
+        scale: typeof lassoState.scale === 'number' ? lassoState.scale : 1,
+        angle: typeof lassoState.angle === 'number' ? lassoState.angle : 0,
+        flipScale: typeof lassoState.flipScale === 'number' ? lassoState.flipScale : 1,
+        ...(lassoState.initBBox ? { initBBox: lassoState.initBBox } : {}),
+        ...(lassoState.initSubBoxes ? { initSubBoxes: lassoState.initSubBoxes } : {})
+      };
+      this._studentActiveLassoOpId = nextOpId;
+    }
 
-        // 현재 확정된 모든 키 중 가장 마지막 순서(일반 필기 추가 99.9% 케이스)인지 확인
-        const allKeys = Array.from(this._studentLiveInksMaps.main.keys())
-          .filter((ck) => !this._studentPendingCommitKeys.main.has(ck))
-          .sort();
-        const isAppendedTail = (allKeys.length > 0 && allKeys[allKeys.length - 1] === key && Array.isArray(this.inkStrokes) && this.inkStrokes.length === allKeys.length - 1);
-
-        if (isAppendedTail) {
-          this.inkStrokes.push(hydratedStroke);
-          const canFastIncrementalBake = Boolean(
-            !hydratedStroke.isHighlighter &&
-            !hydratedStroke.isDashed &&
-            !hydratedStroke.isShape &&
-            !hydratedStroke.isProblemStamp &&
-            !hydratedStroke.isGraphStamp &&
-            this._hasBakedStrokes &&
-            this._inkBakeCamera &&
-            !this._inkBakeDirty &&
-            !this._lassoExcludedBakeSet &&
-            typeof this._flushPendingIncrementalBakes === 'function'
-          );
-          if (canFastIncrementalBake) {
-            if (!Array.isArray(this._pendingIncrementalBakeStrokes)) {
-              this._pendingIncrementalBakeStrokes = [];
-            }
-            this._pendingIncrementalBakeStrokes.push(hydratedStroke);
-            this._flushPendingIncrementalBakes();
-          } else {
-            this._inkBakeDirty = true;
+    _finalizeStudentLassoOpAt(opId, endT) {
+      if (!opId) return;
+      const op = this._studentLiveLassoOps.get(String(opId));
+      if (!op) return;
+      if (op.endMs === null) {
+        op.endMs = Math.max(op.startMs, endT);
+      }
+      if (op.deferredRawByKey && op.deferredRawByKey.size > 0) {
+        let swappedAny = false;
+        for (const [k, rawVal] of op.deferredRawByKey.entries()) {
+          if (this._applyLassoStrokeAtomicSwap(op, k, rawVal)) {
+            swappedAny = true;
           }
-        } else {
-          this._rebuildStudentMainStrokesArrayFromCache(true);
         }
-        if (typeof this.requestRender === 'function') this.requestRender();
-        return;
+        op.deferredRawByKey.clear();
+        if (swappedAny) {
+          this._rebuildStudentBucketStrokes('main');
+        }
       }
-
-      if (bucketName === 'prob' || bucketName === 'graph') {
-        this._studentPendingCommitKeys[bucketName].delete(key);
-        this._rebuildAndRenderStudentCardBucket(bucketName);
-        return;
+      if (this._studentActiveLassoOpId === String(opId)) {
+        this._studentActiveLassoOpId = '';
       }
+      this._bumpStudentPlayoutHorizon(op.endMs + 32);
+    }
 
-      const safeUid = sanitizeRtdbChildKey(bucketName);
-      const pendSet = this._studentPendingCommitKeys.extraByUid.get(safeUid);
-      if (pendSet) pendSet.delete(key);
-      this._rebuildAndRenderStudentExtraCardBuckets();
+    _mergeActiveLiveStrokeWithCommitted(liveEntry, committedHydrated, rawVal) {
+      const st = liveEntry.stroke;
+      st.color = committedHydrated.color;
+      st.size = committedHydrated.size;
+      st.highlighterSize = committedHydrated.highlighterSize;
+      st.isHighlighter = committedHydrated.isHighlighter;
+      st.isDashed = committedHydrated.isDashed;
+      st.isShape = committedHydrated.isShape;
+      st.shapePressure = committedHydrated.shapePressure;
+      st._isShiftLine = committedHydrated._isShiftLine;
+      st._isQuickShapeStroke = committedHydrated._isQuickShapeStroke;
+      st._instantShapeType = committedHydrated._instantShapeType;
+      st.shape = committedHydrated.shape;
+      st.cardShape = committedHydrated.cardShape;
+      if (typeof committedHydrated.shapeSnapAt === 'number') st.shapeSnapAt = committedHydrated.shapeSnapAt;
+      if (typeof committedHydrated.arcLineEndAt === 'number') st.arcLineEndAt = committedHydrated.arcLineEndAt;
+      if (typeof committedHydrated.arcEditStartAt === 'number') st.arcEditStartAt = committedHydrated.arcEditStartAt;
+
+      if (committedHydrated.isShape) {
+        st.points = committedHydrated.points;
+        st.tEnd = Math.max(st.tStart || 0, committedHydrated.tEnd || st.tEnd || 0);
+      } else if (Array.isArray(committedHydrated.points) && committedHydrated.points.length > 0) {
+        const accPts = liveEntry.accPts;
+        const replaceFrom = Math.max(0, Math.min(accPts.length - 2, committedHydrated.points.length - 1));
+        let prevT = replaceFrom > 0 && accPts[replaceFrom - 1] && typeof accPts[replaceFrom - 1].t === 'number'
+          ? accPts[replaceFrom - 1].t
+          : (st.tStart || 0);
+        const totalHyd = committedHydrated.points.length;
+        const remainCnt = Math.max(1, totalHyd - replaceFrom);
+        const fallbackEndMs = (typeof rawVal.tEnd === 'number' && rawVal.tEnd >= prevT)
+          ? rawVal.tEnd
+          : (prevT + Math.min(32, remainCnt * 5));
+        const mergedPts = accPts.slice(0, replaceFrom);
+        for (let ti = replaceFrom; ti < totalHyd; ti++) {
+          const srcPt = committedHydrated.points[ti];
+          const tailPt = { ...srcPt };
+          const rawPtT = (typeof srcPt.t === 'number')
+            ? srcPt.t
+            : Math.round(prevT + ((fallbackEndMs - prevT) * (ti - replaceFrom + 1)) / remainCnt);
+          tailPt.t = Math.max(prevT, rawPtT);
+          prevT = tailPt.t;
+          mergedPts.push(tailPt);
+        }
+        st.points = mergedPts;
+        st.tEnd = Math.max(st.tStart || 0, committedHydrated.tEnd || 0, prevT);
+      }
+      defineNonEnumProp(st, '_isLiveActive', false);
+      return st;
     }
 
     _onStudentCommittedStrokeUpserted(bucketName, key, rawVal, isAddedEvent = true) {
@@ -5708,380 +5488,241 @@
         this._observeHostTimestampOnStudent(rawVal.t0);
       }
 
-      // 올가미 드래그 변형 진행 중(또는 180ms 플레이아웃 버퍼 안의 빠른 올가미 스냅 전) 도착한 child_changed는 올가미 애니메이션 완료 프레임까지 지연하여 미리 끝 위치로 튀거나 2배 이동하는 현상 원천 차단!
-      if (
-        !isAddedEvent &&
-        bucketName === 'main' &&
-        (
-          (this._studentActiveLassoOpId && this._studentActiveLassoKeySet.has(key)) ||
-          this._hasPendingLassoOpInStudentTimeline(key)
-        )
-      ) {
-        this._studentDeferredLassoStrokeUpdates.set(key, rawVal);
-        return;
+      if (!isAddedEvent && bucketName === 'main') {
+        const lassoOp = this._findStudentLassoOpForStrokeKey(key);
+        if (lassoOp) {
+          if (lassoOp.endMs === null) {
+            lassoOp.deferredRawByKey.set(key, rawVal);
+            return;
+          }
+          if (this._applyLassoStrokeAtomicSwap(lassoOp, key, rawVal)) {
+            this._rebuildStudentBucketStrokes('main');
+            this._studentNeedsImmediateRender = true;
+            this._ensureStudentLiveViewerRaf();
+            return;
+          }
+        }
       }
 
       this._studentLiveInksMaps[bucketName].set(key, rawVal);
       const isCard = (bucketName !== 'main');
-      const hydrated = this._hydrateDeserializedStrokeFromRtdb(rawVal, isCard);
+      const hydrated = this._hydrateDeserializedStrokeFromRtdb(rawVal, isCard, { preExisting: false });
       if (!hydrated) return;
 
-      const pNow = nowPerfMs();
       const strokeId = String(hydrated.id || '');
+      const liveKey = `${bucketName}::${strokeId}`;
+      let finalStroke = hydrated;
 
-      // 1) 현재 플레이아웃 큐에서 그려지고 있는 바로 그 획이면 즉시 스냅하지 않고 끝점까지 스르륵 완주 후 확정되도록 연결!
-      if (strokeId) {
-        const qItem = this._studentLiveStrokeQueue.find((it) => it && it.id === strokeId && it.bucketName === bucketName);
-        if (qItem) {
-          this._studentPendingCommitKeys[bucketName].add(key);
-          qItem.committedKey = key;
-          qItem.committedHydrated = hydrated;
-          qItem.isEnded = true;
-          qItem.endedPerfMs = pNow;
-
-          if (hydrated.isShape) {
-            qItem.isShape = true;
-            qItem.renderObj.isShape = true;
-            qItem.renderObj.shape = hydrated.shape;
-            qItem.renderObj.cardShape = hydrated.cardShape;
-            qItem.renderObj.shapePressure = hydrated.shapePressure;
-          } else if (Array.isArray(hydrated.points) && hydrated.points.length > 0 && hydrated.points.length <= 1800) {
-            // pointerup 시 호스트 Savitzky-Golay 마감(finish)으로 정돈된 끝단 2점 및 추가 꼬리 점을 매끄럽게 정합
-            const replaceFrom = Math.max(0, Math.min(qItem.accPts.length - 2, hydrated.points.length - 1));
-            let prevHt = replaceFrom > 0
-              ? (typeof qItem.accPts[replaceFrom - 1]._ht === 'number' ? qItem.accPts[replaceFrom - 1]._ht : qItem.t0)
-              : qItem.t0;
-            const totalHyd = hydrated.points.length;
-            const remainCnt = Math.max(1, totalHyd - replaceFrom);
-            const fallbackEndMs = (typeof rawVal.tEnd === 'number' && rawVal.tEnd >= prevHt)
-              ? rawVal.tEnd
-              : (prevHt + Math.min(32, remainCnt * 5));
-            qItem.accPts.length = replaceFrom;
-            for (let ti = replaceFrom; ti < totalHyd; ti++) {
-              const srcPt = hydrated.points[ti];
-              const tailPt = { ...srcPt };
-              const rawPtHt = (typeof srcPt._ht === 'number')
-                ? srcPt._ht
-                : Math.round(prevHt + ((fallbackEndMs - prevHt) * (ti - replaceFrom + 1)) / remainCnt);
-              const ptHt = Math.max(prevHt, rawPtHt);
-              defineNonEnumProp(tailPt, '_ht', ptHt);
-              prevHt = ptHt;
-              qItem.accPts.push(tailPt);
+      if (strokeId && this._studentActiveLiveStrokes.has(liveKey)) {
+        const liveEntry = this._studentActiveLiveStrokes.get(liveKey);
+        this._studentActiveLiveStrokes.delete(liveKey);
+        finalStroke = this._mergeActiveLiveStrokeWithCommitted(liveEntry, hydrated, rawVal);
+      } else if (!isAddedEvent) {
+        const prevSt = this._studentHydratedBuckets[bucketName].get(key);
+        const hasActiveArcTrack = Boolean(hydrated.shape && Array.isArray(hydrated.shape.arcTrack) && hydrated.shape.arcTrack.length > 0);
+        if (prevSt && !hasActiveArcTrack) {
+          if (prevSt.preExisting) {
+            finalStroke.preExisting = true;
+          } else {
+            const curPlayMs = this._getStudentPlayoutClockMs();
+            if (typeof prevSt.tStart === 'number' && prevSt.tStart <= curPlayMs) {
+              finalStroke.tStart = prevSt.tStart;
+              finalStroke.tEnd = Math.min(prevSt.tEnd || curPlayMs, curPlayMs);
             }
-            qItem.tEnd = Math.max(qItem.tEnd, prevHt);
           }
-          this._ensureStudentLiveViewerRaf();
-          return;
         }
       }
 
-      // 2) liveStroke 패킷 없이 40ms 내 바로 child_added로 도착한 초단획(수식 '=', 숫자 '1', 부호 등)도 실제 필기 시간 그대로 큐에 넣어 부드럽게 드로잉!
-      if (
-        isAddedEvent &&
-        this._studentClockInitialized &&
-        !hydrated.isProblemStamp &&
-        !hydrated.isGraphStamp &&
-        Array.isArray(hydrated.points) &&
-        hydrated.points.length >= 2 &&
-        typeof rawVal.t0 === 'number'
-      ) {
-        const playMs = this._getStudentPlayoutClockMs(pNow);
-        const t0 = rawVal.t0;
-        const tEnd = Math.max(t0 + 8, typeof rawVal.tEnd === 'number' ? rawVal.tEnd : (t0 + 18));
-        if (tEnd > playMs + 4) {
-          this._studentPendingCommitKeys[bucketName].add(key);
-          const accPts = hydrated.points.map((pt, idx, arr) => {
-            const cPt = { ...pt };
-            if (typeof pt._ht === 'number') {
-              defineNonEnumProp(cPt, '_ht', pt._ht);
-            } else {
-              const estHt = arr.length <= 1 ? t0 : Math.round(t0 + ((tEnd - t0) * idx) / (arr.length - 1));
-              defineNonEnumProp(cPt, '_ht', estHt);
-            }
-            return cPt;
-          });
-          const renderClone = {
-            ...hydrated,
-            points: [accPts[0]]
-          };
-          this._studentLiveStrokeQueue.push({
-            id: strokeId || `short_${key}`,
-            bucketName,
-            target: bucketName,
-            isCard,
-            t0,
-            tEnd,
-            accPts,
-            isShape: Boolean(hydrated.isShape),
-            isEnded: true,
-            endedPerfMs: pNow,
-            committedKey: key,
-            committedHydrated: hydrated,
-            renderObj: renderClone
-          });
-          this._ensureStudentLiveViewerRaf();
-          return;
-        }
+      defineNonEnumProp(finalStroke, '_liveBucketKey', key);
+      defineNonEnumProp(finalStroke, '_isLiveActive', false);
+      this._studentHydratedBuckets[bucketName].set(key, finalStroke);
+      if (typeof finalStroke.tEnd === 'number') {
+        this._bumpStudentPlayoutHorizon(finalStroke.tEnd + 32);
       }
 
-      // 3) 기존 획 수정(올가미 완료 / 호 편집 완료) 또는 지각 도착 획 즉시 반영
-      if (bucketName === 'main') {
-        if (isAddedEvent) {
-          this._commitSingleStrokeToStudentBucketNow('main', key, hydrated);
-        } else {
-          this._studentPendingCommitKeys.main.delete(key);
-          this._studentHydratedMainCache.set(key, hydrated);
-          this._rebuildStudentMainStrokesArrayFromCache(true);
-          if (typeof this.requestRender === 'function') this.requestRender();
-        }
-      } else {
-        this._studentPendingCommitKeys[bucketName].delete(key);
-        this._rebuildAndRenderStudentCardBucket(bucketName);
-      }
+      this._rebuildStudentBucketStrokes(bucketName);
+      this._studentNeedsImmediateRender = true;
+      this._ensureStudentLiveViewerRaf();
     }
 
     _onStudentCommittedStrokeRemoved(bucketName, key) {
-      const existed = this._studentLiveInksMaps[bucketName].delete(key);
-      this._studentPendingCommitKeys[bucketName].delete(key);
-      this._studentDeferredLassoStrokeUpdates.delete(key);
+      const existedRaw = this._studentLiveInksMaps[bucketName].delete(key);
+      const removedSt = this._studentHydratedBuckets[bucketName].get(key) || null;
+      this._studentHydratedBuckets[bucketName].delete(key);
 
-      // 혹시 큐에서 대기 중이던 획이 즉시 지우개/Undo로 취소된 경우 큐에서도 제거
-      for (let i = this._studentLiveStrokeQueue.length - 1; i >= 0; i--) {
-        const it = this._studentLiveStrokeQueue[i];
-        if (it && it.committedKey === key && it.bucketName === bucketName) {
-          if (this._studentMountedLiveOverlay === it) {
-            this._unmountStudentActiveLiveStrokeOverlay(false);
-          }
-          this._studentLiveStrokeQueue.splice(i, 1);
+      for (const op of this._studentLiveLassoOps.values()) {
+        if (op) {
+          op.keys.delete(key);
+          op.deferredRawByKey.delete(key);
         }
       }
 
-      if (!existed) return;
-
-      if (bucketName === 'main') {
-        this._studentHydratedMainCache.delete(key);
-        this._rebuildStudentMainStrokesArrayFromCache(true);
-        if (typeof this.requestRender === 'function') this.requestRender();
-      } else {
-        this._rebuildAndRenderStudentCardBucket(bucketName);
+      if (removedSt && removedSt.id) {
+        const liveKey = `${bucketName}::${removedSt.id}`;
+        this._studentActiveLiveStrokes.delete(liveKey);
       }
+
+      if (!existedRaw && !removedSt) return;
+
+      if (removedSt && this.audioSyncData && Array.isArray(this.audioSyncData.erasedStrokes)) {
+        defineNonEnumProp(removedSt, '_isLiveActive', false);
+        const estHostNow = this._getStudentEstimatedHostNowMs();
+        const minEraseT = (typeof removedSt.tStart === 'number') ? (removedSt.tStart + 1) : 1;
+        removedSt.erasedAt = Math.max(minEraseT, estHostNow || this._getStudentPlayoutClockMs());
+        if (bucketName !== 'main') {
+          removedSt.cardKey = this._resolveStudentCardAudioKeyForBucket(bucketName);
+        }
+        this.audioSyncData.erasedStrokes.push(removedSt);
+        this._bumpStudentPlayoutHorizon(removedSt.erasedAt + 36);
+      }
+
+      this._rebuildStudentBucketStrokes(bucketName);
+      this._studentNeedsImmediateRender = true;
+      this._ensureStudentLiveViewerRaf();
     }
 
-    _onStudentExtraCardsInksUpdated() {
-      // extra 카드에서 방금 확정된 획이 큐에서 진행 중이라면 끝점 완주 후 연결
-      const pNow = nowPerfMs();
-      for (let qIdx = 0; qIdx < this._studentLiveStrokeQueue.length; qIdx++) {
-        const qItem = this._studentLiveStrokeQueue[qIdx];
-        if (!qItem || !qItem.isCard || qItem.target === 'prob' || qItem.target === 'graph') continue;
-        const safeUid = sanitizeRtdbChildKey(qItem.target);
-        const cardMap = this._studentLiveInksMaps.extraByUid.get(safeUid);
-        if (!cardMap) continue;
-        for (const [sk, rawVal] of cardMap.entries()) {
-          if (rawVal && rawVal.id && rawVal.id === qItem.id && !qItem.committedKey) {
-            let pendSet = this._studentPendingCommitKeys.extraByUid.get(safeUid);
-            if (!pendSet) {
-              pendSet = new Set();
-              this._studentPendingCommitKeys.extraByUid.set(safeUid, pendSet);
-            }
-            pendSet.add(sk);
-            const hyd = this._hydrateDeserializedStrokeFromRtdb(rawVal, true);
-            qItem.committedKey = sk;
-            qItem.committedHydrated = hyd;
-            qItem.isEnded = true;
-            qItem.endedPerfMs = pNow;
-            break;
-          }
-        }
-      }
-      this._rebuildAndRenderStudentExtraCardBuckets();
-      if (this._studentLiveStrokeQueue.length > 0) {
-        this._ensureStudentLiveViewerRaf();
-      }
-    }
+    _onStudentExtraCardsInksSnapshot(rawExtra) {
+      const nextCardUids = new Set();
+      const safeRawObj = (rawExtra && typeof rawExtra === 'object') ? rawExtra : {};
 
-    _rebuildAndRenderStudentCardBucket(bucketName) {
-      if (!this._isStudentLiveViewerActive || this._studentLiveEnded) return;
-      this._ensureStudentAllCardCanvasesHiDpi();
-      const mounted = this._studentMountedLiveOverlay;
+      Object.keys(safeRawObj).forEach((safeCardUid) => {
+        const cardObj = safeRawObj[safeCardUid];
+        if (!cardObj || typeof cardObj !== 'object') return;
+        nextCardUids.add(safeCardUid);
 
-      if (bucketName === 'prob') {
-        const nextProb = [];
-        const keys = Array.from(this._studentLiveInksMaps.prob.keys()).sort();
-        for (let i = 0; i < keys.length; i++) {
-          const k = keys[i];
-          if (this._studentPendingCommitKeys.prob.has(k)) continue;
-          const st = this._hydrateDeserializedStrokeFromRtdb(this._studentLiveInksMaps.prob.get(k), true);
-          if (st) nextProb.push(st);
+        let prevRawMap = this._studentLiveInksMaps.extraByUid.get(safeCardUid);
+        if (!prevRawMap) {
+          prevRawMap = new Map();
+          this._studentLiveInksMaps.extraByUid.set(safeCardUid, prevRawMap);
         }
-        this.problemInkStrokes = nextProb;
-        if (mounted && mounted.target === 'prob' && mounted.renderObj) {
-          this.problemInkStrokes.push(mounted.renderObj);
-          if (typeof this.renderProblemCardCanvas === 'function') {
-            this.renderProblemCardCanvas(mounted.renderObj, false);
-          }
-        } else if (typeof this.renderProblemCardCanvas === 'function') {
-          this.renderProblemCardCanvas();
+        let hydMap = this._studentHydratedBuckets.extraByUid.get(safeCardUid);
+        if (!hydMap) {
+          hydMap = new Map();
+          this._studentHydratedBuckets.extraByUid.set(safeCardUid, hydMap);
         }
-        return;
-      }
 
-      if (bucketName === 'graph') {
-        const nextGraph = [];
-        const keys = Array.from(this._studentLiveInksMaps.graph.keys()).sort();
-        for (let i = 0; i < keys.length; i++) {
-          const k = keys[i];
-          if (this._studentPendingCommitKeys.graph.has(k)) continue;
-          const st = this._hydrateDeserializedStrokeFromRtdb(this._studentLiveInksMaps.graph.get(k), true);
-          if (st) nextGraph.push(st);
-        }
-        this.graphInkStrokes = nextGraph;
-        const gWidget = (typeof document !== 'undefined') ? document.getElementById('graphCardWidget') : null;
-        if (gWidget && typeof this._reprojectPipCardInkFromMathCoords === 'function') {
-          const gw = parseFloat(gWidget.style.width) || gWidget.offsetWidth || 360;
-          const gh = Math.max(60, Math.round(gw * (this.graphCardAspect || 0.82)));
-          this._reprojectPipCardInkFromMathCoords('primary', gw, gh);
-        }
-        if (mounted && mounted.target === 'graph' && mounted.renderObj) {
-          this.graphInkStrokes.push(mounted.renderObj);
-          if (typeof this.renderGraphCardCanvas === 'function') {
-            this.renderGraphCardCanvas(mounted.renderObj, false);
-          }
-        } else if (typeof this.renderGraphCardCanvas === 'function') {
-          this.renderGraphCardCanvas();
-        }
-      }
-    }
+        const seenStrokeKeys = new Set();
+        Object.keys(cardObj).sort().forEach((sk) => {
+          const rawVal = cardObj[sk];
+          if (!rawVal) return;
+          seenStrokeKeys.add(sk);
 
-    _rebuildAndRenderStudentExtraCardBuckets() {
-      if (!this._isStudentLiveViewerActive || this._studentLiveEnded) return;
-      this._ensureStudentAllCardCanvasesHiDpi();
-      const mounted = this._studentMountedLiveOverlay;
+          const prevRaw = prevRawMap.get(sk);
+          if (prevRaw && JSON.stringify(prevRaw) === JSON.stringify(rawVal)) return;
 
-      const applyToExtraCards = (cards, isPipGraph) => {
-        if (!Array.isArray(cards)) return;
-        for (let cIdx = 0; cIdx < cards.length; cIdx++) {
-          const c = cards[cIdx];
-          if (!c || !c.el) continue;
-          const rawUid = c.cardUid || c.el._cardUid || '';
-          const safeUid = sanitizeRtdbChildKey(rawUid);
-          const map = this._studentLiveInksMaps.extraByUid.get(safeUid);
-          const pendSet = this._studentPendingCommitKeys.extraByUid.get(safeUid);
-          const nextArr = [];
-          if (map) {
-            const keys = Array.from(map.keys()).sort();
-            for (let i = 0; i < keys.length; i++) {
-              const k = keys[i];
-              if (pendSet && pendSet.has(k)) continue;
-              const st = this._hydrateDeserializedStrokeFromRtdb(map.get(k), true);
-              if (st) nextArr.push(st);
+          if (typeof rawVal.tEnd === 'number') this._observeHostTimestampOnStudent(rawVal.tEnd);
+          else if (typeof rawVal.t0 === 'number') this._observeHostTimestampOnStudent(rawVal.t0);
+
+          const isAdded = !prevRawMap.has(sk);
+          prevRawMap.set(sk, rawVal);
+
+          const hyd = this._hydrateDeserializedStrokeFromRtdb(rawVal, true, { preExisting: false });
+          if (!hyd) return;
+
+          const cardEntry = this._findStudentCardEntryByTarget(safeCardUid);
+          const realTargetUid = (cardEntry && cardEntry.uid) ? cardEntry.uid : safeCardUid;
+          const strokeId = String(hyd.id || '');
+          const liveKeyA = `${realTargetUid}::${strokeId}`;
+          const liveKeyB = `${safeCardUid}::${strokeId}`;
+          let finalSt = hyd;
+
+          if (strokeId && (this._studentActiveLiveStrokes.has(liveKeyA) || this._studentActiveLiveStrokes.has(liveKeyB))) {
+            const hitKey = this._studentActiveLiveStrokes.has(liveKeyA) ? liveKeyA : liveKeyB;
+            const liveEntry = this._studentActiveLiveStrokes.get(hitKey);
+            this._studentActiveLiveStrokes.delete(hitKey);
+            finalSt = this._mergeActiveLiveStrokeWithCommitted(liveEntry, hyd, rawVal);
+          } else if (!isAdded) {
+            const prevSt = hydMap.get(sk);
+            if (prevSt) {
+              if (prevSt.preExisting) {
+                finalSt.preExisting = true;
+              } else {
+                const curPlayMs = this._getStudentPlayoutClockMs();
+                if (typeof prevSt.tStart === 'number' && prevSt.tStart <= curPlayMs) {
+                  finalSt.tStart = prevSt.tStart;
+                  finalSt.tEnd = Math.min(prevSt.tEnd || curPlayMs, curPlayMs);
+                }
+              }
             }
           }
-          c.el._cardInkStrokes = nextArr;
-          if (isPipGraph && typeof this._reprojectPipCardInkFromMathCoords === 'function') {
-            const cw = parseFloat(c.el.style.width) || c.el.offsetWidth || 360;
-            const ch = Math.max(60, Math.round(cw * (c.aspect || 0.82)));
-            this._reprojectPipCardInkFromMathCoords(c, cw, ch);
+
+          defineNonEnumProp(finalSt, '_liveBucketKey', sk);
+          defineNonEnumProp(finalSt, '_isLiveActive', false);
+          hydMap.set(sk, finalSt);
+          if (typeof finalSt.tEnd === 'number') {
+            this._bumpStudentPlayoutHorizon(finalSt.tEnd + 32);
           }
-          if (mounted && mounted.target === rawUid && mounted.renderObj) {
-            c.el._cardInkStrokes.push(mounted.renderObj);
-            if (typeof c.el._renderCardInkCanvas === 'function') {
-              c.el._renderCardInkCanvas(mounted.renderObj, false);
+        });
+
+        for (const oldSk of Array.from(prevRawMap.keys())) {
+          if (!seenStrokeKeys.has(oldSk)) {
+            prevRawMap.delete(oldSk);
+            const removedSt = hydMap.get(oldSk);
+            hydMap.delete(oldSk);
+            if (removedSt && this.audioSyncData && Array.isArray(this.audioSyncData.erasedStrokes)) {
+              defineNonEnumProp(removedSt, '_isLiveActive', false);
+              const estHostNow = this._getStudentEstimatedHostNowMs();
+              removedSt.erasedAt = Math.max((removedSt.tStart || 0) + 1, estHostNow || this._getStudentPlayoutClockMs());
+              removedSt.cardKey = this._resolveStudentCardAudioKeyForBucket(safeCardUid);
+              this.audioSyncData.erasedStrokes.push(removedSt);
+              this._bumpStudentPlayoutHorizon(removedSt.erasedAt + 36);
             }
-          } else if (typeof c.el._renderCardInkCanvas === 'function') {
-            c.el._renderCardInkCanvas();
           }
         }
-      };
+      });
 
-      applyToExtraCards(this.extraProblemCards, false);
-      applyToExtraCards(this.extraGraphCards, true);
-    }
-
-    _findStudentCardEntryByTarget(target) {
-      if (target === 'prob') {
-        const el = (typeof document !== 'undefined') ? document.getElementById('problemCardWidget') : null;
-        return el ? { kind: 'prob', el, strokesArr: this.problemInkStrokes, renderFn: (act) => this.renderProblemCardCanvas && this.renderProblemCardCanvas(act, false) } : null;
-      }
-      if (target === 'graph') {
-        const el = (typeof document !== 'undefined') ? document.getElementById('graphCardWidget') : null;
-        return el ? { kind: 'graph', el, strokesArr: this.graphInkStrokes, renderFn: (act) => this.renderGraphCardCanvas && this.renderGraphCardCanvas(act, false) } : null;
-      }
-      const searchExtra = (cards) => {
-        if (!Array.isArray(cards)) return null;
-        for (let i = 0; i < cards.length; i++) {
-          const c = cards[i];
-          const uid = c && (c.cardUid || (c.el && c.el._cardUid));
-          if (uid && uid === target && c.el) {
-            if (!Array.isArray(c.el._cardInkStrokes)) c.el._cardInkStrokes = [];
-            return {
-              kind: 'extra',
-              el: c.el,
-              strokesArr: c.el._cardInkStrokes,
-              renderFn: (act) => c.el._renderCardInkCanvas && c.el._renderCardInkCanvas(act, false)
-            };
+      for (const oldCardUid of Array.from(this._studentLiveInksMaps.extraByUid.keys())) {
+        if (!nextCardUids.has(oldCardUid)) {
+          const prevHydMap = this._studentHydratedBuckets.extraByUid.get(oldCardUid);
+          if (prevHydMap && this.audioSyncData && Array.isArray(this.audioSyncData.erasedStrokes)) {
+            const estHostNow = this._getStudentEstimatedHostNowMs();
+            const cardKey = this._resolveStudentCardAudioKeyForBucket(oldCardUid);
+            for (const removedSt of prevHydMap.values()) {
+              if (!removedSt) continue;
+              defineNonEnumProp(removedSt, '_isLiveActive', false);
+              removedSt.erasedAt = Math.max((removedSt.tStart || 0) + 1, estHostNow || this._getStudentPlayoutClockMs());
+              removedSt.cardKey = cardKey;
+              this.audioSyncData.erasedStrokes.push(removedSt);
+              this._bumpStudentPlayoutHorizon(removedSt.erasedAt + 36);
+            }
           }
-        }
-        return null;
-      };
-      return searchExtra(this.extraProblemCards) || searchExtra(this.extraGraphCards);
-    }
-
-    _unmountStudentActiveLiveStrokeOverlay(triggerRender = false) {
-      const prev = this._studentMountedLiveOverlay;
-      this._studentMountedLiveOverlay = null;
-      if (!prev) return;
-      if (prev.target === 'main') {
-        this.isDrawingInk = false;
-        this.currentInkStroke = null;
-        if (triggerRender && typeof this.requestRender === 'function') this.requestRender();
-      } else {
-        const entry = this._findStudentCardEntryByTarget(prev.target);
-        if (entry && Array.isArray(entry.strokesArr)) {
-          const idx = entry.strokesArr.indexOf(prev.renderObj);
-          if (idx !== -1) entry.strokesArr.splice(idx, 1);
-          if (triggerRender && typeof entry.renderFn === 'function') {
-            entry.renderFn(null);
-          }
+          this._studentLiveInksMaps.extraByUid.delete(oldCardUid);
+          this._studentHydratedBuckets.extraByUid.delete(oldCardUid);
         }
       }
+
+      this._rebuildStudentExtraCardBuckets();
+      this._studentNeedsImmediateRender = true;
+      this._ensureStudentLiveViewerRaf();
     }
 
-    _mountStudentActiveLiveStrokeOverlay(liveItem) {
-      if (!liveItem || !liveItem.renderObj) return;
-      if (this._studentMountedLiveOverlay && this._studentMountedLiveOverlay !== liveItem) {
-        this._unmountStudentActiveLiveStrokeOverlay(true);
-      }
-      this._studentMountedLiveOverlay = liveItem;
-      if (liveItem.target === 'main') {
-        this.isDrawingInk = true;
-        this.currentInkStroke = liveItem.renderObj;
-      } else {
-        this._ensureStudentAllCardCanvasesHiDpi();
-        const entry = this._findStudentCardEntryByTarget(liveItem.target);
-        if (entry && Array.isArray(entry.strokesArr)) {
-          const last = entry.strokesArr[entry.strokesArr.length - 1];
-          if (last !== liveItem.renderObj) {
-            const oldIdx = entry.strokesArr.indexOf(liveItem.renderObj);
-            if (oldIdx !== -1) entry.strokesArr.splice(oldIdx, 1);
-            entry.strokesArr.push(liveItem.renderObj);
-          }
+    _hasCommittedStrokeWithIdInTarget(target, strokeId) {
+      if (!strokeId) return false;
+      if (target === 'main' || target === 'prob' || target === 'graph') {
+        for (const st of this._studentHydratedBuckets[target].values()) {
+          if (st && st.id === strokeId) return true;
         }
+        return false;
       }
+      const safeUid = sanitizeRtdbChildKey(target);
+      const hydMap = this._studentHydratedBuckets.extraByUid.get(safeUid);
+      if (!hydMap) return false;
+      for (const st of hydMap.values()) {
+        if (st && st.id === strokeId) return true;
+      }
+      return false;
     }
 
-    // 🎨 [60fps 타임라인 플레이아웃 큐 입력]: baseIdx 기반 슬라이딩 윈도우 병합 (104점 이후에도 영구 무결점 보간)
+    // 🎨 [진행 중 실시간 펜 획 수신]: 96점 baseIdx 슬라이딩 병합 + _isLiveActive 태깅으로 getPartialStrokeForReplay 직결!
     _onStudentReceiveLiveStrokePacket(pkt) {
+      const pNow = nowPerfMs();
       if (!pkt) {
-        // 호스트에서 펜을 뗀 신호: 큐의 마지막 활성 획을 종료 대기(isEnded)로 전환하여 끝점까지 스르륵 완주하게 함!
-        const pNow = nowPerfMs();
-        for (let i = 0; i < this._studentLiveStrokeQueue.length; i++) {
-          const it = this._studentLiveStrokeQueue[i];
-          if (it && !it.isEnded) {
-            it.isEnded = true;
-            it.endedPerfMs = pNow;
+        for (const entry of this._studentActiveLiveStrokes.values()) {
+          if (entry && !entry.wireEndedAtPerfMs) {
+            entry.wireEndedAtPerfMs = pNow;
           }
         }
-        if (this._studentLiveStrokeQueue.length > 0) {
+        if (this._studentActiveLiveStrokes.size > 0) {
           this._ensureStudentLiveViewerRaf();
         }
         return;
@@ -6092,433 +5733,320 @@
       }
 
       const target = String(pkt.target || 'main');
-      const bucketName = (target === 'main' || target === 'prob' || target === 'graph') ? target : target;
       const isCard = Boolean(pkt.isCard || target !== 'main');
-      const hydrated = this._hydrateDeserializedStrokeFromRtdb({ ...pkt, isCard }, isCard);
-      if (!hydrated) return;
+      const hydrated = this._hydrateDeserializedStrokeFromRtdb({ ...pkt, isCard }, isCard, { preExisting: false });
+      if (!hydrated || !hydrated.id) return;
+
+      // 이미 child_added 확정 패킷이 먼저 도착해 버킷에 들어간 초단획이면 중복 활성 생성 생략
+      if (this._hasCommittedStrokeWithIdInTarget(target, hydrated.id)) {
+        return;
+      }
 
       const chunkPts = Array.isArray(hydrated.points) ? hydrated.points : [];
       const t0 = typeof pkt.t0 === 'number' ? pkt.t0 : (typeof pkt.t === 'number' ? pkt.t : 0);
       const pktTime = typeof pkt.t === 'number' ? pkt.t : t0;
       const baseIdx = Math.max(0, Number(pkt.baseIdx) || 0);
-      const pNow = nowPerfMs();
+      const liveKey = `${target}::${hydrated.id}`;
 
-      // 타임스탬프가 없는 레거시/도형 점에 대한 안전한 _ht 보장
-      for (let i = 0; i < chunkPts.length; i++) {
-        const pt = chunkPts[i];
-        if (pt && typeof pt._ht !== 'number') {
-          const estHt = chunkPts.length <= 1 ? t0 : Math.round(t0 + ((Math.max(t0, pktTime) - t0) * i) / (chunkPts.length - 1));
-          defineNonEnumProp(pt, '_ht', estHt);
-        }
-      }
-
-      let qItem = this._studentLiveStrokeQueue.find((it) => it && it.id === hydrated.id && it.target === target);
-
-      if (!qItem) {
-        // 이전 미종료 획이 남아 있다면 자동 마감 마킹
-        for (let i = 0; i < this._studentLiveStrokeQueue.length; i++) {
-          const prevIt = this._studentLiveStrokeQueue[i];
-          if (prevIt && !prevIt.isEnded) {
-            prevIt.isEnded = true;
-            prevIt.endedPerfMs = pNow;
+      let entry = this._studentActiveLiveStrokes.get(liveKey);
+      if (!entry) {
+        for (const prevEntry of this._studentActiveLiveStrokes.values()) {
+          if (prevEntry && !prevEntry.wireEndedAtPerfMs) {
+            prevEntry.wireEndedAtPerfMs = pNow;
           }
         }
-
-        const accPts = chunkPts.slice();
-        const lastHt = (accPts.length > 0 && typeof accPts[accPts.length - 1]._ht === 'number')
-          ? accPts[accPts.length - 1]._ht
+        defineNonEnumProp(hydrated, '_isLiveActive', true);
+        hydrated.preExisting = false;
+        hydrated.tStart = t0;
+        const lastT = (chunkPts.length > 0 && typeof chunkPts[chunkPts.length - 1].t === 'number')
+          ? chunkPts[chunkPts.length - 1].t
           : pktTime;
-        hydrated.points = accPts.length > 0 ? [accPts[0]] : [];
+        hydrated.tEnd = Math.max(t0, pktTime, lastT);
 
-        qItem = {
+        entry = {
+          key: liveKey,
           id: hydrated.id,
-          bucketName,
           target,
           isCard,
           t0,
-          tEnd: Math.max(t0, lastHt),
-          accPts,
-          isShape: Boolean(hydrated.isShape),
-          isEnded: false,
-          endedPerfMs: 0,
-          committedKey: '',
-          committedHydrated: null,
-          renderObj: hydrated
+          accPts: chunkPts.slice(),
+          stroke: hydrated,
+          wireEndedAtPerfMs: 0
         };
-        this._studentLiveStrokeQueue.push(qItem);
+        this._studentActiveLiveStrokes.set(liveKey, entry);
+
+        if (target === 'main' || target === 'prob' || target === 'graph') {
+          this._rebuildStudentBucketStrokes(target);
+        } else {
+          this._rebuildStudentExtraCardBuckets();
+        }
       } else {
-        const renderObj = qItem.renderObj;
-        renderObj.color = hydrated.color;
-        renderObj.size = hydrated.size;
-        renderObj.highlighterSize = hydrated.highlighterSize;
-        renderObj.isHighlighter = hydrated.isHighlighter;
-        renderObj.isDashed = hydrated.isDashed;
-        renderObj.isShape = hydrated.isShape;
-        renderObj.shapePressure = hydrated.shapePressure;
-        renderObj.shape = hydrated.shape;
-        renderObj.cardShape = hydrated.cardShape;
-        qItem.isShape = Boolean(hydrated.isShape);
+        entry.wireEndedAtPerfMs = 0;
+        const st = entry.stroke;
+        st.color = hydrated.color;
+        st.size = hydrated.size;
+        st.highlighterSize = hydrated.highlighterSize;
+        st.isHighlighter = hydrated.isHighlighter;
+        st.isDashed = hydrated.isDashed;
+        st.isShape = hydrated.isShape;
+        st.shapePressure = hydrated.shapePressure;
+        st.shape = hydrated.shape;
+        st.cardShape = hydrated.cardShape;
+        if (typeof hydrated.shapeSnapAt === 'number') st.shapeSnapAt = hydrated.shapeSnapAt;
+        if (typeof hydrated.arcLineEndAt === 'number') st.arcLineEndAt = hydrated.arcLineEndAt;
+        if (typeof hydrated.arcEditStartAt === 'number') st.arcEditStartAt = hydrated.arcEditStartAt;
 
         if (hydrated.isShape) {
-          qItem.accPts = chunkPts.slice();
-          renderObj.points = chunkPts.slice();
-          qItem.tEnd = Math.max(qItem.tEnd, pktTime);
+          entry.accPts = chunkPts.slice();
+          st.points = chunkPts.slice();
+          st.tEnd = Math.max(st.tStart || t0, pktTime, hydrated.tEnd || 0);
         } else {
-          // 96점 슬라이딩 윈도우 병합: baseIdx 이전의 과거 누적 점들은 100% 보존하고 새 꼬리만 덮어쓰기/확장!
-          const clampBase = Math.min(qItem.accPts.length, baseIdx);
-          qItem.accPts.length = clampBase;
-          let prevHt = clampBase > 0
-            ? (typeof qItem.accPts[clampBase - 1]._ht === 'number' ? qItem.accPts[clampBase - 1]._ht : qItem.t0)
-            : qItem.t0;
+          const clampBase = Math.min(entry.accPts.length, baseIdx);
+          entry.accPts.length = clampBase;
+          let prevT = clampBase > 0 && entry.accPts[clampBase - 1] && typeof entry.accPts[clampBase - 1].t === 'number'
+            ? entry.accPts[clampBase - 1].t
+            : entry.t0;
           for (let i = 0; i < chunkPts.length; i++) {
             const pt = chunkPts[i];
             if (!pt) continue;
-            const curHt = Math.max(prevHt, typeof pt._ht === 'number' ? pt._ht : prevHt);
-            defineNonEnumProp(pt, '_ht', curHt);
-            prevHt = curHt;
-            qItem.accPts.push(pt);
+            const curT = Math.max(prevT, typeof pt.t === 'number' ? pt.t : prevT);
+            pt.t = curT;
+            prevT = curT;
+            entry.accPts.push(pt);
           }
-          qItem.tEnd = Math.max(qItem.tEnd, prevHt);
+          st.points = entry.accPts.slice();
+          st.tEnd = Math.max(st.tStart || t0, prevT, pktTime);
+        }
+
+        if (target === 'graph') {
+          const gWidget = (typeof document !== 'undefined') ? document.getElementById('graphCardWidget') : null;
+          if (gWidget && typeof this._reprojectPipCardInkFromMathCoords === 'function') {
+            const gw = parseFloat(gWidget.style.width) || gWidget.offsetWidth || 360;
+            const gh = Math.max(60, Math.round(gw * (this.graphCardAspect || 0.82)));
+            this._reprojectPipCardInkFromMathCoords('primary', gw, gh);
+          }
+        } else if (isCard && target !== 'prob') {
+          const cardEntry = this._findStudentCardEntryByTarget(target);
+          if (cardEntry && cardEntry.cardObj && Array.isArray(this.extraGraphCards) && this.extraGraphCards.includes(cardEntry.cardObj)) {
+            if (typeof this._reprojectPipCardInkFromMathCoords === 'function') {
+              const cw = parseFloat(cardEntry.el.style.width) || cardEntry.el.offsetWidth || 360;
+              const ch = Math.max(60, Math.round(cw * (cardEntry.cardObj.aspect || 0.82)));
+              this._reprojectPipCardInkFromMathCoords(cardEntry.cardObj, cw, ch);
+            }
+          }
         }
       }
 
+      if (this.audioSyncData) {
+        this.audioSyncData.durationMs = Math.max(this.audioSyncData.durationMs || 0, pktTime + 30000);
+      }
+      this._bumpStudentPlayoutHorizon((entry.stroke.tEnd || pktTime) + 36);
+      this._studentNeedsImmediateRender = true;
       this._ensureStudentLiveViewerRaf();
     }
 
+    _upsertStudentReplayLaserTrajectory(laserId, target, tuplePts, sampleT) {
+      if (!this.audioSyncData || !Array.isArray(tuplePts) || tuplePts.length === 0) return;
+      if (!Array.isArray(this.audioSyncData.laserStrokes)) {
+        this.audioSyncData.laserStrokes = [];
+      }
+      const laserArr = this.audioSyncData.laserStrokes;
+
+      for (const [otherId, otherLs] of this._studentLiveLaserById.entries()) {
+        if (otherId !== laserId && otherLs && otherLs._isLiveActive) {
+          defineNonEnumProp(otherLs, '_isLiveActive', false);
+        }
+      }
+
+      const isMainTarget = (target === 'main_board' || target === 'main_graph' || target === 'main');
+      const isBoard = (target === 'main_board') || (target === 'main' && this.isGraphCovered && !this.pdfPageBoardData);
+      const cardKey = isMainTarget
+        ? 'main_canvas'
+        : this._resolveStudentCardAudioKeyForBucket(target);
+
+      // 연속 레이저 판서 시 동일 표면의 직전 미소멸 레이저 획들의 유지 시간(holdUntil) 동반 연장
+      for (let i = 0; i < laserArr.length; i++) {
+        const prevLs = laserArr[i];
+        if (prevLs && prevLs.cardKey === cardKey && typeof prevLs.holdUntil === 'number' && sampleT <= prevLs.holdUntil + 200) {
+          prevLs.holdUntil = Math.max(prevLs.holdUntil, sampleT + LIVE_LASER_HOLD_MS);
+        }
+      }
+
+      let lsObj = this._studentLiveLaserById.get(laserId);
+      if (!lsObj || !laserArr.includes(lsObj)) {
+        const span = Math.min(28, Math.max(0, (tuplePts.length - 1) * 4));
+        const startT = Math.max(0, sampleT - span);
+        const pts = tuplePts.map((tp, idx, arr) => {
+          const ptT = arr.length <= 1 ? sampleT : Math.round(startT + ((sampleT - startT) * idx) / (arr.length - 1));
+          return isMainTarget
+            ? { x: Number(tp[0]) || 0, y: Number(tp[1]) || 0, t: ptT }
+            : { nx: Number(tp[0]) || 0, ny: Number(tp[1]) || 0, t: ptT };
+        });
+        lsObj = {
+          _liveLaserId: laserId,
+          cardKey,
+          isBoard: isMainTarget ? isBoard : undefined,
+          tStart: startT,
+          tEnd: sampleT,
+          holdUntil: sampleT + LIVE_LASER_HOLD_MS,
+          points: pts
+        };
+        defineNonEnumProp(lsObj, '_isLiveActive', true);
+        laserArr.push(lsObj);
+        this._studentLiveLaserById.set(laserId, lsObj);
+      } else {
+        lsObj.cardKey = cardKey;
+        if (isMainTarget) lsObj.isBoard = isBoard;
+        const prevPts = Array.isArray(lsObj.points) ? lsObj.points : [];
+        const prevLen = prevPts.length;
+        const prevLastT = (prevLen > 0 && typeof prevPts[prevLen - 1].t === 'number')
+          ? prevPts[prevLen - 1].t
+          : (lsObj.tEnd || sampleT);
+        const endT = Math.max(prevLastT, sampleT);
+        const nextPts = [];
+        const newLen = tuplePts.length;
+        for (let i = 0; i < newLen; i++) {
+          const tp = tuplePts[i];
+          let ptT = endT;
+          if (i < prevLen && prevPts[i] && typeof prevPts[i].t === 'number') {
+            ptT = prevPts[i].t;
+          } else if (newLen > prevLen) {
+            const addedIdx = i - prevLen + 1;
+            const addedCnt = newLen - prevLen;
+            ptT = Math.round(prevLastT + ((endT - prevLastT) * addedIdx) / addedCnt);
+          }
+          nextPts.push(
+            isMainTarget
+              ? { x: Number(tp[0]) || 0, y: Number(tp[1]) || 0, t: ptT }
+              : { nx: Number(tp[0]) || 0, ny: Number(tp[1]) || 0, t: ptT }
+          );
+        }
+        lsObj.points = nextPts;
+        lsObj.tEnd = endT;
+        lsObj.holdUntil = endT + LIVE_LASER_HOLD_MS;
+        defineNonEnumProp(lsObj, '_isLiveActive', true);
+      }
+
+      this._bumpStudentPlayoutHorizon((lsObj.holdUntil || sampleT) + LIVE_LASER_FADE_MS + 60);
+    }
+
+    _markAllStudentReplayLasersEnded() {
+      for (const lsObj of this._studentLiveLaserById.values()) {
+        if (lsObj && lsObj._isLiveActive) {
+          defineNonEnumProp(lsObj, '_isLiveActive', false);
+        }
+      }
+    }
+
     _onStudentReceiveCursorPacket(pkt) {
-      if (!pkt) return;
+      if (!pkt || !this.audioSyncData || !Array.isArray(this.audioSyncData.timeline)) return;
       if (typeof pkt.t === 'number') {
         this._observeHostTimestampOnStudent(pkt.t);
       }
 
-      const rawT = typeof pkt.t === 'number' ? pkt.t : this._getStudentPlayoutClockMs();
-      const tl = this._studentLiveCursorTimeline;
-      const prevT = tl.length > 0 ? tl[tl.length - 1].t : -1;
-      const sampleT = Math.max(prevT + 1, rawT);
-      const rawMode = String(pkt.cursorKind || pkt.mode || 'arrow');
+      const tl = this.audioSyncData.timeline;
+      const playMs = this._getStudentPlayoutClockMs();
+      const rawT = typeof pkt.t === 'number' ? pkt.t : (playMs + LIVE_PLAYOUT_BUFFER_MS);
 
-      tl.push({
+      let lastCur = null;
+      let maxTlT = -1;
+      for (let i = tl.length - 1; i >= 0; i--) {
+        const item = tl[i];
+        if (!item) continue;
+        if (maxTlT < 0 && typeof item.t === 'number') maxTlT = item.t;
+        if (!lastCur && item.type === 'cursor') lastCur = item;
+        if (maxTlT >= 0 && lastCur) break;
+      }
+
+      const rawMode = String(pkt.cursorKind || pkt.mode || 'arrow');
+      const isHidden = Boolean(rawMode === 'hidden' || pkt.mode === 'hidden');
+
+      // >220ms 공백 후 원거리 커서 도착 시 현재 playMs에 직전 위치 출발 앵커를 세워 73% 공간 워프 차단
+      if (
+        !isHidden &&
+        lastCur &&
+        !lastCur.hidden &&
+        typeof lastCur.t === 'number' &&
+        (rawT - lastCur.t > 220) &&
+        playMs > lastCur.t + 70 &&
+        playMs < rawT - 24
+      ) {
+        const distEst = Math.hypot((Number(pkt.x) || 0) - (lastCur.x || 0), (Number(pkt.y) || 0) - (lastCur.y || 0));
+        if (distEst >= 42 || Boolean(pkt.uiScreen) !== Boolean(lastCur.uiScreen)) {
+          const anchorT = Math.max(lastCur.t + 1, Math.min(rawT - 20, Math.round(playMs)));
+          const anchorEv = {
+            ...lastCur,
+            t: anchorT,
+            isDrawing: false
+          };
+          this._insertStudentTimelineEventSorted(tl, anchorEv);
+          if (anchorT > maxTlT) maxTlT = anchorT;
+        }
+      }
+
+      const prevCurT = (lastCur && typeof lastCur.t === 'number') ? lastCur.t : -1;
+      const sampleT = Math.max(prevCurT + 1, rawT);
+
+      if (!isHidden && rawMode === 'laser' && pkt.laserId && pkt.laserPts) {
+        const tuplePts = ensureArrayFromRtdb(pkt.laserPts);
+        this._upsertStudentReplayLaserTrajectory(String(pkt.laserId), String(pkt.target || 'main_board'), tuplePts, sampleT);
+      } else {
+        this._markAllStudentReplayLasersEnded();
+      }
+
+      const mappedKind = isHidden ? 'arrow' : (rawMode === 'hover' ? 'arrow' : rawMode);
+      const curEv = {
         t: sampleT,
-        visible: rawMode !== 'hidden' && pkt.mode !== 'hidden',
+        type: 'cursor',
+        hidden: isHidden,
         x: Number(pkt.x) || 0,
         y: Number(pkt.y) || 0,
-        mode: rawMode === 'hover' ? 'arrow' : rawMode,
-        cursorKind: rawMode === 'hover' ? 'arrow' : rawMode,
-        drawing: Boolean(pkt.drawing),
-        isDrawing: Boolean(pkt.drawing),
         color: String(pkt.color || '#00d2d3'),
+        isDrawing: Boolean(!isHidden && pkt.drawing),
+        isLaser: mappedKind === 'laser',
+        cursorKind: mappedKind,
         pt: String(pkt.pt || 'm'),
         uiScreen: Boolean(pkt.uiScreen),
         uiBarId: pkt.uiBarId ? String(pkt.uiBarId) : '',
-        uiBtnKey: pkt.uiBtnKey ? String(pkt.uiBtnKey) : '',
-        unx: typeof pkt.unx === 'number' ? pkt.unx : undefined,
-        uny: typeof pkt.uny === 'number' ? pkt.uny : undefined,
-        bnx: typeof pkt.bnx === 'number' ? pkt.bnx : undefined,
-        bny: typeof pkt.bny === 'number' ? pkt.bny : undefined,
-        tkModalId: pkt.tkModalId ? String(pkt.tkModalId) : '',
-        tkNx: typeof pkt.tkNx === 'number' ? pkt.tkNx : undefined,
-        tkNy: typeof pkt.tkNy === 'number' ? pkt.tkNy : undefined,
-        cardKey: pkt.cardKey ? String(pkt.cardKey) : '',
-        nx: typeof pkt.nx === 'number' ? pkt.nx : undefined,
-        ny: typeof pkt.ny === 'number' ? pkt.ny : undefined,
-        target: String(pkt.target || 'main'),
-        laserId: pkt.laserId ? String(pkt.laserId) : '',
-        laserPts: (rawMode === 'laser' && pkt.laserId && pkt.laserPts) ? ensureArrayFromRtdb(pkt.laserPts) : null
-      });
-
-      while (tl.length > LIVE_CURSOR_TIMELINE_MAX_LEN) {
-        tl.shift();
+        uiBtnKey: pkt.uiBtnKey ? String(pkt.uiBtnKey) : ''
+      };
+      if (typeof pkt.unx === 'number') curEv.unx = pkt.unx;
+      if (typeof pkt.uny === 'number') curEv.uny = pkt.uny;
+      if (typeof pkt.bnx === 'number') curEv.bnx = pkt.bnx;
+      if (typeof pkt.bny === 'number') curEv.bny = pkt.bny;
+      if (pkt.tkModalId) {
+        curEv.tkModalId = String(pkt.tkModalId);
+        if (typeof pkt.tkNx === 'number') curEv.tkNx = pkt.tkNx;
+        if (typeof pkt.tkNy === 'number') curEv.tkNy = pkt.tkNy;
+      }
+      if (pkt.cardKey) {
+        curEv.cardKey = String(pkt.cardKey);
+        if (typeof pkt.nx === 'number') curEv.nx = pkt.nx;
+        if (typeof pkt.ny === 'number') curEv.ny = pkt.ny;
       }
 
+      this._insertStudentTimelineEventSorted(tl, curEv);
+      this.audioSyncData.durationMs = Math.max(this.audioSyncData.durationMs || 0, sampleT + 30000);
+      this.audioSyncData._liveRev = (this.audioSyncData._liveRev || 0) + 1;
+      this._bumpStudentPlayoutHorizon(sampleT + 32);
+      this._studentNeedsImmediateRender = true;
       this._ensureStudentLiveViewerRaf();
     }
 
-    // [▶ 영상보기] _resolveCursorEventScreenPos와 100% 동일한 시맨틱 좌표 역투영기 (학생 리플로우·모달·카드 완벽 대응)
-    _resolveStudentLiveCursorStagePos(ev) {
-      if (!ev) return { x: 0, y: 0 };
-      const isHiddenEl = (el) => (typeof this._isElementHiddenForReplayCursor === 'function')
-        ? this._isElementHiddenForReplayCursor(el)
-        : Boolean(!el || (el.style && el.style.display === 'none'));
-
-      if (ev.uiScreen && typeof this._getStageElementRect === 'function') {
-        if (ev.uiBtnKey && typeof this._findAudioUiButtonByKey === 'function') {
-          const btnEl = this._findAudioUiButtonByKey(ev.uiBtnKey, ev.uiBarId);
-          if (btnEl && !isHiddenEl(btnEl)) {
-            const r = this._getStageElementRect(btnEl);
-            if (r && r.width > 2 && r.height > 2 && r.right > 0 && r.bottom > 0) {
-              const isActiveCls = Boolean(btnEl.classList && btnEl.classList.contains('replay-ui-btn-active'));
-              const cssScale = isActiveCls ? 0.96 : 1.0;
-              const baseW = r.width / cssScale;
-              const baseH = r.height / cssScale;
-              const bnx = typeof ev.bnx === 'number' ? ev.bnx : 0.5;
-              const bny = typeof ev.bny === 'number' ? ev.bny : 0.5;
-              return {
-                x: (r.left + r.width * 0.5) + (bnx - 0.5) * baseW,
-                y: (r.top + r.height * 0.5) + (bny - 0.5) * baseH
-              };
-            }
-          }
-        }
-        if (ev.tkModalId && typeof ev.tkNx === 'number' && typeof ev.tkNy === 'number' && typeof this.getRegisteredToolkitTool === 'function') {
-          const tkTool = this.getRegisteredToolkitTool(ev.tkModalId);
-          const tkBoxEl = (tkTool && typeof tkTool.getModalBoxElement === 'function') ? tkTool.getModalBoxElement() : null;
-          if (tkBoxEl && !isHiddenEl(tkBoxEl)) {
-            const br = this._getStageElementRect(tkBoxEl);
-            if (br && br.width > 4 && br.height > 4) {
-              return {
-                x: br.left + ev.tkNx * br.width,
-                y: br.top + ev.tkNy * br.height
-              };
-            }
-          }
-        }
-        if (
-          ev.uiBarId &&
-          ev.uiBarId !== 'railDrawer' &&
-          ev.uiBarId !== 'railDock' &&
-          ev.uiBarId !== 'sidebarRail' &&
-          typeof ev.unx === 'number' &&
-          typeof ev.uny === 'number' &&
-          typeof this._resolveAudioUiBarElement === 'function'
-        ) {
-          const barEl = this._resolveAudioUiBarElement(ev.uiBarId);
-          if (barEl && !isHiddenEl(barEl)) {
-            const br = this._getStageElementRect(barEl);
-            if (br && br.width > 2 && br.height > 2 && br.right > 0 && br.bottom > 0) {
-              return {
-                x: br.left + ev.unx * br.width,
-                y: br.top + ev.uny * br.height
-              };
-            }
-          }
-        }
-        return { x: ev.x, y: ev.y };
-      }
-
-      if (ev.cardKey && typeof ev.nx === 'number' && typeof ev.ny === 'number' && typeof this.getCardElementByAudioKey === 'function' && typeof this._getStageElementRect === 'function') {
-        const cardEl = this.getCardElementByAudioKey(ev.cardKey);
-        if (cardEl && cardEl.style.display !== 'none' && !cardEl.classList.contains('minimized')) {
-          const bodyEl = cardEl.querySelector('.problem-card-body');
-          if (bodyEl) {
-            const r = this._getStageElementRect(bodyEl);
-            if (r && r.width > 0 && r.height > 0) {
-              return {
-                x: r.left + ev.nx * r.width,
-                y: r.top + ev.ny * r.height
-              };
-            }
-          }
-        }
-      }
-
-      return { x: ev.x, y: ev.y };
-    }
-
-    // 스텔스 잠금 카드(.pip-stealth-locked) 상단 헤더 위로 선생님 포인터가 올라갈 때 자연스럽게 헤더 기상(Peek) 동기화
-    _syncStudentLiveCardStealthPeek(hoverCursor) {
-      if (typeof document === 'undefined') return;
-      const kf = this._studentLiveDisplayKf || this._currentAppliedAudioKeyframe || null;
-      const entries = [
-        {
-          el: document.getElementById('problemCardWidget'),
-          keys: ['problemCardWidget', 'problem_main', kf && kf.probCardUid].filter(Boolean),
-          baseStealth: Boolean(kf && kf.probCardStealth)
-        },
-        {
-          el: document.getElementById('graphCardWidget'),
-          keys: ['graphCardWidget', 'graph_main', kf && kf.graphCardUid].filter(Boolean),
-          baseStealth: Boolean(kf && kf.graphCardStealth)
-        },
-        ...((this.extraProblemCards || []).map((c, idx) => {
-          const st = (kf && Array.isArray(kf.extraProbStates))
-            ? (c && c.cardUid ? kf.extraProbStates.find((s) => s && s.uid === c.cardUid) : kf.extraProbStates[idx])
-            : null;
-          return {
-            el: c && c.el,
-            keys: [`problem_extra_${idx}`, c && c.cardUid, c && c.el && c.el.id].filter(Boolean),
-            baseStealth: Boolean(st && st.stealth)
-          };
-        })),
-        ...((this.extraGraphCards || []).map((c, idx) => {
-          const st = (kf && Array.isArray(kf.extraGraphStates))
-            ? (c && c.cardUid ? kf.extraGraphStates.find((s) => s && s.uid === c.cardUid) : kf.extraGraphStates[idx])
-            : null;
-          return {
-            el: c && c.el,
-            keys: [`graph_extra_${idx}`, c && c.cardUid, c && c.el && c.el.id].filter(Boolean),
-            baseStealth: Boolean(st && st.stealth)
-          };
-        }))
-      ];
-
-      entries.forEach((entry) => {
-        const el = entry.el;
-        if (!el || el.style.display === 'none') return;
-        let shouldPeek = false;
-        if (hoverCursor && hoverCursor.visible) {
-          if (hoverCursor.uiBarId && entry.keys.includes(hoverCursor.uiBarId)) {
-            shouldPeek = true;
-          } else if (typeof hoverCursor.x === 'number' && typeof hoverCursor.y === 'number' && typeof this._getStageElementRect === 'function') {
-            const cr = this._getStageElementRect(el);
-            if (cr && hoverCursor.x >= cr.left - 14 && hoverCursor.x <= cr.right + 14 && hoverCursor.y >= cr.top - 10 && hoverCursor.y <= cr.top + 44) {
-              shouldPeek = true;
-            }
-          }
-        }
-        if (shouldPeek) {
-          if (el.classList.contains('pip-stealth-locked')) {
-            el._livePeekForcedOpen = true;
-            el.classList.remove('pip-stealth-locked');
-          }
-        } else if (el._livePeekForcedOpen) {
-          el._livePeekForcedOpen = false;
-          el.classList.toggle('pip-stealth-locked', entry.baseStealth);
-        }
-      });
-    }
-
-    _applyStudentLiveLaserTrajectory(laserId, target, tuplePts) {
-      if (!tuplePts || tuplePts.length === 0) return;
-      const pNow = nowPerfMs();
-
-      if (target === 'main_board' || target === 'main_graph' || target === 'main') {
-        if (!Array.isArray(this.mainLaserStrokes)) this.mainLaserStrokes = [];
-        const isBoard = (target === 'main_board') || (target === 'main' && this.isGraphCovered && !this.pdfPageBoardData);
-        let st = this._studentLiveLaserTracker.get(laserId);
-        const pts = tuplePts.map((tp) => ({ x: Number(tp[0]) || 0, y: Number(tp[1]) || 0, t: pNow }));
-        if (!st || !this.mainLaserStrokes.includes(st)) {
-          this._finalizeAllActiveStudentLasers(laserId);
-          st = {
-            _liveLaserId: laserId,
-            isBoard,
-            finished: false,
-            finishedAt: 0,
-            points: pts
-          };
-          this.mainLaserStrokes.push(st);
-          this._studentLiveLaserTracker.set(laserId, st);
-        } else {
-          st.isBoard = isBoard;
-          st.finished = false;
-          st.points = pts;
-        }
-        if (typeof this._ensureMainLaserLoop === 'function') {
-          this._ensureMainLaserLoop();
-        }
+    _insertStudentTimelineEventSorted(tl, ev) {
+      if (!Array.isArray(tl) || !ev) return;
+      if (tl.length === 0 || tl[tl.length - 1].t <= ev.t) {
+        tl.push(ev);
         return;
       }
-
-      const cardEntry = this._findStudentCardEntryByTarget(target);
-      const lState = cardEntry && cardEntry.el && cardEntry.el._cardLaserState;
-      if (!lState) return;
-      const pts = tuplePts.map((tp) => ({ x: Number(tp[0]) || 0, y: Number(tp[1]) || 0, t: pNow }));
-      let cst = this._studentLiveLaserTracker.get(laserId);
-      if (!cst || !lState.strokes.includes(cst)) {
-        this._finalizeAllActiveStudentLasers(laserId);
-        cst = {
-          _liveLaserId: laserId,
-          finished: false,
-          finishedAt: 0,
-          points: pts
-        };
-        lState.strokes.push(cst);
-        this._studentLiveLaserTracker.set(laserId, cst);
-      } else {
-        cst.finished = false;
-        cst.points = pts;
+      let idx = tl.length;
+      while (idx > 0 && tl[idx - 1].t > ev.t) {
+        idx--;
       }
-      this._kickStudentCardLaserFadeLoop(cardEntry.el);
+      tl.splice(idx, 0, ev);
     }
 
-    _kickStudentCardLaserFadeLoop(cardEl) {
-      if (!cardEl || !cardEl._cardLaserState || cardEl._liveCardLaserRaf) return;
-      const lState = cardEl._cardLaserState;
-      const bodyEl = cardEl.querySelector('.problem-card-body');
-      const laserCanvas = bodyEl && bodyEl.querySelector('.card-laser-canvas');
-      if (!laserCanvas) return;
-
-      const HOLD_MS = 1650;
-      const FADE_MS = 750;
-      const step = () => {
-        cardEl._liveCardLaserRaf = null;
-        if (!this._isStudentLiveViewerActive || !cardEl.isConnected) return;
-        const now = nowPerfMs();
-        const sizeInfo = (typeof cardEl._syncCardLaserSize === 'function')
-          ? cardEl._syncCardLaserSize()
-          : { w: 480, h: 320, dpr: 2 };
-        const ctx = laserCanvas.getContext('2d');
-        if (!ctx) return;
-        ctx.save();
-        ctx.setTransform(sizeInfo.dpr, 0, 0, sizeInfo.dpr, 0, 0);
-        ctx.clearRect(0, 0, sizeInfo.w, sizeInfo.h);
-
-        lState.strokes = (lState.strokes || []).filter((st) => {
-          if (!st || !st.points || !st.points.length) return false;
-          if (!st.finished) return true;
-          return (now - (st.finishedAt || now)) < (HOLD_MS + FADE_MS);
-        });
-
-        for (let sIdx = 0; sIdx < lState.strokes.length; sIdx++) {
-          const st = lState.strokes[sIdx];
-          let life = 1.0;
-          if (st.finished) {
-            const elp = Math.max(0, now - (st.finishedAt || now));
-            if (elp > HOLD_MS) life = Math.pow(1 - Math.min(1, (elp - HOLD_MS) / FADE_MS), 1.45);
-          }
-          if (life <= 0.01) continue;
-          ctx.save();
-          ctx.globalAlpha = life;
-          ctx.strokeStyle = '#dc2626';
-          ctx.fillStyle = '#dc2626';
-          ctx.lineWidth = 2.5;
-          ctx.lineCap = 'round';
-          ctx.lineJoin = 'round';
-          const pts = st.points;
-          const w = sizeInfo.w;
-          const h = sizeInfo.h;
-          if (pts.length === 1) {
-            ctx.beginPath();
-            ctx.arc(pts[0].x * w, pts[0].y * h, 1.3, 0, Math.PI * 2);
-            ctx.fill();
-          } else {
-            ctx.beginPath();
-            ctx.moveTo(pts[0].x * w, pts[0].y * h);
-            for (let i = 1; i < pts.length - 1; i++) {
-              const mx = ((pts[i].x + pts[i + 1].x) * 0.5) * w;
-              const my = ((pts[i].y + pts[i + 1].y) * 0.5) * h;
-              ctx.quadraticCurveTo(pts[i].x * w, pts[i].y * h, mx, my);
-            }
-            const last = pts[pts.length - 1];
-            ctx.lineTo(last.x * w, last.y * h);
-            ctx.stroke();
-          }
-          ctx.restore();
-        }
-        ctx.restore();
-
-        if (lState.strokes.length > 0) {
-          cardEl._liveCardLaserRaf = requestAnimationFrame(step);
-        }
-      };
-      cardEl._liveCardLaserRaf = requestAnimationFrame(step);
-    }
-
-    _finalizeAllActiveStudentLasers(exceptId = '') {
-      const pNow = nowPerfMs();
-      for (const [id, st] of Array.from(this._studentLiveLaserTracker.entries())) {
-        if (exceptId && id === exceptId) continue;
-        if (st && !st.finished) {
-          st.finished = true;
-          st.finishedAt = pNow;
-        }
-        this._studentLiveLaserTracker.delete(id);
-      }
-      if (Array.isArray(this.mainLaserStrokes) && this.mainLaserStrokes.length > 0 && typeof this._ensureMainLaserLoop === 'function') {
-        this._ensureMainLaserLoop();
-      }
-    }
-
-    // 🎯 [키프레임 타임라인 지터 버퍼 입력]: 패킷 도착 즉시 튀지 않고 타임라인에 쌓아 _interpolateAudioWorkspaceKeyframes로 60fps 등속 재생!
+    // 🎯 [키프레임 델타 패치 수신]: audioSyncData.timeline의 표준 state 이벤트로 변환해 _renderAudioReplayAtCurrentTime 단 1벌로 재생!
     _onStudentReceiveDynKfPatch(pkt) {
       if (!pkt) return;
       if (pkt.slideUid && this._studentLiveCurrentSlideUid && pkt.slideUid !== this._studentLiveCurrentSlideUid) {
@@ -6541,54 +6069,201 @@
 
       const normPatch = this._normalizeKeyframeArraysFromRtdb(rawPatchObj, false);
 
-      if (!this._studentLiveLatestTargetKf) {
+      if (!this._studentLiveLatestTargetKf || !this.audioSyncData) {
         const initKf = JSON.parse(JSON.stringify(normPatch));
-        this._studentLiveDisplayKf = JSON.parse(JSON.stringify(initKf));
         this._studentLiveLatestTargetKf = initKf;
         const initT = typeof pkt.t === 'number' ? pkt.t : 0;
-        this._studentLiveKfTimeline = [{ t: initT, kf: JSON.parse(JSON.stringify(initKf)), _appliedFinal: true }];
-        this._applyStudentKeyframeWithFullUiExtensions(this._studentLiveDisplayKf, false);
-        if (typeof this.requestRender === 'function') this.requestRender();
+        this._syncStudentStageAndPdfMetaFromKf(initKf);
+        this.audioSyncData = {
+          stageW: this._liveViewerStageSize ? this._liveViewerStageSize.w : 1440,
+          stageH: this._liveViewerStageSize ? this._liveViewerStageSize.h : 900,
+          durationMs: Math.max(30000, initT + 30000),
+          hiddenTools: this._liveViewerHiddenTools,
+          initialState: JSON.parse(JSON.stringify(initKf)),
+          initialStateTime: initT,
+          timeline: [{ t: initT, type: 'state', state: JSON.parse(JSON.stringify(initKf)) }],
+          erasedStrokes: [],
+          laserStrokes: [],
+          _liveRev: 1
+        };
+        this._bumpStudentPlayoutHorizon(initT + 32);
+        this._studentNeedsImmediateRender = true;
+        this._ensureStudentLiveViewerRaf();
         return;
       }
 
-      const nextTargetKf = JSON.parse(JSON.stringify(this._studentLiveLatestTargetKf));
+      const prevTargetSnapshot = this._studentLiveLatestTargetKf;
+      const nextTargetKf = JSON.parse(JSON.stringify(prevTargetSnapshot));
       const pKeys = Object.keys(normPatch);
       for (let i = 0; i < pKeys.length; i++) {
         const k = pKeys[i];
         nextTargetKf[k] = normPatch[k];
       }
       this._studentLiveLatestTargetKf = nextTargetKf;
+      this._syncStudentStageAndPdfMetaFromKf(nextTargetKf);
 
-      const tl = this._studentLiveKfTimeline;
+      const tl = this.audioSyncData.timeline;
       const playMs = this._getStudentPlayoutClockMs();
       const rawT = typeof pkt.t === 'number' ? pkt.t : (playMs + LIVE_PLAYOUT_BUFFER_MS);
 
-      // 유휴 상태였다가 새 드래그가 시작될 때 현재 화면 상태(DisplayKf)를 현재 playMs 기준점 앵커로 세워 첫 프레임 점프를 0.0px로 방지!
-      if (tl.length === 0 && this._studentLiveDisplayKf) {
-        tl.push({
-          t: playMs,
-          kf: JSON.parse(JSON.stringify(this._studentLiveDisplayKf)),
-          _appliedFinal: true
-        });
-      } else if (tl.length === 1 && tl[0]._appliedFinal && tl[0].t < playMs - 16) {
-        tl[0].t = playMs;
+      let lastStateEv = null;
+      for (let i = tl.length - 1; i >= 0; i--) {
+        if (tl[i] && tl[i].type === 'state' && tl[i].state) {
+          lastStateEv = tl[i];
+          break;
+        }
       }
 
-      const prevT = tl.length > 0 ? tl[tl.length - 1].t : -1;
-      const sampleT = Math.max(prevT + 1, rawT);
+      // 유휴 후 드래그 재출발 시 현재 playMs 기준점에 직전 상태 출발 앵커를 세워 첫 프레임 점프 차단
+      if (
+        lastStateEv &&
+        typeof lastStateEv.t === 'number' &&
+        (rawT - lastStateEv.t > 360) &&
+        playMs > lastStateEv.t + 32 &&
+        playMs < rawT - 16
+      ) {
+        const anchorStateT = Math.max(lastStateEv.t + 1, Math.min(rawT - 16, Math.round(playMs)));
+        const anchorEv = {
+          t: anchorStateT,
+          type: 'state',
+          state: JSON.parse(JSON.stringify(lastStateEv.state))
+        };
+        this._insertStudentTimelineEventSorted(tl, anchorEv);
+        lastStateEv = anchorEv;
+      }
 
-      tl.push({
+      const prevStateT = (lastStateEv && typeof lastStateEv.t === 'number')
+        ? lastStateEv.t
+        : (this.audioSyncData.initialStateTime || 0);
+      const sampleT = Math.max(prevStateT + 1, rawT);
+
+      const stateForTimeline = JSON.parse(JSON.stringify(nextTargetKf));
+      const ls = nextTargetKf.lassoState;
+      if (ls && ls.opId) {
+        this._registerOrUpdateStudentLassoOp(ls, sampleT);
+      } else {
+        const endOpId = (ls && ls.endOp && ls.endOp.opId)
+          ? String(ls.endOp.opId)
+          : this._studentActiveLassoOpId;
+        if (endOpId) {
+          const trackedOp = this._studentLiveLassoOps.get(String(endOpId));
+          if (stateForTimeline.lassoState && !stateForTimeline.lassoState.endOp && trackedOp && trackedOp.lastEndOp) {
+            stateForTimeline.lassoState.endOp = { ...trackedOp.lastEndOp };
+          }
+          this._finalizeStudentLassoOpAt(endOpId, sampleT);
+        }
+      }
+
+      this._insertStudentTimelineEventSorted(tl, {
         t: sampleT,
-        kf: JSON.parse(JSON.stringify(nextTargetKf)),
-        _appliedFinal: false
+        type: 'state',
+        state: stateForTimeline
       });
+      this.audioSyncData.durationMs = Math.max(this.audioSyncData.durationMs || 0, sampleT + 30000);
+      this.audioSyncData._liveRev = (this.audioSyncData._liveRev || 0) + 1;
+      this._bumpStudentPlayoutHorizon(sampleT + 32);
+      this._studentNeedsImmediateRender = true;
+      this._ensureStudentLiveViewerRaf();
+    }
 
-      while (tl.length > LIVE_KF_TIMELINE_MAX_LEN) {
-        tl.shift();
+    _pruneStudentLiveAudioSyncWindow(playMs) {
+      if (!this.audioSyncData) return;
+      const pNow = nowPerfMs();
+
+      // 1) 네트워크 유실 등으로 child_added 없이 650ms 이상 종료 대기 중인 활성 획 안전 마감
+      if (this._studentActiveLiveStrokes && this._studentActiveLiveStrokes.size > 0) {
+        const expiredTargets = new Set();
+        for (const [lk, entry] of Array.from(this._studentActiveLiveStrokes.entries())) {
+          if (entry && entry.wireEndedAtPerfMs > 0 && (pNow - entry.wireEndedAtPerfMs > 650)) {
+            if (entry.stroke) defineNonEnumProp(entry.stroke, '_isLiveActive', false);
+            this._studentActiveLiveStrokes.delete(lk);
+            expiredTargets.add(entry.target);
+          }
+        }
+        for (const t of expiredTargets) {
+          if (t === 'main' || t === 'prob' || t === 'graph') this._rebuildStudentBucketStrokes(t);
+          else this._rebuildStudentExtraCardBuckets();
+        }
       }
 
-      this._ensureStudentLiveViewerRaf();
+      // 2) 슬라이딩 윈도우 timeline 프루닝 (playMs - 8000ms 이전 정리 & 상한 <= 240 이벤트 O(1) 메모리 고정)
+      const tl = this.audioSyncData.timeline;
+      if (Array.isArray(tl) && tl.length > 8) {
+        const cutoffMs = playMs - LIVE_SYNC_TIMELINE_WINDOW_MS;
+        let lastStateIdx = -1;
+        let lastCursorIdx = -1;
+        for (let i = tl.length - 1; i >= 0; i--) {
+          const ev = tl[i];
+          if (!ev) continue;
+          if (lastStateIdx < 0 && ev.type === 'state') lastStateIdx = i;
+          if (lastCursorIdx < 0 && ev.type === 'cursor') lastCursorIdx = i;
+          if (lastStateIdx >= 0 && lastCursorIdx >= 0) break;
+        }
+        const maxSafeCut = Math.min(
+          tl.length - 2,
+          lastStateIdx >= 0 ? lastStateIdx : (tl.length - 2),
+          lastCursorIdx >= 0 ? lastCursorIdx : (tl.length - 2)
+        );
+        let cutCount = 0;
+        while (cutCount < maxSafeCut) {
+          const ev = tl[cutCount];
+          const overCap = (tl.length - cutCount) > LIVE_SYNC_TIMELINE_MAX_EVENTS;
+          const tooOld = Boolean(ev && typeof ev.t === 'number' && ev.t < cutoffMs);
+          if (!overCap && !tooOld) break;
+          if (ev && typeof ev.t === 'number' && ev.t > playMs - 400) break;
+          cutCount++;
+        }
+        if (cutCount > 0) {
+          let promotedStateEv = null;
+          for (let i = 0; i < cutCount; i++) {
+            const ev = tl[i];
+            if (ev && ev.type === 'state' && ev.state) {
+              promotedStateEv = ev;
+            }
+          }
+          if (promotedStateEv) {
+            this.audioSyncData.initialState = promotedStateEv.state;
+            this.audioSyncData.initialStateTime = promotedStateEv.t;
+          }
+          tl.splice(0, cutCount);
+          this.audioSyncData._liveRev = (this.audioSyncData._liveRev || 0) + 1;
+        }
+      }
+
+      // 3) 소거 완료된 지우개/올가미 구 획 정리 (erasedAt + 2500ms 경과 후 메모리 해제)
+      const erased = this.audioSyncData.erasedStrokes;
+      if (Array.isArray(erased) && erased.length > 0) {
+        for (let i = erased.length - 1; i >= 0; i--) {
+          const es = erased[i];
+          if (!es || (typeof es.erasedAt === 'number' && playMs > es.erasedAt + LIVE_ERASED_RETENTION_MS)) {
+            erased.splice(i, 1);
+          }
+        }
+      }
+
+      // 4) 페이드아웃 완료된 레이저 획 정리
+      const lasers = this.audioSyncData.laserStrokes;
+      if (Array.isArray(lasers) && lasers.length > 0) {
+        for (let i = lasers.length - 1; i >= 0; i--) {
+          const ls = lasers[i];
+          const expireAt = ((ls && (ls.holdUntil || ls.tEnd)) || 0) + LIVE_LASER_FADE_MS + 450;
+          if (!ls || (!ls._isLiveActive && playMs > expireAt)) {
+            if (ls && ls._liveLaserId) {
+              this._studentLiveLaserById.delete(ls._liveLaserId);
+            }
+            lasers.splice(i, 1);
+          }
+        }
+      }
+
+      // 5) 완료된 올가미 오퍼레이션 메타 정리
+      if (this._studentLiveLassoOps && this._studentLiveLassoOps.size > 0) {
+        for (const [opId, op] of Array.from(this._studentLiveLassoOps.entries())) {
+          if (op && typeof op.endMs === 'number' && playMs > op.endMs + LIVE_ERASED_RETENTION_MS) {
+            this._studentLiveLassoOps.delete(opId);
+          }
+        }
+      }
     }
 
     _ensureStudentLiveViewerRaf() {
@@ -6597,315 +6272,30 @@
       this._studentLiveRafId = requestAnimationFrame((ts) => this._runStudentLiveViewerRafFrame(ts));
     }
 
-    _computeActiveStrokeStageTipPos(liveItem, tipPt) {
-      if (!liveItem || !tipPt) return null;
-      if (!liveItem.isCard) {
-        const isBoard = (liveItem.renderObj && (liveItem.renderObj.target || 'board') === 'board');
-        return isBoard
-          ? (typeof this.boardToScreen === 'function' ? this.boardToScreen(tipPt.x, tipPt.y) : { x: tipPt.x, y: tipPt.y })
-          : (typeof this.mathToScreen === 'function' ? this.mathToScreen(tipPt.x, tipPt.y) : null);
-      }
-      const entry = this._findStudentCardEntryByTarget(liveItem.target);
-      const bodyEl = entry && entry.el && entry.el.querySelector('.problem-card-body');
-      if (!bodyEl || typeof this._getStageElementRect !== 'function') return null;
-      const r = this._getStageElementRect(bodyEl);
-      if (!r || r.width < 4 || r.height < 4) return null;
-      return {
-        x: r.left + (Number(tipPt.nx) || 0) * r.width,
-        y: r.top + (Number(tipPt.ny) || 0) * r.height
-      };
-    }
-
-    _sliceStrokePointsAtPlayoutTime(liveItem, playMs) {
-      const pts = liveItem.accPts;
-      const total = pts.length;
-      if (total === 0) return [];
-      if (liveItem.isShape || total === 1) return pts.slice();
-
-      const firstHt = typeof pts[0]._ht === 'number' ? pts[0]._ht : liveItem.t0;
-      if (playMs <= firstHt) {
-        return [pts[0]];
-      }
-      const lastHt = typeof pts[total - 1]._ht === 'number' ? pts[total - 1]._ht : liveItem.tEnd;
-      if (playMs >= lastHt) {
-        return pts.slice();
-      }
-
-      // 이진 탐색으로 playMs가 속한 선분 [idx, idx + 1]을 O(log N) 탐색
-      let lo = 0;
-      let hi = total - 1;
-      while (lo + 1 < hi) {
-        const mid = (lo + hi) >> 1;
-        const mHt = typeof pts[mid]._ht === 'number' ? pts[mid]._ht : liveItem.t0;
-        if (mHt <= playMs) lo = mid;
-        else hi = mid;
-      }
-
-      const sliced = pts.slice(0, lo + 1);
-      const pA = pts[lo];
-      const pB = pts[hi];
-      if (pA && pB && hi > lo) {
-        const tA = typeof pA._ht === 'number' ? pA._ht : liveItem.t0;
-        const tB = Math.max(tA, typeof pB._ht === 'number' ? pB._ht : tA);
-        const span = tB - tA;
-        const frac = span > 0.1 ? Math.max(0, Math.min(1, (playMs - tA) / span)) : 1;
-        if (frac > 0.015) {
-          if (liveItem.isCard) {
-            const subPt = {
-              nx: pA.nx + (pB.nx - pA.nx) * frac,
-              ny: pA.ny + (pB.ny - pA.ny) * frac,
-              p: (pA.p || 0.5) + ((pB.p || 0.5) - (pA.p || 0.5)) * frac
-            };
-            if (typeof pA.mx === 'number' && typeof pB.mx === 'number') {
-              subPt.mx = pA.mx + (pB.mx - pA.mx) * frac;
-              subPt.my = pA.my + (pB.my - pA.my) * frac;
-            }
-            sliced.push(subPt);
-          } else {
-            sliced.push({
-              x: pA.x + (pB.x - pA.x) * frac,
-              y: pA.y + (pB.y - pA.y) * frac,
-              p: (pA.p || 0.5) + ((pB.p || 0.5) - (pA.p || 0.5)) * frac
-            });
-          }
-        }
-      }
-      return sliced;
-    }
-
-    _areCamerasDifferingBetweenKfs(kfA, kfB) {
-      if (!kfA || !kfB) return false;
-      for (let i = 0; i < CAMERA_MOTION_CHECK_KEYS.length; i++) {
-        const k = CAMERA_MOTION_CHECK_KEYS[i];
-        const vA = typeof kfA[k] === 'number' ? kfA[k] : 0;
-        const vB = typeof kfB[k] === 'number' ? kfB[k] : 0;
-        const eps = (k === 'zoomLevel' || k === 'boardZoom') ? 0.0006 : 0.25;
-        if (Math.abs(vB - vA) > eps) return true;
-      }
-      return false;
-    }
-
-    // 🚀 [단일 시계(playClockMs) 동기화 60fps 플레이아웃 엔진]:
-    //   1) 키프레임(그래프 극점·곡선·카드·미니리모컨·올가미·3D 모달) 60fps 시간 보간
-    //   2) 다중 연속 펜 획 큐 서브프레임 드로잉 & 완주 즉시 O(1) 1획 증분 확정
-    //   3) 가상 스타일러스 펜촉 선 끝점 0.0px 밀착 & 호버/레이저 타임라인 보간
+    // 🎬 [학생 라이브 뷰어 단일 리플레이 렌더 프레임]:
+    //   - 180ms 등속 PLL 클럭(playMs) -> this.audioPlayCurrentMs 주입
+    //   - 8초 슬라이딩 윈도우 프루닝 후 오직 순정 _renderAudioReplayAtCurrentTime() 단 1벌로 화면 전체 합성!
     _runStudentLiveViewerRafFrame(perfTs) {
       this._studentLiveRafId = null;
       if (!this._isStudentLiveViewerActive || this._studentLiveEnded) return;
 
       const ts = (typeof perfTs === 'number') ? perfTs : nowPerfMs();
       const playMs = this._getStudentPlayoutClockMs(ts);
+      this.audioPlayCurrentMs = playMs;
+      this._studentNeedsImmediateRender = false;
 
-      let needMainRender = false;
-      let keepAlive = false;
-      let activeTipStagePos = null;
-      let activeDrawingItem = null;
-
-      // ── 1) 키프레임 타임라인(dynKf) 60fps 보간 (_interpolateAudioWorkspaceKeyframes 직결) ──
-      const kfTl = this._studentLiveKfTimeline;
-      if (kfTl.length > 0) {
-        while (kfTl.length >= 2 && kfTl[1].t <= playMs) {
-          kfTl.shift();
-        }
-
-        if (kfTl.length >= 2) {
-          const evA = kfTl[0];
-          const evB = kfTl[1];
-          if (playMs <= evA.t) {
-            keepAlive = true;
-          } else {
-            const span = Math.max(1, evB.t - evA.t);
-            const alpha = Math.max(0, Math.min(1, (playMs - evA.t) / span));
-            const interpKf = (typeof this._interpolateAudioWorkspaceKeyframes === 'function')
-              ? this._interpolateAudioWorkspaceKeyframes(evA.kf, evB.kf, alpha)
-              : evB.kf;
-
-            const camMoving = this._areCamerasDifferingBetweenKfs(evA.kf, evB.kf);
-            if (camMoving) {
-              this._studentLiveWasCameraLerping = true;
-              this._isZoomAnimating = true;
-            } else if (this._studentLiveWasCameraLerping) {
-              this._studentLiveWasCameraLerping = false;
-              this._isZoomAnimating = false;
-              this._inkBakeDirty = true;
-            }
-
-            this._studentLiveDisplayKf = interpKf;
-            this._applyStudentKeyframeWithFullUiExtensions(interpKf, true);
-            needMainRender = true;
-            keepAlive = true;
-          }
-        } else if (kfTl.length === 1) {
-          const onlyEv = kfTl[0];
-          if (playMs < onlyEv.t) {
-            keepAlive = true;
-          } else if (!onlyEv._appliedFinal) {
-            onlyEv._appliedFinal = true;
-            if (this._studentLiveWasCameraLerping) {
-              this._studentLiveWasCameraLerping = false;
-              this._isZoomAnimating = false;
-              this._inkBakeDirty = true;
-            }
-            this._studentLiveDisplayKf = JSON.parse(JSON.stringify(onlyEv.kf));
-            this._applyStudentKeyframeWithFullUiExtensions(this._studentLiveDisplayKf, false);
-            needMainRender = true;
-          }
-        }
+      if (this.audioSyncData && typeof this._renderAudioReplayAtCurrentTime === 'function') {
+        this._pruneStudentLiveAudioSyncWindow(playMs);
+        this._ensureStudentAllCardCanvasesHiDpi();
+        this._renderAudioReplayAtCurrentTime();
+        this._ensureStudentAllCardCanvasesHiDpi();
       }
 
-      // ── 2) 다중 연속 펜 획 큐(Multi-Stroke Playout Queue) 60fps 드로잉 & 무점프 확정 ──
-      const queue = this._studentLiveStrokeQueue;
-      while (queue.length > 0) {
-        const head = queue[0];
-        if (!head || !head.renderObj || !Array.isArray(head.accPts) || head.accPts.length === 0) {
-          queue.shift();
-          continue;
-        }
-
-        const forceDrainTimeout = (head.isEnded && head.endedPerfMs > 0 && (ts - head.endedPerfMs > 460));
-        const reachedStrokeEnd = (head.isEnded && (playMs >= head.tEnd || forceDrainTimeout));
-
-        if (reachedStrokeEnd) {
-          queue.shift();
-          if (this._studentMountedLiveOverlay === head) {
-            this._unmountStudentActiveLiveStrokeOverlay(false);
-          }
-          if (head.committedKey && head.committedHydrated) {
-            this._commitSingleStrokeToStudentBucketNow(head.bucketName, head.committedKey, head.committedHydrated);
-            if (head.target === 'main') needMainRender = true;
-          } else if (head.target === 'main') {
-            needMainRender = true;
-          } else {
-            const entry = this._findStudentCardEntryByTarget(head.target);
-            if (entry && entry.renderFn) entry.renderFn(null);
-          }
-          continue;
-        }
-
-        // 아직 시작 시각(t0)에 도달하지 않은 미래 획이면 대기
-        if (playMs < head.t0 - 6 && !head.isShape) {
-          if (this._studentMountedLiveOverlay) {
-            this._unmountStudentActiveLiveStrokeOverlay(true);
-          }
-          keepAlive = true;
-          break;
-        }
-
-        const slicedPts = this._sliceStrokePointsAtPlayoutTime(head, playMs);
-        head.renderObj.points = slicedPts;
-        this._mountStudentActiveLiveStrokeOverlay(head);
-
-        if (head.target === 'main') {
-          needMainRender = true;
-        } else {
-          const entry = this._findStudentCardEntryByTarget(head.target);
-          if (entry && entry.renderFn) entry.renderFn(head.renderObj);
-        }
-
-        activeDrawingItem = head;
-        if (slicedPts.length > 0) {
-          activeTipStagePos = this._computeActiveStrokeStageTipPos(head, slicedPts[slicedPts.length - 1]);
-        }
-
-        if (!head.isEnded || playMs < head.tEnd) {
-          keepAlive = true;
-        }
-        break;
-      }
-
-      if (queue.length === 0 && this._studentMountedLiveOverlay) {
-        this._unmountStudentActiveLiveStrokeOverlay(true);
-      }
-
-      // ── 3) 가상 스타일러스 펜촉 (#virtualStylusPen) & 레이저 타임라인 동기화 ──
-      const curTl = this._studentLiveCursorTimeline;
-      if (curTl.length > 0) {
-        while (curTl.length >= 2 && curTl[1].t <= playMs) {
-          curTl.shift();
-        }
-      }
-
-      if (activeTipStagePos && activeDrawingItem && typeof this.positionReplayVirtualStylus === 'function') {
-        if (typeof this._syncAudioReplaySmartUiAt === 'function') {
-          this._syncAudioReplaySmartUiAt(playMs, null);
-        }
-        this._syncStudentLiveCardStealthPeek(null);
-        const tipKind = activeDrawingItem.renderObj.isHighlighter
-          ? 'highlighter'
-          : (activeDrawingItem.renderObj.isDashed ? 'pen_dashed' : 'pen');
-        this.positionReplayVirtualStylus(activeTipStagePos.x, activeTipStagePos.y, activeDrawingItem.renderObj.color, true, tipKind);
-        this._studentLiveCursorLastApplied = { x: activeTipStagePos.x, y: activeTipStagePos.y, visible: true };
-      } else if (curTl.length > 0) {
-        let curSample = null;
-        if (curTl.length >= 2) {
-          const cA = curTl[0];
-          const cB = curTl[1];
-          const posA = this._resolveStudentLiveCursorStagePos(cA);
-          const posB = this._resolveStudentLiveCursorStagePos(cB);
-          if (playMs <= cA.t) {
-            curSample = { ...cA, x: posA.x, y: posA.y };
-          } else {
-            const cSpan = Math.max(1, cB.t - cA.t);
-            const u = Math.max(0, Math.min(1, (playMs - cA.t) / cSpan));
-            const jump = Math.hypot(posB.x - posA.x, posB.y - posA.y);
-            const activeMeta = (u < 0.72 && cA.visible) ? cA : cB;
-            curSample = {
-              ...activeMeta,
-              laserId: cB.laserId,
-              laserPts: cB.laserPts,
-              target: cB.target,
-              visible: u < 0.98 ? (cA.visible || cB.visible) : cB.visible,
-              x: (cA.visible && cB.visible && jump <= 320) ? (posA.x + (posB.x - posA.x) * u) : posB.x,
-              y: (cA.visible && cB.visible && jump <= 320) ? (posA.y + (posB.y - posA.y) * u) : posB.y
-            };
-          }
-          keepAlive = true;
-        } else {
-          const cOnly = curTl[0];
-          if (playMs < cOnly.t) {
-            keepAlive = true;
-            if (!this._studentLiveCursorLastApplied) {
-              const pOnly = this._resolveStudentLiveCursorStagePos(cOnly);
-              curSample = { ...cOnly, x: pOnly.x, y: pOnly.y };
-            }
-          } else {
-            const pOnly = this._resolveStudentLiveCursorStagePos(cOnly);
-            curSample = { ...cOnly, x: pOnly.x, y: pOnly.y };
-          }
-        }
-
-        if (curSample) {
-          if (!curSample.visible) {
-            this._finalizeAllActiveStudentLasers();
-            if (typeof this._syncAudioReplaySmartUiAt === 'function') {
-              this._syncAudioReplaySmartUiAt(playMs, null);
-            }
-            this._syncStudentLiveCardStealthPeek(null);
-            if (this.virtualStylusEl) this.virtualStylusEl.style.display = 'none';
-            this._studentLiveCursorLastApplied = { visible: false, x: curSample.x, y: curSample.y };
-          } else {
-            this._syncStudentLiveCardStealthPeek(curSample);
-            if (typeof this._syncAudioReplaySmartUiAt === 'function') {
-              this._syncAudioReplaySmartUiAt(playMs, curSample);
-            }
-            if (curSample.cursorKind === 'laser' && curSample.laserId && curSample.laserPts) {
-              this._applyStudentLiveLaserTrajectory(curSample.laserId, curSample.target || 'main_board', curSample.laserPts);
-            } else {
-              this._finalizeAllActiveStudentLasers();
-            }
-            if (typeof this.positionReplayVirtualStylus === 'function') {
-              const mapKind = (curSample.cursorKind === 'hover') ? 'arrow' : (curSample.cursorKind || curSample.mode || 'arrow');
-              this.positionReplayVirtualStylus(curSample.x, curSample.y, curSample.color, Boolean(curSample.isDrawing), mapKind);
-              this._studentLiveCursorLastApplied = { visible: true, x: curSample.x, y: curSample.y };
-            }
-          }
-        }
-      }
-
-      if (needMainRender && typeof this.render === 'function') {
-        this.render();
-      }
-
+      const keepAlive = Boolean(
+        this._studentNeedsImmediateRender ||
+        (this._studentActiveLiveStrokes && this._studentActiveLiveStrokes.size > 0) ||
+        playMs < ((this._studentMaxPlayoutTargetMs || 0) + 36)
+      );
       if (keepAlive) {
         this._studentLiveRafId = requestAnimationFrame((nextTs) => this._runStudentLiveViewerRafFrame(nextTs));
       }
@@ -6915,13 +6305,38 @@
       const nextPaused = Boolean(paused && this._isStudentLiveViewerActive && !this._studentLiveEnded);
       this._studentLiveScreenPaused = nextPaused;
       if (nextPaused) {
-        this._unmountStudentActiveLiveStrokeOverlay(true);
-        this._studentLiveStrokeQueue = [];
-        this._finalizeAllActiveStudentLasers();
-        if (typeof this._syncAudioReplaySmartUiAt === 'function') {
-          this._syncAudioReplaySmartUiAt(0, null);
+        if (this._studentActiveLiveStrokes && this._studentActiveLiveStrokes.size > 0) {
+          const affected = new Set();
+          for (const entry of this._studentActiveLiveStrokes.values()) {
+            if (entry) {
+              if (entry.stroke) defineNonEnumProp(entry.stroke, '_isLiveActive', false);
+              affected.add(entry.target);
+            }
+          }
+          this._studentActiveLiveStrokes.clear();
+          for (const t of affected) {
+            if (t === 'main' || t === 'prob' || t === 'graph') this._rebuildStudentBucketStrokes(t);
+            else this._rebuildStudentExtraCardBuckets();
+          }
         }
-        this._syncStudentLiveCardStealthPeek(null);
+        this._markAllStudentReplayLasersEnded();
+        if (this.audioSyncData && Array.isArray(this.audioSyncData.timeline)) {
+          const pauseT = Math.max(
+            this._getStudentPlayoutClockMs(),
+            this._getStudentEstimatedHostNowMs()
+          );
+          this._insertStudentTimelineEventSorted(this.audioSyncData.timeline, {
+            t: pauseT,
+            type: 'cursor',
+            hidden: true,
+            x: 0,
+            y: 0
+          });
+          this.audioSyncData._liveRev = (this.audioSyncData._liveRev || 0) + 1;
+        }
+        if (typeof this._clearAudioReplaySmartUiState === 'function') {
+          this._clearAudioReplaySmartUiState();
+        }
         if (this.virtualStylusEl) {
           this.virtualStylusEl.style.display = 'none';
         }
@@ -7042,36 +6457,30 @@
       this._setStudentLiveHudVisible(false, false);
 
       try {
-        this._unmountStudentActiveLiveStrokeOverlay(false);
-        this._studentLiveStrokeQueue = [];
-        this._studentLiveCursorTimeline = [];
-        this._studentLiveKfTimeline = [];
-        this._studentHydratedMainCache.clear();
-        this._studentPendingCommitKeys.main.clear();
-        this._studentPendingCommitKeys.prob.clear();
-        this._studentPendingCommitKeys.graph.clear();
-        this._studentPendingCommitKeys.extraByUid.clear();
-        this._studentDeferredLassoStrokeUpdates.clear();
-        this._syncStudentLiveLassoTransformOverlay(null);
+        this._isAudioReplayActive = false;
+        this.audioSyncData = null;
+        this._lastAppliedAudioStateObj = null;
+        this._currentAppliedAudioKeyframe = null;
+        if (typeof document !== 'undefined' && document.body) {
+          document.body.classList.remove('audio-replay-active');
+        }
+
+        this._studentActiveLiveStrokes.clear();
+        this._studentLiveLaserById.clear();
+        this._studentLiveLassoOps.clear();
+        this._studentActiveLassoOpId = '';
+        this._studentLiveLatestTargetKf = null;
+        this._studentMaxPlayoutTargetMs = 0;
         this._studentLiveAssetCache.clear();
         this._studentLiveAssetInflight.clear();
         this._studentLiveInksMaps.main.clear();
         this._studentLiveInksMaps.prob.clear();
         this._studentLiveInksMaps.graph.clear();
         this._studentLiveInksMaps.extraByUid.clear();
-        this._studentLiveLaserTracker.clear();
-        this._studentLiveDisplayKf = null;
-        this._studentLiveLatestTargetKf = null;
-        this._studentLastInkCameraSig = '';
-        this._studentLastPrimaryPipSnapSig = '';
-        if (this._studentLiveWasCameraLerping) {
-          this._studentLiveWasCameraLerping = false;
-          this._isZoomAnimating = false;
-        }
-        this._currentAppliedAudioKeyframe = null;
-        if (typeof this.syncLassoActionBarUI === 'function') {
-          this.syncLassoActionBarUI();
-        }
+        this._studentHydratedBuckets.main.clear();
+        this._studentHydratedBuckets.prob.clear();
+        this._studentHydratedBuckets.graph.clear();
+        this._studentHydratedBuckets.extraByUid.clear();
 
         this.isDrawingInk = false;
         this.currentInkStroke = null;
@@ -7108,19 +6517,14 @@
         if (typeof this._cleanupReplayToolkitModals === 'function') {
           this._cleanupReplayToolkitModals();
         }
-        if (typeof this._syncAudioReplaySmartUiAt === 'function') {
-          this._syncAudioReplaySmartUiAt(0, null);
+        if (typeof this._clearAudioReplaySmartUiState === 'function') {
+          this._clearAudioReplaySmartUiState();
         }
-        this._syncStudentLiveCardStealthPeek(null);
-        this._syncStudentLiveShapesPopover(null);
-        const prevReplayFlag = this._isAudioReplayActive;
-        this._isAudioReplayActive = true;
-        try {
-          if (typeof this.applyReplayQuickDonutKeyframe === 'function') {
-            this.applyReplayQuickDonutKeyframe(null);
-          }
-        } finally {
-          this._isAudioReplayActive = prevReplayFlag;
+        if (typeof this._releaseAudioReplayInkCanvases === 'function') {
+          this._releaseAudioReplayInkCanvases();
+        }
+        if (typeof this.syncLassoActionBarUI === 'function') {
+          this.syncLassoActionBarUI();
         }
         this._inkBakeDirty = true;
         if (typeof this.clearInkCache === 'function') {

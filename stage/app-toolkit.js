@@ -736,7 +736,7 @@
     this._activeToolkitModalId = toolId || 'custom_toolkit_modal';
     this._activeToolkitCloseFn = typeof closeCallback === 'function' ? closeCallback : null;
     this.isMathToolkitOpen = true;
-    if (canReplayTool && this.isAudioRecording && !this._isApplyingAudioTimelineState && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+    if (canReplayTool && (this.isAudioRecording || this.isLiveBroadcasting) && !this._isApplyingAudioTimelineState && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
       this._recordAudioWorkspaceStateIfNeeded(true);
     }
   };
@@ -759,6 +759,8 @@
       } else if (typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
         this._recordAudioWorkspaceStateIfNeeded(true);
       }
+    } else if (wasReplayable && this.isLiveBroadcasting && !this._isApplyingAudioTimelineState && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+      this._recordAudioWorkspaceStateIfNeeded(true);
     }
   };
 
@@ -3322,7 +3324,7 @@
       this._isApplyingAudioTimelineState
     );
     const recordStudioAudioState = (force = false) => {
-      if (this.isAudioRecording && !isReplayLocked() && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+      if ((this.isAudioRecording || this.isLiveBroadcasting) && !isReplayLocked() && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
         this._recordAudioWorkspaceStateIfNeeded(force);
       }
     };
@@ -4487,7 +4489,7 @@
         if (typeof this.renderPipGraphCard === 'function') {
           this.renderPipGraphCard(createdRef || 'primary');
         }
-        if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+        if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
           this._recordAudioWorkspaceStateIfNeeded(true);
         }
         this.showToast('합성함수 3-그래프 도면을 캔버스에 삽입했습니다. 펜이나 직선으로 보조선을 그어 필기해 보세요.');
@@ -5562,7 +5564,7 @@
 
     const recordBlockStudioAudioState = (force = false) => {
       if (!this.isBlockStudioOpen) return;
-      if (!this.isAudioRecording || isReplayLocked()) return;
+      if ((!this.isAudioRecording && !this.isLiveBroadcasting) || isReplayLocked()) return;
       if (typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
         this._recordAudioWorkspaceStateIfNeeded(Boolean(force));
       }
@@ -6364,7 +6366,7 @@
         if (typeof this.renderPipGraphCard === 'function') {
           this.renderPipGraphCard(createdRef || 'primary');
         }
-        if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+        if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
           this._recordAudioWorkspaceStateIfNeeded(true);
         }
         if (typeof this.showToast === 'function') {
@@ -8442,7 +8444,7 @@
 
     const recordNormalStudioAudioState = (force = false) => {
       if (!this.isNormalStudioOpen) return;
-      if (!this.isAudioRecording || isReplayLocked()) return;
+      if ((!this.isAudioRecording && !this.isLiveBroadcasting) || isReplayLocked()) return;
       if (typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
         this._recordAudioWorkspaceStateIfNeeded(Boolean(force));
       }
@@ -9787,7 +9789,7 @@
         if (typeof this.renderPipGraphCard === 'function') {
           this.renderPipGraphCard(createdRef || 'primary');
         }
-        if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+        if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
           this._recordAudioWorkspaceStateIfNeeded(true);
         }
         if (typeof this.showToast === 'function') {
@@ -12630,7 +12632,7 @@
 
     const recordSolidStudioAudioState = (force = false) => {
       if (!this.isSolidStudioOpen) return;
-      if (!this.isAudioRecording || isReplayLocked()) return;
+      if ((!this.isAudioRecording && !this.isLiveBroadcasting) || isReplayLocked()) return;
       if (typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
         this._recordAudioWorkspaceStateIfNeeded(Boolean(force));
       }
@@ -13816,7 +13818,7 @@
         if (typeof this.renderPipGraphCard === 'function') {
           this.renderPipGraphCard(createdRef || 'primary');
         }
-        if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+        if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
           this._recordAudioWorkspaceStateIfNeeded(true);
         }
         if (typeof this.showToast === 'function') {

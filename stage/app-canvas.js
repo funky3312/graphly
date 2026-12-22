@@ -662,7 +662,7 @@
       cl.renderFn();
     }
     if (hasMainVisual) {
-      if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+      if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
         try { this._recordAudioWorkspaceStateIfNeeded(true); } catch (_) { }
       }
       this.requestRender();
@@ -1295,7 +1295,7 @@
     };
 
     const handleDown = (e) => {
-      if (this.isStudentAudioVideoOnlyMode || this._isStudentLiveViewerActive) return;
+      if (this.isStudentAudioVideoOnlyMode || this._isAudioReplayActive || this._isStudentLiveViewerActive) return;
       if (isBlockedMouseCanvasButton(e)) return;
       if (this.isScreenAnnotateMode && (!this.isInkMode || this.activeInkTool === 'select')) {
         if (typeof this.deselectAllPipGraphCards === 'function') {
@@ -1354,7 +1354,7 @@
         }
         document.body.classList.add('space-pan-dragging');
         this.canvas.style.cursor = 'move';
-        if (this.virtualStylusEl && !this.isAudioPlaying) {
+        if (this.virtualStylusEl && !this.isAudioPlaying && !this._isAudioReplayActive) {
           this.virtualStylusEl.style.display = 'none';
         }
         return;
@@ -1442,7 +1442,7 @@
           dragBox.style.width = '0px';
           dragBox.style.height = '0px';
         }
-        if (this.isAudioRecording) {
+        if ((this.isAudioRecording || this.isLiveBroadcasting)) {
           this._recordAudioWorkspaceStateIfNeeded(true);
         }
         return;
@@ -1474,7 +1474,7 @@
           dragBox.style.width = '0px';
           dragBox.style.height = '0px';
         }
-        if (this.isAudioRecording) {
+        if ((this.isAudioRecording || this.isLiveBroadcasting)) {
           this._recordAudioWorkspaceStateIfNeeded(true);
         }
         return;
@@ -2030,12 +2030,20 @@
                 this.captureSceneFreeze();
                 this._hidePendingArcInRender = false;
                 this._hasSceneFreeze = true;
+                const liveTArc0 = this._getLiveCaptureClockMs();
                 if (this.isAudioRecording) {
                   const recTArc0 = this.getAudioRecordElapsedMs();
-                  this.recordAudioCursorPoint(pos.x, pos.y, pendingArc.color, true);
                   if (typeof pendingArc.arcEditStartAt !== 'number') {
                     pendingArc.arcEditStartAt = Math.round(recTArc0);
                   }
+                }
+                if (liveTArc0 !== null && typeof pendingArc._liveArcEditStartAt !== 'number') {
+                  this._setLiveNonEnumProp(pendingArc, '_liveArcEditStartAt', liveTArc0);
+                }
+                if (this._isCapturingWorkspaceStream()) {
+                  this.recordAudioCursorPoint(pos.x, pos.y, pendingArc.color, true, {
+                    pointerType: (e && e.pointerType) || 'mouse'
+                  });
                 }
                 this.render();
                 return;
@@ -2083,7 +2091,7 @@
               this.canvas.classList.remove('is-hover-selection', 'is-hover-curve-handle', 'is-hover-resize-nwse', 'is-hover-resize-nesw', 'is-hover-rotate', 'is-rotating');
             }
             this.syncLassoActionBarUI();
-            if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+            if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
               try { this._recordAudioWorkspaceStateIfNeeded(true); } catch (_) { }
             }
             this.render();
@@ -2233,7 +2241,7 @@
               this.lassoPoints = [{ x: pos.x, y: pos.y }];
               this.canvas.style.cursor = 'crosshair';
               this.canvas.classList.remove('is-hover-selection', 'is-hover-resize-nwse', 'is-hover-resize-nesw', 'is-hover-rotate', 'is-rotating');
-              if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+              if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
                 try { this._recordAudioWorkspaceStateIfNeeded(true); } catch (_) { }
               }
               this.render();
@@ -2329,7 +2337,7 @@
           if (this.canvas && this.canvas.classList) {
             this.canvas.classList.remove('is-hover-selection', 'is-hover-curve-handle', 'is-hover-resize-nwse', 'is-hover-resize-nesw', 'is-hover-rotate', 'is-rotating');
           }
-          if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+          if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
             try { this._recordAudioWorkspaceStateIfNeeded(true); } catch (_) { }
           }
           this.render();
@@ -2423,7 +2431,17 @@
               points: [{ x: coord0.x, y: coord0.y, t: recT0 }]
             };
             this.audioLaserStrokes.push(recLaserStroke);
-            this.recordAudioCursorPoint(pos.x, pos.y, '#dc2626', true, { isLaser: true, cursorKind: 'laser' });
+            this.recordAudioCursorPoint(pos.x, pos.y, '#dc2626', true, {
+              isLaser: true,
+              cursorKind: 'laser',
+              pointerType: (e && e.pointerType) || 'mouse'
+            });
+          } else if (this._isCapturingLiveBroadcastNow()) {
+            this.recordAudioCursorPoint(pos.x, pos.y, '#dc2626', true, {
+              isLaser: true,
+              cursorKind: 'laser',
+              pointerType: (e && e.pointerType) || 'mouse'
+            });
           }
 
           this.currentMainLaserStroke = {
@@ -2533,8 +2551,10 @@
         const effM = (effDownPos === pos) ? m : this.screenToMath(effDownPos.x, effDownPos.y);
         const bPt0 = this.screenToBoard(effDownPos.x, effDownPos.y);
         const recT0 = this.isAudioRecording ? this.getAudioRecordElapsedMs() : undefined;
-        if (recT0 !== undefined) {
-          this.recordAudioCursorPoint(effDownPos.x, effDownPos.y, this.currentInkColor, true);
+        if (recT0 !== undefined || this._isCapturingLiveBroadcastNow()) {
+          this.recordAudioCursorPoint(effDownPos.x, effDownPos.y, this.currentInkColor, true, {
+            pointerType: (e && e.pointerType) || 'mouse'
+          });
         }
         this._pcMainStrokeFairer = null;
         if (!isHighlighterStroke && !isShiftLine) {
@@ -2598,8 +2618,12 @@
           }
           this.currentInkStroke.isShape = true;
           this.currentInkStroke.shapePressure = shiftShapeP;
+          const liveT0 = this._getLiveCaptureClockMs();
           if (recT0 !== undefined) {
             this.currentInkStroke.shapeSnapAt = recT0;
+          }
+          if (liveT0 !== null) {
+            this._setLiveNonEnumProp(this.currentInkStroke, '_liveShapeSnapAt', liveT0);
           }
           if (activeQuickShape && typeof this._computeInstantMainShape === 'function') {
             const initShape = this._computeInstantMainShape(
@@ -2621,6 +2645,14 @@
                 y: startCoord.y,
                 q: activeQuickShape
               }];
+            }
+            if (initShape && liveT0 !== null) {
+              this._setLiveNonEnumProp(this.currentInkStroke, '_liveEndTrack', [{
+                lt: liveT0,
+                x: startCoord.x,
+                y: startCoord.y,
+                q: activeQuickShape
+              }]);
             }
             this.currentInkStroke.shape = initShape;
           } else {
@@ -2944,7 +2976,7 @@
             my2: +curMath.y.toFixed(4),
             isPdfCrop: true
           };
-          if (this.isAudioRecording) {
+          if ((this.isAudioRecording || this.isLiveBroadcasting)) {
             this._recordAudioWorkspaceStateIfNeeded(false);
           }
         }
@@ -2984,7 +3016,7 @@
             my2: +curMath.y.toFixed(4),
             isPdfCrop: false
           };
-          if (this.isAudioRecording) {
+          if ((this.isAudioRecording || this.isLiveBroadcasting)) {
             this._recordAudioWorkspaceStateIfNeeded(false);
           }
         }
@@ -2999,7 +3031,7 @@
       }
       if (this.isDrawingSticker && this.stickerDraftStart) {
         this.stickerDraftCurrent = { x: pos.x, y: pos.y };
-        if (this.isAudioRecording) {
+        if ((this.isAudioRecording || this.isLiveBroadcasting)) {
           this._recordAudioWorkspaceStateIfNeeded(false);
         }
         this.requestRender();
@@ -3058,7 +3090,7 @@
           item.mathX = m.x + this.draggedTextOffset.dx;
           item.mathY = m.y + this.draggedTextOffset.dy;
         }
-        if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+        if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
           this._recordAudioWorkspaceStateIfNeeded(false);
         }
         this.requestRender();
@@ -3150,7 +3182,7 @@
         // 2. 올가미 점선 루프 드로잉: 점선이 펜을 따라 실시간으로 그려짐!
         if (this.isLassoSelecting) {
           this.lassoPoints.push({ x: pos.x, y: pos.y });
-          if (this.isAudioRecording) {
+          if ((this.isAudioRecording || this.isLiveBroadcasting)) {
             this._recordAudioWorkspaceStateIfNeeded(false);
           }
           this.requestRender();
@@ -3204,33 +3236,55 @@
               );
             }
 
-            if (this.isAudioRecording) {
-              const recTArc = this.getAudioRecordElapsedMs();
-              const rtArc = Math.round(recTArc);
-              pendingArc.tEnd = recTArc;
-              if (typeof pendingArc.arcEditStartAt !== 'number') {
-                pendingArc.arcEditStartAt = rtArc;
-              }
-              this.recordAudioCursorPoint(arcRes.handleScr.x, arcRes.handleScr.y, pendingArc.color, true, {
-                pointerType: (e && e.pointerType) || 'mouse'
-              });
+            const liveTArc = this._getLiveCaptureClockMs();
+            if (this.isAudioRecording || liveTArc !== null) {
               const handleCoord = isBoardArc
                 ? this.screenToBoard(pos.x, pos.y)
                 : this.screenToMath(pos.x, pos.y);
               const altBit = bypassMag ? 1 : 0;
-              if (!Array.isArray(pendingArc.shape.arcTrack)) {
-                pendingArc.shape.arcTrack = [{ t: rtArc, x: handleCoord.x, y: handleCoord.y, a: altBit }];
-              } else {
-                const atr = pendingArc.shape.arcTrack;
-                const lastAp = atr[atr.length - 1];
-                if (lastAp && atr.length >= 2 && (rtArc - lastAp.t) < 14 && (lastAp.a || 0) === altBit) {
-                  lastAp.t = rtArc;
-                  lastAp.x = handleCoord.x;
-                  lastAp.y = handleCoord.y;
+              if (this.isAudioRecording) {
+                const recTArc = this.getAudioRecordElapsedMs();
+                const rtArc = Math.round(recTArc);
+                pendingArc.tEnd = recTArc;
+                if (typeof pendingArc.arcEditStartAt !== 'number') {
+                  pendingArc.arcEditStartAt = rtArc;
+                }
+                if (!Array.isArray(pendingArc.shape.arcTrack)) {
+                  pendingArc.shape.arcTrack = [{ t: rtArc, x: handleCoord.x, y: handleCoord.y, a: altBit }];
                 } else {
-                  atr.push({ t: rtArc, x: handleCoord.x, y: handleCoord.y, a: altBit });
+                  const atr = pendingArc.shape.arcTrack;
+                  const lastAp = atr[atr.length - 1];
+                  if (lastAp && atr.length >= 2 && (rtArc - lastAp.t) < 14 && (lastAp.a || 0) === altBit) {
+                    lastAp.t = rtArc;
+                    lastAp.x = handleCoord.x;
+                    lastAp.y = handleCoord.y;
+                  } else {
+                    atr.push({ t: rtArc, x: handleCoord.x, y: handleCoord.y, a: altBit });
+                  }
                 }
               }
+              if (liveTArc !== null) {
+                if (typeof pendingArc._liveArcEditStartAt !== 'number') {
+                  this._setLiveNonEnumProp(pendingArc, '_liveArcEditStartAt', liveTArc);
+                }
+                if (!Array.isArray(pendingArc._liveArcTrack)) {
+                  this._setLiveNonEnumProp(pendingArc, '_liveArcTrack', [{ lt: liveTArc, x: handleCoord.x, y: handleCoord.y, a: altBit }]);
+                } else {
+                  const latr = pendingArc._liveArcTrack;
+                  const lastLap = latr[latr.length - 1];
+                  if (lastLap && latr.length >= 2 && (liveTArc - lastLap.lt) < 14 && (lastLap.a || 0) === altBit) {
+                    lastLap.lt = liveTArc;
+                    lastLap.x = handleCoord.x;
+                    lastLap.y = handleCoord.y;
+                  } else {
+                    latr.push({ lt: liveTArc, x: handleCoord.x, y: handleCoord.y, a: altBit });
+                  }
+                }
+                this._setLiveNonEnumProp(pendingArc, '_liveLastStampMs', liveTArc);
+              }
+              this.recordAudioCursorPoint(arcRes.handleScr.x, arcRes.handleScr.y, pendingArc.color, true, {
+                pointerType: (e && e.pointerType) || 'mouse'
+              });
             }
           }
         }
@@ -3278,7 +3332,17 @@
                   }
                 });
               }
-              this.recordAudioCursorPoint(sx, sy, '#dc2626', true, { isLaser: true, cursorKind: 'laser' });
+              this.recordAudioCursorPoint(sx, sy, '#dc2626', true, {
+                isLaser: true,
+                cursorKind: 'laser',
+                pointerType: (e && e.pointerType) || 'mouse'
+              });
+            } else if (this._isCapturingLiveBroadcastNow()) {
+              this.recordAudioCursorPoint(sx, sy, '#dc2626', true, {
+                isLaser: true,
+                cursorKind: 'laser',
+                pointerType: (e && e.pointerType) || 'mouse'
+              });
             }
             this._ensureMainLaserLoop();
           }
@@ -3333,66 +3397,123 @@
                 }
                 this.currentInkStroke.shape = nextShape;
               }
-              if (this.isAudioRecording) {
-                const recTMove = this.getAudioRecordElapsedMs();
-                this.currentInkStroke.tEnd = recTMove;
-                this.recordAudioCursorPoint(effMovePos.x, effMovePos.y, this.currentInkStroke.color, true, {
-                  pointerType: (e && e.pointerType) || 'mouse'
-                });
-                if (this.currentInkStroke.shape) {
-                  const curCoord = isBoardNow ? this.screenToBoard(effMovePos.x, effMovePos.y) : this.screenToMath(effMovePos.x, effMovePos.y);
-                  const rt = Math.round(recTMove);
-                  const modMask = (isShiftNow ? 1 : 0) | (isCtrlNow ? 2 : 0) | (snappedEndAnchor ? 4 : 0) | (isAltNow ? 8 : 0) | (this.useMagneticSnap === false ? 16 : 0);
-                  if (!Array.isArray(this.currentInkStroke.shape.endTrack)) {
-                    const startCoord = isBoardNow ? this.screenToBoard(sStart.x, sStart.y) : this.screenToMath(sStart.x, sStart.y);
-                    this.currentInkStroke.shape.endTrack = [
-                      { t: Math.round(this.currentInkStroke.tStart || rt), x: startCoord.x, y: startCoord.y, q: this.currentInkStroke._instantShapeType },
-                      { t: rt, x: curCoord.x, y: curCoord.y, m: modMask }
-                    ];
-                  } else {
-                    const tr = this.currentInkStroke.shape.endTrack;
-                    const lastEp = tr[tr.length - 1];
-                    if (lastEp && tr.length >= 2 && (rt - lastEp.t) < 14 && (lastEp.m || 0) === modMask) {
-                      lastEp.t = rt;
-                      lastEp.x = curCoord.x;
-                      lastEp.y = curCoord.y;
+              const liveTMove = this._getLiveCaptureClockMs();
+              if (this.isAudioRecording || liveTMove !== null) {
+                const curCoord = isBoardNow ? this.screenToBoard(effMovePos.x, effMovePos.y) : this.screenToMath(effMovePos.x, effMovePos.y);
+                const modMask = (isShiftNow ? 1 : 0) | (isCtrlNow ? 2 : 0) | (snappedEndAnchor ? 4 : 0) | (isAltNow ? 8 : 0) | (this.useMagneticSnap === false ? 16 : 0);
+                if (this.isAudioRecording) {
+                  const recTMove = this.getAudioRecordElapsedMs();
+                  this.currentInkStroke.tEnd = recTMove;
+                  if (this.currentInkStroke.shape) {
+                    const rt = Math.round(recTMove);
+                    if (!Array.isArray(this.currentInkStroke.shape.endTrack)) {
+                      const startCoord = isBoardNow ? this.screenToBoard(sStart.x, sStart.y) : this.screenToMath(sStart.x, sStart.y);
+                      this.currentInkStroke.shape.endTrack = [
+                        { t: Math.round(this.currentInkStroke.tStart || rt), x: startCoord.x, y: startCoord.y, q: this.currentInkStroke._instantShapeType },
+                        { t: rt, x: curCoord.x, y: curCoord.y, m: modMask }
+                      ];
                     } else {
-                      tr.push({ t: rt, x: curCoord.x, y: curCoord.y, m: modMask });
+                      const tr = this.currentInkStroke.shape.endTrack;
+                      const lastEp = tr[tr.length - 1];
+                      if (lastEp && tr.length >= 2 && (rt - lastEp.t) < 14 && (lastEp.m || 0) === modMask) {
+                        lastEp.t = rt;
+                        lastEp.x = curCoord.x;
+                        lastEp.y = curCoord.y;
+                      } else {
+                        tr.push({ t: rt, x: curCoord.x, y: curCoord.y, m: modMask });
+                      }
                     }
                   }
                 }
+                if (liveTMove !== null && this.currentInkStroke.shape) {
+                  if (!Array.isArray(this.currentInkStroke._liveEndTrack)) {
+                    const startCoordL = isBoardNow ? this.screenToBoard(sStart.x, sStart.y) : this.screenToMath(sStart.x, sStart.y);
+                    const baseLt0 = typeof this.currentInkStroke._liveT0 === 'number'
+                      ? this.currentInkStroke._liveT0
+                      : (typeof this.currentInkStroke._liveShapeSnapAt === 'number' ? this.currentInkStroke._liveShapeSnapAt : liveTMove);
+                    this._setLiveNonEnumProp(this.currentInkStroke, '_liveEndTrack', [
+                      { lt: Math.round(baseLt0), x: startCoordL.x, y: startCoordL.y, q: this.currentInkStroke._instantShapeType },
+                      { lt: liveTMove, x: curCoord.x, y: curCoord.y, m: modMask }
+                    ]);
+                  } else {
+                    const ltr = this.currentInkStroke._liveEndTrack;
+                    const lastLep = ltr[ltr.length - 1];
+                    if (lastLep && ltr.length >= 2 && (liveTMove - lastLep.lt) < 14 && (lastLep.m || 0) === modMask) {
+                      lastLep.lt = liveTMove;
+                      lastLep.x = curCoord.x;
+                      lastLep.y = curCoord.y;
+                    } else {
+                      ltr.push({ lt: liveTMove, x: curCoord.x, y: curCoord.y, m: modMask });
+                    }
+                  }
+                  this._setLiveNonEnumProp(this.currentInkStroke, '_liveLastStampMs', liveTMove);
+                }
+                this.recordAudioCursorPoint(effMovePos.x, effMovePos.y, this.currentInkStroke.color, true, {
+                  pointerType: (e && e.pointerType) || 'mouse'
+                });
               }
               this.requestRender();
               return;
             }
             this._updateHeldShape(pos, Boolean((e && e.altKey) || this.isAltPressed));
-            if (this.isAudioRecording) {
-              const recTMove = this.getAudioRecordElapsedMs();
-              this.currentInkStroke.tEnd = recTMove;
-              this.recordAudioCursorPoint(pos.x, pos.y, this.currentInkStroke.color, true, {
-                pointerType: (e && e.pointerType) || 'mouse'
-              });
-              if (this.currentInkStroke._isShiftLine && this.currentInkStroke.shape.end) {
-                const endPt = this.currentInkStroke.shape.end;
-                const recShiftP = (typeof this.currentInkStroke.shapePressure === 'number') ? this.currentInkStroke.shapePressure : 0.5;
-                this.currentInkStroke.points.push({ x: endPt.x, y: endPt.y, p: recShiftP, t: recTMove });
-              } else if (this.currentInkStroke.shape.type === 'line' && this.currentInkStroke.shape.end) {
-                const endPt = this.currentInkStroke.shape.end;
-                const rt = Math.round(recTMove);
-                if (!Array.isArray(this.currentInkStroke.shape.endTrack)) {
-                  this.currentInkStroke.shape.endTrack = [{ t: rt, x: endPt.x, y: endPt.y }];
-                } else {
-                  const tr = this.currentInkStroke.shape.endTrack;
-                  const lastEp = tr[tr.length - 1];
-                  if (lastEp && tr.length >= 2 && (rt - lastEp.t) < 14) {
-                    lastEp.t = rt;
-                    lastEp.x = endPt.x;
-                    lastEp.y = endPt.y;
+            const liveTHoldMove = this._getLiveCaptureClockMs();
+            if (this.isAudioRecording || liveTHoldMove !== null) {
+              if (this.isAudioRecording) {
+                const recTMove = this.getAudioRecordElapsedMs();
+                this.currentInkStroke.tEnd = recTMove;
+                if (this.currentInkStroke._isShiftLine && this.currentInkStroke.shape.end) {
+                  const endPt = this.currentInkStroke.shape.end;
+                  const recShiftP = (typeof this.currentInkStroke.shapePressure === 'number') ? this.currentInkStroke.shapePressure : 0.5;
+                  this.currentInkStroke.points.push({ x: endPt.x, y: endPt.y, p: recShiftP, t: recTMove });
+                } else if (this.currentInkStroke.shape.type === 'line' && this.currentInkStroke.shape.end) {
+                  const endPt = this.currentInkStroke.shape.end;
+                  const rt = Math.round(recTMove);
+                  if (!Array.isArray(this.currentInkStroke.shape.endTrack)) {
+                    this.currentInkStroke.shape.endTrack = [{ t: rt, x: endPt.x, y: endPt.y }];
                   } else {
-                    tr.push({ t: rt, x: endPt.x, y: endPt.y });
+                    const tr = this.currentInkStroke.shape.endTrack;
+                    const lastEp = tr[tr.length - 1];
+                    if (lastEp && tr.length >= 2 && (rt - lastEp.t) < 14) {
+                      lastEp.t = rt;
+                      lastEp.x = endPt.x;
+                      lastEp.y = endPt.y;
+                    } else {
+                      tr.push({ t: rt, x: endPt.x, y: endPt.y });
+                    }
                   }
                 }
               }
+              if (liveTHoldMove !== null) {
+                if (this.currentInkStroke._isShiftLine && this.currentInkStroke.shape.end) {
+                  if (!this.isAudioRecording) {
+                    const endPtL = this.currentInkStroke.shape.end;
+                    const shiftPL = (typeof this.currentInkStroke.shapePressure === 'number') ? this.currentInkStroke.shapePressure : 0.5;
+                    this.currentInkStroke.points.push({ x: endPtL.x, y: endPtL.y, p: shiftPL });
+                    if (Array.isArray(this.currentInkStroke._ptTimes)) {
+                      this.currentInkStroke._ptTimes.push((typeof performance !== 'undefined' && typeof performance.now === 'function') ? performance.now() : Date.now());
+                    }
+                  }
+                } else if (this.currentInkStroke.shape.type === 'line' && this.currentInkStroke.shape.end) {
+                  const endPtL = this.currentInkStroke.shape.end;
+                  if (!Array.isArray(this.currentInkStroke._liveEndTrack)) {
+                    this._setLiveNonEnumProp(this.currentInkStroke, '_liveEndTrack', [{ lt: liveTHoldMove, x: endPtL.x, y: endPtL.y }]);
+                  } else {
+                    const ltr = this.currentInkStroke._liveEndTrack;
+                    const lastLep = ltr[ltr.length - 1];
+                    if (lastLep && ltr.length >= 2 && (liveTHoldMove - lastLep.lt) < 14) {
+                      lastLep.lt = liveTHoldMove;
+                      lastLep.x = endPtL.x;
+                      lastLep.y = endPtL.y;
+                    } else {
+                      ltr.push({ lt: liveTHoldMove, x: endPtL.x, y: endPtL.y });
+                    }
+                  }
+                }
+                this._setLiveNonEnumProp(this.currentInkStroke, '_liveLastStampMs', liveTHoldMove);
+              }
+              this.recordAudioCursorPoint(pos.x, pos.y, this.currentInkStroke.color, true, {
+                pointerType: (e && e.pointerType) || 'mouse'
+              });
             }
             this.requestRender();
             return;
@@ -3656,11 +3777,16 @@
               this.drawLiveTipBridge(this._liveBezierScreenPts, tipPts, this.currentInkStroke);
             }
           }
-          if ((addedPoints > 0 || rawAcceptedOnPc) && recTMove !== undefined) {
-            this.currentInkStroke.tEnd = recTMove;
+          const capLiveMove = this._isCapturingLiveBroadcastNow();
+          if ((addedPoints > 0 || rawAcceptedOnPc) && (recTMove !== undefined || capLiveMove)) {
+            if (recTMove !== undefined) {
+              this.currentInkStroke.tEnd = recTMove;
+            }
             const curSx = addedPoints > 0 ? lastRecSx : (this._lastRawInkScreenPos ? this._lastRawInkScreenPos.x : lastRecSx);
             const curSy = addedPoints > 0 ? lastRecSy : (this._lastRawInkScreenPos ? this._lastRawInkScreenPos.y : lastRecSy);
-            this.recordAudioCursorPoint(curSx, curSy, this.currentInkStroke.color, true);
+            this.recordAudioCursorPoint(curSx, curSy, this.currentInkStroke.color, true, {
+              pointerType: (e && e.pointerType) || 'mouse'
+            });
           }
           // 일반 실선 펜 필기 중에는 전체 화면 재렌더링(requestRender)을 호출하지 않아 2360x1640 캔버스 복사 부하가 0.0%입니다!
           if ((addedPoints > 0 || rawAcceptedOnPc) && (this.currentInkStroke.isHighlighter || this.currentInkStroke.isDashed)) {
@@ -3687,7 +3813,7 @@
           item.mathX = m.x + this.draggedTextOffset.dx;
           item.mathY = m.y + this.draggedTextOffset.dy;
         }
-        if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+        if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
           this._recordAudioWorkspaceStateIfNeeded(false);
         }
         this.requestRender();
@@ -4287,7 +4413,7 @@
           this._hoveredBoardStickerId = newHoverStickerId;
           this.requestRender();
         }
-        if (hitStickerHover && this.virtualStylusEl && !this.isAudioPlaying) {
+        if (hitStickerHover && this.virtualStylusEl && !this.isAudioPlaying && !this._isAudioReplayActive) {
           this.virtualStylusEl.style.display = 'none';
         }
 
@@ -4445,7 +4571,7 @@
           if (this.canvas && this.canvas.classList) {
             this.canvas.classList.toggle('is-arc-handle-hover', stillOver);
           }
-          if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+          if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
             try { this._recordAudioWorkspaceStateIfNeeded(true); } catch (_) { }
           }
         }
@@ -4468,7 +4594,7 @@
         );
         if (!isCancelledTouchTap && !tapInfo.moved && tapInfo.sticker) {
           tapInfo.sticker.revealed = !tapInfo.sticker.revealed;
-          if (this.isAudioRecording) this._recordAudioWorkspaceStateIfNeeded(true);
+          if ((this.isAudioRecording || this.isLiveBroadcasting)) this._recordAudioWorkspaceStateIfNeeded(true);
           this.render();
         }
         return;
@@ -4479,7 +4605,7 @@
           this.stickerDraftStart = null;
           this.stickerDraftCurrent = null;
           this._pendingStickerTap = null;
-          if (this.isAudioRecording) this._recordAudioWorkspaceStateIfNeeded(true);
+          if ((this.isAudioRecording || this.isLiveBroadcasting)) this._recordAudioWorkspaceStateIfNeeded(true);
           this.render();
           return;
         }
@@ -4520,10 +4646,10 @@
           if (this.undoStack.length > this.maxHistory) this.undoStack.shift();
           this.redoStack = [];
           this.updateUndoRedoUI();
-          if (this.isAudioRecording) this._recordAudioWorkspaceStateIfNeeded(true);
+          if ((this.isAudioRecording || this.isLiveBroadcasting)) this._recordAudioWorkspaceStateIfNeeded(true);
         } else if (pendingTap) {
           pendingTap.revealed = !pendingTap.revealed;
-          if (this.isAudioRecording) this._recordAudioWorkspaceStateIfNeeded(true);
+          if ((this.isAudioRecording || this.isLiveBroadcasting)) this._recordAudioWorkspaceStateIfNeeded(true);
         }
         this.render();
         return;
@@ -4574,7 +4700,7 @@
         if (dragBox) dragBox.style.display = 'none';
         if (e && e.type === 'pointercancel') {
           this.pdfToGraphCropStart = null;
-          if (this.isAudioRecording) {
+          if ((this.isAudioRecording || this.isLiveBroadcasting)) {
             this._recordAudioWorkspaceStateIfNeeded(true);
           }
           return;
@@ -4608,7 +4734,7 @@
         if (dragBox) dragBox.style.display = 'none';
         if (e && e.type === 'pointercancel') {
           this.graphSnapStart = null;
-          if (this.isAudioRecording) {
+          if ((this.isAudioRecording || this.isLiveBroadcasting)) {
             this._recordAudioWorkspaceStateIfNeeded(true);
           }
           return;
@@ -4624,7 +4750,7 @@
         } else {
           this.showToast('⚠️ 영역이 너무 작습니다. 사용할 그래프 영역을 조금 더 넓게 드래그해 주세요.');
         }
-        if (this.isAudioRecording) {
+        if ((this.isAudioRecording || this.isLiveBroadcasting)) {
           this._recordAudioWorkspaceStateIfNeeded(true);
         }
         return;
@@ -4820,7 +4946,7 @@
               this.lassoBoundingBox = this.calculateStrokesBoundingBox(this.selectedInkStrokes, this.selectedTextLabels);
               this._syncLassoSelectionHoverCursor(pos, isCtrlAtUp);
               this.syncLassoActionBarUI();
-              if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+              if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
                 try { this._recordAudioWorkspaceStateIfNeeded(true); } catch (_) { }
               }
               this.render();
@@ -4992,7 +5118,7 @@
             this.canvas.style.cursor = 'crosshair';
             this.canvas.classList.remove('is-hover-selection', 'is-hover-curve-handle');
           }
-          if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+          if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
             try { this._recordAudioWorkspaceStateIfNeeded(true); } catch (_) { }
           }
           this.render();
@@ -5220,6 +5346,34 @@
         this._currentEraseUndoEntry = null;
         this._preDragState = null;
         const finishedStroke = this.currentInkStroke;
+        const liveTEndUp = this._getLiveCaptureClockMs();
+        if (finishedStroke && liveTEndUp !== null) {
+          this._setLiveNonEnumProp(finishedStroke, '_liveLastStampMs', liveTEndUp);
+          if (!finishedStroke._isQuickShapeStroke && finishedStroke.shape && Array.isArray(finishedStroke._liveEndTrack)) {
+            const ltr = finishedStroke._liveEndTrack;
+            const endPtL = finishedStroke.shape.end;
+            if (endPtL && ltr.length >= 1) {
+              const firstLep = ltr[0];
+              let movedLTrack = false;
+              for (let ti = 1; ti < ltr.length; ti++) {
+                if (Math.hypot(ltr[ti].x - firstLep.x, ltr[ti].y - firstLep.y) > 1e-4) {
+                  movedLTrack = true;
+                  break;
+                }
+              }
+              if (!movedLTrack && Math.hypot(endPtL.x - firstLep.x, endPtL.y - firstLep.y) > 1e-4) {
+                movedLTrack = true;
+              }
+              if (movedLTrack) {
+                ltr.push({ lt: liveTEndUp, x: endPtL.x, y: endPtL.y });
+              } else {
+                delete finishedStroke._liveEndTrack;
+              }
+            } else {
+              delete finishedStroke._liveEndTrack;
+            }
+          }
+        }
         if (finishedStroke && this.isAudioRecording) {
           finishedStroke.tEnd = this.getAudioRecordElapsedMs();
           if (!finishedStroke._isQuickShapeStroke && finishedStroke.shape && Array.isArray(finishedStroke.shape.endTrack)) {
@@ -5311,6 +5465,23 @@
                 : null;
               const finalShapeP = (typeof finishedStroke.shapePressure === 'number') ? finishedStroke.shapePressure : 0.5;
               finishedStroke.shape.p = finalShapeP;
+              if (liveTEndUp !== null && Array.isArray(finishedStroke._liveEndTrack) && s2) {
+                const endCoordL = isBoardTarget ? this.screenToBoard(s2.x, s2.y) : this.screenToMath(s2.x, s2.y);
+                const modMaskEndL =
+                  (Boolean((e && e.shiftKey) || this.isShiftPressed) ? 1 : 0) |
+                  (Boolean((e && (e.ctrlKey || e.metaKey)) || this.isCtrlPressed) ? 2 : 0) |
+                  (hadEndSnapUp ? 4 : 0) |
+                  (Boolean((e && e.altKey) || this.isAltPressed) ? 8 : 0) |
+                  (this.useMagneticSnap === false ? 16 : 0);
+                finishedStroke._liveEndTrack.push({
+                  lt: liveTEndUp,
+                  x: endCoordL.x,
+                  y: endCoordL.y,
+                  m: modMaskEndL
+                });
+              } else if (finishedStroke._liveEndTrack) {
+                delete finishedStroke._liveEndTrack;
+              }
               if (this.isAudioRecording && Array.isArray(finishedStroke.shape.endTrack) && s2) {
                 const endCoord = isBoardTarget ? this.screenToBoard(s2.x, s2.y) : this.screenToMath(s2.x, s2.y);
                 const modMaskEnd =
@@ -5345,6 +5516,9 @@
               if (finishedInstantType === 'arc' && dragDistPx >= 10.0) {
                 if (this.isAudioRecording) {
                   finishedStroke.arcLineEndAt = Math.round(finishedStroke.tEnd);
+                }
+                if (liveTEndUp !== null) {
+                  this._setLiveNonEnumProp(finishedStroke, '_liveArcLineEndAt', liveTEndUp);
                 }
                 if (typeof this._ensureArcEndpointsMeta === 'function') {
                   this._ensureArcEndpointsMeta(finishedStroke);
@@ -5656,7 +5830,6 @@
             const allowSingleTouchStickerItem = Boolean(
               !this.isStudentAudioVideoOnlyMode &&
               !this._isAudioReplayActive &&
-              !this._isStudentLiveViewerActive &&
               this.activeInkTool !== 'eraser' &&
               !(this.isDrawingInk || this.isStylusDrawing || this.isLassoSelecting || this.isDrawingSticker) &&
               !(this._lastPenActiveTime && (nowT - this._lastPenActiveTime < 450)) &&
@@ -5791,7 +5964,6 @@
             if (
               !this.isStudentAudioVideoOnlyMode &&
               !this._isAudioReplayActive &&
-              !this._isStudentLiveViewerActive &&
               this.activeInkTool !== 'eraser' &&
               !isClickableUI(e.target) &&
               !isAnyModalOrOverlayBlockingCanvas() &&
@@ -6002,13 +6174,13 @@
             this._markStylusPenDetected();
             if (isPenContacting) this._lastPenActiveTime = Date.now();
           }
-          if (this.virtualStylusEl && !this.isAudioPlaying && !this._isAudioReplayActive && !this.isStudentAudioVideoOnlyMode && !this._isStudentLiveViewerActive) {
+          if (this.virtualStylusEl && !this.isAudioPlaying && !this._isAudioReplayActive && !this.isStudentAudioVideoOnlyMode) {
             this.virtualStylusEl.style.display = 'none';
           }
           return;
         }
         if (this.isDraggingPillRemote || isAnyModalOrOverlayBlockingCanvas()) {
-          if (this.virtualStylusEl && !this.isAudioPlaying && !this._isAudioReplayActive && !this.isStudentAudioVideoOnlyMode && !this._isStudentLiveViewerActive) {
+          if (this.virtualStylusEl && !this.isAudioPlaying && !this._isAudioReplayActive && !this.isStudentAudioVideoOnlyMode) {
             this.virtualStylusEl.style.display = 'none';
           }
           return;
@@ -6028,7 +6200,7 @@
               this.updateStylusPenPosition(cPos.x, cPos.y, e);
               return;
             }
-            if (this.virtualStylusEl && !this.isAudioPlaying) this.virtualStylusEl.style.display = 'none';
+            if (this.virtualStylusEl && !this.isAudioPlaying && !this._isAudioReplayActive) this.virtualStylusEl.style.display = 'none';
             return;
           }
         }
@@ -6066,7 +6238,7 @@
           const overMenuOrBlockedCard = this.isPointerOverMenu(e);
           if (overMenuOrBlockedCard) {
             clearHoverSnapIfNeeded();
-            if (this.virtualStylusEl && !this.isAudioPlaying) this.virtualStylusEl.style.display = 'none';
+            if (this.virtualStylusEl && !this.isAudioPlaying && !this._isAudioReplayActive) this.virtualStylusEl.style.display = 'none';
             return;
           }
           if (e.target && e.target.closest && e.target.closest('.problem-card-body')) {
@@ -6077,7 +6249,7 @@
           }
           if (isClickableUI(e.target)) {
             clearHoverSnapIfNeeded();
-            if (this.virtualStylusEl && !this.isAudioPlaying) this.virtualStylusEl.style.display = 'none';
+            if (this.virtualStylusEl && !this.isAudioPlaying && !this._isAudioReplayActive) this.virtualStylusEl.style.display = 'none';
             return;
           }
         }
@@ -6135,7 +6307,7 @@
               );
               if (isValidSingleStickerTap) {
                 tapInfo.sticker.revealed = !tapInfo.sticker.revealed;
-                if (this.isAudioRecording) this._recordAudioWorkspaceStateIfNeeded(true);
+                if ((this.isAudioRecording || this.isLiveBroadcasting)) this._recordAudioWorkspaceStateIfNeeded(true);
                 this.render();
               }
             }
@@ -6510,7 +6682,7 @@
         if (!this.isSpacePressed) {
           this.isSpacePressed = true;
           document.body.classList.add('space-pan-ready');
-          if (this.virtualStylusEl && !this.isAudioPlaying) {
+          if (this.virtualStylusEl && !this.isAudioPlaying && !this._isAudioReplayActive) {
             this.virtualStylusEl.style.display = 'none';
           }
           this.updateInkCursor();
@@ -7113,7 +7285,7 @@
           this._savePipCardSnapshot(modifiedRef, snap);
         }
         this.scheduleBakePipGraphCardToImg(modifiedRef, 120);
-        if (this.isAudioRecording) {
+        if ((this.isAudioRecording || this.isLiveBroadcasting)) {
           this._recordAudioWorkspaceStateIfNeeded(true);
         }
       }
@@ -7705,7 +7877,7 @@
       this.updateProblemCardPosition(true);
     }
 
-    if (this.isAudioRecording && !isExport && !this._isRenderingGraphSnapshot && targetCtx === this.ctx) {
+    if ((this.isAudioRecording || this.isLiveBroadcasting) && !isExport && !this._isRenderingGraphSnapshot && targetCtx === this.ctx) {
       this._recordAudioWorkspaceStateIfNeeded();
     }
 
@@ -11792,7 +11964,7 @@
     this.syncControls();
     this.syncCurveContextBar();
     this.render();
-    if (this.isAudioRecording && !this._isApplyingAudioTimelineState && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+    if ((this.isAudioRecording || this.isLiveBroadcasting) && !this._isApplyingAudioTimelineState && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
       this._recordAudioWorkspaceStateIfNeeded(true);
     }
   }
@@ -11936,7 +12108,7 @@
     this.renderFuncList();
     this.updateIntersections();
     this.render();
-    if (this.isAudioRecording && !this._isApplyingAudioTimelineState && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+    if ((this.isAudioRecording || this.isLiveBroadcasting) && !this._isApplyingAudioTimelineState && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
       this._recordAudioWorkspaceStateIfNeeded(true);
     }
 
@@ -11962,7 +12134,7 @@
     this.updateIntersections();
     this.showToast('↕️ x축 대칭 완료!');
     this.render();
-    if (this.isAudioRecording && !this._isApplyingAudioTimelineState && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+    if ((this.isAudioRecording || this.isLiveBroadcasting) && !this._isApplyingAudioTimelineState && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
       this._recordAudioWorkspaceStateIfNeeded(true);
     }
   }
@@ -11974,7 +12146,7 @@
     this.updateIntersections();
     this.showToast('↔️ y축 대칭 완료!');
     this.render();
-    if (this.isAudioRecording && !this._isApplyingAudioTimelineState && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+    if ((this.isAudioRecording || this.isLiveBroadcasting) && !this._isApplyingAudioTimelineState && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
       this._recordAudioWorkspaceStateIfNeeded(true);
     }
   }
@@ -11986,7 +12158,7 @@
     this.updateIntersections();
     this.showToast('🎯 원점 대칭 완료!');
     this.render();
-    if (this.isAudioRecording && !this._isApplyingAudioTimelineState && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+    if ((this.isAudioRecording || this.isLiveBroadcasting) && !this._isApplyingAudioTimelineState && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
       this._recordAudioWorkspaceStateIfNeeded(true);
     }
   }
@@ -12005,7 +12177,7 @@
     this.renderLayerList();
     this.updateIntersections();
     this.render();
-    if (this.isAudioRecording && !this._isApplyingAudioTimelineState && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+    if ((this.isAudioRecording || this.isLiveBroadcasting) && !this._isApplyingAudioTimelineState && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
       this._recordAudioWorkspaceStateIfNeeded(true);
     }
     if (msg) this.showToast(msg);
@@ -12042,7 +12214,7 @@
     if (symPop) symPop.style.display = 'none';
     if (absPop) absPop.style.display = 'none';
     if (btnSymMenu) btnSymMenu.classList.remove('active');
-    if (wasOpen && this.isAudioRecording && !this._isApplyingAudioTimelineState && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+    if (wasOpen && (this.isAudioRecording || this.isLiveBroadcasting) && !this._isApplyingAudioTimelineState && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
       this._recordAudioWorkspaceStateIfNeeded(true);
     }
   }
@@ -12073,7 +12245,7 @@
         if (!isOpen) {
           symPop.style.display = 'flex';
           btnSymMenu.classList.add('active');
-          if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+          if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
             this._recordAudioWorkspaceStateIfNeeded(true);
           }
         }
@@ -12087,7 +12259,7 @@
         this.closeCurveContextSubPopovers();
         if (!isOpen) {
           absPop.style.display = 'flex';
-          if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+          if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
             this._recordAudioWorkspaceStateIfNeeded(true);
           }
         }
@@ -12161,7 +12333,7 @@
       this.syncControls();
       this.showToast('↺ 곡선 위치가 초기화되었습니다.');
       this.render();
-      if (this.isAudioRecording && !this._isApplyingAudioTimelineState && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+      if ((this.isAudioRecording || this.isLiveBroadcasting) && !this._isApplyingAudioTimelineState && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
         this._recordAudioWorkspaceStateIfNeeded(true);
       }
     });
@@ -12177,7 +12349,7 @@
           this.canvas.classList.remove('is-hover-curve-handle', 'is-hover-selection');
         }
         this.removeGraph(targetIdx);
-        if (this.isAudioRecording && !this._isApplyingAudioTimelineState && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+        if ((this.isAudioRecording || this.isLiveBroadcasting) && !this._isApplyingAudioTimelineState && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
           this._recordAudioWorkspaceStateIfNeeded(true);
         }
       }
@@ -12194,7 +12366,7 @@
       this.renderLayerList();
       this.syncCurveContextBar();
       this.render();
-      if (this.isAudioRecording && !this._isApplyingAudioTimelineState && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+      if ((this.isAudioRecording || this.isLiveBroadcasting) && !this._isApplyingAudioTimelineState && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
         this._recordAudioWorkspaceStateIfNeeded(true);
       }
     });
@@ -12239,7 +12411,7 @@
       const wasVisible = (this.curveContextBar.style.display !== 'none');
       this.closeCurveContextSubPopovers();
       this.curveContextBar.style.display = 'none';
-      if (wasVisible && this.isAudioRecording && !this._isApplyingAudioTimelineState) {
+      if (wasVisible && (this.isAudioRecording || this.isLiveBroadcasting) && !this._isApplyingAudioTimelineState) {
         this._recordAudioWorkspaceStateIfNeeded(true);
       }
       return;
@@ -12247,7 +12419,7 @@
 
     const wasHidden = (this.curveContextBar.style.display === 'none');
     this.curveContextBar.style.display = 'flex';
-    if (wasHidden && this.isAudioRecording && !this._isApplyingAudioTimelineState) {
+    if (wasHidden && (this.isAudioRecording || this.isLiveBroadcasting) && !this._isApplyingAudioTimelineState) {
       this._recordAudioWorkspaceStateIfNeeded(true);
     }
     const g = this.activeGraph;
@@ -12365,7 +12537,7 @@
     this.renderFuncList();
     this.updateIntersections();
     this.render();
-    if (this.isAudioRecording && !this._isApplyingAudioTimelineState && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+    if ((this.isAudioRecording || this.isLiveBroadcasting) && !this._isApplyingAudioTimelineState && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
       this._recordAudioWorkspaceStateIfNeeded(true);
     }
 

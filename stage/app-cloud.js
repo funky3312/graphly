@@ -24935,7 +24935,7 @@
         this.renderLayerList();
         this.renderFuncList();
         this.syncGraphSnapBarUI();
-        if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+        if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
           this._recordAudioWorkspaceStateIfNeeded(true);
         }
         this.render();
@@ -24962,7 +24962,7 @@
         this.resetBoardAndProblemCardsForNext();
         const curNum = (this.lessonPlaylistIndex || 0) + 1;
         this.saveCurrentSlideIntoPlaylist();
-        if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+        if ((this.isAudioRecording || this.isLiveBroadcasting) && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
           this._recordAudioWorkspaceStateIfNeeded(true);
         }
         this.syncLessonPlaylistNavBarUI();

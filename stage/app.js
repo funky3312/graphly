@@ -377,6 +377,7 @@
         }
 
         const wakeUpPlayerBar = (fromTouchOrClick = false, isTouchInput = false) => {
+          if (this._isStudentLiveViewerActive) return;
           if (!this.isAudioPlaying && !this._isAudioReplayActive && !this.isStudentAudioVideoOnlyMode) return;
           if (fromTouchOrClick && this._shouldHoldScreenWakeLock() && (!this._audioWakeLockSentinel || this._audioWakeLockSentinel.released)) {
             this._acquireAudioRecordWakeLock();
@@ -754,20 +755,32 @@
           const forceClickDown = (sampleMode === 'down');
           const isPointerUp = (sampleMode === 'up');
           if (e.pointerType === 'pen') this._markStylusPenDetected();
-          if (!this.isAudioRecording || this.isAudioRecordPaused || this.isPdfModalOpen || this._isAudioWaitingForNextSlideSetup) return;
+          const capAudio = this._isCapturingAudioTimelineNow(false);
+          const capLive = this._isCapturingLiveBroadcastNow();
+          if (!capAudio && !capLive) return;
           // WebKit pointercancel 및 합성 (0, 0) 오프셋 이벤트가 타임라인 커서를 화면 좌상단으로 튀게 하는 현상 차단
-          if (e.type === 'pointercancel') return;
+          if (e.type === 'pointercancel' || sampleMode === 'cancel') {
+            if (capLive && e && e.pointerType === 'touch' && typeof this._onHostLivePointerLeaveOrTouchEnd === 'function') {
+              this._onHostLivePointerLeaveOrTouchEnd('cancel');
+            }
+            return;
+          }
           if (sampleMode !== 'move' && e.clientX === 0 && e.clientY === 0) return;
           if (!isPointerUp && (this.isDrawingInk || this._isDrawingCardInk || this.isStylusDrawing || this.isDrawingLaser)) {
             this._lastAudioInkActivePerfMs = performance.now();
             this._modalDismissCursorMask = null;
           }
           // 필기 또는 레이저 드로잉 중(move)에는 스트로크 자체 점 배열(pt.t)이 정밀 기록되므로 중복 호버 샘플링을 건너뛰어 녹화 중 필기 렉 0% 달성!
-          // 단, 펜을 떼는 순간(up)에는 마지막 펜 끝 좌표를 1점 정확히 기록하여 다음 UI 터치/다음 필기로의 비행 시작점을 고정!
-          if (sampleMode === 'move' && (this.isDrawingInk || this._isDrawingCardInk || this.isStylusDrawing || this.isDrawingLaser)) return;
+          // (단, 카드 위 지우개 드래그는 스트로크 점을 생성하지 않으므로 통과시켜 지우개 포인터를 실시간 추적!)
+          const isCardEraserMove = Boolean(
+            this._isDrawingCardInk &&
+            !this.isDrawingInk &&
+            (this.activeInkTool === 'eraser' || this._problemCardStylusEraser)
+          );
+          if (sampleMode === 'move' && !isCardEraserMove && (this.isDrawingInk || this._isDrawingCardInk || this.isStylusDrawing || this.isDrawingLaser)) return;
           if (e.pointerType === 'touch' && this.isStylusPalmRejectionActive()) return;
-          if (e.clientX < 0 || e.clientY < 0 || e.clientX > window.innerWidth || e.clientY > window.innerHeight) {
-            if (this._lastRecordedCursorKind !== 'hidden' && Array.isArray(this.audioTimeline)) {
+          const emitHiddenCursorSample = () => {
+            if (capAudio && this._lastRecordedCursorKind !== 'hidden' && Array.isArray(this.audioTimeline)) {
               this._lastRecordedCursorKind = 'hidden';
               this.audioTimeline.push({
                 t: this.getAudioRecordElapsedMs(),
@@ -775,6 +788,17 @@
                 hidden: true
               });
             }
+            if (capLive && typeof this._onHostLiveCapturedCursorSample === 'function') {
+              this._onHostLiveCapturedCursorSample({
+                hidden: true,
+                cursorKind: 'hidden',
+                isDrawing: false,
+                pointerType: (e && e.pointerType) || 'mouse'
+              }, sampleMode);
+            }
+          };
+          if (e.clientX < 0 || e.clientY < 0 || e.clientX > window.innerWidth || e.clientY > window.innerHeight) {
+            emitHiddenCursorSample();
             return;
           }
           const tEl = e.target;
@@ -848,28 +872,14 @@
             tEl.closest('#btnCloudHub')
           ));
           if (hasOpenConfirmBackdrop || isModalOrTitlebarTarget || isRecControlTarget) {
-            if (this._lastRecordedCursorKind !== 'hidden' && Array.isArray(this.audioTimeline)) {
-              this._lastRecordedCursorKind = 'hidden';
-              this.audioTimeline.push({
-                t: this.getAudioRecordElapsedMs(),
-                type: 'cursor',
-                hidden: true
-              });
-            }
+            emitHiddenCursorSample();
             return;
           }
           if (this._modalDismissCursorMask) {
             const mask = this._modalDismissCursorMask;
             const elapsedMaskMs = performance.now() - (mask.at || 0);
             if (isPointerUp && elapsedMaskMs <= 240) {
-              if (this._lastRecordedCursorKind !== 'hidden' && Array.isArray(this.audioTimeline)) {
-                this._lastRecordedCursorKind = 'hidden';
-                this.audioTimeline.push({
-                  t: this.getAudioRecordElapsedMs(),
-                  type: 'cursor',
-                  hidden: true
-                });
-              }
+              emitHiddenCursorSample();
               return;
             }
             if (typeof mask.x === 'number' && typeof mask.y === 'number') {
@@ -879,14 +889,7 @@
               if ((forceClickDown && elapsedMaskMs > 110) || (!stillHoldingClick && !inInitialLeaveGrace && distFromModalClick >= 36)) {
                 this._modalDismissCursorMask = null;
               } else {
-                if (this._lastRecordedCursorKind !== 'hidden' && Array.isArray(this.audioTimeline)) {
-                  this._lastRecordedCursorKind = 'hidden';
-                  this.audioTimeline.push({
-                    t: this.getAudioRecordElapsedMs(),
-                    type: 'cursor',
-                    hidden: true
-                  });
-                }
+                emitHiddenCursorSample();
                 return;
               }
             } else {
@@ -1032,10 +1035,10 @@
             );
             if (forceClickDown) {
               setTimeout(() => {
-                if (this.isAudioRecording) this._recordAudioWorkspaceStateIfNeeded(true);
+                if (this._isCapturingWorkspaceStream()) this._recordAudioWorkspaceStateIfNeeded(true);
               }, 0);
               setTimeout(() => {
-                if (this.isAudioRecording) this._recordAudioWorkspaceStateIfNeeded(true);
+                if (this._isCapturingWorkspaceStream()) this._recordAudioWorkspaceStateIfNeeded(true);
               }, 60);
             }
             return;
@@ -1099,19 +1102,29 @@
               ? (isDownUI ? 'grabbing' : 'grab')
               : (isInteractiveBtn ? 'pointer' : 'arrow');
             const uiMeta = this._extractAudioUiTargetMeta(tEl, e.clientX, e.clientY);
+            const isInsideUnrenderedPopup = Boolean(
+              tEl.closest('#inkClipsPopover, .ink-clips-popover, #modalSaveInkClip, #panelQuickExport, #pdfBoardGridPopover, #playlistGridPopover, #playlistAddSlideMenu, .smart-modal-backdrop:not([data-toolkit-replay-modal])')
+            );
             this.recordAudioCursorPoint(
               cPos.x,
               cPos.y,
               this.currentInkColor || '#00d2d3',
               isDownUI,
-              { ...uiMeta, cursorKind: uiCursorKind, uiScreen: true, isRelease: isPointerUp, pointerType: rawPointerType }
+              {
+                ...uiMeta,
+                cursorKind: uiCursorKind,
+                uiScreen: true,
+                isRelease: isPointerUp,
+                pointerType: rawPointerType,
+                isUnrenderedPopupHit: isInsideUnrenderedPopup
+              }
             );
             if (forceClickDown) {
               setTimeout(() => {
-                if (this.isAudioRecording) this._recordAudioWorkspaceStateIfNeeded(true);
+                if (this._isCapturingWorkspaceStream()) this._recordAudioWorkspaceStateIfNeeded(true);
               }, 0);
               setTimeout(() => {
-                if (this.isAudioRecording) this._recordAudioWorkspaceStateIfNeeded(true);
+                if (this._isCapturingWorkspaceStream()) this._recordAudioWorkspaceStateIfNeeded(true);
               }, 60);
             }
             return;
@@ -1151,10 +1164,10 @@
               );
               if (forceClickDown) {
                 setTimeout(() => {
-                  if (this.isAudioRecording) this._recordAudioWorkspaceStateIfNeeded(true);
+                  if (this._isCapturingWorkspaceStream()) this._recordAudioWorkspaceStateIfNeeded(true);
                 }, 0);
                 setTimeout(() => {
-                  if (this.isAudioRecording) this._recordAudioWorkspaceStateIfNeeded(true);
+                  if (this._isCapturingWorkspaceStream()) this._recordAudioWorkspaceStateIfNeeded(true);
                 }, 45);
               }
               return;
@@ -1214,6 +1227,8 @@
                       cardBodyKind = lc === 'rotating'
                         ? (isPointerUp ? 'grab' : 'grabbing')
                         : (lc === 'rotate' ? 'grab' : (lc === 'nwse' ? 'nwse-resize' : (lc === 'nesw' ? 'nesw-resize' : (lc === 'move' ? 'move' : 'crosshair'))));
+                    } else if (this.activeInkTool === 'pen') {
+                      cardBodyKind = this.isPenDashed ? 'pen_dashed' : 'pen';
                     } else {
                       cardBodyKind = this.activeInkTool;
                     }
@@ -1294,16 +1309,27 @@
         };
         window.addEventListener('pointermove', (e) => handleAudioPointerSample(e, 'move'), { passive: true, capture: true });
         window.addEventListener('pointerdown', (e) => handleAudioPointerSample(e, 'down'), { passive: true, capture: true });
-        window.addEventListener('pointerup', (e) => handleAudioPointerSample(e, 'up'), { passive: true, capture: true });
+        window.addEventListener('pointerup', (e) => {
+          handleAudioPointerSample(e, 'up');
+          if (e && e.pointerType === 'touch' && this._isCapturingLiveBroadcastNow() && typeof this._onHostLivePointerLeaveOrTouchEnd === 'function') {
+            this._onHostLivePointerLeaveOrTouchEnd('touch_up');
+          }
+        }, { passive: true, capture: true });
+        window.addEventListener('pointercancel', (e) => handleAudioPointerSample(e, 'cancel'), { passive: true, capture: true });
+        document.addEventListener('pointerleave', () => {
+          if (this._isCapturingLiveBroadcastNow() && typeof this._onHostLivePointerLeaveOrTouchEnd === 'function') {
+            this._onHostLivePointerLeaveOrTouchEnd('leave');
+          }
+        }, { passive: true });
         document.addEventListener('scroll', (e) => {
-          if (!this.isAudioRecording || this.isAudioRecordPaused || this.isPdfModalOpen || this._isApplyingAudioTimelineState) return;
+          if (!this._isCapturingWorkspaceStream()) return;
           const tEl = e && e.target;
           if (tEl && typeof tEl.closest === 'function' && tEl.closest('#railDrawer')) {
             this._recordAudioWorkspaceStateIfNeeded(false);
           }
         }, { passive: true, capture: true });
         const recordAfterUiInteraction = (e) => {
-          if (!this.isAudioRecording || this.isAudioRecordPaused || this.isPdfModalOpen) return;
+          if (!this._isCapturingWorkspaceStream()) return;
           if (typeof document !== 'undefined' && (
             document.getElementById('modalCloudDupResolve') ||
             document.querySelector('.cloud-dup-modal-backdrop') ||
@@ -1311,13 +1337,13 @@
           )) {
             return;
           }
-          if (this.isDrawingInk || this._isDrawingCardInk || this.isStylusDrawing || this.isDrawingLaser) {
+          if (this.isDrawingInk || this._isDrawingCardInk || this.isStylusDrawing || this.isDrawingLaser || this.currentMainLaserStroke) {
             this._lastAudioInkActivePerfMs = performance.now();
             return;
           }
           const tEl = e && e.target;
           if (tEl && typeof tEl.closest === 'function' && tEl.closest(
-            '.cloud-dup-modal-backdrop, #modalCloudDupResolve, #gdeskExitConfirmOverlay, #gdeskUpdatePopover, #graphlyDesktopTitlebar, #btnQuickOpenViewer, #btnQuickOriginSolution, #btnExport, #btnCloudHub'
+            '.cloud-dup-modal-backdrop, #modalCloudDupResolve, #gdeskExitConfirmOverlay, #gdeskUpdatePopover, #graphlyDesktopTitlebar, #liveBroadcastStatusPill, .pdf-modal-backdrop, #modalPdfViewer, #btnQuickOpenViewer, #btnQuickOriginSolution, #btnExport, #btnCloudHub'
           )) {
             return;
           }
@@ -1331,11 +1357,17 @@
           if (this._postUiRecTimer35) clearTimeout(this._postUiRecTimer35);
           this._postUiRecTimer0 = setTimeout(() => {
             this._postUiRecTimer0 = null;
-            if (this.isAudioRecording) this._recordAudioWorkspaceStateIfNeeded(true);
+            if (this._isCapturingWorkspaceStream()) this._recordAudioWorkspaceStateIfNeeded(true);
+            if (this._isCapturingLiveBroadcastNow() && typeof this._onHostLiveAfterUiInteraction === 'function') {
+              this._onHostLiveAfterUiInteraction();
+            }
           }, 0);
           this._postUiRecTimer35 = setTimeout(() => {
             this._postUiRecTimer35 = null;
-            if (this.isAudioRecording) this._recordAudioWorkspaceStateIfNeeded(true);
+            if (this._isCapturingWorkspaceStream()) this._recordAudioWorkspaceStateIfNeeded(true);
+            if (this._isCapturingLiveBroadcastNow() && typeof this._onHostLiveAfterUiInteraction === 'function') {
+              this._onHostLiveAfterUiInteraction();
+            }
           }, 35);
         };
         window.addEventListener('pointerup', recordAfterUiInteraction, { passive: true, capture: true });
@@ -3612,21 +3644,26 @@
     }
 
     _beginAudioLassoTransformOp(mode, meta = {}) {
-      if (!this.isAudioRecording && !this.isLiveBroadcasting) return;
+      const capAudio = this._isCapturingAudioTimelineNow(false);
+      const capLive = this._isCapturingLiveBroadcastNow();
+      if (!capAudio && !capLive) return;
       try {
         if (this._activeRecLassoOp) {
           this._commitAudioLassoTransformOp();
         }
         const selected = Array.isArray(this.selectedInkStrokes) ? this.selectedInkStrokes : [];
-        const recT = this.isAudioRecording ? Math.max(0, Math.round(this.getAudioRecordElapsedMs())) : 0;
-        if (this.isAudioRecording) {
+        const recT = capAudio ? Math.max(0, Math.round(this.getAudioRecordElapsedMs())) : 0;
+        const liveT = (capLive && typeof this._getHostLiveClockMs === 'function')
+          ? Math.max(0, Math.round(this._getHostLiveClockMs()))
+          : 0;
+        if (capAudio) {
           selected.forEach(st => {
             if (st && !st.id) {
               st.id = this._nextAudioStrokeId('ink');
             }
           });
         }
-        const liveKeys = (this.isLiveBroadcasting && typeof this._ensureHostStrokeKey === 'function')
+        const liveKeys = (capLive && typeof this._ensureHostStrokeKey === 'function')
           ? selected.map(st => this._ensureHostStrokeKey(st)).filter(Boolean)
           : null;
         const allowedModes = new Set(['move', 'resize', 'rotate', 'flipX', 'flipY']);
@@ -3645,6 +3682,9 @@
           opId: `lop_${Date.now()}_${this._lassoOpSeq.toString(36)}`,
           mode: resolvedMode,
           startMs: recT,
+          recStartMs: recT,
+          liveStartMs: liveT,
+          hadAudioAtStart: capAudio,
           startScreenX: Number(meta.startScreenX) || 0,
           startScreenY: Number(meta.startScreenY) || 0,
           curDx: 0,
@@ -3659,18 +3699,16 @@
             : null,
           initSubBoxes: cleanInitSubs,
           liveKeys: (liveKeys && liveKeys.length > 0) ? liveKeys : null,
-          origStrokes: this.isAudioRecording ? selected.map(st => JSON.parse(JSON.stringify(st))) : null
+          origStrokes: capAudio ? selected.map(st => JSON.parse(JSON.stringify(st))) : null
         };
         this._lastCompletedLassoEndOp = null;
         this._lastLiveCompletedLassoEndOp = null;
-        if (this.isAudioRecording) {
-          this._recordAudioWorkspaceStateIfNeeded(true);
-        }
+        this._recordAudioWorkspaceStateIfNeeded(true);
       } catch (_) { }
     }
 
     _updateAudioLassoTransformOp(meta = {}) {
-      if ((!this.isAudioRecording && !this.isLiveBroadcasting) || !this._activeRecLassoOp) return;
+      if (!this._isCapturingWorkspaceStream(false) || !this._activeRecLassoOp) return;
       try {
         const op = this._activeRecLassoOp;
         if (op.mode === 'move') {
@@ -3689,16 +3727,16 @@
             op.curFlipScale = meta.flipScale;
           }
         }
-        if (this.isAudioRecording) {
-          this._recordAudioWorkspaceStateIfNeeded(false);
-        }
+        this._recordAudioWorkspaceStateIfNeeded(false);
       } catch (_) { }
     }
 
     _commitAudioLassoTransformOp() {
       const op = this._activeRecLassoOp;
       this._activeRecLassoOp = null;
-      if (!op || (!this.isAudioRecording && !this.isLiveBroadcasting)) return;
+      const capAudio = this._isCapturingAudioTimelineNow(false);
+      const capLive = this._isCapturingLiveBroadcastNow();
+      if (!op || (!capAudio && !capLive)) return;
       try {
         let changed = false;
         if (op.mode === 'move') {
@@ -3727,19 +3765,25 @@
           initSubBoxes: op.initSubBoxes || undefined
         } : null;
 
-        if (this.isLiveBroadcasting && endOpObj) {
+        if (capLive && endOpObj) {
           this._lastLiveCompletedLassoEndOp = endOpObj;
         }
-        if (!this.isAudioRecording) return;
+        if (!capAudio) {
+          if (capLive) {
+            this._recordAudioWorkspaceStateIfNeeded(true);
+          }
+          return;
+        }
 
-        const endRecT = Math.max(op.startMs, Math.round(this.getAudioRecordElapsedMs()));
+        const baseRecStart = typeof op.recStartMs === 'number' ? op.recStartMs : (op.startMs || 0);
+        const endRecT = Math.max(baseRecStart, Math.round(this.getAudioRecordElapsedMs()));
         if (endOpObj) {
           this._lastCompletedLassoEndOp = endOpObj;
           if (Array.isArray(op.origStrokes)) {
             op.origStrokes.forEach(origSt => {
               this._archiveStrokeRemovedDuringRecording(origSt, endRecT, {
                 _lassoOpId: op.opId,
-                _lassoOpStartMs: op.startMs
+                _lassoOpStartMs: baseRecStart
               });
             });
           }
@@ -3756,7 +3800,7 @@
       }
     }
 
-    _captureCompactLassoStateForAudio() {
+    _captureCompactLassoStateForAudio(forLive = false) {
       if (!this.isInkMode || this.activeInkTool !== 'lasso') return null;
       const r1 = (v) => Math.round((Number(v) || 0) * 10) / 10;
       const r3 = (v) => Math.round((Number(v) || 0) * 1000) / 1000;
@@ -3842,12 +3886,12 @@
         out.flipScale = r3(typeof op.curFlipScale === 'number' ? op.curFlipScale : 1);
         if (op.initBBox) out.initBBox = op.initBBox;
         if (op.initSubBoxes) out.initSubBoxes = op.initSubBoxes;
-        if (this.isLiveBroadcasting && Array.isArray(op.liveKeys) && op.liveKeys.length > 0) {
+        if (forLive && this.isLiveBroadcasting && Array.isArray(op.liveKeys) && op.liveKeys.length > 0) {
           out.liveKeys = op.liveKeys;
         }
-      } else if (this._lastCompletedLassoEndOp) {
+      } else if (!forLive && this._lastCompletedLassoEndOp) {
         out.endOp = { ...this._lastCompletedLassoEndOp };
-      } else if (this.isLiveBroadcasting && this._lastLiveCompletedLassoEndOp) {
+      } else if (forLive && this.isLiveBroadcasting && this._lastLiveCompletedLassoEndOp) {
         out.endOp = { ...this._lastLiveCompletedLassoEndOp };
         this._lastLiveCompletedLassoEndOp = null;
       }
@@ -4252,7 +4296,7 @@
       }
     }
 
-    _captureAudioWorkspaceKeyframe() {
+    _captureAudioWorkspaceKeyframe(forLive = false) {
       this._ensureLiveCardsHaveUids();
       const r1 = (v) => Math.round((Number(v) || 0) * 10) / 10;
       const r3 = (v) => Math.round((Number(v) || 0) * 1000) / 1000;
@@ -4355,7 +4399,7 @@
         (typeof document !== 'undefined' && document.body && document.body.classList && document.body.classList.contains('ui-all-hidden-mode'))
       );
       const snapDragRect = this._activeSnapDragRect ? { ...this._activeSnapDragRect } : null;
-      const lassoState = this._captureCompactLassoStateForAudio();
+      const lassoState = this._captureCompactLassoStateForAudio(Boolean(forLive));
       const stickerDraft = (this.isDrawingSticker && this.stickerDraftStart && this.stickerDraftCurrent)
         ? {
           screenPx: true,
@@ -4941,6 +4985,7 @@
     }
 
     _syncReplayProblemCardsFromStamps(kf) {
+      if (this._isStudentLiveViewerActive) return;
       const isReplayMode = Boolean(this._isAudioReplayActive);
       if (!isReplayMode || !kf) {
         this._restoreTempReplayProblemCards();
@@ -5757,10 +5802,20 @@
           const visibleProbCount = typeof kf.extraProbsCount === 'number'
             ? kf.extraProbsCount
             : (Array.isArray(kf.extraProbStates) ? kf.extraProbStates.length : this.extraProblemCards.length);
+          const hasUidInExtraProbKf = Array.isArray(kf.extraProbStates) && kf.extraProbStates.some(s => s && s.uid);
           this.extraProblemCards.forEach((c, idx) => {
             if (!c || !c.el) return;
-            c.el.style.display = (!this.isGraphCovered || idx >= visibleProbCount) ? 'none' : 'flex';
-            const st = Array.isArray(kf.extraProbStates) ? kf.extraProbStates[idx] : null;
+            const cUid = c.cardUid || c.el._cardUid || null;
+            const st = Array.isArray(kf.extraProbStates)
+              ? ((hasUidInExtraProbKf && cUid)
+                ? (kf.extraProbStates.find(cand => cand && cand.uid === cUid) || null)
+                : (kf.extraProbStates[idx] || null))
+              : null;
+            const shouldShowExtraProb = Boolean(
+              this.isGraphCovered &&
+              (hasUidInExtraProbKf ? Boolean(st) : (idx < visibleProbCount))
+            );
+            c.el.style.display = shouldShowExtraProb ? 'flex' : 'none';
             if (st) {
               if (st.pdfAnchor) {
                 c.pdfAnchor = { ...st.pdfAnchor };
@@ -6070,7 +6125,7 @@
           if (kf.railAddTargetPop && Array.isArray(kf.railAddTargetPop.labels) && kf.railAddTargetPop.labels.length > 0) {
             const listEl = document.getElementById('railAddTargetList') || railAddPopEl;
             const sig = kf.railAddTargetPop.labels.join('|');
-            if ((this._isAudioReplayActive || this.isStudentAudioVideoOnlyMode || this._isStudentLiveViewerActive) && listEl._replayLabelsSig !== sig) {
+            if ((this._isAudioReplayActive || this.isStudentAudioVideoOnlyMode) && listEl._replayLabelsSig !== sig) {
               listEl._replayLabelsSig = sig;
               listEl.innerHTML = '';
               kf.railAddTargetPop.labels.forEach((lbl, idx) => {
@@ -6136,7 +6191,7 @@
               dragBox.style.borderColor = '#2563eb';
               dragBox.style.background = 'rgba(37, 99, 235, 0.10)';
             }
-          } else if (this._isAudioReplayActive || this.isStudentAudioVideoOnlyMode || this._isStudentLiveViewerActive) {
+          } else if (this._isAudioReplayActive || this.isStudentAudioVideoOnlyMode) {
             dragBox.style.display = 'none';
           }
         }
@@ -6272,13 +6327,73 @@
       return null;
     }
 
+    _isCapturingAudioTimelineNow(allowWhilePaused = false) {
+      return Boolean(
+        this.isAudioRecording &&
+        !this._isPausedStandbyOnSlide &&
+        (!this.isAudioRecordPaused || allowWhilePaused) &&
+        !this.isPdfModalOpen &&
+        !this._isAudioWaitingForNextSlideSetup &&
+        !this._isApplyingAudioTimelineState
+      );
+    }
+
+    _isCapturingLiveBroadcastNow() {
+      return Boolean(
+        this.isLiveBroadcasting &&
+        this._liveRoomRef &&
+        !this._hostInScreenAnnotatePause &&
+        !this.isPdfModalOpen &&
+        !this._isBuildingBatchCropSlide &&
+        !this._isDeserializingSlide &&
+        !this._isApplyingAudioTimelineState
+      );
+    }
+
+    _isCapturingWorkspaceStream(allowWhilePaused = false) {
+      return Boolean(
+        this._isCapturingAudioTimelineNow(allowWhilePaused) ||
+        this._isCapturingLiveBroadcastNow()
+      );
+    }
+
+    _setLiveNonEnumProp(obj, prop, val) {
+      if (!obj || (typeof obj !== 'object' && typeof obj !== 'function')) return;
+      try {
+        Object.defineProperty(obj, prop, {
+          value: val,
+          writable: true,
+          configurable: true,
+          enumerable: false
+        });
+      } catch (_) {
+        obj[prop] = val;
+      }
+    }
+
+    _getLiveCaptureClockMs() {
+      if (!this._isCapturingLiveBroadcastNow()) return null;
+      return (typeof this._getHostLiveClockMs === 'function')
+        ? Math.max(0, Math.round(this._getHostLiveClockMs()))
+        : 0;
+    }
+
     _recordAudioWorkspaceStateIfNeeded(force = false, allowWhilePaused = false) {
-      if (!this.isAudioRecording || this._isPausedStandbyOnSlide || (this.isAudioRecordPaused && !allowWhilePaused) || this.isPdfModalOpen || this._isAudioWaitingForNextSlideSetup || this._isApplyingAudioTimelineState) return;
-      if (this.isDrawingInk || this._isDrawingCardInk || this.isStylusDrawing || this.isDrawingLaser) {
+      const capAudio = this._isCapturingAudioTimelineNow(allowWhilePaused);
+      const capLive = this._isCapturingLiveBroadcastNow();
+      if (!capAudio && !capLive) return;
+      const isBusyDrawingNow = Boolean(this.isDrawingInk || this._isDrawingCardInk || this.isStylusDrawing || this.isDrawingLaser);
+      if (isBusyDrawingNow) {
         this._lastAudioInkActivePerfMs = performance.now();
       }
+      if (capLive && (force || !isBusyDrawingNow || this.isQuickDonutPaletteOpen)) {
+        if (typeof this._markHostLiveKeyframeDirty === 'function') {
+          this._markHostLiveKeyframeDirty(Boolean(force));
+        }
+      }
+      if (!capAudio) return;
       // 필기/레이저 드로잉 중에는 무거운 JSON.stringify 상태 스냅샷을 건너뛰어 녹화 중 필기 렉을 0%로 원천 차단!
-      if (!force && (this.isDrawingInk || this._isDrawingCardInk || this.isStylusDrawing || this.isDrawingLaser)) return;
+      if (!force && isBusyDrawingNow) return;
       const t = this.getAudioRecordElapsedMs();
       const sidebarRailEl = document.getElementById('sidebarRail');
       const curDrawerOpen = Boolean(!this.isDrawerCollapsed && (!sidebarRailEl || !sidebarRailEl.classList.contains('drawer-collapsed')));
@@ -6323,12 +6438,15 @@
       const dragStartedNow = Boolean(isActivelyDraggingGraph && !this._wasActivelyDraggingGraph);
       this._wasActivelyDraggingGraph = isActivelyDraggingGraph;
       const minInterval = isActivelyDraggingGraph ? 28 : 48;
-      const lastCheckMs = (typeof this._lastAudioStateCheckMs === 'number') ? this._lastAudioStateCheckMs : this._lastAudioStateRecordMs;
-      if (!force && !uiDiscreteChanged && !dragStartedNow && (t - lastCheckMs < minInterval)) return;
+      const nowPerfCheck = (typeof performance !== 'undefined' && typeof performance.now === 'function') ? performance.now() : Date.now();
+      const lastCheckPerf = (typeof this._lastAudioStateCheckPerfMs === 'number') ? this._lastAudioStateCheckPerfMs : -9999;
+      if (!force && !uiDiscreteChanged && !dragStartedNow && (nowPerfCheck - lastCheckPerf < minInterval)) return;
+      this._lastAudioStateCheckPerfMs = nowPerfCheck;
       this._lastAudioStateCheckMs = t;
       this._lastRecordedUiDiscreteSig = uiDiscreteSig;
 
-      const kf = this._captureAudioWorkspaceKeyframe();
+      const kf = this._captureAudioWorkspaceKeyframe(false);
+      this._lastCapturedAudioKfCache = { perfMs: nowPerfCheck, kf };
       const hash = JSON.stringify([
         kf.isGraphCovered,
         kf.allUIHidden,
@@ -6796,8 +6914,9 @@
     }
 
     recordAudioCursorPoint(screenX, screenY, color = null, isDrawing = false, extraMeta = null) {
-      if (!this.isAudioRecording || this.isAudioRecordPaused || this.isPdfModalOpen || this._isAudioWaitingForNextSlideSetup) return;
-      const t = this.getAudioRecordElapsedMs();
+      const capAudio = this._isCapturingAudioTimelineNow(false);
+      const capLive = this._isCapturingLiveBroadcastNow();
+      if (!capAudio && !capLive) return;
       const cursorKind = this._detectCurrentAudioCursorKind(isDrawing, extraMeta);
       const effColor = color || this.currentInkColor || '#00d2d3';
       const uiBtnKey = (extraMeta && extraMeta.uiBtnKey) ? extraMeta.uiBtnKey : '';
@@ -6806,6 +6925,45 @@
       const rawPt = (extraMeta && extraMeta.pointerType) || '';
       const ptCode = rawPt === 'pen' ? 'p' : (rawPt === 'touch' ? 't' : 'm');
       const isMousePt = (ptCode === 'm');
+
+      if (capLive && typeof this._onHostLiveCapturedCursorSample === 'function') {
+        const isReleaseFlag = Boolean(extraMeta && extraMeta.isRelease);
+        const phaseHint = isReleaseFlag ? 'up' : (isDrawing ? 'down_or_move' : 'move');
+        const unrenderedPop = Boolean(
+          extraMeta &&
+          extraMeta.isUnrenderedPopupHit &&
+          typeof this._detectActiveUnrenderedPopupKind === 'function' &&
+          this._detectActiveUnrenderedPopupKind()
+        );
+        this._onHostLiveCapturedCursorSample({
+          x: Math.round(screenX * 10) / 10,
+          y: Math.round(screenY * 10) / 10,
+          color: effColor,
+          isDrawing: unrenderedPop ? false : Boolean(isDrawing),
+          cursorKind: unrenderedPop ? 'search' : cursorKind,
+          pt: ptCode,
+          pointerType: rawPt || 'mouse',
+          isRelease: isReleaseFlag,
+          uiScreen: unrenderedPop ? true : Boolean(extraMeta && extraMeta.uiScreen),
+          uiBarId: unrenderedPop ? '' : uiBarId,
+          uiBtnKey: unrenderedPop ? '' : uiBtnKey,
+          tkModalId: unrenderedPop ? '' : tkModalId,
+          tkNx: (!unrenderedPop && extraMeta && typeof extraMeta.tkNx === 'number') ? extraMeta.tkNx : null,
+          tkNy: (!unrenderedPop && extraMeta && typeof extraMeta.tkNy === 'number') ? extraMeta.tkNy : null,
+          unx: (!unrenderedPop && extraMeta && typeof extraMeta.unx === 'number') ? extraMeta.unx : null,
+          uny: (!unrenderedPop && extraMeta && typeof extraMeta.uny === 'number') ? extraMeta.uny : null,
+          bnx: (!unrenderedPop && extraMeta && typeof extraMeta.bnx === 'number') ? extraMeta.bnx : null,
+          bny: (!unrenderedPop && extraMeta && typeof extraMeta.bny === 'number') ? extraMeta.bny : null,
+          cardKey: (!unrenderedPop && extraMeta && extraMeta.cardKey) ? String(extraMeta.cardKey) : '',
+          nx: (!unrenderedPop && extraMeta && typeof extraMeta.nx === 'number') ? Math.round(extraMeta.nx * 10000) / 10000 : null,
+          ny: (!unrenderedPop && extraMeta && typeof extraMeta.ny === 'number') ? Math.round(extraMeta.ny * 10000) / 10000 : null,
+          isLaser: Boolean(!unrenderedPop && extraMeta && extraMeta.isLaser)
+        }, phaseHint);
+      }
+
+      if (!capAudio) return;
+      const t = this.getAudioRecordElapsedMs();
+      const nowPerfCur = (typeof performance !== 'undefined' && typeof performance.now === 'function') ? performance.now() : Date.now();
       const kindChanged = (
         cursorKind !== this._lastRecordedCursorKind ||
         effColor !== (this._lastRecordedCursorColor || '') ||
@@ -6818,11 +6976,13 @@
       // PC 마우스 호버는 실제 화면녹화 영상과 동일한 16ms(60fps) + 0.5px 초정밀 샘플링, 펜/터치는 28ms + 1.2px 경량 샘플링
       const minHoverInterval = isMousePt ? 16 : 28;
       const minHoverDist = isMousePt ? 0.5 : 1.2;
-      if (!kindChanged && !isDrawing && (t - this._lastAudioCursorRecordMs < minHoverInterval)) return;
-      if (!kindChanged && isDrawing && (t - this._lastAudioCursorRecordMs < 14)) return;
+      const lastCurPerf = (typeof this._lastAudioCursorRecordPerfMs === 'number') ? this._lastAudioCursorRecordPerfMs : -9999;
+      if (!kindChanged && !isDrawing && (nowPerfCur - lastCurPerf < minHoverInterval)) return;
+      if (!kindChanged && isDrawing && (nowPerfCur - lastCurPerf < 14)) return;
       if (!kindChanged && !isDrawing && this._lastRecordedCursorPos && Math.hypot(screenX - this._lastRecordedCursorPos.x, screenY - this._lastRecordedCursorPos.y) < minHoverDist) return;
       this._lastRecordedCursorPos = { x: screenX, y: screenY };
       this._lastAudioCursorRecordMs = t;
+      this._lastAudioCursorRecordPerfMs = nowPerfCur;
       this._lastRecordedCursorKind = cursorKind;
       this._lastRecordedCursorColor = effColor;
       this._lastRecordedUiBtnKey = uiBtnKey;
@@ -8137,6 +8297,11 @@
         if (typeof this._refreshProblemCardImagesForReplayStage === 'function') {
           this._refreshProblemCardImagesForReplayStage();
         }
+        if (wasFixedStage && (stageResized || (scaleChangedMeaningfully && userZoom <= 1.005))) {
+          if (typeof this.renderProblemCardCanvas === 'function') this.renderProblemCardCanvas();
+          if (typeof this.renderGraphCardCanvas === 'function') this.renderGraphCardCanvas();
+          if (typeof this.render === 'function') this.render();
+        }
       }
       if (btnZoom) {
         const pct = Math.round(userZoom * 100);
@@ -9141,7 +9306,7 @@
         this._expandAudioSyncData(syncData);
       }
       const tl = syncData.timeline;
-      const cacheKey = `vidraw5_${tl.length}_${Boolean(this.isStudentAudioVideoOnlyMode)}`;
+      const cacheKey = `vidraw5_${tl.length}_${syncData._liveRev || 0}_${Boolean(this.isStudentAudioVideoOnlyMode)}`;
       if (syncData._planBCache && syncData._planBCache.key === cacheKey) {
         return syncData._planBCache;
       }
@@ -9149,7 +9314,10 @@
       // 1. 원본 상태 키프레임 100% 무변형 추출 및 창(카드) 이동·리사이즈 구간(cardMotionSpans) 검출
       const stateEvents = [];
       if (syncData.initialState) {
-        stateEvents.push({ t: 0, state: syncData.initialState });
+        const initT = (typeof syncData.initialStateTime === 'number' && Number.isFinite(syncData.initialStateTime))
+          ? syncData.initialStateTime
+          : 0;
+        stateEvents.push({ t: initT, state: syncData.initialState });
       }
       for (let i = 0; i < tl.length; i++) {
         const ev = tl[i];
@@ -9857,16 +10025,20 @@
       const cache = this._ensurePlanBReplayData(this.audioSyncData);
       const kf = this._currentAppliedAudioKeyframe || null;
 
-      // 1) 도형 5종 팝오버(#inkShapesPopover) 자동 오픈 및 정밀 위치 동기화
+      // 1) 도형 5종 팝오버(#inkShapesPopover) 자동 오픈 및 정밀 위치 동기화 (하단/좌우 필기바 & 미니리모컨 공용)
       const shapesPop = document.getElementById('inkShapesPopover');
       const btnShapes = document.getElementById('btnInkShapes');
+      const btnPillShapes = document.getElementById('btnPillShapes');
       const activeShapeSpan = cache && Array.isArray(cache.shapesPopoverSpans)
         ? cache.shapesPopoverSpans.find(sp => playMs >= sp.tStart && playMs <= sp.tEnd)
         : null;
+      const shouldOpenShapesPop = Boolean(activeShapeSpan || (kf && kf.inkShapesPopOpen));
       if (shapesPop) {
-        if (activeShapeSpan) {
-          const dockPos = (kf && kf.inkDockPos) || this.inkDockPosition || 'bottom';
-          const isVerticalDock = (dockPos === 'left' || dockPos === 'right');
+        if (shouldOpenShapesPop) {
+          const fromPill = Boolean(kf && (kf.inkShapesFromPill || kf.pillRemoteOpen));
+          const anchorBtn = fromPill ? (btnPillShapes || btnShapes) : (btnShapes || btnPillShapes);
+          const dockPos = (kf && (kf.inkDockPos || kf.inkBarDockPos)) || this.inkDockPosition || 'bottom';
+          const isVerticalDock = !fromPill && (dockPos === 'left' || dockPos === 'right');
           shapesPop.classList.toggle('is-vertical-stream', isVerticalDock);
           const curShape = (kf && kf.quickShapeMode) || this.quickShapeMode || null;
           shapesPop.querySelectorAll('.ink-shape-pop-btn[data-shape]').forEach(b => {
@@ -9874,7 +10046,8 @@
           });
           shapesPop.style.display = 'flex';
           shapesPop._replayShapesForcedOpen = true;
-          if (btnShapes) btnShapes.classList.add('is-popover-open');
+          if (btnShapes) btnShapes.classList.toggle('is-popover-open', !fromPill);
+          if (btnPillShapes) btnPillShapes.classList.toggle('is-popover-open', fromPill);
 
           const isFixedStage = this._isFixedReplayStageActive();
           const sw = isFixedStage ? (this.screenWidth || 1440) : (window.innerWidth || this.screenWidth || 1440);
@@ -9882,16 +10055,16 @@
           const popRect = this._getStageElementRect(shapesPop);
           const popW = (popRect && popRect.width > 20) ? popRect.width : (isVerticalDock ? 44 : 196);
           const popH = (popRect && popRect.height > 20) ? popRect.height : (isVerticalDock ? 196 : 44);
-          let left = (typeof activeShapeSpan.anchorX === 'number') ? (activeShapeSpan.anchorX - popW * 0.5) : ((sw - popW) * 0.5);
-          let top = (typeof activeShapeSpan.anchorY === 'number') ? (activeShapeSpan.anchorY - popH * 0.5) : (sh - popH - 80);
+          let left = (activeShapeSpan && typeof activeShapeSpan.anchorX === 'number') ? (activeShapeSpan.anchorX - popW * 0.5) : ((sw - popW) * 0.5);
+          let top = (activeShapeSpan && typeof activeShapeSpan.anchorY === 'number') ? (activeShapeSpan.anchorY - popH * 0.5) : (sh - popH - 80);
 
-          if (btnShapes && !this._isElementHiddenForReplayCursor(btnShapes)) {
-            const br = this._getStageElementRect(btnShapes);
+          if (anchorBtn && !this._isElementHiddenForReplayCursor(anchorBtn)) {
+            const br = this._getStageElementRect(anchorBtn);
             if (br && br.width > 4 && br.height > 4) {
-              if (dockPos === 'left') {
+              if (!fromPill && dockPos === 'left') {
                 left = br.right + 10;
                 top = br.top + br.height * 0.5 - popH * 0.5;
-              } else if (dockPos === 'right') {
+              } else if (!fromPill && dockPos === 'right') {
                 left = br.left - popW - 10;
                 top = br.top + br.height * 0.5 - popH * 0.5;
               } else {
@@ -9911,6 +10084,7 @@
           shapesPop._replayShapesForcedOpen = false;
           shapesPop.style.display = 'none';
           if (btnShapes) btnShapes.classList.remove('is-popover-open');
+          if (btnPillShapes) btnPillShapes.classList.remove('is-popover-open');
         }
       }
 
@@ -10083,9 +10257,12 @@
         this.syncToolbarHiddenIconsDOM();
       }
       const cache = this._ensurePlanBReplayData(this.audioSyncData);
+      const fallbackInitT = (typeof this.audioSyncData.initialStateTime === 'number' && Number.isFinite(this.audioSyncData.initialStateTime))
+        ? this.audioSyncData.initialStateTime
+        : 0;
       const states = (cache && Array.isArray(cache.stateEvents) && cache.stateEvents.length > 0)
         ? cache.stateEvents
-        : (this.audioSyncData.initialState ? [{ t: 0, state: this.audioSyncData.initialState }] : []);
+        : (this.audioSyncData.initialState ? [{ t: fallbackInitT, state: this.audioSyncData.initialState }] : []);
       let prevEv = states.length > 0 ? states[0] : null;
       let nextEv = null;
       for (let i = 0; i < states.length; i++) {
@@ -10146,7 +10323,9 @@
           nextEv = (bestIdx + 1 < states.length) ? states[bestIdx + 1] : null;
         } else if (this.audioSyncData) {
           let kfFallback = this.audioSyncData.initialState || null;
-          let prevFallbackT = 0;
+          let prevFallbackT = (typeof this.audioSyncData.initialStateTime === 'number' && Number.isFinite(this.audioSyncData.initialStateTime))
+            ? this.audioSyncData.initialStateTime
+            : 0;
           const timeline = this.audioSyncData.timeline || [];
           for (let i = 0; i < timeline.length; i++) {
             const item = timeline[i];
@@ -10425,7 +10604,7 @@
       let bestT = minExclusiveMs;
 
       const considerCanvasStroke = (s, forceLaser = false) => {
-        if (!s || s.preExisting || s.isGraphStamp || s.isProblemStamp) return;
+        if (!s || s._isLiveActive || s.preExisting || s.isGraphStamp || s.isProblemStamp) return;
         if (!forceLaser && this._isInstantSpawnedAudioStroke(s)) return;
         if (typeof s.tStart !== 'number') return;
         const tEnd = (typeof s.tEnd === 'number' && s.tEnd >= s.tStart) ? s.tEnd : (s.tStart + 180);
@@ -10490,7 +10669,7 @@
       };
 
       const considerCardStroke = (s, cardKey, forceLaser = false) => {
-        if (!s || !cardKey || s.preExisting) return;
+        if (!s || s._isLiveActive || !cardKey || s.preExisting) return;
         if (!forceLaser && this._isInstantSpawnedAudioStroke(s)) return;
         if (typeof s.tStart !== 'number') return;
         const tEnd = (typeof s.tEnd === 'number' && s.tEnd >= s.tStart) ? s.tEnd : (s.tStart + 150);
@@ -10530,35 +10709,55 @@
         else considerCanvasStroke(ls, true);
       }
 
-      if (this.problemCardData && Array.isArray(this.problemCardData.cardStrokes)) {
-        const pEl = document.getElementById('problemCardWidget');
-        const pKey = pEl ? this.getAudioCardKey(pEl) : 'problemCardWidget';
-        for (let i = 0; i < this.problemCardData.cardStrokes.length; i++) {
-          considerCardStroke(this.problemCardData.cardStrokes[i], pKey, false);
+      if (this.problemCardData) {
+        const pStrokes = (Array.isArray(this.problemInkStrokes) && this.problemInkStrokes.length > 0)
+          ? this.problemInkStrokes
+          : (Array.isArray(this.problemCardData.cardStrokes) ? this.problemCardData.cardStrokes : null);
+        if (pStrokes) {
+          const pEl = document.getElementById('problemCardWidget');
+          const pKey = pEl ? this.getAudioCardKey(pEl) : 'problemCardWidget';
+          for (let i = 0; i < pStrokes.length; i++) {
+            considerCardStroke(pStrokes[i], pKey, false);
+          }
         }
       }
-      if (this.graphCardData && Array.isArray(this.graphCardData.cardStrokes)) {
-        const gEl = document.getElementById('graphCardWidget');
-        const gKey = gEl ? this.getAudioCardKey(gEl) : 'graphCardWidget';
-        for (let i = 0; i < this.graphCardData.cardStrokes.length; i++) {
-          considerCardStroke(this.graphCardData.cardStrokes[i], gKey, false);
+      if (this.graphCardData) {
+        const gStrokes = (Array.isArray(this.graphInkStrokes) && this.graphInkStrokes.length > 0)
+          ? this.graphInkStrokes
+          : (Array.isArray(this.graphCardData.cardStrokes) ? this.graphCardData.cardStrokes : null);
+        if (gStrokes) {
+          const gEl = document.getElementById('graphCardWidget');
+          const gKey = gEl ? this.getAudioCardKey(gEl) : 'graphCardWidget';
+          for (let i = 0; i < gStrokes.length; i++) {
+            considerCardStroke(gStrokes[i], gKey, false);
+          }
         }
       }
       if (Array.isArray(this.extraProblemCards)) {
         for (let cIdx = 0; cIdx < this.extraProblemCards.length; cIdx++) {
           const c = this.extraProblemCards[cIdx];
-          if (c && c.el && Array.isArray(c.cardStrokes)) {
-            const cKey = this.getAudioCardKey(c.el);
-            for (let i = 0; i < c.cardStrokes.length; i++) considerCardStroke(c.cardStrokes[i], cKey, false);
+          if (c && c.el) {
+            const cStrokes = (Array.isArray(c.el._cardInkStrokes) && c.el._cardInkStrokes.length > 0)
+              ? c.el._cardInkStrokes
+              : (Array.isArray(c.cardStrokes) ? c.cardStrokes : null);
+            if (cStrokes) {
+              const cKey = this.getAudioCardKey(c.el);
+              for (let i = 0; i < cStrokes.length; i++) considerCardStroke(cStrokes[i], cKey, false);
+            }
           }
         }
       }
       if (Array.isArray(this.extraGraphCards)) {
         for (let cIdx = 0; cIdx < this.extraGraphCards.length; cIdx++) {
           const c = this.extraGraphCards[cIdx];
-          if (c && c.el && Array.isArray(c.cardStrokes)) {
-            const cKey = this.getAudioCardKey(c.el);
-            for (let i = 0; i < c.cardStrokes.length; i++) considerCardStroke(c.cardStrokes[i], cKey, false);
+          if (c && c.el) {
+            const cStrokes = (Array.isArray(c.el._cardInkStrokes) && c.el._cardInkStrokes.length > 0)
+              ? c.el._cardInkStrokes
+              : (Array.isArray(c.cardStrokes) ? c.cardStrokes : null);
+            if (cStrokes) {
+              const cKey = this.getAudioCardKey(c.el);
+              for (let i = 0; i < cStrokes.length; i++) considerCardStroke(cStrokes[i], cKey, false);
+            }
           }
         }
       }
@@ -10573,7 +10772,7 @@
       let bestT = Infinity;
 
       const considerCanvasStroke = (s, forceLaser = false) => {
-        if (!s || s.preExisting || s.isGraphStamp || s.isProblemStamp) return;
+        if (!s || s._isLiveActive || s.preExisting || s.isGraphStamp || s.isProblemStamp) return;
         if (!forceLaser && this._isInstantSpawnedAudioStroke(s)) return;
         if (typeof s.tStart !== 'number') return;
         const tStart = s.tStart;
@@ -10609,7 +10808,7 @@
       };
 
       const considerCardStroke = (s, cardKey, forceLaser = false) => {
-        if (!s || !cardKey || s.preExisting) return;
+        if (!s || s._isLiveActive || !cardKey || s.preExisting) return;
         if (!forceLaser && this._isInstantSpawnedAudioStroke(s)) return;
         if (typeof s.tStart !== 'number') return;
         const tStart = s.tStart;
@@ -10647,35 +10846,55 @@
         if (ls.cardKey) considerCardStroke(ls, ls.cardKey, true);
         else considerCanvasStroke(ls, true);
       }
-      if (this.problemCardData && Array.isArray(this.problemCardData.cardStrokes)) {
-        const pEl = document.getElementById('problemCardWidget');
-        const pKey = pEl ? this.getAudioCardKey(pEl) : 'problemCardWidget';
-        for (let i = 0; i < this.problemCardData.cardStrokes.length; i++) {
-          considerCardStroke(this.problemCardData.cardStrokes[i], pKey, false);
+      if (this.problemCardData) {
+        const pStrokes = (Array.isArray(this.problemInkStrokes) && this.problemInkStrokes.length > 0)
+          ? this.problemInkStrokes
+          : (Array.isArray(this.problemCardData.cardStrokes) ? this.problemCardData.cardStrokes : null);
+        if (pStrokes) {
+          const pEl = document.getElementById('problemCardWidget');
+          const pKey = pEl ? this.getAudioCardKey(pEl) : 'problemCardWidget';
+          for (let i = 0; i < pStrokes.length; i++) {
+            considerCardStroke(pStrokes[i], pKey, false);
+          }
         }
       }
-      if (this.graphCardData && Array.isArray(this.graphCardData.cardStrokes)) {
-        const gEl = document.getElementById('graphCardWidget');
-        const gKey = gEl ? this.getAudioCardKey(gEl) : 'graphCardWidget';
-        for (let i = 0; i < this.graphCardData.cardStrokes.length; i++) {
-          considerCardStroke(this.graphCardData.cardStrokes[i], gKey, false);
+      if (this.graphCardData) {
+        const gStrokes = (Array.isArray(this.graphInkStrokes) && this.graphInkStrokes.length > 0)
+          ? this.graphInkStrokes
+          : (Array.isArray(this.graphCardData.cardStrokes) ? this.graphCardData.cardStrokes : null);
+        if (gStrokes) {
+          const gEl = document.getElementById('graphCardWidget');
+          const gKey = gEl ? this.getAudioCardKey(gEl) : 'graphCardWidget';
+          for (let i = 0; i < gStrokes.length; i++) {
+            considerCardStroke(gStrokes[i], gKey, false);
+          }
         }
       }
       if (Array.isArray(this.extraProblemCards)) {
         for (let cIdx = 0; cIdx < this.extraProblemCards.length; cIdx++) {
           const c = this.extraProblemCards[cIdx];
-          if (c && c.el && Array.isArray(c.cardStrokes)) {
-            const cKey = this.getAudioCardKey(c.el);
-            for (let i = 0; i < c.cardStrokes.length; i++) considerCardStroke(c.cardStrokes[i], cKey, false);
+          if (c && c.el) {
+            const cStrokes = (Array.isArray(c.el._cardInkStrokes) && c.el._cardInkStrokes.length > 0)
+              ? c.el._cardInkStrokes
+              : (Array.isArray(c.cardStrokes) ? c.cardStrokes : null);
+            if (cStrokes) {
+              const cKey = this.getAudioCardKey(c.el);
+              for (let i = 0; i < cStrokes.length; i++) considerCardStroke(cStrokes[i], cKey, false);
+            }
           }
         }
       }
       if (Array.isArray(this.extraGraphCards)) {
         for (let cIdx = 0; cIdx < this.extraGraphCards.length; cIdx++) {
           const c = this.extraGraphCards[cIdx];
-          if (c && c.el && Array.isArray(c.cardStrokes)) {
-            const cKey = this.getAudioCardKey(c.el);
-            for (let i = 0; i < c.cardStrokes.length; i++) considerCardStroke(c.cardStrokes[i], cKey, false);
+          if (c && c.el) {
+            const cStrokes = (Array.isArray(c.el._cardInkStrokes) && c.el._cardInkStrokes.length > 0)
+              ? c.el._cardInkStrokes
+              : (Array.isArray(c.cardStrokes) ? c.cardStrokes : null);
+            if (cStrokes) {
+              const cKey = this.getAudioCardKey(c.el);
+              for (let i = 0; i < cStrokes.length; i++) considerCardStroke(cStrokes[i], cKey, false);
+            }
           }
         }
       }
@@ -11296,8 +11515,9 @@
       }
 
       // 이미 쓰기가 끝난 과거의 필기(playMs >= tEnd)는 도형 스냅(shape) 포함 100% 온전하게 표시!
+      // (단, 실시간 라이브 중 아직 pointerup 확정되지 않은 _isLiveActive 획은 조기 박제되지 않고 끝점 tipPoint를 계속 유지!)
       const shapeSnapMs = (typeof stroke.shapeSnapAt === 'number') ? stroke.shapeSnapAt : tEnd;
-      if (playMs >= tEnd && playMs >= shapeSnapMs) {
+      if (!stroke._isLiveActive && playMs >= tEnd && playMs >= shapeSnapMs) {
         return {
           stroke,
           isCurrentlyWriting: false,
@@ -11309,7 +11529,7 @@
       // 호/곡선(B) 가운데 핸들 실시간 변형 구간 및 단축키 즉시 도형(endTrack[0].q) / Draw & Hold 직선 드래그 구간(shapeSnapMs <= playMs < tEnd):
       if (
         playMs >= shapeSnapMs &&
-        playMs < tEnd &&
+        (playMs < tEnd || stroke._isLiveActive) &&
         stroke.shape &&
         Array.isArray(stroke.shape.arcTrack) &&
         stroke.shape.arcTrack.length >= 1 &&
@@ -11398,7 +11618,7 @@
       // 단축키 즉시 도형(endTrack[0].q) 실시간 드래그 구간 및 Draw & Hold 직선(line) 스냅 후 끝점 드래그 구간(shapeSnapMs <= playMs < tEnd):
       if (
         playMs >= shapeSnapMs &&
-        playMs < tEnd &&
+        (playMs < tEnd || stroke._isLiveActive) &&
         stroke.shape &&
         Array.isArray(stroke.shape.endTrack) &&
         stroke.shape.endTrack.length >= 2
@@ -11847,7 +12067,15 @@
                   ? `${sc.img.naturalWidth}x${sc.img.naturalHeight}:${sc.imgUrl ? sc.imgUrl.length : 0}`
                   : ((sc.liveDrawable && ((sc.liveDrawable.width > 4 && !sc.liveDrawable._evicted) || (sc.liveDrawable.complete && sc.liveDrawable.naturalWidth > 0))) ? 'live' : '0'))
                 : ((st.isGraphStamp && st.graphStamp && st.graphStamp.kind === 'image') ? '0' : ''));
-            const token = `${st.id || st.tStart || rIdx}:${st.points ? st.points.length : 0}:${st.shape ? (st.shape.type || '1') : ''}:${st.isDashed ? 1 : 0}:${st.color || ''}:${Math.round((st.size || 0) * 10)}:${Math.round((st.softBlur || 0) * 10)}:${stampImgTag}`;
+            const p0 = (st.points && st.points.length > 0) ? st.points[0] : null;
+            const pN = (st.points && st.points.length > 1) ? st.points[st.points.length - 1] : p0;
+            const gs = st.isGraphStamp ? st.graphStamp : null;
+            const geoTag = gs
+              ? `gs,${Math.round((gs.x || gs.mathX || 0) * 1000)},${Math.round((gs.y || gs.mathY || 0) * 1000)},${Math.round((gs.w || gs.mathW || 0) * 1000)},${Math.round((gs.h || gs.mathH || 0) * 1000)}`
+              : (st.shape
+                ? `${st.shape.type || '1'},${Math.round((st.shape.x1 || 0) * 1000)},${Math.round((st.shape.y1 || 0) * 1000)},${Math.round((st.shape.x2 || 0) * 1000)},${Math.round((st.shape.y2 || 0) * 1000)},${Math.round((st.shape.cx || 0) * 1000)},${Math.round((st.shape.cy || 0) * 1000)}`
+                : (p0 ? `${Math.round((p0.x || 0) * 1000)},${Math.round((p0.y || 0) * 1000)},${Math.round((pN.x || 0) * 1000)},${Math.round((pN.y || 0) * 1000)}` : ''));
+            const token = `${st.id || st.tStart || rIdx}:${st.tAppeared || 0}:${st.points ? st.points.length : 0}:${geoTag}:${st.isDashed ? 1 : 0}:${st.color || ''}:${Math.round((st.size || 0) * 10)}:${Math.round((st.softBlur || 0) * 10)}:${stampImgTag}`;
             for (let cIdx = 0; cIdx < token.length; cIdx++) {
               strokesRollHash ^= token.charCodeAt(cIdx);
               strokesRollHash = Math.imul(strokesRollHash, 16777619) >>> 0;
@@ -11915,7 +12143,7 @@
         const canAffineCoverScreen = Boolean(
           aff &&
           !isExactCam &&
-          this.isAudioPlaying &&
+          (this.isAudioPlaying || this._isStudentLiveViewerActive) &&
           (nowPerf - (bakeEntry.lastCamMovePerf || 0) < 120) &&
           aff.pad > 0 &&
           aff.s >= 0.85 &&
@@ -12426,6 +12654,7 @@
     }
 
     showAudioPlayerBarTemporarily(delayMs = 2800) {
+      if (this._isStudentLiveViewerActive) return;
       const bar = document.getElementById('audioSyncFloatingBar');
       if (bar && !this._manualPausedControlsHidden) {
         bar.classList.remove('player-bar-auto-hidden');
@@ -12843,6 +13072,8 @@
       if (sidebarRailReplayEl) sidebarRailReplayEl.classList.remove('has-add-target-popover');
       const btnShapes = document.getElementById('btnInkShapes');
       if (btnShapes) btnShapes.classList.remove('is-popover-open');
+      const btnPillShapes = document.getElementById('btnPillShapes');
+      if (btnPillShapes) btnPillShapes.classList.remove('is-popover-open');
       document.querySelectorAll('.pip-hdr-popover').forEach(popEl => {
         if (popEl._replaySymForcedOpen) {
           popEl._replaySymForcedOpen = false;
@@ -12960,13 +13191,14 @@
             hoverCursor.isDrawing,
             hoverCursor.cursorKind || (hoverCursor.isLaser ? 'laser' : 'pen')
           );
-        } else if (this.virtualStylusEl && this.isAudioPlaying) {
+        } else if (this.virtualStylusEl && (this.isAudioPlaying || this._isStudentLiveViewerActive)) {
           this.virtualStylusEl.style.display = 'none';
         }
       }
     }
 
     pauseAudioPlayback(isEnded = false) {
+      if (this._isStudentLiveViewerActive) return;
       this.isAudioPlaying = false;
       this._audioReadyGate = null;
       this._pllLargeDriftFrames = 0;
@@ -13035,6 +13267,7 @@
     }
 
     stopAudioPlayback(restoreFinal = true) {
+      if (this._isStudentLiveViewerActive) return;
       if (typeof this.hideAudioLectureEndingOverlay === 'function') {
         this.hideAudioLectureEndingOverlay();
       }
@@ -13838,7 +14071,7 @@
       if (typeof this.syncAudioRecordUI === 'function') {
         this.syncAudioRecordUI();
       }
-      if (this.isAudioRecording && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+      if (this._isCapturingWorkspaceStream() && typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
         this._recordAudioWorkspaceStateIfNeeded(true);
       }
     }
@@ -15400,6 +15633,9 @@
     _persistUserHiddenToolbarTools() {
       const clean = this._sanitizeHiddenToolbarTokens(this.userHiddenToolbarTools);
       this.userHiddenToolbarTools = clean;
+      if (this._isCapturingLiveBroadcastNow() && typeof this._markHostLiveKeyframeDirty === 'function') {
+        this._markHostLiveKeyframeDirty(true);
+      }
       try {
         if (typeof window !== 'undefined' && window.localStorage) {
           window.localStorage.setItem('graphly_hidden_toolbar_tools_v1', JSON.stringify(clean));
