@@ -295,6 +295,16 @@
       this._studentLiveOrientationBound = null;
       this._studentLivePageshowBound = null;
       this._studentLiveOnlineBound = null;
+      this._studentLiveFullscreenBound = null;
+      this._studentLiveResizeBound = null;
+      this._studentLiveEntryGateHandled = false;
+      this._studentNativeFsRejected = false;
+      this._studentPhoneInitiatedNativeFs = false;
+      this._studentExternalLaunchBusy = false;
+      this._studentExternalHandoffPauseUntilMs = 0;
+      this._studentExternalHandoffRecoverTimer = null;
+      this._studentLivePresenceRoomRef = null;
+      this._studentLiveMaxViewers = 1;
       this._studentLiveViewportSettleTimers = [];
       this._studentLiveListeners = [];
       this._studentLiveAssetCache = new Map();
@@ -347,6 +357,7 @@
         this._pendingEntryLiveRoomId = entryRoomId;
         this.enterStudentLiveBroadcastViewer(entryRoomId).catch((err) => {
           console.error('[LiveViewer] boot entry error:', err);
+          this._dismissStudentLiveEntryGate();
           this._showStudentLiveStatusOverlay('ended', '실시간 칠판에 연결할 수 없습니다', '네트워크 연결을 확인하거나 선생님께 새 실시간 링크를 요청해 주세요.');
           this._releaseSharedViewerBootVeilSafe();
         });
@@ -787,6 +798,438 @@
             this.resetReplayViewerZoom();
           }
         });
+      }
+      const btnFs = document.getElementById('btnLiveStudentFullscreen');
+      if (btnFs && !btnFs._liveBound) {
+        btnFs._liveBound = true;
+        btnFs.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          this._handleStudentLiveFullscreenBtnClick();
+        });
+      }
+      const entryGate = document.getElementById('liveStudentEntryGate');
+      if (entryGate && !entryGate._liveBound) {
+        entryGate._liveBound = true;
+        const stopGateLeak = (ev) => ev.stopPropagation();
+        entryGate.addEventListener('pointerdown', stopGateLeak);
+        entryGate.addEventListener('mousedown', stopGateLeak);
+        entryGate.addEventListener('touchstart', stopGateLeak, { passive: true });
+      }
+      const btnGateEnter = document.getElementById('btnLiveStudentGateEnter');
+      if (btnGateEnter && !btnGateEnter._liveBound) {
+        btnGateEnter._liveBound = true;
+        btnGateEnter.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          this._handleStudentLiveGateEnterClick();
+        });
+      }
+      const btnGateExt = document.getElementById('btnLiveStudentGateOpenExternal');
+      if (btnGateExt && !btnGateExt._liveBound) {
+        btnGateExt._liveBound = true;
+        btnGateExt.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          this._openStudentLiveInExternalBrowser();
+        });
+      }
+    }
+
+    _detectLiveStudentInAppInfo() {
+      if (typeof this._detectInAppBrowserInfo === 'function') {
+        return this._detectInAppBrowserInfo();
+      }
+      const ua = (typeof navigator !== 'undefined' && navigator.userAgent) ? String(navigator.userAgent) : '';
+      if (!ua) return { isInApp: false, appName: '', isAndroid: false, isIOS: false, isKakao: false };
+      const isAndroid = /Android/i.test(ua);
+      const isIOS = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && typeof navigator !== 'undefined' && navigator.maxTouchPoints > 1);
+      const isKakao = /KAKAOTALK/i.test(ua);
+      const isInApp = Boolean(
+        isKakao ||
+        /KAKAOWORK|NAVER\(inapp|\bBAND\/|Instagram|FBAN|FBAV|FB_IAB|\bLine\/|everytimeApp|DaumApps|DaumCafe/i.test(ua) ||
+        (isAndroid && /;\s*wv\b/i.test(ua))
+      );
+      return { isInApp, appName: isKakao ? '카카오톡' : '인앱', isAndroid, isIOS, isKakao };
+    }
+
+    _isPhoneLiveViewerDevice() {
+      if (typeof window === 'undefined' || typeof document === 'undefined') return false;
+      const body = document.body;
+      if (body && (body.classList.contains('ios-standalone-pwa') || body.classList.contains('graphly-desktop-app'))) {
+        return false;
+      }
+      if (window.__GRAPHLY_DESKTOP__ || window.__TAURI__ || window.__TAURI_INTERNALS__) return false;
+      if (window.navigator && window.navigator.standalone === true) return false;
+      if (typeof window.matchMedia === 'function') {
+        try {
+          if (window.matchMedia('(display-mode: standalone)').matches) return false;
+        } catch (_) { }
+      }
+      const nav = (typeof navigator !== 'undefined') ? navigator : null;
+      const ua = (nav && typeof nav.userAgent === 'string') ? nav.userAgent : '';
+      if (!ua) return false;
+
+      // 1) 아이패드(iPadOS 데스크톱 UA 및 Slide Over 포함) 100% 제외
+      const maxTp = Number(nav && nav.maxTouchPoints) || 0;
+      const isIPad = /iPad/i.test(ua) || (/Macintosh/i.test(ua) && maxTp > 1);
+      if (isIPad) return false;
+
+      // 2) 스마트폰 UA 판별 (안드로이드 태블릿·전자칠판·PC 완전 제외, 스마트폰 인앱 WebView 포함)
+      const inApp = this._detectLiveStudentInAppInfo();
+      const isIOSPhone = /iPhone|iPod/i.test(ua);
+      let isAndroidPhone = false;
+      if (!isIOSPhone && /Android/i.test(ua)) {
+        const uaDataMobile = (nav && nav.userAgentData && typeof nav.userAgentData.mobile === 'boolean')
+          ? nav.userAgentData.mobile
+          : null;
+        const hasTabletToken = /\b(?:Tablet|Pad)\b|SM-[TXP]\d|Lenovo[\s_-]*TB|TB-?\d{3,4}/i.test(ua);
+        if (!hasTabletToken && uaDataMobile !== false && (uaDataMobile === true || /\bMobile\b/i.test(ua) || inApp.isInApp)) {
+          isAndroidPhone = true;
+        }
+      }
+      if (!isIOSPhone && !isAndroidPhone) return false;
+
+      // 3) 물리 화면 단변(< 600px CSS DIP) 2중 검증 (패드 모바일 보기 · 폴더블 펼침 메인 화면 제외)
+      const scr = window.screen;
+      let sw = Number(scr && scr.width) || 0;
+      let sh = Number(scr && scr.height) || 0;
+      const iw = Number(window.innerWidth) || 0;
+      const ih = Number(window.innerHeight) || 0;
+      const dpr = Math.max(1, Number(window.devicePixelRatio) || 1);
+      if (sw > 0 && sh > 0 && iw > 0 && ih > 0 && dpr > 1.3) {
+        if (Math.abs(sw - iw * dpr) <= 12 && sh >= ih * dpr * 0.8) {
+          sw = sw / dpr;
+          sh = sh / dpr;
+        } else if (Math.abs(sh - iw * dpr) <= 12 && sw >= ih * dpr * 0.8) {
+          sw = sw / dpr;
+          sh = sh / dpr;
+        }
+      }
+      const shortSide = (sw > 0 && sh > 0)
+        ? Math.min(sw, sh)
+        : ((iw > 0 && ih > 0) ? Math.min(iw, ih) : 0);
+      return shortSide > 0 && shortSide < 600;
+    }
+
+    _getStudentLivePhoneFullscreenCapability() {
+      const isPhone = this._isPhoneLiveViewerDevice();
+      const inApp = this._detectLiveStudentInAppInfo();
+      const ua = (typeof navigator !== 'undefined' && navigator.userAgent) ? String(navigator.userAgent) : '';
+      const isNativeSafari = Boolean(
+        inApp.isIOS &&
+        !inApp.isInApp &&
+        /Safari/i.test(ua) &&
+        !/CriOS|FxiOS|EdgiOS|OPiOS|Whale/i.test(ua)
+      );
+      const isNativeFsActive = Boolean(
+        typeof document !== 'undefined' &&
+        (document.fullscreenElement || document.webkitFullscreenElement)
+      );
+      const docEl = (typeof document !== 'undefined') ? document.documentElement : null;
+      const hasFsFn = Boolean(
+        docEl &&
+        (typeof docEl.requestFullscreen === 'function' || typeof docEl.webkitRequestFullscreen === 'function')
+      );
+      const fsExplicitlyDisabled = Boolean(
+        typeof document !== 'undefined' &&
+        typeof document.fullscreenEnabled === 'boolean' &&
+        document.fullscreenEnabled === false &&
+        !(typeof document.webkitFullscreenEnabled === 'boolean' && document.webkitFullscreenEnabled === true)
+      );
+      const canNativeFs = Boolean(isPhone && hasFsFn && !fsExplicitlyDisabled && !this._studentNativeFsRejected);
+      const showGateExternal = Boolean(isPhone && (inApp.isInApp || (inApp.isIOS && !isNativeSafari)));
+      const canHudExternal = Boolean(isPhone && !canNativeFs && inApp.isInApp);
+      const externalBrowserLabel = (inApp.isAndroid && !inApp.isIOS) ? 'Chrome으로 열기 ↗' : 'Safari로 열기 ↗';
+      return {
+        isPhone,
+        inApp,
+        isNativeSafari,
+        isNativeFsActive,
+        canNativeFs,
+        showGateExternal,
+        canHudExternal,
+        externalBrowserLabel
+      };
+    }
+
+    _requestStudentLiveNativeFullscreenSync() {
+      if (typeof document === 'undefined') return { attempted: false, promise: null };
+      if (document.fullscreenElement || document.webkitFullscreenElement) {
+        return { attempted: false, promise: null };
+      }
+      const docEl = document.documentElement;
+      if (!docEl) return { attempted: false, promise: null };
+      try {
+        if (typeof docEl.requestFullscreen === 'function') {
+          let p = docEl.requestFullscreen({ navigationUI: 'hide' });
+          if (p && typeof p.catch === 'function') {
+            p = p.catch(() => docEl.requestFullscreen());
+          }
+          return { attempted: true, promise: (p && typeof p.then === 'function') ? p : null };
+        }
+        if (typeof docEl.webkitRequestFullscreen === 'function') {
+          const wp = docEl.webkitRequestFullscreen();
+          return { attempted: true, promise: (wp && typeof wp.then === 'function') ? wp : null };
+        }
+      } catch (_) {
+        try {
+          if (typeof docEl.requestFullscreen === 'function') {
+            const fp = docEl.requestFullscreen();
+            return { attempted: true, promise: (fp && typeof fp.then === 'function') ? fp : null };
+          }
+        } catch (_e2) { }
+      }
+      return { attempted: false, promise: null };
+    }
+
+    _exitStudentLiveNativeFullscreenSync() {
+      if (typeof document === 'undefined') return;
+      if (!document.fullscreenElement && !document.webkitFullscreenElement) return;
+      const exitFn = document.exitFullscreen || document.webkitExitFullscreen;
+      if (typeof exitFn === 'function') {
+        try {
+          const p = exitFn.call(document);
+          if (p && typeof p.catch === 'function') p.catch(() => { });
+        } catch (_) { }
+      }
+    }
+
+    _getCurrentStudentLivePublicUrl() {
+      if (this._studentLiveRoomId) {
+        const built = this.buildPublicLiveBoardShareUrl(this._studentLiveRoomId);
+        if (built) return built;
+      }
+      if (typeof window !== 'undefined' && window.location && /^https?:/i.test(String(window.location.href || ''))) {
+        return String(window.location.href);
+      }
+      return `${this.getLiveBroadcastShareBaseUrl()}`;
+    }
+
+    _releaseStudentPresenceSlotForExternalHandoff() {
+      // 무료 플랜(1명 정원) 등에서 카톡 인앱 ➔ Safari/Chrome 전환 시 본인 인앱 탭이 슬롯을 막지 않도록 동기식 즉시 선반납
+      this._studentExternalHandoffPauseUntilMs = Date.now() + 5000;
+      if (this._studentExternalHandoffRecoverTimer) {
+        clearTimeout(this._studentExternalHandoffRecoverTimer);
+        this._studentExternalHandoffRecoverTimer = null;
+      }
+      if (this._studentLiveSlotRef) {
+        try { this._studentLiveSlotRef.onDisconnect().cancel().catch(() => { }); } catch (_) { }
+        try { this._studentLiveSlotRef.remove().catch(() => { }); } catch (_) { }
+      }
+      this._studentExternalHandoffRecoverTimer = setTimeout(() => {
+        this._studentExternalHandoffRecoverTimer = null;
+        if (!this._isStudentLiveViewerActive || this._studentLiveEnded) return;
+        if (typeof document !== 'undefined' && !document.hidden) {
+          this._studentExternalHandoffPauseUntilMs = 0;
+          this._touchStudentLivePresenceHeartbeatNow().then((ok) => {
+            if (!ok && this._isStudentLiveViewerActive && !this._studentLiveEnded && this._studentLivePresenceRoomRef) {
+              this._claimStudentLivePresenceSlot(this._studentLivePresenceRoomRef, this._studentLiveMaxViewers || 1).catch(() => { });
+            }
+          });
+        }
+      }, 1800);
+    }
+
+    async _openStudentLiveInExternalBrowser() {
+      if (this._studentExternalLaunchBusy) return;
+      this._studentExternalLaunchBusy = true;
+      setTimeout(() => {
+        this._studentExternalLaunchBusy = false;
+      }, 900);
+
+      const curUrl = this._getCurrentStudentLivePublicUrl();
+      if (!curUrl || typeof window === 'undefined') return;
+      const inApp = this._detectLiveStudentInAppInfo();
+
+      this._releaseStudentPresenceSlotForExternalHandoff();
+
+      if (inApp.isKakao) {
+        try {
+          window.location.href = 'kakaotalk://web/openExternal?url=' + encodeURIComponent(curUrl);
+          return;
+        } catch (_) { }
+      }
+      if (inApp.isAndroid) {
+        try {
+          window.location.href = 'intent://' + curUrl.replace(/^https?:\/\//i, '') + '#Intent;scheme=https;package=com.android.chrome;end';
+          return;
+        } catch (_) { }
+      }
+      if (inApp.isIOS) {
+        try {
+          window.location.href = 'x-safari-' + curUrl;
+        } catch (_) { }
+      }
+      let copied = false;
+      if (typeof this._copyTextToClipboardReliable === 'function') {
+        try { copied = Boolean(await this._copyTextToClipboardReliable(curUrl)); } catch (_) { }
+      } else if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        try {
+          await navigator.clipboard.writeText(curUrl);
+          copied = true;
+        } catch (_) { }
+      }
+      if (copied && typeof this.showToast === 'function') {
+        const browserName = (inApp.isAndroid && !inApp.isIOS) ? 'Chrome' : 'Safari';
+        this.showToast(`⚠️ 링크가 복사되었습니다. ${browserName} 주소창에 붙여넣어 열어주세요.`, { important: true });
+      }
+    }
+
+    _syncStudentLivePhoneFullscreenUI() {
+      if (typeof document === 'undefined') return;
+      const btn = document.getElementById('btnLiveStudentFullscreen');
+      const icoEnter = document.getElementById('icoLiveStudentFsEnter');
+      const icoExit = document.getElementById('icoLiveStudentFsExit');
+      const lbl = document.getElementById('lblLiveStudentFullscreen');
+      const hud = document.getElementById('liveStudentViewerHud');
+      const hudVisible = Boolean(hud && hud.classList.contains('is-active'));
+
+      if (!this._isStudentLiveViewerActive || this._studentLiveEnded || !hudVisible) {
+        if (btn) btn.style.display = 'none';
+        if (document.body) document.body.classList.remove('live-student-has-fs-btn');
+        return;
+      }
+
+      const cap = this._getStudentLivePhoneFullscreenCapability();
+      if (!cap.isNativeFsActive) {
+        this._studentPhoneInitiatedNativeFs = false;
+      }
+      const showBtn = Boolean(
+        (cap.isPhone && (cap.canNativeFs || cap.canHudExternal || cap.isNativeFsActive)) ||
+        (cap.isNativeFsActive && this._studentPhoneInitiatedNativeFs)
+      );
+      if (document.body) {
+        document.body.classList.toggle('live-student-has-fs-btn', showBtn);
+      }
+      if (!btn) return;
+      if (!showBtn) {
+        btn.style.display = 'none';
+        btn.classList.remove('is-fs-active');
+        btn.setAttribute('aria-pressed', 'false');
+        return;
+      }
+
+      btn.style.display = 'inline-flex';
+      if (cap.isNativeFsActive) {
+        btn.classList.add('is-fs-active');
+        btn.setAttribute('aria-pressed', 'true');
+        btn.title = '전체화면 해제';
+        if (icoEnter) icoEnter.style.display = 'none';
+        if (icoExit) icoExit.style.display = '';
+        if (lbl) lbl.textContent = '화면 축소';
+      } else if (cap.canNativeFs) {
+        btn.classList.remove('is-fs-active');
+        btn.setAttribute('aria-pressed', 'false');
+        btn.title = '전체화면 보기';
+        if (icoEnter) icoEnter.style.display = '';
+        if (icoExit) icoExit.style.display = 'none';
+        if (lbl) lbl.textContent = '전체화면';
+      } else {
+        btn.classList.remove('is-fs-active');
+        btn.setAttribute('aria-pressed', 'false');
+        btn.title = cap.externalBrowserLabel;
+        if (icoEnter) icoEnter.style.display = '';
+        if (icoExit) icoExit.style.display = 'none';
+        if (lbl) lbl.textContent = cap.externalBrowserLabel;
+      }
+    }
+
+    _maybeShowStudentLiveEntryGateOnce() {
+      if (this._studentLiveEntryGateHandled || !this._isStudentLiveViewerActive || this._studentLiveEnded) return;
+      this._studentLiveEntryGateHandled = true;
+      if (typeof document === 'undefined') return;
+      const gate = document.getElementById('liveStudentEntryGate');
+      if (!gate) return;
+
+      const cap = this._getStudentLivePhoneFullscreenCapability();
+      if (!cap.isPhone || (!cap.canNativeFs && !cap.showGateExternal)) {
+        this._dismissStudentLiveEntryGate();
+        return;
+      }
+
+      const btnExt = document.getElementById('btnLiveStudentGateOpenExternal');
+      const lblExt = document.getElementById('lblLiveStudentGateOpenExternal');
+      if (btnExt) {
+        if (cap.showGateExternal) {
+          if (lblExt) lblExt.textContent = cap.externalBrowserLabel;
+          btnExt.style.display = 'inline-flex';
+        } else {
+          btnExt.style.display = 'none';
+        }
+      }
+      if (document.body) {
+        document.body.classList.add('live-student-entry-gate-active');
+      }
+      gate.style.display = 'flex';
+    }
+
+    _dismissStudentLiveEntryGate() {
+      if (typeof document === 'undefined') return;
+      const gate = document.getElementById('liveStudentEntryGate');
+      if (gate) gate.style.display = 'none';
+      if (document.body) {
+        document.body.classList.remove('live-student-entry-gate-active');
+      }
+    }
+
+    _handleStudentLiveGateEnterClick() {
+      if (!this._isStudentLiveViewerActive || this._studentLiveEnded) {
+        this._dismissStudentLiveEntryGate();
+        return;
+      }
+      const cap = this._getStudentLivePhoneFullscreenCapability();
+      if (cap.canNativeFs && !cap.isNativeFsActive) {
+        this._studentPhoneInitiatedNativeFs = true;
+        const res = this._requestStudentLiveNativeFullscreenSync();
+        if (res.promise) {
+          res.promise.then(() => {
+            this._syncStudentLivePhoneFullscreenUI();
+            this._scheduleStudentLiveViewportSettle();
+          }).catch(() => {
+            if (cap.inApp && cap.inApp.isInApp) {
+              this._studentNativeFsRejected = true;
+            }
+            this._syncStudentLivePhoneFullscreenUI();
+          });
+        }
+      }
+      this._dismissStudentLiveEntryGate();
+      this._syncStudentLivePhoneFullscreenUI();
+      this._scheduleStudentLiveViewportSettle();
+    }
+
+    _handleStudentLiveFullscreenBtnClick() {
+      if (!this._isStudentLiveViewerActive || this._studentLiveEnded) return;
+      const cap = this._getStudentLivePhoneFullscreenCapability();
+      if (cap.isNativeFsActive) {
+        this._exitStudentLiveNativeFullscreenSync();
+        this._syncStudentLivePhoneFullscreenUI();
+        this._scheduleStudentLiveViewportSettle();
+        return;
+      }
+      if (cap.canNativeFs) {
+        this._studentPhoneInitiatedNativeFs = true;
+        const res = this._requestStudentLiveNativeFullscreenSync();
+        if (res.promise) {
+          res.promise.then(() => {
+            this._syncStudentLivePhoneFullscreenUI();
+            this._scheduleStudentLiveViewportSettle();
+          }).catch(() => {
+            if (cap.inApp && cap.inApp.isInApp) {
+              this._studentNativeFsRejected = true;
+              this._syncStudentLivePhoneFullscreenUI();
+              this._openStudentLiveInExternalBrowser();
+            } else {
+              this._syncStudentLivePhoneFullscreenUI();
+            }
+          });
+        }
+        this._scheduleStudentLiveViewportSettle();
+        return;
+      }
+      if (cap.canHudExternal) {
+        this._openStudentLiveInExternalBrowser();
       }
     }
 
@@ -3822,6 +4265,10 @@
       this.audioReplayViewMode = 'video';
       this._studentLiveRoomId = cleanRoomId;
       this._studentLiveEnded = false;
+      this._studentLiveEntryGateHandled = false;
+      this._studentNativeFsRejected = false;
+      this._studentPhoneInitiatedNativeFs = false;
+      this._studentExternalHandoffPauseUntilMs = 0;
       this._studentLiveSessionId = `vw_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
 
       if (typeof document !== 'undefined' && document.body) {
@@ -3854,6 +4301,8 @@
 
       this._studentLiveExpireAtMs = Number(meta.expireAt) || 0;
       const maxViewers = Math.max(1, Math.min(30, Number(meta.maxViewers) || 1));
+      this._studentLivePresenceRoomRef = presenceRoomRef;
+      this._studentLiveMaxViewers = maxViewers;
 
       const claimedSlot = await this._claimStudentLivePresenceSlot(presenceRoomRef, maxViewers);
       if (claimedSlot < 0) {
@@ -3898,6 +4347,8 @@
       ) {
         await this._fetchAndApplyStudentFullSnapshot(roomRef);
       }
+      this._maybeShowStudentLiveEntryGateOnce();
+      this._syncStudentLivePhoneFullscreenUI();
       this._releaseSharedViewerBootVeilSafe();
     }
 
@@ -4008,6 +4459,7 @@
       }
       this._studentLiveHeartbeatTimer = setInterval(() => {
         if (!this._isStudentLiveViewerActive || this._studentLiveEnded) return;
+        if (this._studentExternalHandoffPauseUntilMs > Date.now()) return;
         if (this._studentLiveExpireAtMs > 0 && this._getLiveServerNowMs() > (this._studentLiveExpireAtMs + 2500)) {
           this._checkStudentRoomMetaStillLive().then((alive) => {
             if (alive) this._touchStudentLivePresenceHeartbeatNow();
@@ -4104,6 +4556,7 @@
 
         const hiddenDurMs = this._studentLiveHiddenAtMs > 0 ? (Date.now() - this._studentLiveHiddenAtMs) : 0;
         this._studentLiveHiddenAtMs = 0;
+        this._studentExternalHandoffPauseUntilMs = 0;
 
         const hbCommitted = await this._touchStudentLivePresenceHeartbeatNow();
         if (!this._isStudentLiveViewerActive || this._studentLiveEnded || !this._studentLiveRoomRef) return;
@@ -4137,9 +4590,28 @@
 
       if (!this._studentLiveOrientationBound) {
         this._studentLiveOrientationBound = () => {
+          this._syncStudentLivePhoneFullscreenUI();
           this._scheduleStudentLiveViewportSettle();
         };
         window.addEventListener('orientationchange', this._studentLiveOrientationBound);
+      }
+
+      if (!this._studentLiveResizeBound) {
+        this._studentLiveResizeBound = () => {
+          this._syncStudentLivePhoneFullscreenUI();
+        };
+        window.addEventListener('resize', this._studentLiveResizeBound);
+      }
+
+      if (!this._studentLiveFullscreenBound) {
+        this._studentLiveFullscreenBound = () => {
+          if (!this._isStudentLiveViewerActive || this._studentLiveEnded) return;
+          this._syncStudentLivePhoneFullscreenUI();
+          this._requestStudentLiveWakeLock();
+          this._scheduleStudentLiveViewportSettle();
+        };
+        document.addEventListener('fullscreenchange', this._studentLiveFullscreenBound);
+        document.addEventListener('webkitfullscreenchange', this._studentLiveFullscreenBound);
       }
 
       if (!this._studentLivePageshowBound) {
@@ -4174,6 +4646,14 @@
         this._studentLiveKeydownBound = (e) => {
           if (!this._isStudentLiveViewerActive || this._studentLiveEnded) return;
           if (!e || e.ctrlKey || e.metaKey || e.altKey) return;
+          if (typeof document !== 'undefined' && document.body && document.body.classList.contains('live-student-entry-gate-active')) {
+            if (e.key === 'Escape') {
+              e.preventDefault();
+              e.stopPropagation();
+              this._dismissStudentLiveEntryGate();
+            }
+            return;
+          }
           if (e.key === '0' || (e.key === 'Escape' && (this._replayViewerZoom || 1.0) > 1.01)) {
             e.preventDefault();
             e.stopPropagation();
@@ -6627,6 +7107,7 @@
       if (!visible) {
         hud.classList.remove('is-active', 'is-reconnecting');
         hud.style.display = 'none';
+        this._syncStudentLivePhoneFullscreenUI();
         return;
       }
       hud.style.display = 'inline-flex';
@@ -6636,10 +7117,12 @@
       if (lbl) {
         lbl.textContent = isReconnecting ? '재연결 중...' : 'LIVE';
       }
+      this._syncStudentLivePhoneFullscreenUI();
     }
 
     _showStudentLiveStatusOverlay(kind, title, desc) {
       if (typeof document === 'undefined') return;
+      this._dismissStudentLiveEntryGate();
       const ov = document.getElementById('liveStudentStatusOverlay');
       if (!ov) return;
       ov.setAttribute('data-status-kind', String(kind || 'ended'));
@@ -6662,6 +7145,15 @@
 
       this._clearStudentViewportSettleTimers();
       this._setStudentScreenAnnotatePauseBanner(false);
+      this._dismissStudentLiveEntryGate();
+      this._exitStudentLiveNativeFullscreenSync();
+
+      if (this._studentExternalHandoffRecoverTimer) {
+        clearTimeout(this._studentExternalHandoffRecoverTimer);
+        this._studentExternalHandoffRecoverTimer = null;
+      }
+      this._studentExternalHandoffPauseUntilMs = 0;
+      this._studentLivePresenceRoomRef = null;
 
       if (this._studentLiveRafId) {
         cancelAnimationFrame(this._studentLiveRafId);
@@ -6680,14 +7172,25 @@
         this._studentZoomHiDpiTimer = null;
       }
 
-      if (typeof document !== 'undefined' && this._studentLiveVisibilityBound) {
-        document.removeEventListener('visibilitychange', this._studentLiveVisibilityBound);
-        this._studentLiveVisibilityBound = null;
+      if (typeof document !== 'undefined') {
+        if (this._studentLiveVisibilityBound) {
+          document.removeEventListener('visibilitychange', this._studentLiveVisibilityBound);
+          this._studentLiveVisibilityBound = null;
+        }
+        if (this._studentLiveFullscreenBound) {
+          document.removeEventListener('fullscreenchange', this._studentLiveFullscreenBound);
+          document.removeEventListener('webkitfullscreenchange', this._studentLiveFullscreenBound);
+          this._studentLiveFullscreenBound = null;
+        }
       }
       if (typeof window !== 'undefined') {
         if (this._studentLiveOrientationBound) {
           window.removeEventListener('orientationchange', this._studentLiveOrientationBound);
           this._studentLiveOrientationBound = null;
+        }
+        if (this._studentLiveResizeBound) {
+          window.removeEventListener('resize', this._studentLiveResizeBound);
+          this._studentLiveResizeBound = null;
         }
         if (this._studentLivePageshowBound) {
           window.removeEventListener('pageshow', this._studentLivePageshowBound);

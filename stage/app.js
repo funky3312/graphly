@@ -8386,6 +8386,7 @@
         return Boolean(
           target.closest('#liveStudentViewerHud') ||
           target.closest('#liveStudentScreenPauseBanner') ||
+          target.closest('#liveStudentEntryGate') ||
           target.closest('#liveStudentStatusOverlay') ||
           target.closest('#liveBroadcastStatusPill') ||
           target.closest('#audioSyncFloatingBar') ||

@@ -40727,7 +40727,20 @@ body.student-live-viewer-mode.replay-fixed-stage.is-live-stage-zoomed #graphCanv
   cursor: grab !important;
 }
 
+body.student-live-viewer-mode.replay-fixed-stage .main-workspace,
+body.student-live-viewer-mode.replay-fixed-stage.fullscreen-mode .main-workspace,
+body.student-live-viewer-mode.replay-fixed-stage.ios-top-guard-active.fullscreen-mode .main-workspace {
+  width: var(--replay-stage-w, 1440px) !important;
+  height: var(--replay-stage-h, 900px) !important;
+}
+
 body.student-live-viewer-mode.replay-fixed-stage .main-workspace * {
+  pointer-events: none !important;
+}
+
+body.live-student-entry-gate-active #liveStudentViewerHud,
+body.live-student-entry-gate-active #liveStudentScreenPauseBanner {
+  opacity: 0 !important;
   pointer-events: none !important;
 }
 
@@ -40741,12 +40754,19 @@ body.student-live-viewer-mode.replay-fixed-stage .main-workspace * {
   left: calc(12px + env(safe-area-inset-left, 0px));
   z-index: 9600;
   display: inline-flex;
-  align-items: center;
-  gap: 6px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
   user-select: none;
   -webkit-user-select: none;
   touch-action: manipulation;
   pointer-events: auto;
+}
+
+#liveStudentViewerHud .live-student-hud-top-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 body.ios-top-guard-active #liveStudentViewerHud.live-student-viewer-hud {
@@ -40851,6 +40871,112 @@ body.theme-light #btnLiveStudentZoomReset.live-student-zoom-reset-btn {
   box-shadow: 0 3px 12px rgba(15, 23, 42, 0.10);
 }
 
+/* 📱 스마트폰 전용 2행 전체화면 토글 알약 (#btnLiveStudentFullscreen) & 첫 입장 전체화면 게이트 (#liveStudentEntryGate) */
+#btnLiveStudentFullscreen.live-student-fs-btn {
+  height: 26px;
+  padding: 0 10px 0 8.5px;
+  border-radius: 999px;
+  border: 1px solid rgba(248, 250, 252, 0.22);
+  background: rgba(15, 23, 42, 0.84);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.26);
+  color: #e2e8f0;
+  font-size: 11px;
+  font-weight: 750;
+  letter-spacing: -0.01em;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  transition: transform 0.14s ease, background 0.16s ease, border-color 0.16s ease;
+}
+
+#btnLiveStudentFullscreen.live-student-fs-btn svg {
+  flex-shrink: 0;
+}
+
+#btnLiveStudentFullscreen.live-student-fs-btn:hover {
+  background: rgba(30, 41, 59, 0.94);
+  border-color: rgba(248, 250, 252, 0.36);
+}
+
+#btnLiveStudentFullscreen.live-student-fs-btn:active {
+  transform: scale(0.95);
+}
+
+#btnLiveStudentFullscreen.live-student-fs-btn.is-fs-active {
+  border-color: rgba(148, 163, 184, 0.36);
+  color: #cbd5e1;
+}
+
+body.theme-light #btnLiveStudentFullscreen.live-student-fs-btn {
+  background: rgba(255, 255, 255, 0.92);
+  border-color: rgba(15, 23, 42, 0.14);
+  box-shadow: 0 3px 12px rgba(15, 23, 42, 0.10);
+  color: #1e293b;
+}
+
+body.theme-light #btnLiveStudentFullscreen.live-student-fs-btn:hover {
+  background: #ffffff;
+  border-color: rgba(15, 23, 42, 0.24);
+}
+
+body.theme-light #btnLiveStudentFullscreen.live-student-fs-btn.is-fs-active {
+  border-color: rgba(15, 23, 42, 0.20);
+  color: #334155;
+}
+
+#liveStudentEntryGate.live-student-entry-gate {
+  position: fixed;
+  inset: 0;
+  min-height: 100dvh;
+  z-index: 9700;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(12px, 2.4vmin, 18px);
+  padding: calc(20px + env(safe-area-inset-top, 0px)) calc(16px + env(safe-area-inset-right, 0px)) calc(20px + env(safe-area-inset-bottom, 0px)) calc(16px + env(safe-area-inset-left, 0px));
+  box-sizing: border-box;
+  background: rgba(15, 23, 42, 0.32);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+body.theme-light #liveStudentEntryGate.live-student-entry-gate {
+  background: rgba(15, 23, 42, 0.24);
+}
+
+#liveStudentEntryGate .live-student-gate-action-group {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 3;
+}
+
+#liveStudentEntryGate .live-student-gate-enter-btn {
+  gap: 9px;
+  padding: 0 24px;
+}
+
+#liveStudentEntryGate .live-student-gate-live-dot {
+  width: 9.5px;
+  height: 9.5px;
+  border-radius: 50%;
+  background: #ef4444;
+  box-shadow: 0 0 0 3.5px rgba(239, 68, 68, 0.20);
+  flex-shrink: 0;
+  animation: liveBroadcastPulse 1.8s ease-out infinite;
+}
+
 /* 학생 라이브 뷰어 상태 안내 오버레이 (연결 중 / 정원 초과 / 중계 종료) */
 #liveStudentStatusOverlay.live-student-status-overlay {
   position: fixed;
@@ -40937,6 +41063,12 @@ body.theme-light #liveStudentScreenPauseBanner.live-student-screen-pause-banner 
   }
   body.ios-top-guard-active #liveStudentScreenPauseBanner.live-student-screen-pause-banner {
     top: calc(44px + var(--ios-top-safe-guard, 36px));
+  }
+  body.live-student-has-fs-btn #liveStudentScreenPauseBanner.live-student-screen-pause-banner {
+    top: calc(76px + env(safe-area-inset-top, 0px));
+  }
+  body.ios-top-guard-active.live-student-has-fs-btn #liveStudentScreenPauseBanner.live-student-screen-pause-banner {
+    top: calc(74px + var(--ios-top-safe-guard, 36px));
   }
 }
 

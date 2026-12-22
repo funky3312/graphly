@@ -38,7 +38,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=STIX+Two+Text:ital,wght@0,400..700;1,400..700&family=Gaegu:wght@700&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261223_407_stage">
+  <link rel="stylesheet" href="style.css?v=20261223_408_stage">
   <script>
     (function () {
       try {
@@ -4768,16 +4768,46 @@
 
   <!-- 📡 [학생/교실 모니터 무음 실시간 라이브 뷰어 전용 최상위 미니 HUD & 상태 안내 오버레이 — .main-workspace 바깥 body 직속] -->
   <div id="liveStudentViewerHud" class="live-student-viewer-hud" style="display: none;" role="status" aria-label="실시간 칠판 시청 상태">
-    <div class="live-student-pill" id="liveStudentStatusBadge">
-      <span class="live-student-dot" aria-hidden="true"></span>
-      <span class="live-student-badge-text" id="lblLiveStudentBadge">LIVE</span>
+    <div class="live-student-hud-top-row">
+      <div class="live-student-pill" id="liveStudentStatusBadge">
+        <span class="live-student-dot" aria-hidden="true"></span>
+        <span class="live-student-badge-text" id="lblLiveStudentBadge">LIVE</span>
+      </div>
+      <button type="button" id="btnLiveStudentZoomReset" class="live-student-zoom-reset-btn" style="display: none;" title="기본 화면 크기(100%)로 복귀" aria-label="100% 배율로 복귀">100%</button>
     </div>
-    <button type="button" id="btnLiveStudentZoomReset" class="live-student-zoom-reset-btn" style="display: none;" title="기본 화면 크기(100%)로 복귀" aria-label="100% 배율로 복귀">100%</button>
+    <button type="button" id="btnLiveStudentFullscreen" class="live-student-fs-btn" style="display: none;" title="전체화면 보기" aria-label="전체화면 전환" aria-pressed="false">
+      <svg id="icoLiveStudentFsEnter" width="12.5" height="12.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <polyline points="15 3 21 3 21 9" />
+        <polyline points="9 21 3 21 3 15" />
+        <line x1="21" y1="3" x2="14" y2="10" />
+        <line x1="3" y1="21" x2="10" y2="14" />
+      </svg>
+      <svg id="icoLiveStudentFsExit" width="12.5" height="12.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display: none;">
+        <polyline points="4 14 10 14 10 20" />
+        <polyline points="20 10 14 10 14 4" />
+        <line x1="14" y1="10" x2="21" y2="3" />
+        <line x1="3" y1="21" x2="10" y2="14" />
+      </svg>
+      <span id="lblLiveStudentFullscreen">전체화면</span>
+    </button>
   </div>
 
   <div id="liveStudentScreenPauseBanner" class="live-student-screen-pause-banner" style="display: none;" role="status" aria-live="polite">
     <span class="live-student-pause-dot" aria-hidden="true"></span>
     <span class="live-student-pause-text" id="lblLiveStudentScreenPauseText">선생님이 외부 화면(스크린 판서)을 설명 중입니다 · 칠판 복귀 시 자동 재개</span>
+  </div>
+
+  <!-- 📱 [모바일(스마트폰) 전용 첫 화면 전체화면 입장 게이트 — 패드·PC·전자칠판 자동 비노출] -->
+  <div id="liveStudentEntryGate" class="live-student-entry-gate" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="lblLiveStudentGateEnter">
+    <div class="live-student-gate-action-group">
+      <button type="button" id="btnLiveStudentGateEnter" class="viewer-gate-choice-btn viewer-gate-btn-note is-solo live-student-gate-enter-btn">
+        <span class="live-student-gate-live-dot" aria-hidden="true"></span>
+        <span id="lblLiveStudentGateEnter">실시간 화면 보기</span>
+      </button>
+    </div>
+    <button type="button" id="btnLiveStudentGateOpenExternal" class="viewer-gate-safari-link live-student-gate-external-btn" style="display: none;">
+      <span id="lblLiveStudentGateOpenExternal">Safari로 열기 ↗</span>
+    </button>
   </div>
 
   <div id="liveStudentStatusOverlay" class="live-student-status-overlay" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="lblLiveStudentOverlayTitle">
@@ -4808,16 +4838,16 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js" defer></script>
-  <script src="engine.js?v=20261223_407_stage"></script>
-  <script src="app-core.js?v=20261223_407_stage"></script>
-  <script src="app-ink.js?v=20261223_407_stage"></script>
-  <script src="app-pdf.js?v=20261223_407_stage"></script>
-  <script src="app-cards.js?v=20261223_407_stage"></script>
-  <script src="app-cloud.js?v=20261223_407_stage"></script>
-  <script src="app-canvas.js?v=20261223_407_stage"></script>
-  <script src="app-toolkit.js?v=20261223_407_stage"></script>
-  <script src="app.js?v=20261223_407_stage"></script>
-  <script src="app-live.js?v=20261223_407_stage"></script>
+  <script src="engine.js?v=20261223_408_stage"></script>
+  <script src="app-core.js?v=20261223_408_stage"></script>
+  <script src="app-ink.js?v=20261223_408_stage"></script>
+  <script src="app-pdf.js?v=20261223_408_stage"></script>
+  <script src="app-cards.js?v=20261223_408_stage"></script>
+  <script src="app-cloud.js?v=20261223_408_stage"></script>
+  <script src="app-canvas.js?v=20261223_408_stage"></script>
+  <script src="app-toolkit.js?v=20261223_408_stage"></script>
+  <script src="app.js?v=20261223_408_stage"></script>
+  <script src="app-live.js?v=20261223_408_stage"></script>
 
   <!-- [📐 수학 시각화 도구 선택 모달 (하위 호환 숨김 유지용 DOM — 좌측 서랍 #panelToolkit으로 일원화됨)] -->
   <div id="modalMathToolkitLauncher" class="n-axis-studio-backdrop math-toolkit-backdrop" style="display: none;">
@@ -5608,8 +5638,8 @@
       </div>
     </div>
   </div>
-  <script src="app-intro.js?v=20261223_407_stage"></script>
-  <script src="app-telemetry.js?v=20261223_407_stage" defer></script>
+  <script src="app-intro.js?v=20261223_408_stage"></script>
+  <script src="app-telemetry.js?v=20261223_408_stage" defer></script>
 
   <script>
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
