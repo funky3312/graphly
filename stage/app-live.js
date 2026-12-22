@@ -748,6 +748,10 @@
 
     syncLiveBoardShareModalButtonUI() {
       if (typeof document === 'undefined') return;
+      const tabLiveDot = document.getElementById('shareTabLiveDot');
+      if (tabLiveDot) {
+        tabLiveDot.classList.toggle('show', Boolean(this.isLiveBroadcasting && this._liveRoomUrl));
+      }
       const btn = document.getElementById('btnStartLiveBoardLink');
       const lblMain = document.getElementById('lblBtnStartLiveBoardLink');
       const lblSub = document.getElementById('lblBtnStartLiveSubMeta');
@@ -769,7 +773,7 @@
         btn.classList.add('is-live-active');
         if (icoBroadcast) icoBroadcast.style.display = 'none';
         if (icoLink) icoLink.style.display = '';
-        lblMain.textContent = '실시간 링크 다시 복사 (공유 중)';
+        lblMain.textContent = '실시간 화면 공유 (링크 재복사)';
         lblSub.textContent = `${this._liveViewerCount}명 시청`;
         return;
       }
@@ -777,7 +781,7 @@
       btn.classList.remove('is-live-active');
       if (icoBroadcast) icoBroadcast.style.display = '';
       if (icoLink) icoLink.style.display = 'none';
-      lblMain.textContent = '실시간 화면 공유 링크 복사';
+      lblMain.textContent = '실시간 화면 공유';
 
       const tier = this._getEffectiveLiveTierForBadge();
       if (tier === 'premium') {

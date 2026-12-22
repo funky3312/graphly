@@ -38,7 +38,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=STIX+Two+Text:ital,wght@0,400..700;1,400..700&family=Gaegu:wght@700&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261223_410_stage">
+  <link rel="stylesheet" href="style.css?v=20261223_411_stage">
   <script>
     (function () {
       try {
@@ -2608,256 +2608,317 @@
     </main>
   </div>
 
-  <!-- [통합 내보내기 & 공유 모달 — 시안 4 초슬림 무타이틀 압축형] -->
+  <!-- [통합 내보내기 & 공유 모달 — v3-B 통합 2탭 초슬림 개편 (내보내기·저장 | 부가 기능)] -->
   <div id="modalShare" class="smart-modal-backdrop">
     <div class="smart-modal-card share-modal-card unified-export-modal-card slim-c4-export-card">
-      <div class="smart-modal-header">
-        <div class="smart-modal-title">
-          <span class="modal-icon" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"
-              stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-              <polyline points="17 8 12 3 7 8" />
-              <line x1="12" y1="3" x2="12" y2="15" />
-            </svg></span>
-          <span class="modal-title-text">내보내기</span>
+      <div class="smart-modal-header c4-integrated-tab-header">
+        <div class="c4-slim-2tab-bar" role="tablist" aria-label="내보내기 및 부가 기능">
+          <button type="button" id="btnShareModalTabMain" class="c4-slim-tab-btn active" role="tab"
+            aria-selected="true" aria-controls="shareTabPaneMain">
+            <span>내보내기 · 저장</span>
+          </button>
+          <button type="button" id="btnShareModalTabExtra" class="c4-slim-tab-btn" role="tab" aria-selected="false"
+            aria-controls="shareTabPaneExtra">
+            <span id="shareTabLiveDot" class="c4-tab-live-dot" aria-hidden="true"></span>
+            <span>부가 기능</span>
+          </button>
         </div>
-        <div class="c4-header-actions">
-          <a id="btnExportOpenMp4Converter" href="./mp4/" target="_blank" rel="noopener noreferrer"
-            class="c4-header-mp4-btn" title="동영상(MP4) 변환기 열기 (새 창)">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-              stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <rect x="2.5" y="4.5" width="19" height="15" rx="2.5" />
-              <polygon points="10 9 15.5 12 10 15 10 9" fill="currentColor" stroke="none" />
-            </svg>
-            <span>동영상 변환기</span>
-            <span class="c4-ext-arrow" aria-hidden="true">↗</span>
-          </a>
-          <button id="btnCloseShareModal" class="btn-modal-close"><svg width="14" height="14" viewBox="0 0 24 24"
-              fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <line x1="18" y1="6" x2="6" y2="18" />
-              <line x1="6" y1="6" x2="18" y2="18" />
-            </svg></button>
-        </div>
+        <button id="btnCloseShareModal" class="btn-modal-close" aria-label="닫기"><svg width="14" height="14"
+            viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+            stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18" />
+            <line x1="6" y1="6" x2="18" y2="18" />
+          </svg></button>
       </div>
 
       <div class="smart-modal-body share-modal-body unified-export-body">
-        <!-- [1] 상단 가로 2줄 컴팩트 필터 (범위 · 포함) -->
-        <div class="c4-filter-block">
-          <div class="c4-filter-row">
-            <span class="c4-filter-label">범위</span>
-            <div class="vf-aspect-chips export-scope-grid-3col c4-scope-3col">
-              <button type="button" id="btnExportScopeCurrent" class="vf-chip export-scope-chip active"
-                data-scope="current">현재</button>
-              <button type="button" id="btnExportScopeAll" class="vf-chip export-scope-chip" data-scope="all">전체 <span
-                  id="lblExportTotalSlidesCount">(1)</span></button>
-              <div id="exportScopeRangeWrap" class="export-scope-range-box" title="캔버스 범위 지정 (예: 1-5, 8)">
-                <input type="text" id="inputExportScopeRangeSpec" class="export-scope-range-input"
-                  placeholder="범위 (예: 5-9)" autocomplete="off" autocorrect="off" autocapitalize="off"
-                  spellcheck="false" aria-autocomplete="none" data-form-type="other" data-lpignore="true">
-                <span id="lblExportScopeRangeBadge" class="export-scope-range-badge" style="display: none;"></span>
+        <!-- [탭 1] 내보내기 · 저장 (일상 95% 한방 동선) -->
+        <div id="shareTabPaneMain" class="c4-tab-pane active" role="tabpanel" aria-labelledby="btnShareModalTabMain">
+          <!-- [1] 스마트 1줄 접이식 옵션 바 (다중 페이지 인라인 토글 + 포함 항목 서랍) -->
+          <div id="shareSmartFilterWrap" class="c4-smart-filter-wrap">
+            <div id="shareSmartFilterBar" class="c4-smart-filter-bar">
+              <div class="c4-sfs-left">
+                <div id="shareInlineScopeToggle" class="c4-inline-scope-toggle" style="display: none;">
+                  <button type="button" id="btnShareQuickScopeCur" class="c4-ist-btn">현재 1장</button>
+                  <button type="button" id="btnShareQuickScopeAll" class="c4-ist-btn active">전체 <span
+                      id="lblShareQuickTotalNum">1</span>장</button>
+                </div>
+                <span id="lblShareSmartFilterText" class="c4-sfs-text">모든 항목 포함 (문제·그래프·필기·음성)</span>
+              </div>
+              <button type="button" id="btnToggleShareFilterDrawer" class="c4-sfs-expand-btn" aria-expanded="false"
+                aria-controls="shareSmartFilterDrawer">
+                <span id="lblShareFilterExpandBtn">옵션</span>
+                <svg class="c4-sfs-caret" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                  stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="6 9 12 15 18 9" />
+                </svg>
+              </button>
+            </div>
+
+            <div id="shareSmartFilterDrawer" class="c4-smart-filter-drawer c4-filter-block">
+              <div id="shareDrawerScopeRow" class="c4-filter-row" style="display: none;">
+                <span class="c4-filter-label">범위</span>
+                <div class="vf-aspect-chips export-scope-grid-3col c4-scope-3col">
+                  <button type="button" id="btnExportScopeCurrent" class="vf-chip export-scope-chip active"
+                    data-scope="current">현재</button>
+                  <button type="button" id="btnExportScopeAll" class="vf-chip export-scope-chip" data-scope="all">전체
+                    <span id="lblExportTotalSlidesCount">(1)</span></button>
+                  <div id="exportScopeRangeWrap" class="export-scope-range-box" title="캔버스 범위 지정 (예: 1-5, 8)">
+                    <input type="text" id="inputExportScopeRangeSpec" class="export-scope-range-input"
+                      placeholder="범위 (예: 5-9)" autocomplete="off" autocorrect="off" autocapitalize="off"
+                      spellcheck="false" aria-autocomplete="none" data-form-type="other" data-lpignore="true">
+                    <span id="lblExportScopeRangeBadge" class="export-scope-range-badge" style="display: none;"></span>
+                  </div>
+                </div>
+              </div>
+              <div class="c4-filter-row">
+                <span class="c4-filter-label">포함</span>
+                <div class="vf-aspect-chips c4-layer-4col">
+                  <label class="vf-chip export-layer-chip active" id="lblExportLayerProblem">
+                    <input type="checkbox" id="chkExportLayerProblem" checked style="display: none;">
+                    <svg class="export-layer-check-icon" width="11" height="11" viewBox="0 0 24 24" fill="none"
+                      stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+                      <polyline points="20 6 9 17 4 12" />
+                    </svg>
+                    <span>문제</span>
+                  </label>
+                  <label class="vf-chip export-layer-chip active" id="lblExportLayerGraph">
+                    <input type="checkbox" id="chkExportLayerGraph" checked style="display: none;">
+                    <svg class="export-layer-check-icon" width="11" height="11" viewBox="0 0 24 24" fill="none"
+                      stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+                      <polyline points="20 6 9 17 4 12" />
+                    </svg>
+                    <span>그래프</span>
+                  </label>
+                  <label class="vf-chip export-layer-chip active" id="lblExportLayerInk">
+                    <input type="checkbox" id="chkExportLayerInk" checked style="display: none;">
+                    <svg class="export-layer-check-icon" width="11" height="11" viewBox="0 0 24 24" fill="none"
+                      stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+                      <polyline points="20 6 9 17 4 12" />
+                    </svg>
+                    <span>필기</span>
+                  </label>
+                  <label class="vf-chip export-layer-chip active" id="lblExportLayerAudio">
+                    <input type="checkbox" id="chkExportLayerAudio" checked style="display: none;">
+                    <svg class="export-layer-check-icon" width="11" height="11" viewBox="0 0 24 24" fill="none"
+                      stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+                      <polyline points="20 6 9 17 4 12" />
+                    </svg>
+                    <span>음성</span>
+                  </label>
+                </div>
+              </div>
+              <div class="export-filter-row export-stage-preset-row" style="display: none !important;">
+                <span class="export-step-label">단계별 저장</span>
+                <div class="export-stage-preset-group">
+                  <button type="button" id="btnExportPresetStage0" class="export-stage-preset-chip" data-stage="0">①
+                    문제</button>
+                  <button type="button" id="btnExportPresetStage1" class="export-stage-preset-chip" data-stage="1">1차:
+                    문제+그래프</button>
+                  <button type="button" id="btnExportPresetStage2" class="export-stage-preset-chip" data-stage="2">2차:
+                    +필기 해설</button>
+                  <button type="button" id="btnExportPresetStage3" class="export-stage-preset-chip active"
+                    data-stage="3">3차: +음성 강의</button>
+                </div>
+              </div>
+              <div class="export-filter-hint" id="lblExportFilterSummary" style="display: none;"></div>
+            </div>
+          </div>
+
+          <!-- [2] 유일한 Primary 공유 링크 · QR + 2열 이미지/PDF 추출 -->
+          <div class="c4-main-actions-stack">
+            <div class="share-primary-action-grid c4-share-top-grid">
+              <button type="button" id="btnCopyShareLink"
+                class="settings-clean-btn share-hero-copy-btn c4-copy-link-btn">
+                <span class="share-hero-main-line">
+                  <svg class="share-action-svg" width="14" height="14" viewBox="0 0 24 24" fill="none"
+                    stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"
+                    aria-hidden="true">
+                    <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+                    <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+                  </svg>
+                  <span id="lblBtnCopyShareLink">공유 링크 복사</span>
+                </span>
+                <span id="lblBtnCopyShareSubMeta" class="share-btn-sub-meta c4-quota-pill">3일 후 만료 · 5/5</span>
+              </button>
+              <button type="button" id="btnDownloadQr" class="settings-clean-btn share-hero-qr-btn c4-slim-btn">
+                <svg class="share-action-svg" width="14" height="14" viewBox="0 0 24 24" fill="none"
+                  stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"
+                  aria-hidden="true">
+                  <rect x="3" y="3" width="7" height="7" rx="1" />
+                  <rect x="14" y="3" width="7" height="7" rx="1" />
+                  <rect x="3" y="14" width="7" height="7" rx="1" />
+                  <rect x="14" y="14" width="3" height="3" />
+                  <path d="M21 14h-3v3" />
+                  <path d="M18 21h3v-3" />
+                </svg>
+                <span id="lblBtnDownloadQr">QR 저장</span>
+              </button>
+            </div>
+
+            <div class="c4-extract-grid-2">
+              <button type="button" id="btnExportModalCopyImg" class="settings-clean-btn c4-slim-btn">
+                <svg class="share-action-svg" width="14" height="14" viewBox="0 0 24 24" fill="none"
+                  stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"
+                  aria-hidden="true">
+                  <rect x="9" y="9" width="13" height="13" rx="2" />
+                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                </svg>
+                <span id="lblExportModalCopyImg">이미지 복사</span>
+              </button>
+              <button type="button" id="btnExportModalSavePng" class="settings-clean-btn c4-slim-btn">
+                <svg class="share-action-svg" width="14" height="14" viewBox="0 0 24 24" fill="none"
+                  stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"
+                  aria-hidden="true">
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                  <polyline points="14 2 14 8 20 8" />
+                  <line x1="12" y1="18" x2="12" y2="12" />
+                  <polyline points="9.5 15.5 12 18 14.5 15.5" />
+                </svg>
+                <span id="lblExportModalSavePng">PDF 저장</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="c4-divider"></div>
+
+          <!-- [3] 프로젝트 보관 (파일명 연동 .graphly 기기 저장 · 클라우드 보관함 저장) -->
+          <div class="c4-save-block">
+            <div class="c4-save-input-row">
+              <select id="selectExportCloudFolder" class="export-cloud-folder-select" title="저장 폴더 선택"
+                style="display: none !important;">
+                <option value="">기본 보관함</option>
+              </select>
+              <input type="text" id="inputShareModalDeckTitle" class="settings-clean-input c4-title-input"
+                placeholder="파일명 입력 (비워두면 자동)" autocomplete="off" autocorrect="off" autocapitalize="off"
+                spellcheck="false" aria-autocomplete="none" data-form-type="other" data-lpignore="true">
+              <input type="text" id="inputShareModalDeckTags" class="settings-clean-input" style="display: none;"
+                placeholder="#태그" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
+                aria-autocomplete="none" data-form-type="other" data-lpignore="true">
+            </div>
+            <div class="c4-save-btn-grid">
+              <button type="button" id="btnShareModalExportFile" class="settings-clean-btn c4-slim-btn">
+                <svg class="share-action-svg" width="14" height="14" viewBox="0 0 24 24" fill="none"
+                  stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"
+                  aria-hidden="true">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                  <polyline points="7 10 12 15 17 10" />
+                  <line x1="12" y1="15" x2="12" y2="3" />
+                </svg>
+                <span id="lblShareModalExportFile">내 기기에 저장</span>
+              </button>
+              <button type="button" id="btnShareModalToLibrary"
+                class="settings-clean-btn share-primary-cta-btn c4-slim-btn c4-cloud-save-btn">
+                <svg class="share-action-svg" width="14.5" height="14.5" viewBox="0 0 24 24" fill="none"
+                  stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"
+                  aria-hidden="true">
+                  <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z" />
+                </svg>
+                <span id="lblShareModalToLibrary">클라우드에 저장</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- [3-B] Premium 배너 활성 시에만 노출되는 초슬림 1줄 배너 확인 바 -->
+          <div id="shareTab1PromoStrip" class="c4-tab1-promo-strip" style="display: none;">
+            <span class="c4-tab1-promo-tag"><span class="c4-promo-status-dot"
+                aria-hidden="true"></span><span>배너</span></span>
+            <div id="boxShareTab1PromoMarquee" class="c4-marquee-viewport js-share-promo-marquee"
+              title="클릭하여 홍보배너 설정 열기">
+              <div class="c4-marquee-track">
+                <span id="lblShareTab1PromoText" class="c4-marquee-text"></span>
+                <span id="lblShareTab1PromoClone" class="c4-marquee-clone" aria-hidden="true"></span>
               </div>
             </div>
+            <button type="button" id="btnShareTab1PromoJump" class="c4-tab1-promo-jump">설정 ›</button>
           </div>
-          <div class="c4-filter-row">
-            <span class="c4-filter-label">포함</span>
-            <div class="vf-aspect-chips c4-layer-4col">
-              <label class="vf-chip export-layer-chip active" id="lblExportLayerProblem">
-                <input type="checkbox" id="chkExportLayerProblem" checked style="display: none;">
-                <svg class="export-layer-check-icon" width="11" height="11" viewBox="0 0 24 24" fill="none"
-                  stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
-                  <polyline points="20 6 9 17 4 12" />
-                </svg>
-                <span>문제</span>
-              </label>
-              <label class="vf-chip export-layer-chip active" id="lblExportLayerGraph">
-                <input type="checkbox" id="chkExportLayerGraph" checked style="display: none;">
-                <svg class="export-layer-check-icon" width="11" height="11" viewBox="0 0 24 24" fill="none"
-                  stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
-                  <polyline points="20 6 9 17 4 12" />
-                </svg>
-                <span>그래프</span>
-              </label>
-              <label class="vf-chip export-layer-chip active" id="lblExportLayerInk">
-                <input type="checkbox" id="chkExportLayerInk" checked style="display: none;">
-                <svg class="export-layer-check-icon" width="11" height="11" viewBox="0 0 24 24" fill="none"
-                  stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
-                  <polyline points="20 6 9 17 4 12" />
-                </svg>
-                <span>필기</span>
-              </label>
-              <label class="vf-chip export-layer-chip active" id="lblExportLayerAudio">
-                <input type="checkbox" id="chkExportLayerAudio" checked style="display: none;">
-                <svg class="export-layer-check-icon" width="11" height="11" viewBox="0 0 24 24" fill="none"
-                  stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
-                  <polyline points="20 6 9 17 4 12" />
-                </svg>
-                <span>음성</span>
-              </label>
-            </div>
-          </div>
-          <div class="export-filter-row export-stage-preset-row" style="display: none !important;">
-            <span class="export-step-label">단계별 저장</span>
-            <div class="export-stage-preset-group">
-              <button type="button" id="btnExportPresetStage0" class="export-stage-preset-chip" data-stage="0">①
-                문제</button>
-              <button type="button" id="btnExportPresetStage1" class="export-stage-preset-chip" data-stage="1">1차:
-                문제+그래프</button>
-              <button type="button" id="btnExportPresetStage2" class="export-stage-preset-chip" data-stage="2">2차: +필기
-                해설</button>
-              <button type="button" id="btnExportPresetStage3" class="export-stage-preset-chip active"
-                data-stage="3">3차: +음성 강의</button>
-            </div>
-          </div>
-          <div class="export-filter-hint" id="lblExportFilterSummary" style="display: none;"></div>
         </div>
 
-        <div class="c4-divider"></div>
-
-        <!-- [2] 2열 파일 추출 (이미지 복사 · PDF 저장) -->
-        <div class="c4-extract-grid-2">
-          <button type="button" id="btnExportModalCopyImg" class="settings-clean-btn c4-slim-btn">
-            <svg class="share-action-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-              stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <rect x="9" y="9" width="13" height="13" rx="2" />
-              <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-            </svg>
-            <span id="lblExportModalCopyImg">이미지 복사</span>
-          </button>
-          <button type="button" id="btnExportModalSavePng" class="settings-clean-btn c4-slim-btn">
-            <svg class="share-action-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-              stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-              <polyline points="14 2 14 8 20 8" />
-              <line x1="12" y1="18" x2="12" y2="12" />
-              <polyline points="9.5 15.5 12 18 14.5 15.5" />
-            </svg>
-            <span id="lblExportModalSavePng">PDF 저장</span>
-          </button>
-        </div>
-
-        <div class="c4-divider"></div>
-
-        <!-- [3] 링크 공유 (공유 링크 복사[배지 내장] · QR 저장 + 영구 링크·보관함 · 홍보배너 설정 직결) -->
-        <div class="c4-share-block">
-          <div class="share-primary-action-grid c4-share-top-grid">
-            <button type="button" id="btnCopyShareLink" class="settings-clean-btn share-hero-copy-btn c4-copy-link-btn">
-              <span class="share-hero-main-line">
-                <svg class="share-action-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                  stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <!-- [탭 2] 부가 기능 (하단 부연 설명 0줄 담백한 4행 액션 리스트) -->
+        <div id="shareTabPaneExtra" class="c4-tab-pane" role="tabpanel" aria-labelledby="btnShareModalTabExtra">
+          <div class="c4-extra-tools-list">
+            <button type="button" id="btnStartLiveBoardLink" class="settings-clean-btn c4-live-board-btn">
+              <span class="share-hero-main-line c4-live-main-line">
+                <svg class="share-action-svg c4-live-icon-broadcast" width="14" height="14" viewBox="0 0 24 24"
+                  fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round"
+                  aria-hidden="true">
+                  <circle cx="12" cy="12" r="2.1" fill="currentColor" stroke="none" />
+                  <path d="M8.46 15.54a5 5 0 0 1 0-7.07" />
+                  <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                  <path d="M5.64 18.36a9 9 0 0 1 0-12.73" />
+                  <path d="M18.36 5.64a9 9 0 0 1 0 12.73" />
+                </svg>
+                <svg class="share-action-svg c4-live-icon-link" width="14" height="14" viewBox="0 0 24 24" fill="none"
+                  stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round"
+                  aria-hidden="true" style="display: none;">
                   <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
                   <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
                 </svg>
-                <span id="lblBtnCopyShareLink">공유 링크 복사</span>
+                <span id="lblBtnStartLiveBoardLink">실시간 화면 공유</span>
               </span>
-              <span id="lblBtnCopyShareSubMeta" class="share-btn-sub-meta c4-quota-pill">3일 · 5/5회</span>
+              <span id="lblBtnStartLiveSubMeta" class="share-btn-sub-meta c4-quota-pill">10분 · 일 1회</span>
             </button>
-            <button type="button" id="btnDownloadQr" class="settings-clean-btn share-hero-qr-btn c4-slim-btn">
-              <svg class="share-action-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <rect x="3" y="3" width="7" height="7" rx="1" />
-                <rect x="14" y="3" width="7" height="7" rx="1" />
-                <rect x="3" y="14" width="7" height="7" rx="1" />
-                <rect x="14" y="14" width="3" height="3" />
-                <path d="M21 14h-3v3" />
-                <path d="M18 21h3v-3" />
-              </svg>
-              <span id="lblBtnDownloadQr">QR 저장</span>
+
+            <a id="btnExportOpenMp4Converter" href="./mp4/" target="_blank" rel="noopener noreferrer"
+              class="c4-extra-row-btn" title="동영상(MP4) 변환기 열기 (새 창)">
+              <span class="c4-extra-row-left">
+                <svg class="share-action-svg" width="14" height="14" viewBox="0 0 24 24" fill="none"
+                  stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"
+                  aria-hidden="true">
+                  <rect x="2.5" y="4.5" width="19" height="15" rx="2.5" />
+                  <polygon points="10 9 15.5 12 10 15 10 9" fill="currentColor" stroke="none" />
+                </svg>
+                <span>동영상(MP4) 변환기</span>
+              </span>
+              <span class="c4-extra-chevron" aria-hidden="true">↗</span>
+            </a>
+
+            <div id="sharePromoComboRow" class="c4-promo-combo-row">
+              <span class="c4-promo-combo-label">
+                <svg class="share-action-svg" width="14" height="14" viewBox="0 0 24 24" fill="none"
+                  stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"
+                  aria-hidden="true">
+                  <path d="m3 11 18-5v12L3 14v-3z" />
+                  <path d="M11.6 16.8a3 3 0 1 1-5.8-1.6" />
+                </svg>
+                <span>홍보배너</span>
+              </span>
+              <button type="button" id="btnSharePromoSummaryBox" class="c4-promo-picker-box" title="홍보배너 설정 열기">
+                <span id="dotSharePromoStatus" class="c4-promo-status-dot is-off" aria-hidden="true"></span>
+                <span class="c4-marquee-viewport js-share-promo-marquee">
+                  <span class="c4-marquee-track">
+                    <span id="lblSharePromoSummary" class="c4-marquee-text">뷰어 시작·종료 홍보배너 (Premium)</span>
+                    <span id="lblSharePromoSummaryClone" class="c4-marquee-clone" aria-hidden="true">뷰어 시작·종료 홍보배너
+                      (Premium)</span>
+                  </span>
+                </span>
+              </button>
+              <button type="button" id="btnOpenPromoBannerFromShare" class="c4-promo-gear-btn">설정</button>
+            </div>
+
+            <button type="button" id="btnShareNoticeOpenVault" class="settings-clean-btn c4-extra-row-btn">
+              <span class="c4-extra-row-left">
+                <svg class="share-action-svg" width="14" height="14" viewBox="0 0 24 24" fill="none"
+                  stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"
+                  aria-hidden="true">
+                  <path
+                    d="M18.178 8c5.096 0 5.096 8 0 8-5.095 0-7.133-8-12.739-8-4.585 0-4.585 8 0 8 5.606 0 7.644-8 12.74-8z" />
+                </svg>
+                <span>영구 링크 · 보관함</span>
+              </span>
+              <span class="c4-extra-chevron" aria-hidden="true">›</span>
             </button>
-          </div>
-          <button type="button" id="btnStartLiveBoardLink" class="settings-clean-btn c4-live-board-btn">
-            <span class="share-hero-main-line c4-live-main-line">
-              <svg class="share-action-svg c4-live-icon-broadcast" width="14" height="14" viewBox="0 0 24 24" fill="none"
-                stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <circle cx="12" cy="12" r="2.1" fill="currentColor" stroke="none" />
-                <path d="M8.46 15.54a5 5 0 0 1 0-7.07" />
-                <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
-                <path d="M5.64 18.36a9 9 0 0 1 0-12.73" />
-                <path d="M18.36 5.64a9 9 0 0 1 0 12.73" />
-              </svg>
-              <svg class="share-action-svg c4-live-icon-link" width="14" height="14" viewBox="0 0 24 24" fill="none"
-                stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"
-                style="display: none;">
-                <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
-                <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
-              </svg>
-              <span id="lblBtnStartLiveBoardLink">실시간 화면 공유 링크 복사</span>
-            </span>
-            <span id="lblBtnStartLiveSubMeta" class="share-btn-sub-meta c4-quota-pill">10분 · 일 1회</span>
-          </button>
-          <div class="c4-share-jump-grid">
-            <button type="button" id="btnShareNoticeOpenVault" class="settings-clean-btn c4-sub-jump-btn">
-              <svg class="share-action-svg" width="13.5" height="13.5" viewBox="0 0 24 24" fill="none"
-                stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"
-                aria-hidden="true">
-                <path d="M18.178 8c5.096 0 5.096 8 0 8-5.095 0-7.133-8-12.739-8-4.585 0-4.585 8 0 8 5.606 0 7.644-8 12.74-8z" />
-              </svg>
-              <span>영구 링크 · 보관함</span>
-              <svg class="c4-jump-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <polyline points="9 18 15 12 9 6" />
-              </svg>
-            </button>
-            <button type="button" id="btnOpenPromoBannerFromShare" class="settings-clean-btn c4-sub-jump-btn">
-              <svg class="share-action-svg" width="13.5" height="13.5" viewBox="0 0 24 24" fill="none"
-                stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"
-                aria-hidden="true">
-                <path d="m3 11 18-5v12L3 14v-3z" />
-                <path d="M11.6 16.8a3 3 0 1 1-5.8-1.6" />
-              </svg>
-              <span>홍보배너 설정</span>
-              <svg class="c4-jump-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <polyline points="9 18 15 12 9 6" />
-              </svg>
-            </button>
-          </div>
-          <!-- 오프스크린 QR 생성 캔버스 및 호환용 숨김 필드 -->
-          <div style="display: none !important;">
-            <input type="text" id="inputShareLink" class="share-link-input" readonly>
-            <input type="text" id="inputStudentLink" readonly>
-            <button type="button" id="btnCopyStudentLink"></button>
-            <button type="button" id="btnPreviewSmartViewer"></button>
-            <canvas id="qrCanvas" width="240" height="240"></canvas>
-            <span id="lblQrTarget">스마트 뷰어 QR</span>
           </div>
         </div>
 
-        <div class="c4-divider"></div>
-
-        <!-- [4] 프로젝트 보관 (.graphly 기기 저장 · 클라우드 보관함 저장) -->
-        <div class="c4-save-block">
-          <div class="c4-save-input-row">
-            <select id="selectExportCloudFolder" class="export-cloud-folder-select" title="저장 폴더 선택"
-              style="display: none !important;">
-              <option value="">기본 보관함</option>
-            </select>
-            <input type="text" id="inputShareModalDeckTitle" class="settings-clean-input c4-title-input"
-              placeholder="파일명 입력 (비워두면 자동)" autocomplete="off" autocorrect="off" autocapitalize="off"
-              spellcheck="false" aria-autocomplete="none" data-form-type="other" data-lpignore="true">
-            <input type="text" id="inputShareModalDeckTags" class="settings-clean-input" style="display: none;"
-              placeholder="#태그" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
-              aria-autocomplete="none" data-form-type="other" data-lpignore="true">
-          </div>
-          <div class="c4-save-btn-grid">
-            <button type="button" id="btnShareModalExportFile" class="settings-clean-btn c4-slim-btn">
-              <svg class="share-action-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                <polyline points="7 10 12 15 17 10" />
-                <line x1="12" y1="15" x2="12" y2="3" />
-              </svg>
-              <span id="lblShareModalExportFile">내 기기에 저장</span>
-            </button>
-            <button type="button" id="btnShareModalToLibrary"
-              class="settings-clean-btn share-primary-cta-btn c4-slim-btn c4-cloud-save-btn">
-              <svg class="share-action-svg" width="14.5" height="14.5" viewBox="0 0 24 24" fill="none"
-                stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"
-                aria-hidden="true">
-                <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z" />
-              </svg>
-              <span id="lblShareModalToLibrary">클라우드에 저장</span>
-            </button>
-          </div>
+        <!-- 오프스크린 QR 생성 캔버스 및 호환용 숨김 필드 -->
+        <div style="display: none !important;">
+          <input type="text" id="inputShareLink" class="share-link-input" readonly>
+          <input type="text" id="inputStudentLink" readonly>
+          <button type="button" id="btnCopyStudentLink"></button>
+          <button type="button" id="btnPreviewSmartViewer"></button>
+          <canvas id="qrCanvas" width="240" height="240"></canvas>
+          <span id="lblQrTarget">스마트 뷰어 QR</span>
         </div>
       </div>
 
@@ -4844,16 +4905,16 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js" defer></script>
-  <script src="engine.js?v=20261223_410_stage"></script>
-  <script src="app-core.js?v=20261223_410_stage"></script>
-  <script src="app-ink.js?v=20261223_410_stage"></script>
-  <script src="app-pdf.js?v=20261223_410_stage"></script>
-  <script src="app-cards.js?v=20261223_410_stage"></script>
-  <script src="app-cloud.js?v=20261223_410_stage"></script>
-  <script src="app-canvas.js?v=20261223_410_stage"></script>
-  <script src="app-toolkit.js?v=20261223_410_stage"></script>
-  <script src="app.js?v=20261223_410_stage"></script>
-  <script src="app-live.js?v=20261223_410_stage"></script>
+  <script src="engine.js?v=20261223_411_stage"></script>
+  <script src="app-core.js?v=20261223_411_stage"></script>
+  <script src="app-ink.js?v=20261223_411_stage"></script>
+  <script src="app-pdf.js?v=20261223_411_stage"></script>
+  <script src="app-cards.js?v=20261223_411_stage"></script>
+  <script src="app-cloud.js?v=20261223_411_stage"></script>
+  <script src="app-canvas.js?v=20261223_411_stage"></script>
+  <script src="app-toolkit.js?v=20261223_411_stage"></script>
+  <script src="app.js?v=20261223_411_stage"></script>
+  <script src="app-live.js?v=20261223_411_stage"></script>
 
   <!-- [📐 수학 시각화 도구 선택 모달 (하위 호환 숨김 유지용 DOM — 좌측 서랍 #panelToolkit으로 일원화됨)] -->
   <div id="modalMathToolkitLauncher" class="n-axis-studio-backdrop math-toolkit-backdrop" style="display: none;">
@@ -5644,8 +5705,8 @@
       </div>
     </div>
   </div>
-  <script src="app-intro.js?v=20261223_410_stage"></script>
-  <script src="app-telemetry.js?v=20261223_410_stage" defer></script>
+  <script src="app-intro.js?v=20261223_411_stage"></script>
+  <script src="app-telemetry.js?v=20261223_411_stage" defer></script>
 
   <script>
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {

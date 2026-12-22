@@ -34894,71 +34894,118 @@ html:not(.sa-remote-html) body.theme-light #quickPillRemote #pillSecExtra .pill-
 }
 
 /* ============================================================================
-   📤 내보내기 모달 (#modalShare) — 시안 4 초슬림 무타이틀 압축형 (Stitch × Graphly)
-   - 기존 모든 기능·ID 100% 보존 + 헤더 우측 [MP4 변환기 ↗] 독립 유틸리티 분리 + 본문 2열 대칭
+   📤 내보내기 모달 (#modalShare) — v3-B 통합 2탭 초슬림 개편 (내보내기·저장 | 부가 기능)
+   - 기존 모든 기능·ID 100% 보존 + 스마트 1줄 접이식 옵션 바 + 유일한 Primary 공유 링크 위계 + 배너 마키
    ============================================================================ */
 #modalShare .unified-export-modal-card.slim-c4-export-card {
   max-width: 416px !important;
   width: min(416px, 92vw) !important;
+  display: flex !important;
+  flex-direction: column !important;
 }
 
-#modalShare .slim-c4-export-card .smart-modal-header {
-  padding: 9px 12px 9px 14px !important;
+/* [0] 모달 헤더 통합형 2탭 바 ([내보내기 · 저장] | [부가 기능] + [✕]) */
+#modalShare .slim-c4-export-card .smart-modal-header.c4-integrated-tab-header {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 7px !important;
+  padding: 8px 10px 8px 11px !important;
+  flex-shrink: 0 !important;
 }
 
-#modalShare .c4-header-actions {
+#modalShare .c4-slim-2tab-bar {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 1.15fr 0.85fr;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 9px;
+  background: #f1f5f9;
+}
+
+body:not(.theme-light) #modalShare .c4-slim-2tab-bar {
+  background: rgba(30, 41, 59, 0.85);
+}
+
+#modalShare .c4-slim-tab-btn {
+  height: 30px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 6.8px;
+  background: transparent;
+  color: #64748b;
+  font-family: inherit;
+  font-size: 12.2px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  justify-content: center;
+  gap: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+  touch-action: manipulation;
+  transition: background-color 0.13s ease, color 0.13s ease, box-shadow 0.13s ease;
+}
+
+#modalShare .c4-slim-tab-btn:hover {
+  color: #0f172a;
+}
+
+body:not(.theme-light) #modalShare .c4-slim-tab-btn {
+  color: #94a3b8;
+}
+
+body:not(.theme-light) #modalShare .c4-slim-tab-btn:hover {
+  color: #f8fafc;
+}
+
+#modalShare .c4-slim-tab-btn.active {
+  background: #ffffff;
+  color: #0f172a;
+  font-weight: 750;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+}
+
+body:not(.theme-light) #modalShare .c4-slim-tab-btn.active {
+  background: #334155;
+  color: #f8fafc;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+}
+
+#modalShare .c4-tab-live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #e11d48;
+  display: none;
   flex-shrink: 0;
 }
 
-#modalShare .c4-header-mp4-btn {
-  display: inline-flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  gap: 4px !important;
-  height: 27px !important;
-  min-height: 27px !important;
-  padding: 0 8.5px !important;
-  border-radius: 7px !important;
-  border: 1px solid #cbd5e1 !important;
-  background: #f8fafc !important;
-  color: #334155 !important;
-  font-size: 11.7px !important;
-  font-weight: 650 !important;
-  letter-spacing: -0.01em !important;
-  text-decoration: none !important;
-  white-space: nowrap !important;
-  box-sizing: border-box !important;
-  cursor: pointer !important;
-  touch-action: manipulation !important;
-  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
-}
-
-#modalShare .c4-header-mp4-btn:hover {
-  background: #f1f5f9 !important;
-  border-color: #94a3b8 !important;
-  color: #0f172a !important;
-}
-
-body:not(.theme-light) #modalShare .c4-header-mp4-btn {
-  background: rgba(30, 41, 59, 0.72) !important;
-  border-color: rgba(148, 163, 184, 0.28) !important;
-  color: #cbd5e1 !important;
-}
-
-body:not(.theme-light) #modalShare .c4-header-mp4-btn:hover {
-  background: rgba(51, 65, 85, 0.88) !important;
-  border-color: rgba(203, 213, 225, 0.46) !important;
-  color: #f8fafc !important;
+#modalShare .c4-tab-live-dot.show {
+  display: inline-block;
+  animation: liveBroadcastPulse 1.6s ease-out infinite;
 }
 
 #modalShare .slim-c4-export-card .unified-export-body {
   display: flex !important;
   flex-direction: column !important;
-  gap: 9px !important;
-  padding: 12px 14px 14px !important;
+  gap: 0 !important;
+  padding: 11px 14px 13px !important;
+  overflow-y: auto !important;
+  min-height: 0 !important;
+}
+
+#modalShare .c4-tab-pane {
+  display: none;
+  flex-direction: column;
+  gap: 9px;
+}
+
+#modalShare .c4-tab-pane.active {
+  display: flex;
 }
 
 #modalShare .c4-divider {
@@ -34972,23 +35019,195 @@ body:not(.theme-light) #modalShare .c4-divider {
   background: rgba(148, 163, 184, 0.14);
 }
 
-/* [1] 상단 가로 2줄 컴팩트 필터 */
-#modalShare .c4-filter-block {
+/* [1] 스마트 1줄 접이식 필터 바 & 옵션 서랍 */
+#modalShare .c4-smart-filter-wrap {
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 6px;
+}
+
+#modalShare .c4-smart-filter-bar {
+  min-height: 31px;
+  padding: 3px 7px 3px 9px;
+  border-radius: 8px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  box-sizing: border-box;
+}
+
+body:not(.theme-light) #modalShare .c4-smart-filter-bar {
+  background: rgba(30, 41, 59, 0.62);
+  border-color: rgba(148, 163, 184, 0.2);
+}
+
+#modalShare .c4-smart-filter-bar.is-customized {
+  background: #eff6ff;
+  border-color: #93c5fd;
+}
+
+body:not(.theme-light) #modalShare .c4-smart-filter-bar.is-customized {
+  background: rgba(37, 99, 235, 0.22);
+  border-color: rgba(96, 165, 250, 0.62);
+}
+
+#modalShare .c4-sfs-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+#modalShare .c4-inline-scope-toggle {
+  display: inline-flex;
+  align-items: center;
+  background: #e2e8f0;
+  padding: 2px;
+  border-radius: 6px;
+  gap: 1px;
+  flex-shrink: 0;
+}
+
+body:not(.theme-light) #modalShare .c4-inline-scope-toggle {
+  background: rgba(15, 23, 42, 0.72);
+}
+
+#modalShare .c4-ist-btn {
+  border: none;
+  background: transparent;
+  color: #64748b;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 650;
+  height: 21px;
+  padding: 0 6.5px;
+  border-radius: 4.5px;
+  cursor: pointer;
+  white-space: nowrap;
+  touch-action: manipulation;
+}
+
+body:not(.theme-light) #modalShare .c4-ist-btn {
+  color: #94a3b8;
+}
+
+#modalShare .c4-ist-btn.active {
+  background: #ffffff;
+  color: #1d4ed8;
+  font-weight: 750;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+
+body:not(.theme-light) #modalShare .c4-ist-btn.active {
+  background: #334155;
+  color: #eff6ff;
+}
+
+#modalShare .c4-sfs-text {
+  font-size: 11.6px;
+  font-weight: 600;
+  color: #64748b;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+body:not(.theme-light) #modalShare .c4-sfs-text {
+  color: #94a3b8;
+}
+
+#modalShare .c4-smart-filter-bar.is-customized .c4-sfs-text {
+  color: #1d4ed8;
+  font-weight: 700;
+}
+
+body:not(.theme-light) #modalShare .c4-smart-filter-bar.is-customized .c4-sfs-text {
+  color: #eff6ff;
+}
+
+#modalShare .c4-sfs-expand-btn {
+  border: none;
+  background: transparent;
+  color: #64748b;
+  font-family: inherit;
+  font-size: 11.3px;
+  font-weight: 650;
+  padding: 3px 5px;
+  border-radius: 5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  cursor: pointer;
+  flex-shrink: 0;
+  white-space: nowrap;
+  touch-action: manipulation;
+}
+
+#modalShare .c4-sfs-expand-btn:hover {
+  background: rgba(148, 163, 184, 0.14);
+  color: #0f172a;
+}
+
+body:not(.theme-light) #modalShare .c4-sfs-expand-btn {
+  color: #94a3b8;
+}
+
+body:not(.theme-light) #modalShare .c4-sfs-expand-btn:hover {
+  background: rgba(148, 163, 184, 0.16);
+  color: #f8fafc;
+}
+
+#modalShare .c4-smart-filter-bar.is-customized .c4-sfs-expand-btn {
+  color: #1d4ed8;
+  font-weight: 700;
+}
+
+body:not(.theme-light) #modalShare .c4-smart-filter-bar.is-customized .c4-sfs-expand-btn {
+  color: #93c5fd;
+}
+
+#modalShare .c4-sfs-caret {
+  transition: transform 0.16s ease;
+  flex-shrink: 0;
+}
+
+#modalShare .c4-smart-filter-wrap.expanded .c4-sfs-caret {
+  transform: rotate(180deg);
+}
+
+#modalShare .c4-smart-filter-drawer.c4-filter-block {
+  display: none;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 9px;
+  border-radius: 8px;
+  background: #f8fafc;
+  border: 1px dashed #cbd5e1;
+}
+
+body:not(.theme-light) #modalShare .c4-smart-filter-drawer.c4-filter-block {
+  background: rgba(30, 41, 59, 0.52);
+  border-color: rgba(148, 163, 184, 0.24);
+}
+
+#modalShare .c4-smart-filter-wrap.expanded .c4-smart-filter-drawer.c4-filter-block {
+  display: flex;
 }
 
 #modalShare .c4-filter-row {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
 }
 
 #modalShare .c4-filter-label {
-  width: 30px;
+  width: 28px;
   flex-shrink: 0;
-  font-size: 12px;
+  font-size: 11.8px;
   font-weight: 700;
   color: #64748b;
   letter-spacing: -0.01em;
@@ -35015,13 +35234,13 @@ body:not(.theme-light) #modalShare .c4-filter-label {
 }
 
 #modalShare .slim-c4-export-card .export-scope-chip {
-  min-height: 30px !important;
-  height: 30px !important;
-  padding: 0 8px !important;
+  min-height: 29px !important;
+  height: 29px !important;
+  padding: 0 7px !important;
   border-radius: 7px !important;
-  font-size: 12px !important;
+  font-size: 11.8px !important;
   font-weight: 650 !important;
-  background: #f8fafc !important;
+  background: #ffffff !important;
   border: 1px solid #e2e8f0 !important;
   color: #64748b !important;
   box-shadow: none !important;
@@ -35042,7 +35261,7 @@ body:not(.theme-light) #modalShare .c4-filter-label {
 }
 
 body:not(.theme-light) #modalShare .slim-c4-export-card .export-scope-chip {
-  background: rgba(30, 41, 59, 0.55) !important;
+  background: rgba(15, 23, 42, 0.65) !important;
   border-color: rgba(148, 163, 184, 0.22) !important;
   color: #94a3b8 !important;
 }
@@ -35060,7 +35279,7 @@ body:not(.theme-light) #modalShare .slim-c4-export-card .export-scope-chip.activ
 }
 
 #modalShare .slim-c4-export-card .export-scope-range-box {
-  height: 30px !important;
+  height: 29px !important;
   border-radius: 7px !important;
   padding: 0 6px 0 8px !important;
   pointer-events: auto !important;
@@ -35090,7 +35309,7 @@ body:not(.theme-light) #modalShare .slim-c4-export-card .export-scope-range-box.
 }
 
 #modalShare .slim-c4-export-card .export-scope-range-input {
-  font-size: 11.8px !important;
+  font-size: 11.6px !important;
 }
 
 #modalShare .slim-c4-export-card .export-scope-range-box.active:not(.is-invalid) .export-scope-range-badge {
@@ -35108,10 +35327,10 @@ body:not(.theme-light) #modalShare .slim-c4-export-card .export-scope-range-box.
   height: 29px !important;
   padding: 0 5px !important;
   border-radius: 7px !important;
-  font-size: 12px !important;
+  font-size: 11.8px !important;
   font-weight: 650 !important;
   gap: 3.5px !important;
-  background: #f8fafc !important;
+  background: #ffffff !important;
   border: 1px solid #e2e8f0 !important;
   color: #64748b !important;
 }
@@ -35134,7 +35353,7 @@ body:not(.theme-light) #modalShare .slim-c4-export-card .export-scope-range-box.
 }
 
 body:not(.theme-light) #modalShare .slim-c4-export-card .export-layer-chip {
-  background: rgba(30, 41, 59, 0.55) !important;
+  background: rgba(15, 23, 42, 0.65) !important;
   border-color: rgba(148, 163, 184, 0.22) !important;
   color: #94a3b8 !important;
 }
@@ -35149,7 +35368,13 @@ body:not(.theme-light) #modalShare .slim-c4-export-card .export-layer-chip.activ
   color: #eff6ff !important;
 }
 
-/* [2] 2열 파일 추출 & 공통 34px 슬림 버튼 */
+/* [2] 핵심 공유 & 2열 파일 추출 (공유 링크 복사 = 유일한 솔리드 블루 Primary) */
+#modalShare .c4-main-actions-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
 #modalShare .c4-extract-grid-2 {
   display: grid !important;
   grid-template-columns: 1fr 1fr !important;
@@ -35164,7 +35389,7 @@ body:not(.theme-light) #modalShare .slim-c4-export-card .export-layer-chip.activ
   border: 1px solid #dbe3ec !important;
   background: #ffffff !important;
   color: #1e293b !important;
-  font-size: 12.3px !important;
+  font-size: 12.2px !important;
   font-weight: 650 !important;
   display: inline-flex !important;
   align-items: center !important;
@@ -35194,27 +35419,9 @@ body:not(.theme-light) #modalShare .slim-c4-export-card .c4-slim-btn:hover {
   color: #ffffff !important;
 }
 
-/* [MP4 변환 ↗] 버튼 및 스타일러스 터치 타겟 보호 */
-#modalShare #btnExportOpenMp4Converter > * {
-  pointer-events: none !important;
-}
-
-#modalShare .c4-ext-arrow {
-  font-size: 11px;
-  opacity: 0.65;
-  margin-left: -1px;
-}
-
-/* [3] 링크 공유 & 보조 직결 버튼 (전 액션 버튼 화이트/슬레이트 톤 통일) */
-#modalShare .c4-share-block {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-
 #modalShare .slim-c4-export-card .c4-share-top-grid {
   display: grid !important;
-  grid-template-columns: 1.56fr 1fr !important;
+  grid-template-columns: 1.82fr 0.92fr !important;
   gap: 6px !important;
   margin-top: 0 !important;
 }
@@ -35222,63 +35429,70 @@ body:not(.theme-light) #modalShare .slim-c4-export-card .c4-slim-btn:hover {
 #modalShare #btnCopyShareLink.c4-copy-link-btn {
   min-height: 34px !important;
   height: 34px !important;
-  padding: 0 9px 0 10px !important;
+  padding: 0 8.5px 0 10px !important;
   border-radius: 8px !important;
   display: flex !important;
   flex-direction: row !important;
   align-items: center !important;
   justify-content: space-between !important;
   gap: 6px !important;
-  background: #ffffff !important;
-  border: 1px solid #dbe3ec !important;
-  color: #1e293b !important;
-  box-shadow: none !important;
+  background: #2563eb !important;
+  border: 1px solid #2563eb !important;
+  color: #ffffff !important;
+  font-weight: 700 !important;
+  box-shadow: 0 2px 6px rgba(37, 99, 235, 0.2) !important;
 }
 
 #modalShare #btnCopyShareLink.c4-copy-link-btn:hover {
-  background: #f8fafc !important;
-  border-color: #cbd5e1 !important;
-  color: #0f172a !important;
+  background: #1d4ed8 !important;
+  border-color: #1d4ed8 !important;
+  color: #ffffff !important;
 }
 
 body:not(.theme-light) #modalShare #btnCopyShareLink.c4-copy-link-btn {
-  background: rgba(30, 41, 59, 0.68) !important;
-  border-color: rgba(148, 163, 184, 0.24) !important;
-  color: #f1f5f9 !important;
+  background: #2563eb !important;
+  border-color: #3b82f6 !important;
+  color: #ffffff !important;
 }
 
 body:not(.theme-light) #modalShare #btnCopyShareLink.c4-copy-link-btn:hover {
-  background: rgba(51, 65, 85, 0.85) !important;
-  border-color: rgba(203, 213, 225, 0.42) !important;
+  background: #3b82f6 !important;
+  border-color: #60a5fa !important;
   color: #ffffff !important;
 }
 
 #modalShare #btnCopyShareLink.c4-copy-link-btn .share-hero-main-line {
-  font-size: 12.3px !important;
-  font-weight: 650 !important;
+  font-size: 12.2px !important;
+  font-weight: 700 !important;
   gap: 5px !important;
   white-space: nowrap !important;
+  color: #ffffff !important;
+}
+
+#modalShare #btnCopyShareLink.c4-copy-link-btn .share-action-svg {
+  color: #ffffff !important;
 }
 
 #modalShare #btnCopyShareLink.c4-copy-link-btn .c4-quota-pill {
   display: inline-flex !important;
   align-items: center !important;
-  font-size: 10.5px !important;
+  font-size: 10.4px !important;
   font-weight: 650 !important;
   line-height: 1 !important;
   padding: 3px 5.5px !important;
   border-radius: 5px !important;
-  background: #f1f5f9 !important;
-  color: #64748b !important;
+  background: rgba(255, 255, 255, 0.19) !important;
+  color: #eff6ff !important;
   opacity: 1 !important;
   font-variant-numeric: tabular-nums;
   white-space: nowrap !important;
   flex-shrink: 0;
+  letter-spacing: -0.01em;
 }
 
 body:not(.theme-light) #modalShare #btnCopyShareLink.c4-copy-link-btn .c4-quota-pill {
-  background: rgba(15, 23, 42, 0.6) !important;
-  color: #94a3b8 !important;
+  background: rgba(255, 255, 255, 0.19) !important;
+  color: #eff6ff !important;
 }
 
 #modalShare #btnCopyShareLink.c4-copy-link-btn.export-btn-success-fx,
@@ -35291,57 +35505,11 @@ body:not(.theme-light) #modalShare #btnCopyShareLink.c4-copy-link-btn .c4-quota-
   display: none !important;
 }
 
-#modalShare .c4-share-jump-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 6px;
-}
-
-#modalShare .slim-c4-export-card .c4-sub-jump-btn {
-  min-height: 30px !important;
-  height: 30px !important;
-  padding: 0 8px !important;
-  border-radius: 8px !important;
-  border: 1px solid #e2e8f0 !important;
-  background: #f8fafc !important;
-  color: #475569 !important;
-  font-size: 11.9px !important;
-  font-weight: 600 !important;
-  display: inline-flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  gap: 4.5px !important;
-  white-space: nowrap !important;
-}
-
-#modalShare .slim-c4-export-card .c4-sub-jump-btn:hover {
-  background: #f1f5f9 !important;
-  border-color: #cbd5e1 !important;
-  color: #0f172a !important;
-}
-
-body:not(.theme-light) #modalShare .slim-c4-export-card .c4-sub-jump-btn {
-  background: rgba(30, 41, 59, 0.56) !important;
-  border-color: rgba(148, 163, 184, 0.18) !important;
-  color: #cbd5e1 !important;
-}
-
-body:not(.theme-light) #modalShare .slim-c4-export-card .c4-sub-jump-btn:hover {
-  background: rgba(51, 65, 85, 0.82) !important;
-  border-color: rgba(203, 213, 225, 0.4) !important;
-  color: #ffffff !important;
-}
-
-#modalShare .c4-jump-chevron {
-  opacity: 0.65;
-  flex-shrink: 0;
-}
-
-/* [4] 프로젝트 보관 */
+/* [3] 프로젝트 보관 (클라우드 저장 = 정갈한 블루 틴트 아웃라인으로 Primary 충돌 제거) */
 #modalShare .c4-save-block {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 6px;
 }
 
 #modalShare .c4-save-input-row {
@@ -35356,7 +35524,7 @@ body:not(.theme-light) #modalShare .slim-c4-export-card .c4-sub-jump-btn:hover {
   height: 34px !important;
   padding: 0 10px !important;
   border-radius: 8px !important;
-  font-size: 12.3px !important;
+  font-size: 12.2px !important;
 }
 
 #modalShare .c4-save-btn-grid {
@@ -35366,28 +35534,330 @@ body:not(.theme-light) #modalShare .slim-c4-export-card .c4-sub-jump-btn:hover {
 }
 
 #modalShare #btnShareModalToLibrary.share-primary-cta-btn.c4-cloud-save-btn {
-  background: #2563eb !important;
-  border-color: #2563eb !important;
-  color: #ffffff !important;
+  background: rgba(37, 99, 235, 0.05) !important;
+  border: 1px solid rgba(37, 99, 235, 0.36) !important;
+  color: #2563eb !important;
   font-weight: 700 !important;
+  box-shadow: none !important;
 }
 
 #modalShare #btnShareModalToLibrary.share-primary-cta-btn.c4-cloud-save-btn:hover {
-  background: #1d4ed8 !important;
-  border-color: #1d4ed8 !important;
-  color: #ffffff !important;
+  background: rgba(37, 99, 235, 0.11) !important;
+  border-color: rgba(37, 99, 235, 0.55) !important;
+  color: #1d4ed8 !important;
 }
 
 body:not(.theme-light) #modalShare #btnShareModalToLibrary.share-primary-cta-btn.c4-cloud-save-btn {
-  background: #2563eb !important;
-  border-color: #3b82f6 !important;
-  color: #ffffff !important;
+  background: rgba(37, 99, 235, 0.16) !important;
+  border: 1px solid rgba(96, 165, 250, 0.42) !important;
+  color: #93c5fd !important;
 }
 
 body:not(.theme-light) #modalShare #btnShareModalToLibrary.share-primary-cta-btn.c4-cloud-save-btn:hover {
-  background: #3b82f6 !important;
-  border-color: #60a5fa !important;
+  background: rgba(37, 99, 235, 0.26) !important;
+  border-color: rgba(96, 165, 250, 0.65) !important;
+  color: #dbeafe !important;
+}
+
+/* [4] 탭 2 [부가 기능] 무설명 4행 액션 리스트 (36px) & 홍보배너 마키 전광판 */
+#modalShare .c4-extra-tools-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+#modalShare .slim-c4-export-card .c4-extra-row-btn {
+  width: 100% !important;
+  min-height: 36px !important;
+  height: 36px !important;
+  padding: 0 10px 0 11px !important;
+  border-radius: 9px !important;
+  border: 1px solid #dbe3ec !important;
+  background: #ffffff !important;
+  color: #1e293b !important;
+  font-size: 12.4px !important;
+  font-weight: 650 !important;
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 8px !important;
+  text-decoration: none !important;
+  box-sizing: border-box !important;
+  cursor: pointer !important;
+  touch-action: manipulation !important;
+  transition: background-color 0.13s ease, border-color 0.13s ease, color 0.13s ease;
+}
+
+#modalShare .slim-c4-export-card .c4-extra-row-btn:hover {
+  background: #f8fafc !important;
+  border-color: #cbd5e1 !important;
+  color: #0f172a !important;
+}
+
+body:not(.theme-light) #modalShare .slim-c4-export-card .c4-extra-row-btn {
+  background: rgba(30, 41, 59, 0.68) !important;
+  border-color: rgba(148, 163, 184, 0.24) !important;
+  color: #f1f5f9 !important;
+}
+
+body:not(.theme-light) #modalShare .slim-c4-export-card .c4-extra-row-btn:hover {
+  background: rgba(51, 65, 85, 0.85) !important;
+  border-color: rgba(203, 213, 225, 0.42) !important;
   color: #ffffff !important;
+}
+
+#modalShare #btnExportOpenMp4Converter > * {
+  pointer-events: none !important;
+}
+
+#modalShare .c4-extra-row-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 7.5px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+#modalShare .c4-extra-chevron {
+  font-size: 12.5px;
+  color: #64748b;
+  opacity: 0.78;
+  flex-shrink: 0;
+}
+
+body:not(.theme-light) #modalShare .c4-extra-chevron {
+  color: #94a3b8;
+}
+
+#modalShare .c4-promo-combo-row {
+  width: 100%;
+  height: 36px;
+  padding: 0 6px 0 11px;
+  border-radius: 9px;
+  border: 1px solid #dbe3ec;
+  background: #ffffff;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  box-sizing: border-box;
+}
+
+body:not(.theme-light) #modalShare .c4-promo-combo-row {
+  background: rgba(30, 41, 59, 0.68);
+  border-color: rgba(148, 163, 184, 0.24);
+}
+
+#modalShare .c4-promo-combo-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7.5px;
+  font-size: 12.4px;
+  font-weight: 650;
+  color: #1e293b;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+body:not(.theme-light) #modalShare .c4-promo-combo-label {
+  color: #f1f5f9;
+}
+
+#modalShare .c4-promo-picker-box {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 26px;
+  padding: 0 7px;
+  border-radius: 6px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  display: flex;
+  align-items: center;
+  gap: 5.5px;
+  cursor: pointer;
+  font-family: inherit;
+  touch-action: manipulation;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+#modalShare .c4-promo-picker-box:hover {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+}
+
+body:not(.theme-light) #modalShare .c4-promo-picker-box {
+  background: rgba(15, 23, 42, 0.58);
+  border-color: rgba(148, 163, 184, 0.2);
+}
+
+body:not(.theme-light) #modalShare .c4-promo-picker-box:hover {
+  background: rgba(51, 65, 85, 0.72);
+  border-color: rgba(203, 213, 225, 0.36);
+}
+
+#modalShare .c4-promo-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #2563eb;
+  flex-shrink: 0;
+}
+
+body:not(.theme-light) #modalShare .c4-promo-status-dot {
+  background: #60a5fa;
+}
+
+#modalShare .c4-promo-status-dot.is-off {
+  background: #94a3b8;
+}
+
+body:not(.theme-light) #modalShare .c4-promo-status-dot.is-off {
+  background: #64748b;
+}
+
+#modalShare .c4-promo-gear-btn {
+  height: 26px;
+  padding: 0 7.5px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #64748b;
+  font-family: inherit;
+  font-size: 11.3px;
+  font-weight: 650;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  touch-action: manipulation;
+}
+
+#modalShare .c4-promo-gear-btn:hover {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+
+body:not(.theme-light) #modalShare .c4-promo-gear-btn {
+  color: #94a3b8;
+}
+
+body:not(.theme-light) #modalShare .c4-promo-gear-btn:hover {
+  background: rgba(148, 163, 184, 0.16);
+  color: #f8fafc;
+}
+
+/* 긴 배너 제목 자동 주르륵 마키(Marquee) 전광판 */
+#modalShare .c4-marquee-viewport {
+  position: relative;
+  overflow: hidden;
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  height: 22px;
+}
+
+#modalShare .c4-marquee-viewport.is-overflowing {
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 7%, #000 92%, transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0%, #000 7%, #000 92%, transparent 100%);
+}
+
+#modalShare .c4-marquee-track {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+  will-change: transform;
+}
+
+#modalShare .c4-marquee-text,
+#modalShare .c4-marquee-clone {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #64748b;
+}
+
+body:not(.theme-light) #modalShare .c4-marquee-text,
+body:not(.theme-light) #modalShare .c4-marquee-clone {
+  color: #94a3b8;
+}
+
+#modalShare .c4-marquee-clone {
+  display: none;
+}
+
+#modalShare .c4-marquee-viewport.is-overflowing .c4-marquee-text {
+  padding-right: 36px;
+}
+
+#modalShare .c4-marquee-viewport.is-overflowing .c4-marquee-clone {
+  display: inline;
+  padding-right: 36px;
+}
+
+#modalShare .c4-marquee-viewport.is-overflowing .c4-marquee-track {
+  animation: c4PromoMarqueeSlide var(--marquee-dur, 11s) linear infinite;
+}
+
+#modalShare .c4-marquee-viewport.is-overflowing:hover .c4-marquee-track {
+  animation-play-state: paused;
+}
+
+@keyframes c4PromoMarqueeSlide {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+/* 탭 1 하단 초슬림 1줄 배너 확인 바 (Premium 활성 시에만 표시) */
+#modalShare .c4-tab1-promo-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 3px 0;
+  min-width: 0;
+}
+
+#modalShare .c4-tab1-promo-strip .c4-marquee-viewport {
+  cursor: pointer;
+}
+
+#modalShare .c4-tab1-promo-tag {
+  font-size: 10.8px;
+  font-weight: 700;
+  color: #64748b;
+  white-space: nowrap;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+body:not(.theme-light) #modalShare .c4-tab1-promo-tag {
+  color: #94a3b8;
+}
+
+#modalShare .c4-tab1-promo-jump {
+  border: none;
+  background: transparent;
+  color: #2563eb;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 650;
+  padding: 1px 4px;
+  border-radius: 4px;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+body:not(.theme-light) #modalShare .c4-tab1-promo-jump {
+  color: #60a5fa;
+}
+
+#modalShare .c4-tab1-promo-jump:hover {
+  background: rgba(37, 99, 235, 0.08);
 }
 
 /* 성공 스파클 애니메이션 중에는 일관된 강조 피드백 유지 */
@@ -35407,25 +35877,28 @@ body:not(.theme-light) #modalShare #btnShareModalToLibrary.share-primary-cta-btn
   color: #0f172a !important;
 }
 
+body:not(.theme-light) #modalShare #btnCopyShareLink.c4-copy-link-btn.export-btn-success-fx .share-hero-main-line,
+body:not(.theme-light) #modalShare #btnCopyShareLink.c4-copy-link-btn.export-btn-success-fx .share-action-svg {
+  color: #0f172a !important;
+}
+
 @media (max-width: 420px) {
   #modalShare .c4-scope-3col {
     grid-template-columns: 0.74fr 0.92fr 1.44fr !important;
   }
-  #modalShare .c4-header-mp4-btn {
-    height: 26px !important;
-    min-height: 26px !important;
-    padding: 0 7px !important;
-    font-size: 11.2px !important;
+  #modalShare .slim-c4-export-card .c4-share-top-grid {
+    grid-template-columns: 1.78fr 0.88fr !important;
   }
   #modalShare .slim-c4-export-card .c4-slim-btn,
-  #modalShare #btnCopyShareLink.c4-copy-link-btn .share-hero-main-line {
+  #modalShare #btnCopyShareLink.c4-copy-link-btn .share-hero-main-line,
+  #modalShare .slim-c4-export-card .c4-extra-row-btn {
     font-size: 11.8px !important;
   }
   #modalShare #btnCopyShareLink.c4-copy-link-btn {
-    padding: 0 8px !important;
+    padding: 0 7.5px 0 8.5px !important;
   }
   #modalShare #btnCopyShareLink.c4-copy-link-btn .c4-quota-pill {
-    font-size: 10px !important;
+    font-size: 9.9px !important;
     padding: 2.5px 4.5px !important;
   }
 }
@@ -40295,10 +40768,10 @@ body:not(.theme-light) #modalToolbarIcons .toolbar-icon-toggle-row:not(.is-hidde
    ========================================================================== */
 #modalShare #btnStartLiveBoardLink.c4-live-board-btn {
   width: 100% !important;
-  min-height: 34px !important;
-  height: 34px !important;
-  padding: 0 9px 0 10px !important;
-  border-radius: 8px !important;
+  min-height: 36px !important;
+  height: 36px !important;
+  padding: 0 10px 0 11px !important;
+  border-radius: 9px !important;
   display: flex !important;
   flex-direction: row !important;
   align-items: center !important;
@@ -40332,9 +40805,9 @@ body:not(.theme-light) #modalShare #btnStartLiveBoardLink.c4-live-board-btn:hove
 #modalShare #btnStartLiveBoardLink.c4-live-board-btn .c4-live-main-line {
   display: inline-flex !important;
   align-items: center !important;
-  font-size: 12.3px !important;
+  font-size: 12.4px !important;
   font-weight: 650 !important;
-  gap: 5.5px !important;
+  gap: 7.5px !important;
   white-space: nowrap !important;
   min-width: 0;
 }

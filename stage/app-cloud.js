@@ -28238,41 +28238,81 @@
       this.syncShareModalPromoBannerUI();
     }
 
+    refreshSharePromoMarquee() {
+      if (typeof document === 'undefined') return;
+      const modalShare = document.getElementById('modalShare');
+      if (!modalShare || !modalShare.classList.contains('show')) return;
+      const boxes = modalShare.querySelectorAll('.js-share-promo-marquee');
+      boxes.forEach((box) => {
+        const txtEl = box.querySelector('.c4-marquee-text');
+        if (!txtEl) return;
+        box.classList.remove('is-overflowing');
+        const boxW = box.clientWidth;
+        const textW = txtEl.scrollWidth;
+        if (boxW > 20 && textW > boxW + 4) {
+          const speedPxPerSec = 36;
+          const dur = Math.max(7, Math.round((textW + 36) / speedPxPerSec));
+          box.style.setProperty('--marquee-dur', `${dur}s`);
+          box.classList.add('is-overflowing');
+        }
+      });
+    }
+
     syncShareModalPromoBannerUI() {
       const lblSummary = document.getElementById('lblSharePromoSummary');
+      const lblSummaryClone = document.getElementById('lblSharePromoSummaryClone');
+      const dotStatus = document.getElementById('dotSharePromoStatus');
       const wrapToggle = document.getElementById('wrapShareQuickPromoToggle');
       const btnOpen = document.getElementById('btnOpenPromoBannerFromShare');
+      const tab1Strip = document.getElementById('shareTab1PromoStrip');
+      const lblTab1Text = document.getElementById('lblShareTab1PromoText');
+      const lblTab1Clone = document.getElementById('lblShareTab1PromoClone');
       if (wrapToggle) wrapToggle.style.display = 'none';
-      if (!lblSummary) return;
 
       const isLoggedIn = Boolean(this.cloudUser && this.cloudUser.uid);
       const tier = isLoggedIn && typeof this.getUserSubscriptionTier === 'function'
         ? this.getUserSubscriptionTier()
         : 'free';
+      const isPremium = Boolean(isLoggedIn && tier === 'premium');
       const cfg = this.getPromoBannerConfig();
       const hasContent = Boolean(cfg.badgeText || cfg.messageText);
+      const isActiveBanner = Boolean(isPremium && cfg.enabled !== false && hasContent);
 
-      if (wrapToggle) wrapToggle.style.display = 'none';
-
-      if (isLoggedIn && tier === 'premium') {
-        if (lblSummary) {
-          if (!hasContent) {
-            lblSummary.textContent = '홍보배너 · 문구를 설정해 보세요';
-          } else {
-            const previewTitle = [cfg.badgeText, cfg.messageText].filter(Boolean).join(' · ');
-            lblSummary.textContent = `홍보배너 · ${previewTitle}`;
-          }
+      let summaryText = '';
+      if (isPremium) {
+        if (!hasContent) {
+          summaryText = '문구를 설정해 보세요';
+        } else if (cfg.enabled === false) {
+          summaryText = '표시 안 함 (배너 꺼짐)';
+        } else {
+          summaryText = [cfg.badgeText, cfg.messageText].filter(Boolean).join(' · ');
         }
         if (btnOpen) {
-          btnOpen.textContent = hasContent ? '설정' : '+ 배너 작성';
+          btnOpen.textContent = '설정';
         }
       } else {
-        if (lblSummary) {
-          lblSummary.textContent = '뷰어 시작·종료 홍보배너 (Premium)';
-        }
+        summaryText = '뷰어 시작·종료 홍보배너 (Premium)';
         if (btnOpen) {
-          btnOpen.innerHTML = '<span>미리보기</span><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="pointer-events:none;flex-shrink:0;"><polyline points="9 18 15 12 9 6"/></svg>';
+          btnOpen.textContent = '설정';
         }
+      }
+
+      if (lblSummary) lblSummary.textContent = summaryText;
+      if (lblSummaryClone) lblSummaryClone.textContent = summaryText;
+      if (dotStatus) dotStatus.classList.toggle('is-off', !isActiveBanner);
+
+      if (tab1Strip) {
+        if (isActiveBanner) {
+          tab1Strip.style.display = 'flex';
+          if (lblTab1Text) lblTab1Text.textContent = summaryText;
+          if (lblTab1Clone) lblTab1Clone.textContent = summaryText;
+        } else {
+          tab1Strip.style.display = 'none';
+        }
+      }
+
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(() => this.refreshSharePromoMarquee());
       }
     }
 
@@ -28529,6 +28569,9 @@
       const modal = document.getElementById('modalPromoBannerSettings');
       const btnOpenSettings = document.getElementById('btnOpenPromoBannerFromSettings');
       const btnOpenShare = document.getElementById('btnOpenPromoBannerFromShare');
+      const btnPromoSummaryBox = document.getElementById('btnSharePromoSummaryBox');
+      const btnTab1PromoJump = document.getElementById('btnShareTab1PromoJump');
+      const boxTab1PromoMarquee = document.getElementById('boxShareTab1PromoMarquee');
       const chkQuickShare = document.getElementById('chkShareQuickPromoToggle');
       const btnClose = document.getElementById('btnClosePromoBannerModal');
       const btnCancel = document.getElementById('btnCancelPromoBannerModal');
@@ -28547,6 +28590,15 @@
       }
       if (btnOpenShare) {
         btnOpenShare.onclick = () => this.openPromoBannerSettingsModal();
+      }
+      if (btnPromoSummaryBox) {
+        btnPromoSummaryBox.onclick = () => this.openPromoBannerSettingsModal();
+      }
+      if (btnTab1PromoJump) {
+        btnTab1PromoJump.onclick = () => this.openPromoBannerSettingsModal();
+      }
+      if (boxTab1PromoMarquee) {
+        boxTab1PromoMarquee.onclick = () => this.openPromoBannerSettingsModal();
       }
       if (chkQuickShare) {
         chkQuickShare.onchange = () => {

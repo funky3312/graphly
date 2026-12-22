@@ -9053,6 +9053,56 @@ class GraphApp {
     const btnVaultDirect = document.getElementById('btnShareNoticeOpenVault');
     const btnPreviewViewer = document.getElementById('btnPreviewSmartViewer');
 
+    const btnTabMain = document.getElementById('btnShareModalTabMain');
+    const btnTabExtra = document.getElementById('btnShareModalTabExtra');
+    const paneTabMain = document.getElementById('shareTabPaneMain');
+    const paneTabExtra = document.getElementById('shareTabPaneExtra');
+    const wrapSmartFilter = document.getElementById('shareSmartFilterWrap');
+    const barSmartFilter = document.getElementById('shareSmartFilterBar');
+    const wrapInlineScope = document.getElementById('shareInlineScopeToggle');
+    const btnQuickScopeCur = document.getElementById('btnShareQuickScopeCur');
+    const btnQuickScopeAll = document.getElementById('btnShareQuickScopeAll');
+    const lblQuickTotalNum = document.getElementById('lblShareQuickTotalNum');
+    const lblSmartFilterText = document.getElementById('lblShareSmartFilterText');
+    const btnToggleFilterDrawer = document.getElementById('btnToggleShareFilterDrawer');
+    const lblFilterExpandBtn = document.getElementById('lblShareFilterExpandBtn');
+    const rowDrawerScope = document.getElementById('shareDrawerScopeRow');
+
+    this._activeShareModalTab = 'main';
+    const switchShareModalTab = (tabName = 'main') => {
+      const nextTab = (tabName === 'extra') ? 'extra' : 'main';
+      this._activeShareModalTab = nextTab;
+      if (btnTabMain) {
+        btnTabMain.classList.toggle('active', nextTab === 'main');
+        btnTabMain.setAttribute('aria-selected', nextTab === 'main' ? 'true' : 'false');
+      }
+      if (btnTabExtra) {
+        btnTabExtra.classList.toggle('active', nextTab === 'extra');
+        btnTabExtra.setAttribute('aria-selected', nextTab === 'extra' ? 'true' : 'false');
+      }
+      if (paneTabMain) paneTabMain.classList.toggle('active', nextTab === 'main');
+      if (paneTabExtra) paneTabExtra.classList.toggle('active', nextTab === 'extra');
+      if (typeof this.refreshSharePromoMarquee === 'function' && typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(() => this.refreshSharePromoMarquee());
+      }
+    };
+    this.switchShareModalTab = switchShareModalTab;
+
+    const setFilterDrawerExpanded = (expanded) => {
+      const nextExp = Boolean(expanded);
+      if (wrapSmartFilter) wrapSmartFilter.classList.toggle('expanded', nextExp);
+      if (btnToggleFilterDrawer) btnToggleFilterDrawer.setAttribute('aria-expanded', nextExp ? 'true' : 'false');
+    };
+
+    if (btnTabMain) btnTabMain.onclick = () => switchShareModalTab('main');
+    if (btnTabExtra) btnTabExtra.onclick = () => switchShareModalTab('extra');
+    if (btnToggleFilterDrawer) {
+      btnToggleFilterDrawer.onclick = () => {
+        const isExp = Boolean(wrapSmartFilter && wrapSmartFilter.classList.contains('expanded'));
+        setFilterDrawerExpanded(!isExp);
+      };
+    }
+
     this._initSmartNoteViewerEvents();
 
     const evaluateStrictShareRange = (rawSpec, totalSlidesCount) => {
@@ -9153,6 +9203,7 @@ class GraphApp {
             ? '⚠️ 현재 슬라이드가 1장뿐입니다. (유효 번호: 1)'
             : `⚠️ 유효한 페이지 범위(1~${total})를 입력해 주세요. (예: 1-${Math.min(5, total)})`);
         }
+        setFilterDrawerExpanded(true);
         if (inpScopeRange && !inpScopeRange.disabled) inpScopeRange.focus();
         return false;
       }
@@ -9197,8 +9248,13 @@ class GraphApp {
       const allSlides = this._getActiveSlidesForExport('수업 노트');
       const totalCnt = allSlides.length;
       if (lblTotalCount) lblTotalCount.textContent = `(${totalCnt})`;
+      if (lblQuickTotalNum) lblQuickTotalNum.textContent = String(totalCnt);
+      if (wrapInlineScope) wrapInlineScope.style.display = totalCnt > 1 ? 'inline-flex' : 'none';
+      if (rowDrawerScope) rowDrawerScope.style.display = totalCnt > 1 ? 'flex' : 'none';
       if (btnScopeCur) btnScopeCur.classList.toggle('active', this.exportScope === 'current');
       if (btnScopeAll) btnScopeAll.classList.toggle('active', this.exportScope === 'all');
+      if (btnQuickScopeCur) btnQuickScopeCur.classList.toggle('active', this.exportScope === 'current');
+      if (btnQuickScopeAll) btnQuickScopeAll.classList.toggle('active', this.exportScope === 'all');
 
       const strictRes = evaluateStrictShareRange(this.exportRangeSpec || '', totalCnt);
       const isRangeFocused = Boolean(inpScopeRange && typeof document !== 'undefined' && document.activeElement === inpScopeRange);
@@ -9284,6 +9340,30 @@ class GraphApp {
       if (lblSummary) {
         lblSummary.textContent = `${scopeText}의 [${parts.join(' + ')}] 영역만 깔끔한 직사각형으로 자동 스캔하여 내보냅니다.`;
       }
+
+      const isAllLayersSelected = Boolean(incP && incG && incI && incA);
+      const trimmedRangeSpec = String(this.exportRangeSpec || '').trim();
+      const isCustomRangeSelected = Boolean(totalCnt > 1 && this.exportScope === 'range' && trimmedRangeSpec);
+      const isFilterCustomized = Boolean(!isAllLayersSelected || isCustomRangeSelected);
+      if (barSmartFilter) {
+        barSmartFilter.classList.toggle('is-customized', isFilterCustomized);
+      }
+      if (lblFilterExpandBtn) {
+        lblFilterExpandBtn.textContent = isFilterCustomized ? '변경됨' : '옵션';
+      }
+      if (lblSmartFilterText) {
+        const layerLabel = isAllLayersSelected ? '모든 항목 포함' : `${parts.join('+')}만`;
+        if (totalCnt <= 1) {
+          lblSmartFilterText.textContent = isAllLayersSelected
+            ? '모든 항목 포함 (문제·그래프·필기·음성)'
+            : `포함: ${layerLabel}`;
+        } else {
+          lblSmartFilterText.textContent = isCustomRangeSelected
+            ? `범위 ${trimmedRangeSpec} · ${layerLabel}`
+            : layerLabel;
+        }
+      }
+
       const syncShareTierNoticeUI = () => {
         const lblTierNotice = document.getElementById('lblShareLinkTierNotice');
         const lblCopySubMeta = document.getElementById('lblBtnCopyShareSubMeta');
@@ -9299,12 +9379,12 @@ class GraphApp {
         let quickShareSubMeta = '';
         if (tier === 'premium' || tier === 'pro') {
           const days = (quota && Number(quota.shareExpiryDays) > 0) ? Number(quota.shareExpiryDays) : 7;
-          quickShareSubMeta = `${days}일 · 무제한`;
+          quickShareSubMeta = `${days}일 후 만료`;
         } else {
           const days = (quota && Number(quota.shareExpiryDays) > 0) ? Number(quota.shareExpiryDays) : 3;
           const limit = (usage && usage.dailyLimit) ? usage.dailyLimit : 5;
           const rem = (usage && typeof usage.remainingCount === 'number') ? usage.remainingCount : limit;
-          quickShareSubMeta = `${days}일 · ${rem}/${limit}회`;
+          quickShareSubMeta = `${days}일 후 만료 · ${rem}/${limit}`;
         }
         if (lblCopySubMeta) {
           lblCopySubMeta.textContent = quickShareSubMeta;
@@ -9459,19 +9539,24 @@ class GraphApp {
       return await genTask;
     };
 
+    const applyQuickScopeSelection = (nextScope) => {
+      if (inpScopeRange && document.activeElement === inpScopeRange) inpScopeRange.blur();
+      if (inpScopeRange) inpScopeRange.value = '';
+      this.exportRangeSpec = '';
+      this.exportScope = nextScope;
+      syncFilterAndInvalidateCache();
+    };
     if (btnScopeCur) {
-      btnScopeCur.onclick = () => {
-        if (inpScopeRange && document.activeElement === inpScopeRange) inpScopeRange.blur();
-        this.exportScope = 'current';
-        syncFilterAndInvalidateCache();
-      };
+      btnScopeCur.onclick = () => applyQuickScopeSelection('current');
     }
     if (btnScopeAll) {
-      btnScopeAll.onclick = () => {
-        if (inpScopeRange && document.activeElement === inpScopeRange) inpScopeRange.blur();
-        this.exportScope = 'all';
-        syncFilterAndInvalidateCache();
-      };
+      btnScopeAll.onclick = () => applyQuickScopeSelection('all');
+    }
+    if (btnQuickScopeCur) {
+      btnQuickScopeCur.onclick = () => applyQuickScopeSelection('current');
+    }
+    if (btnQuickScopeAll) {
+      btnQuickScopeAll.onclick = () => applyQuickScopeSelection('all');
     }
     if (wrapScopeRange && inpScopeRange) {
       wrapScopeRange.addEventListener('click', (e) => {
@@ -9644,10 +9729,15 @@ class GraphApp {
         this.syncExportCloudFolderSelect();
       }
       if (modal) modal.classList.add('show');
+      if (typeof this.refreshSharePromoMarquee === 'function' && typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(() => this.refreshSharePromoMarquee());
+      }
     };
 
     const openModal = (defaultScope = null) => {
       if (typeof this._blockActionDuringAudioRecording === 'function' && this._blockActionDuringAudioRecording()) return;
+      switchShareModalTab('main');
+      setFilterDrawerExpanded(false);
       this.exportRangeSpec = '';
       if (inpScopeRange) inpScopeRange.value = '';
       if (defaultScope === 'all' || defaultScope === 'current') {
