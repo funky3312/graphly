@@ -28571,15 +28571,23 @@
         dotStatus.style.background = isActiveBanner ? this._getPromoThemeDotColor(cfg.theme) : '';
       }
 
+      const showTab1PromoStrip = Boolean(isPremium && hasAnyPreset);
       if (tab1Strip) {
-        if (isActiveBanner) {
+        if (showTab1PromoStrip) {
           tab1Strip.style.display = 'flex';
+          tab1Strip.classList.toggle('is-promo-off', !isActiveBanner);
           if (lblTab1Text) lblTab1Text.textContent = summaryText;
           if (lblTab1Clone) lblTab1Clone.textContent = summaryText;
           const tab1Dot = tab1Strip.querySelector('.c4-promo-status-dot');
-          if (tab1Dot) tab1Dot.style.background = this._getPromoThemeDotColor(cfg.theme);
+          if (tab1Dot) {
+            tab1Dot.classList.toggle('is-off', !isActiveBanner);
+            tab1Dot.style.background = isActiveBanner ? this._getPromoThemeDotColor(cfg.theme) : '';
+          }
         } else {
           tab1Strip.style.display = 'none';
+          tab1Strip.classList.remove('is-promo-off');
+          if (lblTab1Text) lblTab1Text.textContent = '';
+          if (lblTab1Clone) lblTab1Clone.textContent = '';
         }
       }
 

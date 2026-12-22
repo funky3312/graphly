@@ -35990,6 +35990,11 @@ body:not(.theme-light) #modalShare .c4-marquee-clone {
   cursor: pointer;
 }
 
+#modalShare .c4-tab1-promo-strip.is-promo-off .c4-marquee-text,
+#modalShare .c4-tab1-promo-strip.is-promo-off .c4-marquee-clone {
+  opacity: 0.78;
+}
+
 #modalShare .c4-tab1-promo-tag {
   font-size: 10.8px;
   font-weight: 700;
@@ -36056,8 +36061,14 @@ body:not(.theme-light) #modalShare .c4-promo-preset-dropdown.is-tab2-inline {
   position: absolute;
   left: 0;
   right: 0;
-  bottom: calc(100% + 6px);
+  bottom: calc(100% + 5px);
   z-index: 40;
+  gap: 2px;
+  padding: 4px;
+  max-height: 220px;
+  max-height: min(220px, calc(100dvh - 108px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
   background: #ffffff;
   border: 1px solid #cbd5e1;
   box-shadow: 0 12px 28px rgba(15, 23, 42, 0.16), 0 2px 6px rgba(15, 23, 42, 0.08);
@@ -36067,6 +36078,20 @@ body:not(.theme-light) #modalShare .c4-promo-preset-dropdown.is-tab1-popover {
   background: #162032;
   border-color: rgba(148, 163, 184, 0.34);
   box-shadow: 0 14px 32px rgba(0, 0, 0, 0.52), 0 2px 8px rgba(0, 0, 0, 0.32);
+}
+
+#modalShare .c4-promo-preset-dropdown.is-tab1-popover .c4-preset-opt-btn {
+  min-height: 27px;
+  padding: 3px 8px;
+}
+
+#modalShare .c4-promo-preset-dropdown.is-tab1-popover .c4-preset-dd-divider {
+  margin: 1px 3px;
+}
+
+#modalShare .c4-promo-preset-dropdown.is-tab1-popover .c4-preset-manage-btn {
+  min-height: 26px;
+  padding: 2px 8px;
 }
 
 #modalShare .c4-preset-opt-btn {
