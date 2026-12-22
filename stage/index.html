@@ -38,7 +38,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=STIX+Two+Text:ital,wght@0,400..700;1,400..700&family=Gaegu:wght@700&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261222_396_stage">
+  <link rel="stylesheet" href="style.css?v=20261222_397_stage">
   <script>
     (function () {
       try {
@@ -4728,7 +4728,7 @@
     </div>
   </div>
 
-  <!-- 📡 [무음 실시간 벡터 칠판 중계 최상위 상태 알약 & 현장 미니 QR 팝오버 — .main-workspace 바깥 body 직속 HUD] -->
+  <!-- 📡 [무음 실시간 벡터 칠판 중계 최상위 상태 알약 — .main-workspace 바깥 body 직속 HUD] -->
   <div id="liveBroadcastStatusPill" class="live-broadcast-status-pill" style="display: none;" role="region" aria-label="실시간 칠판 중계 상태">
     <div class="live-pill-status-group" id="livePillStatusGroup">
       <span class="live-pill-dot" aria-hidden="true"></span>
@@ -4747,9 +4747,6 @@
         <polyline points="20 6 9 17 4 12" />
       </svg>
     </button>
-    <button type="button" id="btnLivePillToggleQr" class="live-pill-action-btn live-pill-qr-btn" title="현장 입장용 미니 QR 코드" aria-expanded="false">
-      <span>QR</span>
-    </button>
     <span class="live-pill-v-sep" aria-hidden="true"></span>
     <button type="button" id="btnLivePillStop" class="live-pill-action-btn live-pill-stop-btn" title="실시간 칠판 중계 즉시 종료">
       <svg width="11.5" height="11.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -4758,15 +4755,6 @@
       </svg>
       <span>종료</span>
     </button>
-
-    <!-- 현장 카메라 스캔 1초 입장용 미니 QR 팝오버 -->
-    <div id="liveBroadcastQrPopover" class="live-broadcast-qr-popover" style="display: none;" role="dialog" aria-label="실시간 칠판 입장 QR 코드">
-      <div class="live-qr-canvas-frame">
-        <canvas id="liveBroadcastQrCanvas" width="180" height="180"></canvas>
-      </div>
-      <div class="live-qr-caption-title">카메라로 스캔해 실시간 입장</div>
-      <div class="live-qr-caption-sub" id="lblLiveQrPopoverMeta">동시 최대 1명 시청 가능</div>
-    </div>
   </div>
 
   <!-- 📡 [학생/교실 모니터 무음 실시간 라이브 뷰어 전용 최상위 미니 HUD & 상태 안내 오버레이 — .main-workspace 바깥 body 직속] -->
@@ -4811,16 +4799,16 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js" defer></script>
-  <script src="engine.js?v=20261222_396_stage"></script>
-  <script src="app-core.js?v=20261222_396_stage"></script>
-  <script src="app-ink.js?v=20261222_396_stage"></script>
-  <script src="app-pdf.js?v=20261222_396_stage"></script>
-  <script src="app-cards.js?v=20261222_396_stage"></script>
-  <script src="app-cloud.js?v=20261222_396_stage"></script>
-  <script src="app-canvas.js?v=20261222_396_stage"></script>
-  <script src="app-toolkit.js?v=20261222_396_stage"></script>
-  <script src="app.js?v=20261222_396_stage"></script>
-  <script src="app-live.js?v=20261222_396_stage"></script>
+  <script src="engine.js?v=20261222_397_stage"></script>
+  <script src="app-core.js?v=20261222_397_stage"></script>
+  <script src="app-ink.js?v=20261222_397_stage"></script>
+  <script src="app-pdf.js?v=20261222_397_stage"></script>
+  <script src="app-cards.js?v=20261222_397_stage"></script>
+  <script src="app-cloud.js?v=20261222_397_stage"></script>
+  <script src="app-canvas.js?v=20261222_397_stage"></script>
+  <script src="app-toolkit.js?v=20261222_397_stage"></script>
+  <script src="app.js?v=20261222_397_stage"></script>
+  <script src="app-live.js?v=20261222_397_stage"></script>
 
   <!-- [📐 수학 시각화 도구 선택 모달 (하위 호환 숨김 유지용 DOM — 좌측 서랍 #panelToolkit으로 일원화됨)] -->
   <div id="modalMathToolkitLauncher" class="n-axis-studio-backdrop math-toolkit-backdrop" style="display: none;">
@@ -5611,8 +5599,8 @@
       </div>
     </div>
   </div>
-  <script src="app-intro.js?v=20261222_396_stage"></script>
-  <script src="app-telemetry.js?v=20261222_396_stage" defer></script>
+  <script src="app-intro.js?v=20261222_397_stage"></script>
+  <script src="app-telemetry.js?v=20261222_397_stage" defer></script>
 
   <script>
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {

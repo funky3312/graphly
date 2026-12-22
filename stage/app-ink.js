@@ -10039,7 +10039,7 @@
     }
 
     _applyPillRemotePositionToDom(remoteEl = null) {
-      if (this._isAudioReplayActive || this.isStudentAudioVideoOnlyMode || this.isDraggingPillRemote) return;
+      if (this._isAudioReplayActive || this.isStudentAudioVideoOnlyMode || this._isStudentLiveViewerActive || this.isDraggingPillRemote) return;
       const el = remoteEl || (typeof document !== 'undefined' ? document.getElementById('quickPillRemote') : null);
       if (!el) return;
       const { left, top } = this._resolvePillRemoteDomPx(this.pillRemotePos, el);

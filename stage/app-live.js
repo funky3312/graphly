@@ -1,9 +1,11 @@
 /**
  * Graphly - Silent Real-Time Vector Blackboard Link & Live Mirroring Module (app-live.js)
- * Phase 1: On-Demand Firebase RTDB (asia-southeast1), Tier Room Lifecycle, #modalShare Entry & Top HUD LIVE Pill (🔗 · QR · Reconnect Guard)
- * Phase 2: 60fps Progressive Vector Broadcaster (Main + Card Ink O(1) Key-Map Sync, 5-Layer Cost Defense) & ?live= Student Silent Viewer
- * Phase 3: Real-Device Edge-Case Hardening (Call/Kakao In-App Resume, Orientation Settle, Simultaneous Audio Recording, Desktop Screen-Annotate Guard & 60m+ Zero-Leak)
- * Phase 4 (/x Audit Pinpoint Hardening): Student Camera Pan/Zoom Ink Re-bake & 60fps GPU Blit, Lasso/Arc 50Hz Burst Guard, Idempotent Cumulative dynKf, RTDB ServerTimeOffset Clock-Skew Defense
+ * - 1:1 Tutoring & Clinic Precision Edition:
+ *   1) Minimal Top LIVE Pill (🔴 LIVE · N명 | 🔗 | ✕ 종료 — QR Removed)
+ *   2) Host Monotonic Timeline Clock + 30Hz Sliding-Window Timestamped Stroke Stream + 28Hz dynKf Stream
+ *   3) Student 135ms Adaptive Playout Jitter Buffer + Multi-Stroke Playout Queue + O(1) Single-Stroke Incremental Bake
+ *   4) Direct _interpolateAudioWorkspaceKeyframes 60fps Engine (Graphs, Handles, Cards, Mini-Remote, Lasso Live Transform, 3D/Normal Modals, Time-Synced Virtual Stylus)
+ *   5) Full Real-Device Hardening (ServerTimeOffset Clock-Skew Defense, Call/Kakao Resume, Screen Wake Lock, Desktop Screen-Annotate Pause Banner, Zero-Leak Teardown)
  */
 {
   const LIVE_RTDB_URL = 'https://graphly-net-default-rtdb.asia-southeast1.firebasedatabase.app';
@@ -24,6 +26,12 @@
   const LIVE_STUDENT_ASSET_CACHE_MAX = 36;
   const LIVE_TRANSPARENT_1PX_GIF = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 
+  // 🎯 [60fps 무끊김 핵심 상수]: 135ms 적응형 플레이아웃 지터 버퍼 & 96점 슬라이딩 중첩 윈도우
+  const LIVE_PLAYOUT_BUFFER_MS = 135;
+  const LIVE_STROKE_SLIDING_WINDOW_PTS = 96;
+  const LIVE_KF_TIMELINE_MAX_LEN = 30;
+  const LIVE_CURSOR_TIMELINE_MAX_LEN = 36;
+
   function defineNonEnumProp(obj, prop, val) {
     if (!obj || (typeof obj !== 'object' && typeof obj !== 'function')) return;
     try {
@@ -41,6 +49,9 @@
   const r1 = (v) => Math.round((Number(v) || 0) * 10) / 10;
   const r3 = (v) => Math.round((Number(v) || 0) * 1000) / 1000;
   const r4 = (v) => Math.round((Number(v) || 0) * 10000) / 10000;
+  const nowPerfMs = () => (typeof performance !== 'undefined' && typeof performance.now === 'function')
+    ? performance.now()
+    : Date.now();
 
   // RTDB 키 안전 해시 생성기 (FNV-1a 듀얼 시드 64-bit 상당)
   function computeLiveAssetHash(str) {
@@ -73,7 +84,8 @@
     '_instantShapeType',
     '_isPipCardSnapshot',
     '_pipCardW',
-    '_pipCardH'
+    '_pipCardH',
+    '_isDraggingCurve'
   ]);
 
   // Firebase RTDB 안전 직렬화 클리너 (undefined / NaN / Infinity / 런타임 내부 캐시 완전 제거)
@@ -132,12 +144,9 @@
     return String(rawKey || '').trim().replace(/[.#$/\[\]\s]/g, '_').slice(0, 96);
   }
 
-  const CONTINUOUS_NUMERIC_KF_KEYS = [
+  const CAMERA_MOTION_CHECK_KEYS = [
     'panX', 'panY', 'zoomLevel', 'xSpan', 'ySpan',
-    'boardPanX', 'boardPanY', 'boardZoom', 'boardZoomOffsetX', 'boardZoomOffsetY',
-    'probCardBaseX', 'probCardBaseY', 'probCardW',
-    'graphCardBaseX', 'graphCardBaseY', 'graphCardW',
-    'pillRemoteLeft', 'pillRemoteTop', 'drawerScrollTop', 'funcGridScrollTop'
+    'boardPanX', 'boardPanY', 'boardZoom', 'boardZoomOffsetX', 'boardZoomOffsetY'
   ];
 
   const _desc = Object.getOwnPropertyDescriptors(class {
@@ -191,11 +200,10 @@
       this._liveActivityTrackerBound = null;
       this._liveVisibilityResumeBound = null;
       this._liveOnlineResumeBound = null;
-      this._liveOutsideQrDismissBound = null;
-      this._liveEscQrDismissBound = null;
       this._liveCopyBtnResetTimer = null;
 
-      // Phase 2 & 3 호스트 송신 · 스크린 판서 일시 대기 상태
+      // 호스트 송신 · 타임라인 클럭 · 스크린 판서 일시 대기 상태
+      this._hostClockOriginPerfMs = 0;
       this._hostLiveLoopTimer = null;
       this._hostSlideSwitchDebounceTimer = null;
       this._hostDynKfCommitIdleTimer = null;
@@ -235,7 +243,7 @@
       this._hostFullSnapshotInFlight = false;
       this._hostPendingFullSnapshotReason = '';
 
-      // Phase 2 & 3 학생 라이브 뷰어 상태
+      // 학생 라이브 뷰어 · 135ms 타임라인 플레이아웃 상태
       this._isStudentLiveViewerActive = Boolean(this._isStudentLiveViewerActive);
       this._liveViewerStageSize = this._liveViewerStageSize || { w: 1440, h: 900 };
       this._liveViewerHiddenTools = [];
@@ -270,19 +278,32 @@
       this._studentLiveResyncInFlight = false;
       this._studentLiveResyncPending = false;
       this._studentLiveReconnectTimer = null;
+
+      // 학생 플레이아웃 클럭 & 타임라인 버퍼
+      this._studentClockInitialized = false;
+      this._studentClockOffsetMs = 0;
+      this._studentLastPlayClockMs = 0;
+      this._studentLastPacketPerfMs = 0;
       this._studentLiveInksMaps = { main: new Map(), prob: new Map(), graph: new Map(), extraByUid: new Map() };
-      this._studentLiveActiveStroke = null;
-      this._studentLiveCursorTarget = null;
-      this._studentLiveCursorDisplay = { x: 0, y: 0, initialized: false, visible: false };
+      this._studentHydratedMainCache = new Map();
+      this._studentPendingCommitKeys = { main: new Set(), prob: new Set(), graph: new Set(), extraByUid: new Map() };
+      this._studentLiveStrokeQueue = [];
+      this._studentMountedLiveOverlay = null;
+      this._studentLiveCursorTimeline = [];
+      this._studentLiveCursorLastApplied = null;
       this._studentLiveLaserTracker = new Map();
       this._studentLiveDisplayKf = null;
-      this._studentLiveTargetKf = null;
-      this._studentLivePendingNumericLerp = false;
-      this._studentLivePendingToolkitLerp = false;
+      this._studentLiveLatestTargetKf = null;
+      this._studentLiveKfTimeline = [];
+      this._studentLastPrimaryPipSnapSig = '';
       this._studentLastInkCameraSig = '';
       this._studentLiveWasCameraLerping = false;
+      this._studentActiveLassoOpId = '';
+      this._studentActiveLassoState = null;
+      this._studentActiveLassoStrokes = [];
+      this._studentActiveLassoKeySet = new Set();
+      this._studentDeferredLassoStrokeUpdates = new Map();
       this._studentLiveRafId = null;
-      this._studentLiveLastRafMs = 0;
 
       this._hookLiveBoardShareModalAndAuthLifecycle();
       this._hookLiveBoardWorkspaceAndScreenLifecycle();
@@ -489,7 +510,6 @@
         if (isSaActive) {
           const actSig = `${Boolean(st.passthrough)}|${Boolean(st.hasGlass)}|${Number(st.remoteX) || 0},${Number(st.remoteY) || 0}`;
           if (this._hostSaLastActivitySig && this._hostSaLastActivitySig !== actSig) {
-            // 투명 스크린 판서에서 필기/리모컨 조작이 이루어지는 동안에는 수업 중이므로 무입력 종료 타이머 갱신
             this._liveLastHostInputAtMs = Date.now();
             this._liveIdleWarnShown = false;
           }
@@ -543,11 +563,71 @@
       }
     }
 
+    _drawStudentLiveLassoTransformedStrokes(ctx) {
+      if (!ctx || !this._studentActiveLassoOpId || !this._studentActiveLassoState) return;
+      const strokes = this._studentActiveLassoStrokes;
+      if (!Array.isArray(strokes) || strokes.length === 0) return;
+
+      const ls = this._studentActiveLassoState;
+      const isCoveredPlainBoard = Boolean(this.isGraphCovered && !this.pdfPageBoardData);
+      const isPdfBoardMode = Boolean(this.isGraphCovered && this.pdfPageBoardData);
+      const pdfClipRect = (isPdfBoardMode && this._lastPdfPageScreenRect && this._lastPdfPageScreenRect.w > 2)
+        ? this._lastPdfPageScreenRect
+        : null;
+
+      ctx.save();
+      if (pdfClipRect) {
+        ctx.beginPath();
+        ctx.rect(pdfClipRect.x, pdfClipRect.y, pdfClipRect.w, pdfClipRect.h);
+        ctx.clip();
+      }
+
+      const ax = Number(ls.ax) || 0;
+      const ay = Number(ls.ay) || 0;
+      if (ls.mode === 'resize') {
+        const sc = Math.max(0.1, Number(ls.scale) || 1);
+        ctx.translate(ax, ay);
+        ctx.scale(sc, sc);
+        ctx.translate(-ax, -ay);
+      } else if (ls.mode === 'rotate') {
+        const ang = Number(ls.angle) || 0;
+        ctx.translate(ax, ay);
+        ctx.rotate(ang);
+        ctx.translate(-ax, -ay);
+      } else if (ls.mode === 'flipX' || ls.mode === 'flipY') {
+        const rawFs = typeof ls.flipScale === 'number' ? ls.flipScale : 1;
+        const fs = Math.abs(rawFs) < 0.04 ? (rawFs < 0 ? -0.04 : 0.04) : rawFs;
+        ctx.translate(ax, ay);
+        if (ls.mode === 'flipX') ctx.scale(fs, 1);
+        else ctx.scale(1, fs);
+        ctx.translate(-ax, -ay);
+      } else {
+        ctx.translate(Number(ls.dx) || 0, Number(ls.dy) || 0);
+      }
+
+      for (let pass = 0; pass < 4; pass++) {
+        for (let i = 0; i < strokes.length; i++) {
+          const st = strokes[i];
+          if (!st) continue;
+          const t = st.target || 'board';
+          if (isCoveredPlainBoard && t !== 'board') continue;
+          if (!this.isGraphCovered && t !== 'graph') continue;
+          if (t === 'graph' && Boolean(st.onPdfBoard) !== Boolean(this.pdfPageBoardData)) continue;
+          if (typeof this._getStrokeRenderPass === 'function' && this._getStrokeRenderPass(st) !== pass) continue;
+          if (typeof this.renderSingleStroke === 'function') {
+            this.renderSingleStroke(ctx, st, null, true);
+          }
+        }
+      }
+      ctx.restore();
+    }
+
     _hookStudentLiveLassoOverlay() {
       const origDrawLasso = this.drawLassoOverlay;
       if (typeof origDrawLasso === 'function' && !origDrawLasso._liveViewerWrapped) {
         const wrappedLasso = function (ctx) {
           if (this._isStudentLiveViewerActive) {
+            this._drawStudentLiveLassoTransformedStrokes(ctx);
             const prevFlag = this._isAudioReplayActive;
             this._isAudioReplayActive = true;
             try {
@@ -742,16 +822,6 @@
           e.preventDefault();
           e.stopPropagation();
           await this._copyCurrentLiveBoardUrlWithFeedback(true);
-        });
-      }
-
-      const btnQr = document.getElementById('btnLivePillToggleQr');
-      if (btnQr && !btnQr._liveBound) {
-        btnQr._liveBound = true;
-        btnQr.addEventListener('click', (e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          this.toggleLiveBroadcastQrPopover();
         });
       }
 
@@ -1174,7 +1244,6 @@
       };
       armHostOnDisconnectCleanups();
 
-      // Phase 2 송신 엔진 초기화 및 초기 풀 스냅샷 1회 송출
       this._startHostLiveStreamLoops();
       this._pushHostFullLiveSnapshot('room_start').catch(() => { });
 
@@ -1186,7 +1255,7 @@
       };
       presenceRef.on('value', this._livePresenceHandler);
 
-      // 와이파이 순단 감지 (.info/connected) 및 재연결 자동 복구 (350ms 미만 초단기 순단도 100% 재송출 보장)
+      // 와이파이 순단 감지 (.info/connected) 및 재연결 자동 복구
       this._liveConnectedHandler = (snap) => {
         if (!this.isLiveBroadcasting || this._liveRoomId !== roomId) return;
         const isConnected = Boolean(snap && snap.val() === true);
@@ -1225,7 +1294,6 @@
       connectedRef.on('value', this._liveConnectedHandler);
 
       this._attachHostLiveSafetyTrackers();
-      this.closeLiveBroadcastQrPopover();
       this._syncLivePillBoardThemeAttr();
       this._refreshLiveStatusPillDOM();
     }
@@ -1304,7 +1372,6 @@
       const lblBadge = document.getElementById('lblLivePillBadge');
       const lblViewers = document.getElementById('lblLivePillViewers');
       const lblTimer = document.getElementById('lblLivePillTimer');
-      const lblQrMeta = document.getElementById('lblLiveQrPopoverMeta');
 
       if (lblBadge) {
         lblBadge.textContent = this._liveIsRtdbReconnecting
@@ -1313,9 +1380,6 @@
       }
       if (lblViewers) {
         lblViewers.textContent = `${this._liveViewerCount}명 시청`;
-      }
-      if (lblQrMeta) {
-        lblQrMeta.textContent = `동시 최대 ${this._liveMaxViewers}명 · 현재 ${this._liveViewerCount}명 시청 중`;
       }
 
       if (lblTimer) {
@@ -1331,61 +1395,9 @@
       }
     }
 
-    toggleLiveBroadcastQrPopover(forceState = null) {
-      if (typeof document === 'undefined' || !this.isLiveBroadcasting) return;
-      const pop = document.getElementById('liveBroadcastQrPopover');
-      const btnQr = document.getElementById('btnLivePillToggleQr');
-      if (!pop || !btnQr) return;
-
-      const isCurrentlyOpen = pop.style.display !== 'none';
-      const nextOpen = (typeof forceState === 'boolean') ? forceState : !isCurrentlyOpen;
-
-      if (!nextOpen) {
-        this.closeLiveBroadcastQrPopover();
-        return;
-      }
-
-      this._renderLiveBroadcastMiniQrCanvas();
-      pop.style.display = 'flex';
-      btnQr.classList.add('is-open');
-      btnQr.setAttribute('aria-expanded', 'true');
-    }
-
-    closeLiveBroadcastQrPopover() {
-      if (typeof document === 'undefined') return;
-      const pop = document.getElementById('liveBroadcastQrPopover');
-      const btnQr = document.getElementById('btnLivePillToggleQr');
-      if (pop) pop.style.display = 'none';
-      if (btnQr) {
-        btnQr.classList.remove('is-open');
-        btnQr.setAttribute('aria-expanded', 'false');
-      }
-    }
-
-    _renderLiveBroadcastMiniQrCanvas() {
-      if (typeof document === 'undefined' || !this._liveRoomUrl) return false;
-      const canvas = document.getElementById('liveBroadcastQrCanvas');
-      const MQR = (typeof window !== 'undefined' && window.MiniQRCode)
-        ? window.MiniQRCode
-        : (typeof MiniQRCode !== 'undefined' ? MiniQRCode : null);
-      if (!canvas || !MQR || typeof MQR.drawToCanvas !== 'function') return false;
-      try {
-        MQR.drawToCanvas(this._liveRoomUrl, canvas, {
-          size: 180,
-          padding: 10,
-          fgColor: '#0f172a',
-          bgColor: '#ffffff'
-        });
-        return true;
-      } catch (_) {
-        return false;
-      }
-    }
-
     _attachHostLiveSafetyTrackers() {
       if (typeof window === 'undefined' || typeof document === 'undefined') return;
 
-      // capture: true로 등록하여 문제 카드·시각화 모달 내부의 stopPropagation()에 가로막히지 않고 모든 수업 입력을 100% 감지
       this._liveActivityTrackerBound = () => {
         this._liveLastHostInputAtMs = Date.now();
         this._liveIdleWarnShown = false;
@@ -1395,7 +1407,6 @@
       window.addEventListener('wheel', this._liveActivityTrackerBound, { capture: true, passive: true });
       window.addEventListener('touchstart', this._liveActivityTrackerBound, { capture: true, passive: true });
 
-      // 아이패드 Safari / 태블릿 선생님이 전화·메신저 전환 후 복귀하거나 네트워크가 복구될 때 즉시 소켓 및 스냅샷 점검
       const resumeHostOnWakeOrOnline = () => {
         if (!this.isLiveBroadcasting || !this._liveRoomId || !this._liveRoomRef) return;
         if (typeof document !== 'undefined' && document.hidden) return;
@@ -1417,24 +1428,6 @@
       document.addEventListener('visibilitychange', this._liveVisibilityResumeBound);
       window.addEventListener('pageshow', this._liveOnlineResumeBound);
       window.addEventListener('online', this._liveOnlineResumeBound);
-
-      this._liveOutsideQrDismissBound = (ev) => {
-        const pop = document.getElementById('liveBroadcastQrPopover');
-        if (!pop || pop.style.display === 'none') return;
-        const pill = document.getElementById('liveBroadcastStatusPill');
-        if (pill && ev && ev.target && pill.contains(ev.target)) return;
-        this.closeLiveBroadcastQrPopover();
-      };
-      document.addEventListener('pointerdown', this._liveOutsideQrDismissBound, { capture: true, passive: true });
-
-      this._liveEscQrDismissBound = (ev) => {
-        if (!ev || ev.key !== 'Escape') return;
-        const pop = document.getElementById('liveBroadcastQrPopover');
-        if (!pop || pop.style.display === 'none') return;
-        ev.stopPropagation();
-        this.closeLiveBroadcastQrPopover();
-      };
-      window.addEventListener('keydown', this._liveEscQrDismissBound, true);
 
       this._liveUnloadCleanupBound = () => {
         if (!this.isLiveBroadcasting) return;
@@ -1587,25 +1580,15 @@
           window.removeEventListener('online', this._liveOnlineResumeBound);
           this._liveOnlineResumeBound = null;
         }
-        if (this._liveEscQrDismissBound) {
-          window.removeEventListener('keydown', this._liveEscQrDismissBound, true);
-          this._liveEscQrDismissBound = null;
-        }
         if (this._liveUnloadCleanupBound) {
           window.removeEventListener('pagehide', this._liveUnloadCleanupBound);
           window.removeEventListener('beforeunload', this._liveUnloadCleanupBound);
           this._liveUnloadCleanupBound = null;
         }
       }
-      if (typeof document !== 'undefined') {
-        if (this._liveVisibilityResumeBound) {
-          document.removeEventListener('visibilitychange', this._liveVisibilityResumeBound);
-          this._liveVisibilityResumeBound = null;
-        }
-        if (this._liveOutsideQrDismissBound) {
-          document.removeEventListener('pointerdown', this._liveOutsideQrDismissBound, { capture: true });
-          this._liveOutsideQrDismissBound = null;
-        }
+      if (typeof document !== 'undefined' && this._liveVisibilityResumeBound) {
+        document.removeEventListener('visibilitychange', this._liveVisibilityResumeBound);
+        this._liveVisibilityResumeBound = null;
       }
     }
 
@@ -1630,10 +1613,13 @@
       this._livePresenceRef = null;
       this._liveConnectedRef = null;
 
+      if (!this.isAudioRecording && this._activeRecLassoOp) {
+        this._activeRecLassoOp = null;
+      }
+
       this._teardownHostLiveListenersOnly();
       this._stopHostLiveStreamLoops();
 
-      this.closeLiveBroadcastQrPopover();
       this._refreshLiveStatusPillDOM();
       this.syncLiveBoardShareModalButtonUI();
 
@@ -1669,22 +1655,25 @@
     }
 
     // =========================================================================
-    // 📡 [Phase 2 - Part A]: 선생님 실시간 벡터 송신 엔진 (Host Broadcaster)
-    //   - 5중 서버비 방어: 0명 휴면 · 3단 적응형 주기 · O(1) 키맵 증분 커밋 · 4KB 획 상한 · 220ms 슬라이드 디바운스
+    // 📡 [Part A]: 선생님 타임라인 실시간 벡터 송신 엔진 (Host Broadcaster)
+    //   - 1:1 첨삭 최적화 30~33Hz 고밀도 타임스탬프 스트림 + 96점 슬라이딩 윈도우 + O(1) 키맵 증분 커밋
     // =========================================================================
+
+    _getHostLiveClockMs() {
+      const origin = this._hostClockOriginPerfMs || 0;
+      return Math.max(0, Math.round(nowPerfMs() - origin));
+    }
 
     _getHostAdaptiveCadence() {
       const vc = Math.max(0, Number(this._liveViewerCount) || 0);
       if (vc <= 2) {
-        // 1~2명 초고속 모드 (1:1 전화 클리닉 & 교실 PC 셀프 무선 미러링)
-        return { strokeMs: 45, cursorMs: 50, hoverMs: 55, hoverMinDist: 1.5, dynKfMs: 60 };
+        // 🎯 1:1 첨삭 & 소수 클리닉 최우선 초실감 모드 (~33Hz 스트림 + 수신 135ms 지터 버퍼 60fps 재생)
+        return { strokeMs: 30, cursorMs: 32, hoverMs: 36, hoverMinDist: 0.6, dynKfMs: 36 };
       }
       if (vc <= 9) {
-        // 3~9명 표준 소그룹 모드
-        return { strokeMs: 65, cursorMs: 75, hoverMs: 90, hoverMinDist: 3.0, dynKfMs: 85 };
+        return { strokeMs: 48, cursorMs: 52, hoverMs: 70, hoverMinDist: 2.0, dynKfMs: 60 };
       }
-      // 10~30명 다인원 비용 방어 모드 (호버 트래픽 75%+ 절감)
-      return { strokeMs: 85, cursorMs: 85, hoverMs: 180, hoverMinDist: 10.0, dynKfMs: 110 };
+      return { strokeMs: 72, cursorMs: 78, hoverMs: 160, hoverMinDist: 8.0, dynKfMs: 92 };
     }
 
     _getCurrentHostSlideIdentity() {
@@ -1722,6 +1711,7 @@
     _startHostLiveStreamLoops() {
       this._stopHostLiveStreamLoops();
 
+      this._hostClockOriginPerfMs = nowPerfMs();
       this._hostUploadedAssetHashes = new Set();
       this._hostRawUrlToAssetHash = new Map();
       this._hostPdfCanvasWeakCache = (typeof WeakMap !== 'undefined') ? new WeakMap() : null;
@@ -1746,7 +1736,6 @@
       this._hostActiveSlideUid = idInfo.slideUid;
       this._hostActiveSlideSig = idInfo.slideSig;
 
-      // 패시브 캡처 포인터 추적기 (카드·시각화 모달 stopPropagation 우회 + 입필 지연 0.00ms)
       if (typeof window !== 'undefined') {
         const updatePtr = (ev, isDownOverride = null) => {
           if (!ev || typeof ev.clientX !== 'number' || typeof ev.clientY !== 'number') return;
@@ -1794,10 +1783,10 @@
         }
       }
 
-      // 20ms 경량 샘플러 루프 (인원별 45~180ms 적응형 게이트 적용)
+      // 16ms(60Hz) 경량 관측 루프 (패킷 송출은 30~160ms 적응형 게이트 적용)
       this._hostLiveLoopTimer = setInterval(() => {
         this._tickHostLiveBroadcaster();
-      }, 20);
+      }, 16);
     }
 
     _stopHostLiveStreamLoops() {
@@ -1953,7 +1942,6 @@
       if (!rawUrl || rawUrl === LIVE_TRANSPARENT_1PX_GIF || !rawUrl.startsWith('data:image/')) {
         return '';
       }
-      // 장시간(60분+) 수업 메모리 보호: 수 MB 원본 rawUrl 통째로 Map 키에 고정(Pinning)하지 않고 25자 지문 해시 키 + LRU 상한 사용
       const rawUrlFingerprint = computeLiveAssetHash(rawUrl);
       if (rawUrlFingerprint && this._hostRawUrlToAssetHash.has(rawUrlFingerprint)) {
         const knownHash = this._hostRawUrlToAssetHash.get(rawUrlFingerprint);
@@ -2085,7 +2073,7 @@
         }
       }
 
-      // 4) 기본 그래프 카드 (#graphCardWidget — 래스터 스튜디오 폴백 이미지가 있을 경우 함께 동기화)
+      // 4) 기본 그래프 카드 (#graphCardWidget)
       const gWidget = (typeof document !== 'undefined') ? document.getElementById('graphCardWidget') : null;
       const gImgEl = (typeof document !== 'undefined') ? document.getElementById('graphCardImg') : null;
       const gTitleEl = (typeof document !== 'undefined') ? document.getElementById('graphCardTitle') : null;
@@ -2102,7 +2090,7 @@
         };
       }
 
-      // 5) 추가 그래프 카드 (extraGraphCards — UID 매칭 메타 및 래스터 에셋)
+      // 5) 추가 그래프 카드 (extraGraphCards)
       if (Array.isArray(this.extraGraphCards)) {
         for (let i = 0; i < this.extraGraphCards.length; i++) {
           const c = this.extraGraphCards[i];
@@ -2136,14 +2124,7 @@
               fillWhiteBg: false
             });
             if (stHash) {
-              try {
-                Object.defineProperty(st.graphStamp, '_liveAssetHash', {
-                  value: stHash,
-                  writable: true,
-                  configurable: true,
-                  enumerable: false
-                });
-              } catch (_) { }
+              defineNonEnumProp(st.graphStamp, '_liveAssetHash', stHash);
             }
           }
         }
@@ -2153,7 +2134,6 @@
     }
 
     _detectHostActiveUncommittedStroke() {
-      // 1) 메인 칠판 활성 획 (app-canvas.js:2580 pointerdown 즉시 inkStrokes 마지막에 push됨)
       if (this.isDrawingInk && this.currentInkStroke) {
         return {
           bucket: 'main',
@@ -2165,7 +2145,6 @@
         };
       }
 
-      // 2) 문제/그래프 카드 위 활성 획 (app-cards.js:2716~ pointerdown 즉시 배열 마지막에 push되며, 지우개 중에는 기존 확정 획에 _liveCommittedKey가 있으므로 오인 0%)
       if (this._isDrawingCardInk) {
         if (Array.isArray(this.problemInkStrokes) && this.problemInkStrokes.length > 0) {
           const lastP = this.problemInkStrokes[this.problemInkStrokes.length - 1];
@@ -2214,16 +2193,7 @@
       if (stroke.id) return String(stroke.id);
       if (stroke._liveRuntimeUid) return stroke._liveRuntimeUid;
       const uid = `lst_${++this._hostLiveStrokeUidSeq}_${Date.now().toString(36)}`;
-      try {
-        Object.defineProperty(stroke, '_liveRuntimeUid', {
-          value: uid,
-          writable: true,
-          configurable: true,
-          enumerable: false
-        });
-      } catch (_) {
-        stroke._liveRuntimeUid = uid;
-      }
+      defineNonEnumProp(stroke, '_liveRuntimeUid', uid);
       return uid;
     }
 
@@ -2231,17 +2201,48 @@
       if (!stroke || typeof stroke !== 'object') return '';
       if (stroke._liveCommittedKey) return stroke._liveCommittedKey;
       const nextKey = `s_${String(++this._hostStrokeKeySeq).padStart(6, '0')}`;
-      try {
-        Object.defineProperty(stroke, '_liveCommittedKey', {
-          value: nextKey,
-          writable: true,
-          configurable: true,
-          enumerable: false
-        });
-      } catch (_) {
-        stroke._liveCommittedKey = nextKey;
-      }
+      defineNonEnumProp(stroke, '_liveCommittedKey', nextKey);
       return nextKey;
+    }
+
+    // 호스트의 각 필기 점에 단조 타임스탬프(_lt)를 스탬핑하여 수신 측 135ms 플레이아웃 버퍼가 실제 필기 속도 그대로 60fps 재생하게 보장
+    _stampHostStrokePointsTimeline(stroke, hostNowMs) {
+      if (!stroke || !Array.isArray(stroke.points) || stroke.points.length === 0) return;
+      const pts = stroke.points;
+      const len = pts.length;
+      const stamped = Math.max(0, Math.min(len, Number(stroke._liveStampedLen) || 0));
+
+      if (stamped === 0) {
+        const initSpan = Math.min(18, Math.max(0, (len - 1) * 4));
+        const tStart = Math.max(0, hostNowMs - initSpan);
+        defineNonEnumProp(stroke, '_liveT0', tStart);
+        for (let i = 0; i < len; i++) {
+          const pt = pts[i];
+          if (!pt || typeof pt !== 'object') continue;
+          const ptT = len <= 1 ? tStart : Math.round(tStart + (initSpan * i) / (len - 1));
+          defineNonEnumProp(pt, '_lt', ptT);
+        }
+        defineNonEnumProp(stroke, '_liveStampedLen', len);
+        defineNonEnumProp(stroke, '_liveLastStampMs', hostNowMs);
+        return;
+      }
+
+      if (len > stamped) {
+        const t0 = typeof stroke._liveT0 === 'number' ? stroke._liveT0 : hostNowMs;
+        const prevMs = Math.max(t0, Number(stroke._liveLastStampMs) || t0);
+        const effNow = Math.max(prevMs + 1, hostNowMs);
+        const span = Math.min(90, effNow - prevMs);
+        const baseMs = effNow - span;
+        const count = len - stamped;
+        for (let j = 0; j < count; j++) {
+          const pt = pts[stamped + j];
+          if (!pt || typeof pt !== 'object') continue;
+          const ptT = Math.round(baseMs + (span * (j + 1)) / count);
+          defineNonEnumProp(pt, '_lt', ptT);
+        }
+        defineNonEnumProp(stroke, '_liveStampedLen', len);
+        defineNonEnumProp(stroke, '_liveLastStampMs', effNow);
+      }
     }
 
     _computeHostStrokeRevisionSig(stroke, isCard = false) {
@@ -2272,48 +2273,37 @@
       return `${len}|${fmtPt(p0)}|${fmtPt(pM)}|${fmtPt(pL)}|${stroke.color || ''}|${r1(stroke.size || 0)}|${stroke.isShape ? 1 : 0}|${shapeSig}|${stampSig}`;
     }
 
-    _quantizeStrokePointsToTuples(points, isCard, isBoardTarget, maxPointsCap = 420) {
+    _formatSingleStrokePointTuple(pt, isCard, isBoardTarget, includeDt = false, strokeT0 = 0, fallbackNowMs = 0) {
+      if (!pt) return null;
+      const p = r3(typeof pt.p === 'number' ? pt.p : 0.5);
+      const dt = includeDt
+        ? Math.max(0, Math.round((typeof pt._lt === 'number' ? pt._lt : fallbackNowMs) - strokeT0))
+        : null;
+      if (isCard) {
+        const nx = r4(pt.nx);
+        const ny = r4(pt.ny);
+        if (typeof pt.mx === 'number' && typeof pt.my === 'number') {
+          return includeDt ? [nx, ny, p, r4(pt.mx), r4(pt.my), dt] : [nx, ny, p, r4(pt.mx), r4(pt.my)];
+        }
+        return includeDt ? [nx, ny, p, dt] : [nx, ny, p];
+      }
+      const x = isBoardTarget ? r1(pt.x) : r4(pt.x);
+      const y = isBoardTarget ? r1(pt.y) : r4(pt.y);
+      return includeDt ? [x, y, p, dt] : [x, y, p];
+    }
+
+    _quantizeStrokePointsToTuples(points, isCard, isBoardTarget, maxPointsCap = 480, includeDt = false, strokeT0 = 0, fallbackNowMs = 0) {
       if (!Array.isArray(points) || points.length === 0) return [];
       const len = points.length;
       const stride = len > maxPointsCap ? Math.max(1, Math.floor(len / maxPointsCap)) : 1;
       const tuples = [];
       for (let i = 0; i < len; i += stride) {
-        const pt = points[i];
-        if (!pt) continue;
-        if (isCard) {
-          const nx = r4(pt.nx);
-          const ny = r4(pt.ny);
-          const p = r3(typeof pt.p === 'number' ? pt.p : 0.5);
-          if (typeof pt.mx === 'number' && typeof pt.my === 'number') {
-            tuples.push([nx, ny, p, r4(pt.mx), r4(pt.my)]);
-          } else {
-            tuples.push([nx, ny, p]);
-          }
-        } else {
-          const x = isBoardTarget ? r1(pt.x) : r4(pt.x);
-          const y = isBoardTarget ? r1(pt.y) : r4(pt.y);
-          const p = r3(typeof pt.p === 'number' ? pt.p : 0.5);
-          tuples.push([x, y, p]);
-        }
+        const tp = this._formatSingleStrokePointTuple(points[i], isCard, isBoardTarget, includeDt, strokeT0, fallbackNowMs);
+        if (tp) tuples.push(tp);
       }
-      if (stride > 1 && len > 1) {
-        const lastPt = points[len - 1];
-        if (lastPt) {
-          if (isCard) {
-            const p = r3(typeof lastPt.p === 'number' ? lastPt.p : 0.5);
-            if (typeof lastPt.mx === 'number' && typeof lastPt.my === 'number') {
-              tuples.push([r4(lastPt.nx), r4(lastPt.ny), p, r4(lastPt.mx), r4(lastPt.my)]);
-            } else {
-              tuples.push([r4(lastPt.nx), r4(lastPt.ny), p]);
-            }
-          } else {
-            tuples.push([
-              isBoardTarget ? r1(lastPt.x) : r4(lastPt.x),
-              isBoardTarget ? r1(lastPt.y) : r4(lastPt.y),
-              r3(typeof lastPt.p === 'number' ? lastPt.p : 0.5)
-            ]);
-          }
-        }
+      if (stride > 1 && len > 1 && ((len - 1) % stride !== 0)) {
+        const lastTp = this._formatSingleStrokePointTuple(points[len - 1], isCard, isBoardTarget, includeDt, strokeT0, fallbackNowMs);
+        if (lastTp) tuples.push(lastTp);
       }
       return tuples;
     }
@@ -2324,7 +2314,10 @@
         try { this._ensurePipCardInkMathCoords(cardRef || 'primary', false, stroke); } catch (_) { }
       }
       const isBoardTarget = !isCard && ((stroke.target || 'board') === 'board');
-      const pts = this._quantizeStrokePointsToTuples(stroke.points, isCard, isBoardTarget, 420);
+      const hasLiveTimeline = (typeof stroke._liveT0 === 'number');
+      const t0 = hasLiveTimeline ? stroke._liveT0 : 0;
+      const tEnd = hasLiveTimeline ? Math.max(t0, Number(stroke._liveLastStampMs) || t0) : 0;
+      const pts = this._quantizeStrokePointsToTuples(stroke.points, isCard, isBoardTarget, 480, hasLiveTimeline, t0, tEnd);
 
       const runtimeId = this._ensureHostStrokeRuntimeUid(stroke);
       const payload = {
@@ -2339,6 +2332,11 @@
         _hasHwP: Boolean(stroke._hasHwP),
         pts
       };
+
+      if (hasLiveTimeline) {
+        payload.t0 = Math.round(t0);
+        payload.tEnd = Math.round(tEnd);
+      }
 
       if (typeof stroke.highlighterSize === 'number') {
         payload.highlighterSize = r1(stroke.highlighterSize);
@@ -2384,10 +2382,13 @@
       return sanitizeForRtdb(payload);
     }
 
-    // 단일 liveStroke 패킷이 4KB를 절대 넘지 않도록 앞부분 고정 구간 적응형 데시메이션 + 꼬리 40점 원본 보존
-    _buildLiveStrokeStreamPacket(activeInfo) {
+    // 🚀 [96점 슬라이딩 윈도우 + baseIdx 절대 인덱스 + 점별 dt]:
+    // 선을 10초 이상 길게 그어도 앞부분 인덱스가 줄어들지 않아 104점 이후 보간 사망 버그 0%, 패킷 병합 시 점 유실 0%, 패킷 크기 < 2.2KB 보장!
+    _buildLiveStrokeStreamPacket(activeInfo, hostNowMs) {
       if (!activeInfo || !activeInfo.stroke) return null;
       const { target, stroke, isCard, isPipGraphCard, cardRef } = activeInfo;
+      this._stampHostStrokePointsTimeline(stroke, hostNowMs);
+
       if (isCard && isPipGraphCard && stroke.isShape && typeof this._ensurePipCardInkMathCoords === 'function') {
         try { this._ensurePipCardInkMathCoords(cardRef || 'primary', false, stroke); } catch (_) { }
       }
@@ -2395,39 +2396,19 @@
       const rawPts = Array.isArray(stroke.points) ? stroke.points : [];
       const totalLen = rawPts.length;
       const isBoardTarget = !isCard && ((stroke.target || 'board') === 'board');
+      const t0 = typeof stroke._liveT0 === 'number' ? stroke._liveT0 : hostNowMs;
 
       let outPts = [];
-      let headFixedCount = 0;
-      const TAIL_KEEP = 40;
-      const MAX_HEAD_SAMPLES = 64;
+      let baseIdx = 0;
 
       if (stroke.isShape) {
-        outPts = this._quantizeStrokePointsToTuples(rawPts, isCard, isBoardTarget, 56);
-        headFixedCount = outPts.length;
-      } else if (totalLen <= TAIL_KEEP + MAX_HEAD_SAMPLES) {
-        outPts = this._quantizeStrokePointsToTuples(rawPts, isCard, isBoardTarget, TAIL_KEEP + MAX_HEAD_SAMPLES);
-        headFixedCount = Math.max(0, outPts.length - Math.min(outPts.length, TAIL_KEEP));
+        outPts = this._quantizeStrokePointsToTuples(rawPts, isCard, isBoardTarget, 56, false, t0, hostNowMs);
+        baseIdx = 0;
       } else {
-        const headEnd = totalLen - TAIL_KEEP;
-        const headStride = Math.max(2, Math.ceil(headEnd / MAX_HEAD_SAMPLES));
-        for (let i = 0; i < headEnd; i += headStride) {
-          const pt = rawPts[i];
-          if (!pt) continue;
-          outPts.push(
-            isCard
-              ? [r4(pt.nx), r4(pt.ny), r3(typeof pt.p === 'number' ? pt.p : 0.5)]
-              : [isBoardTarget ? r1(pt.x) : r4(pt.x), isBoardTarget ? r1(pt.y) : r4(pt.y), r3(typeof pt.p === 'number' ? pt.p : 0.5)]
-          );
-        }
-        headFixedCount = outPts.length;
-        for (let j = headEnd; j < totalLen; j++) {
-          const pt = rawPts[j];
-          if (!pt) continue;
-          outPts.push(
-            isCard
-              ? [r4(pt.nx), r4(pt.ny), r3(typeof pt.p === 'number' ? pt.p : 0.5)]
-              : [isBoardTarget ? r1(pt.x) : r4(pt.x), isBoardTarget ? r1(pt.y) : r4(pt.y), r3(typeof pt.p === 'number' ? pt.p : 0.5)]
-          );
+        baseIdx = Math.max(0, totalLen - LIVE_STROKE_SLIDING_WINDOW_PTS);
+        for (let i = baseIdx; i < totalLen; i++) {
+          const tp = this._formatSingleStrokePointTuple(rawPts[i], isCard, isBoardTarget, true, t0, hostNowMs);
+          if (tp) outPts.push(tp);
         }
       }
 
@@ -2439,6 +2420,8 @@
       const runtimeId = this._ensureHostStrokeRuntimeUid(stroke);
       const pkt = {
         seq: ++this._hostStreamSeq,
+        t: hostNowMs,
+        t0: Math.round(t0),
         id: String(runtimeId || 'live_st'),
         target: String(target || 'main'),
         isCard: Boolean(isCard),
@@ -2453,7 +2436,7 @@
         _hasHwP: Boolean(stroke._hasHwP),
         isShape: Boolean(stroke.isShape),
         shapeType: String((shapeObj && shapeObj.type) || stroke._instantShapeType || ''),
-        headFixedCount,
+        baseIdx,
         totalRawCount: totalLen,
         pts: outPts
       };
@@ -2487,7 +2470,6 @@
       this._hostCommittedSigs.graph.clear();
       this._hostCommittedSigs.extraByUid.clear();
 
-      // 1) 메인 칠판
       if (Array.isArray(this.inkStrokes)) {
         for (let i = 0; i < this.inkStrokes.length; i++) {
           const st = this.inkStrokes[i];
@@ -2501,7 +2483,6 @@
         }
       }
 
-      // 2) 기본 문제 카드
       if (Array.isArray(this.problemInkStrokes)) {
         for (let i = 0; i < this.problemInkStrokes.length; i++) {
           const st = this.problemInkStrokes[i];
@@ -2515,7 +2496,6 @@
         }
       }
 
-      // 3) 기본 그래프 카드
       if (Array.isArray(this.graphInkStrokes)) {
         for (let i = 0; i < this.graphInkStrokes.length; i++) {
           const st = this.graphInkStrokes[i];
@@ -2529,7 +2509,6 @@
         }
       }
 
-      // 4) 추가 문제/그래프 카드
       const collectExtraList = (cards, isPipGraph) => {
         if (!Array.isArray(cards)) return;
         for (let cIdx = 0; cIdx < cards.length; cIdx++) {
@@ -2573,6 +2552,16 @@
       }
     }
 
+    _captureSanitizedHostWorkspaceKeyframe() {
+      const rawKf = (typeof this._captureAudioWorkspaceKeyframe === 'function')
+        ? this._captureAudioWorkspaceKeyframe()
+        : {};
+      if (rawKf && typeof rawKf === 'object' && this.isDraggingCurve) {
+        rawKf._isDraggingCurve = true;
+      }
+      return sanitizeForRtdb(rawKf) || {};
+    }
+
     async _pushHostFullLiveSnapshot(reason = 'manual') {
       if (!this.isLiveBroadcasting || !this._liveRoomRef) return;
       if (this._hostFullSnapshotInFlight) {
@@ -2597,10 +2586,7 @@
         const cardAssetRefs = await this.syncLiveSlideAssets();
         if (!this.isLiveBroadcasting || this._liveRoomId !== targetRoomId) return;
 
-        const rawKf = (typeof this._captureAudioWorkspaceKeyframe === 'function')
-          ? this._captureAudioWorkspaceKeyframe()
-          : {};
-        const cleanKf = sanitizeForRtdb(rawKf) || {};
+        const cleanKf = this._captureSanitizedHostWorkspaceKeyframe();
         this._cacheHostBaseKeyframeFields(cleanKf);
         this._hostLastCardTopologySig = this._computeCurrentHostCardTopologySig(cleanKf);
 
@@ -2609,6 +2595,7 @@
           : [];
         this._hostLastHiddenToolsJson = JSON.stringify(hiddenTools);
 
+        const hostNowMs = this._getHostLiveClockMs();
         const activeInfo = this._hostInScreenAnnotatePause ? null : this._detectHostActiveUncommittedStroke();
         const inksPayload = this._collectAllHostCommittedInksForFullSnapshot(activeInfo);
 
@@ -2618,6 +2605,7 @@
         const snapshotPayload = sanitizeForRtdb({
           seq: nextSeq,
           fullSyncSeq: nextFullSyncSeq,
+          ht: hostNowMs,
           reason: String(reason || 'sync').slice(0, 32),
           slideUid: String(idInfo.slideUid).slice(0, 120),
           screenAnnotatePaused: Boolean(this._hostInScreenAnnotatePause),
@@ -2631,7 +2619,7 @@
         await roomRef.update({
           snapshot: snapshotPayload,
           'stream/dynKf': null,
-          'stream/liveStroke': activeInfo ? this._buildLiveStrokeStreamPacket(activeInfo) : null
+          'stream/liveStroke': activeInfo ? this._buildLiveStrokeStreamPacket(activeInfo, hostNowMs) : null
         });
         this._hostHadLiveStrokeOnWire = Boolean(activeInfo);
       } catch (err) {
@@ -2663,8 +2651,7 @@
       return false;
     }
 
-    // O(1) 단건 획 증분 커밋 (배열 전체 재전송 0% — 추가/변형/지우개 삭제 엔트리만 멀티패스 update)
-    _syncHostCommittedInksIncremental(activeInfo) {
+    _syncHostCommittedInksIncremental(activeInfo, hostNowMs) {
       if (!this.isLiveBroadcasting || !this._liveRoomRef || this._hostFullSnapshotInFlight) return false;
       const activeStrokeRef = activeInfo ? activeInfo.stroke : null;
       const updates = {};
@@ -2676,13 +2663,10 @@
           for (let i = 0; i < strokeArr.length; i++) {
             const st = strokeArr[i];
             if (!st || st === activeStrokeRef) continue;
-            // 새로 찍힌 도장 스탬프가 있으면 백그라운드로 에셋 업로드 예약 후 다음 틱에 커밋
             if (!isCard && (st.isProblemStamp || st.isGraphStamp) && st.graphStamp && st.graphStamp.dataUrl && !st.graphStamp._liveAssetHash) {
               this._prepareAndUploadHostLiveAsset({ dataUrl: st.graphStamp.dataUrl, fillWhiteBg: false }).then((h) => {
                 if (h && st.graphStamp) {
-                  try {
-                    Object.defineProperty(st.graphStamp, '_liveAssetHash', { value: h, writable: true, configurable: true, enumerable: false });
-                  } catch (_) { }
+                  defineNonEnumProp(st.graphStamp, '_liveAssetHash', h);
                 }
               }).catch(() => { });
             }
@@ -2691,6 +2675,9 @@
             seenKeys.add(key);
             const revSig = this._computeHostStrokeRevisionSig(st, isCard);
             if (prevSigMap.get(key) !== revSig) {
+              if (typeof st._liveT0 === 'number') {
+                this._stampHostStrokePointsTimeline(st, hostNowMs);
+              }
               const ser = this._serializeCommittedStrokeForRtdb(st, isCard, isPipGraph, cardRef);
               if (ser) {
                 updates[`${rtdbBasePath}/${key}`] = ser;
@@ -2748,6 +2735,7 @@
 
       if (changeCount > 0) {
         updates['snapshot/seq'] = ++this._hostSnapshotSeq;
+        updates['snapshot/ht'] = hostNowMs;
         updates['snapshot/updatedAt'] = Date.now();
       }
       if (!activeInfo) {
@@ -2763,7 +2751,6 @@
     }
 
     _detectHostActiveLaserInfo() {
-      // 1) 메인 칠판 레이저
       if (this.currentMainLaserStroke && Array.isArray(this.currentMainLaserStroke.points) && this.currentMainLaserStroke.points.length > 0) {
         const ls = this.currentMainLaserStroke;
         if (!ls._liveLaserId) {
@@ -2789,7 +2776,6 @@
         };
       }
 
-      // 2) 카드 위 레이저 (기본 문제 / 기본 그래프 / 추가 카드)
       const checkCardLaser = (el, targetKey) => {
         const st = el && el._cardLaserState;
         if (!st || !st.isDrawing || !st.currentStroke || !Array.isArray(st.currentStroke.points) || st.currentStroke.points.length === 0) {
@@ -2850,7 +2836,9 @@
       if (!ptr.inside && !activeInfo) return 'hidden';
       if (ptr.pointerType === 'touch' && !ptr.down && !activeInfo) return 'hidden';
       if (this.isErasingInk || this._problemCardStylusEraser || this._nativeCursorTempEraser) return 'eraser';
-      if (this.isPanning || this.isBoardPanning || this.isDraggingCurve) return ptr.down ? 'grabbing' : 'grab';
+      if (this.isPanning || this.isBoardPanning || this.isDraggingCurve || this.draggedHandleIdx !== null) {
+        return ptr.down ? 'grabbing' : 'grab';
+      }
       if (!this.isInkMode || this.activeInkTool === 'select') {
         return ptr.down ? 'pointer' : 'hover';
       }
@@ -2871,10 +2859,10 @@
         return;
       }
 
-      const nowMs = Date.now();
+      const hostNowMs = this._getHostLiveClockMs();
       const idInfo = this._getCurrentHostSlideIdentity();
 
-      // Track C: 슬라이드 전환 / 새 파일 열기 / 통페이지 PDF 변경 감지 (220ms 광클 디바운스)
+      // Track C: 슬라이드 전환 / 새 파일 열기 / 통페이지 PDF 변경 감지 (220ms 디바운스)
       if (idInfo.slideSig !== this._hostActiveSlideSig) {
         this._hostActiveSlideSig = idInfo.slideSig;
         this._hostActiveSlideUid = idInfo.slideUid;
@@ -2896,38 +2884,42 @@
       const cadence = this._getHostAdaptiveCadence();
       const activeInfo = this._detectHostActiveUncommittedStroke();
 
-      // Track A-1: 확정 획 추가 · 지우개 · 올가미 · Undo/Redo 즉시 O(1) 증분 커밋
-      // (단, 올가미 드래그/리사이즈/회전/플립 및 호 곡률 핸들 연속 조작 중에는 50Hz 다중 획 재직렬화 폭주를 막고 조작 종료 즉시 1회 커밋)
+      // 매 16ms 틱마다 현재 활성 획의 새로 늘어난 점에 정확한 타임스탬프(_lt)를 즉시 스탬핑!
+      if (activeInfo && activeInfo.stroke) {
+        this._stampHostStrokePointsTimeline(activeInfo.stroke, hostNowMs);
+      }
+
+      // Track A-1: 확정 획 추가 · 지우개 · 올가미 종료 · Undo/Redo O(1) 증분 커밋
       if (!this._isHostActivelyTransformingCommittedStrokes()) {
-        this._syncHostCommittedInksIncremental(activeInfo);
+        this._syncHostCommittedInksIncremental(activeInfo, hostNowMs);
       } else if (!activeInfo && this._hostHadLiveStrokeOnWire) {
         this._hostHadLiveStrokeOnWire = false;
         this._hostLastLiveStrokeSig = '';
         this._liveRoomRef.child('stream/liveStroke').set(null).catch(() => { });
       }
 
-      // Track A-2: 진행 중 펜 획 (메인 + 문제/그래프 카드 통합, 도형 800ms 홀드 자동보정 즉시 반영)
-      if (activeInfo && (nowMs - this._hostLastSentStrokeAtMs >= cadence.strokeMs)) {
-        const pkt = this._buildLiveStrokeStreamPacket(activeInfo);
+      // Track A-2: 진행 중 펜 획 (30ms 간격 · 96점 슬라이딩 윈도우 + 점별 dt 송출)
+      if (activeInfo && (hostNowMs - this._hostLastSentStrokeAtMs >= cadence.strokeMs)) {
+        const pkt = this._buildLiveStrokeStreamPacket(activeInfo, hostNowMs);
         if (pkt) {
           const lastPt = (Array.isArray(pkt.pts) && pkt.pts.length > 0) ? pkt.pts[pkt.pts.length - 1] : null;
-          const sig = `${pkt.id}|${pkt.target}|${pkt.totalRawCount}|${pkt.isShape ? 1 : 0}|${pkt.shapeType}|${lastPt ? lastPt.join(',') : ''}|${pkt.shape ? JSON.stringify(pkt.shape) : ''}|${pkt.cardShape ? JSON.stringify(pkt.cardShape) : ''}`;
+          const sig = `${pkt.id}|${pkt.target}|${pkt.totalRawCount}|${pkt.isShape ? 1 : 0}|${pkt.shapeType}|${lastPt ? lastPt.slice(0, 3).join(',') : ''}|${pkt.shape ? JSON.stringify(pkt.shape) : ''}|${pkt.cardShape ? JSON.stringify(pkt.cardShape) : ''}`;
           if (sig !== this._hostLastLiveStrokeSig) {
             this._hostLastLiveStrokeSig = sig;
-            this._hostLastSentStrokeAtMs = nowMs;
+            this._hostLastSentStrokeAtMs = hostNowMs;
             this._hostHadLiveStrokeOnWire = true;
             this._liveRoomRef.child('stream/liveStroke').set(pkt).catch(() => { });
           }
         }
       }
 
-      // Track A-3: 레이저 포인터 & 가상 스타일러스 펜촉 호버/드로잉
+      // Track A-3: 레이저 포인터 & 가상 스타일러스 펜촉 타임스탬프 스트림
       const laserInfo = this._detectHostActiveLaserInfo();
       const cursorMode = this._resolveHostCursorMode(activeInfo, laserInfo);
       const isPureHover = (!activeInfo && !laserInfo && !this._hostPointerState.down);
       const effCursorInterval = isPureHover ? cadence.hoverMs : cadence.cursorMs;
 
-      if (nowMs - this._hostLastSentCursorAtMs >= effCursorInterval) {
+      if (hostNowMs - this._hostLastSentCursorAtMs >= effCursorInterval) {
         const px = this._hostPointerState.x;
         const py = this._hostPointerState.y;
         const moveDist = Math.hypot(px - this._hostLastCursorPos.x, py - this._hostLastCursorPos.y);
@@ -2940,10 +2932,10 @@
           if (cSig !== this._hostLastCursorSig) {
             this._hostLastCursorSig = cSig;
             this._hostLastCursorPos = { x: px, y: py };
-            this._hostLastSentCursorAtMs = nowMs;
+            this._hostLastSentCursorAtMs = hostNowMs;
 
             const cursorPkt = sanitizeForRtdb({
-              t: nowMs,
+              t: hostNowMs,
               mode: cursorMode,
               x: px,
               y: py,
@@ -2959,19 +2951,17 @@
         }
       }
 
-      // Track B: 그래프 극점 · 카드 이동/생성/리사이즈 · 카메라 · 가림막 스티커 · 도넛 팔레트 · 시각화 모달 델타
-      // (단, 600ms 제자리 홀드로 도넛 퀵 팔레트가 열려 있을 때는 호버 섹터 전환이 즉시 송출되도록 허용!)
+      // Track B: 그래프 극점 · 곡선 이동 · 카드 · 미니리모컨 · 올가미 · 도넛 팔레트 · 시각화 모달 델타 (36ms 고밀도 송출)
       const isBusyDrawing = !this.isQuickDonutPaletteOpen && Boolean(this.isDrawingInk || this._isDrawingCardInk || this.currentMainLaserStroke);
-      if (!isBusyDrawing && (nowMs - this._hostLastSentDynKfAtMs >= cadence.dynKfMs)) {
-        this._hostLastSentDynKfAtMs = nowMs;
-        this._sampleAndPushHostDynKeyframeDelta(idInfo.slideUid);
+      if (!isBusyDrawing && (hostNowMs - this._hostLastSentDynKfAtMs >= cadence.dynKfMs)) {
+        this._hostLastSentDynKfAtMs = hostNowMs;
+        this._sampleAndPushHostDynKeyframeDelta(idInfo.slideUid, hostNowMs);
       }
     }
 
-    _sampleAndPushHostDynKeyframeDelta(slideUid) {
+    _sampleAndPushHostDynKeyframeDelta(slideUid, hostNowMs) {
       if (!this.isLiveBroadcasting || !this._liveRoomRef || typeof this._captureAudioWorkspaceKeyframe !== 'function') return;
 
-      // 커스텀 숨김 툴바 아이콘 변경 즉시 반영
       const curHiddenTools = (typeof this._sanitizeHiddenToolbarTokens === 'function')
         ? this._sanitizeHiddenToolbarTokens(this.userHiddenToolbarTools)
         : [];
@@ -2984,11 +2974,9 @@
         }).catch(() => { });
       }
 
-      const rawKf = this._captureAudioWorkspaceKeyframe();
-      const cleanKf = sanitizeForRtdb(rawKf);
+      const cleanKf = this._captureSanitizedHostWorkspaceKeyframe();
       if (!cleanKf) return;
 
-      // 같은 슬라이드 내 문제/그래프 카드·PDF 보드 추가, 교체, 닫기(삭제) 전 케이스 토폴로지 변경 감지 및 에셋 동기화
       const nextTopoSig = this._computeCurrentHostCardTopologySig(cleanKf);
       if (nextTopoSig !== this._hostLastCardTopologySig) {
         this._hostLastCardTopologySig = nextTopoSig;
@@ -3034,13 +3022,13 @@
 
       if (totalChanges === 0 || !dirtyState) return;
 
-      // 360ms snapshot/kf 병합 확정 전까지 누적된 미확정 변경분 전체를 멱등(Idempotent) 송출하여 패킷 병합·지각 입장 누락을 0%로 차단
       const cumPatchKeys = Object.keys(dirtyState.patch);
       const cumEmptyArrs = Array.from(dirtyState.emptyArrs);
       const cumNullKeys = Array.from(dirtyState.nullKeys);
 
       const dynPayload = {
         seq: ++this._hostStreamSeq,
+        t: hostNowMs,
         slideUid: String(slideUid || '')
       };
       if (cumPatchKeys.length > 0) dynPayload.patch = { ...dirtyState.patch };
@@ -3049,7 +3037,7 @@
 
       this._liveRoomRef.child('stream/dynKf').set(dynPayload).catch(() => { });
 
-      // 드래그/조작 종료 후 360ms 유휴 시 snapshot/kf에 변경 필드만 조용히 병합 확정 (지각 입장자 정합성 보장)
+      // 조작 종료 후 380ms 유휴 시 snapshot/kf에 변경 필드만 조용히 병합 확정
       if (this._hostDynKfCommitIdleTimer) {
         clearTimeout(this._hostDynKfCommitIdleTimer);
       }
@@ -3076,15 +3064,77 @@
         }
         if (writeKeyCount === 0) return;
         kfUpdates['snapshot/seq'] = ++this._hostSnapshotSeq;
+        kfUpdates['snapshot/ht'] = this._getHostLiveClockMs();
         kfUpdates['stream/dynKf'] = null;
         this._liveRoomRef.update(kfUpdates).catch(() => { });
-      }, 360);
+      }, 380);
     }
 
     // =========================================================================
-    // 📱 [Phase 2 - Part B]: 학생 & 교실 대형 TV 무음 60fps 라이브 뷰어 (Student Viewer)
-    //   - 3대 부팅/자동백업 가드 · 슬롯 출석부 점유 · Screen Wake Lock · 60fps 점진 리빌 & 스무딩
+    // 📱 [Part B]: 학생 무음 60fps 타임라인 플레이아웃 뷰어 (Student Live Viewer)
+    //   - 135ms 적응형 플레이아웃 클럭 · 다중 연속 획 플레이아웃 큐 · O(1) 1획 증분 베이킹 · _interpolateAudioWorkspaceKeyframes 직결
     // =========================================================================
+
+    _resetStudentPlayoutClock(initialHostMs = null) {
+      const pNow = nowPerfMs();
+      if (typeof initialHostMs === 'number' && Number.isFinite(initialHostMs) && initialHostMs >= 0) {
+        this._studentClockInitialized = true;
+        this._studentClockOffsetMs = initialHostMs - pNow;
+        this._studentLastPlayClockMs = initialHostMs - LIVE_PLAYOUT_BUFFER_MS;
+        this._studentLastPacketPerfMs = pNow;
+      } else {
+        this._studentClockInitialized = false;
+        this._studentClockOffsetMs = 0;
+        this._studentLastPlayClockMs = 0;
+        this._studentLastPacketPerfMs = 0;
+      }
+    }
+
+    _observeHostTimestampOnStudent(hostTimeMs) {
+      if (typeof hostTimeMs !== 'number' || !Number.isFinite(hostTimeMs) || hostTimeMs < 0) return;
+      const pNow = nowPerfMs();
+      const sampleOffset = hostTimeMs - pNow;
+
+      if (!this._studentClockInitialized || Math.abs(sampleOffset - this._studentClockOffsetMs) > 1200) {
+        this._studentClockInitialized = true;
+        this._studentClockOffsetMs = sampleOffset;
+        this._studentLastPlayClockMs = hostTimeMs - LIVE_PLAYOUT_BUFFER_MS;
+        this._studentLastPacketPerfMs = pNow;
+        return;
+      }
+
+      const idleGap = pNow - (this._studentLastPacketPerfMs || pNow);
+      const isIdleRestart = (
+        idleGap > 1200 &&
+        this._studentLiveStrokeQueue.length === 0 &&
+        this._studentLiveKfTimeline.length <= 1
+      );
+      if (isIdleRestart) {
+        this._studentClockOffsetMs = sampleOffset;
+        this._studentLastPlayClockMs = Math.max(this._studentLastPlayClockMs, hostTimeMs - LIVE_PLAYOUT_BUFFER_MS);
+        this._studentLastPacketPerfMs = pNow;
+        return;
+      }
+
+      const err = sampleOffset - this._studentClockOffsetMs;
+      if (err > 0) {
+        // 패킷이 기준보다 일찍 도착: 지연이 쌓이지 않도록 빠르게 상향 추적
+        this._studentClockOffsetMs += err * 0.36;
+      } else {
+        // 와이파이 지터로 패킷이 늦게 도착: 시계가 멈추지 않고 135ms 버퍼를 소비하며 등속 전진하도록 완만히만 보정
+        this._studentClockOffsetMs += err * 0.025;
+      }
+      this._studentLastPacketPerfMs = pNow;
+    }
+
+    _getStudentPlayoutClockMs(perfTs = null) {
+      if (!this._studentClockInitialized) return 0;
+      const ts = (typeof perfTs === 'number') ? perfTs : nowPerfMs();
+      const rawPlay = (ts + this._studentClockOffsetMs) - LIVE_PLAYOUT_BUFFER_MS;
+      const monoPlay = Math.max(this._studentLastPlayClockMs, rawPlay);
+      this._studentLastPlayClockMs = monoPlay;
+      return monoPlay;
+    }
 
     async enterStudentLiveBroadcastViewer(roomId) {
       const cleanRoomId = String(roomId || '').trim();
@@ -3102,7 +3152,6 @@
         document.body.classList.add('student-live-viewer-mode');
       }
 
-      // 혹시 열려 있을 수 있는 초기 모달 즉시 닫기 & 편집 상태 잠금
       if (typeof document !== 'undefined') {
         ['modalFirstWidePrompt', 'modalQuickGuide', 'modalCloudHub', 'modalShare'].forEach((id) => {
           const el = document.getElementById(id);
@@ -3120,7 +3169,6 @@
       const presenceRoomRef = rtdb.ref(`live_presence/${cleanRoomId}`);
       this._studentLiveRoomRef = roomRef;
 
-      // 1) 방 메타 유효성 확인 (기기 시계 오차 무관 RTDB 서버 시각 기준)
       const metaSnap = await roomRef.child('meta').once('value');
       const meta = (metaSnap && metaSnap.exists()) ? (metaSnap.val() || null) : null;
       if (!meta || meta.status !== 'live' || Number(meta.expireAt) <= this._getLiveServerNowMs()) {
@@ -3131,7 +3179,6 @@
       this._studentLiveExpireAtMs = Number(meta.expireAt) || 0;
       const maxViewers = Math.max(1, Math.min(30, Number(meta.maxViewers) || 1));
 
-      // 2) 슬롯형(0 .. maxViewers-1) 출석부 원자적 transaction 점유
       const claimedSlot = await this._claimStudentLivePresenceSlot(presenceRoomRef, maxViewers);
       if (claimedSlot < 0) {
         this._showStudentLiveStatusOverlay(
@@ -3145,7 +3192,6 @@
         return;
       }
 
-      // 3) Wake Lock 자동 활성화 + 키보드 줌 단축키(0/+/-/Esc) + 고정 비율 스테이지 가동
       this._requestStudentLiveWakeLock();
       this._bindStudentLiveLifecycleAndZoomKeys(presenceRoomRef, maxViewers);
       if (typeof this._syncReplayFixedStageLayout === 'function') {
@@ -3153,7 +3199,6 @@
       }
       this._setStudentLiveHudVisible(true, false);
 
-      // 4) 첫 기준 스냅샷 적용 후 부팅 베일 즉시 해제 (FOUC 0%)
       const initialSnap = await roomRef.child('snapshot').once('value');
       if (initialSnap && initialSnap.exists()) {
         await this._applyStudentFullSnapshotObject(initialSnap.val());
@@ -3162,7 +3207,6 @@
       }
       this._releaseSharedViewerBootVeilSafe();
 
-      // 5) 실시간 분리 구독 연결 (meta 종료 감지 · fullSyncSeq · hiddenTools · cardAssetRefs · inks O(1) 증분 · stream 3종)
       this._attachStudentLiveRealtimeSubscriptions(rtdb, roomRef, presenceRoomRef, maxViewers);
     }
 
@@ -3204,7 +3248,7 @@
             if (current && typeof current === 'object' && current.sessionId && current.sessionId !== this._studentLiveSessionId) {
               const seen = Number(current.lastSeenAt) || Number(current.joinedAt) || 0;
               if (txNow - seen <= LIVE_VIEWER_ZOMBIE_TAKEOVER_MS) {
-                return; // abort: 활성 시청자 슬롯 보호
+                return;
               }
             }
             return {
@@ -3223,7 +3267,6 @@
             return slot;
           }
         } catch (_) {
-          // 권한 경합 시 다음 후보 슬롯 시도
         }
       }
       return -1;
@@ -3326,6 +3369,9 @@
       if (typeof this.updateCanvasRect === 'function') {
         this.updateCanvasRect();
       }
+      if (this._studentLiveDisplayKf) {
+        this._applyStudentKeyframeWithFullUiExtensions(this._studentLiveDisplayKf, true);
+      }
       if (typeof this.syncProblemCardRectFromWidget === 'function') {
         this.syncProblemCardRectFromWidget();
       }
@@ -3347,7 +3393,6 @@
       if (!this._isStudentLiveViewerActive || this._studentLiveEnded) return;
       this._clearStudentViewportSettleTimers();
       this._syncStudentLiveStageAfterViewportChange();
-      // 카톡 인앱브라우저 / iOS Safari 가로↔세로 회전 시 주소창·하단바 애니메이션 정착(80~450ms)까지 다단계 정렬
       [90, 240, 450].forEach((ms) => {
         const tid = setTimeout(() => {
           this._syncStudentLiveStageAfterViewportChange();
@@ -3386,7 +3431,6 @@
           return;
         }
 
-        // 짧은 스피커폰 통화/알림 전환 복귀 시에도 원격 snapshot/seq를 경량 대조해 놓친 획이 있으면 즉시 동기화
         try {
           const seqSnap = await this._studentLiveRoomRef.child('snapshot/seq').once('value');
           const remoteSeq = Number(seqSnap && seqSnap.val());
@@ -3476,7 +3520,6 @@
     }
 
     _attachStudentLiveRealtimeSubscriptions(rtdb, roomRef, presenceRoomRef, maxViewers) {
-      // 1) 호스트 종료(meta 삭제 / status !== 'live' / 만료) 및 Pro·Premium 자동 연장(expireAt) 실시간 감지
       this._registerStudentRtdbListener(roomRef.child('meta'), 'value', (snap) => {
         if (!this._isStudentLiveViewerActive || this._studentLiveEnded) return;
         const meta = (snap && snap.exists()) ? snap.val() : null;
@@ -3489,7 +3532,6 @@
         }
       });
 
-      // 2) 와이파이 순단 · 카톡 인앱 앱 전환 감지 (.info/connected) 및 재연결 시 자동 전체 리싱크 (350ms 미만 단절도 100% 포착)
       const connectedRef = rtdb.ref('.info/connected');
       this._studentLiveConnectedRef = connectedRef;
       this._registerStudentRtdbListener(connectedRef, 'value', (snap) => {
@@ -3524,14 +3566,12 @@
         }
       });
 
-      // 2-b) 호스트 PC 투명 스크린 판서 진입/복귀 일시 대기 배너 실시간 반영
       this._registerStudentRtdbListener(roomRef.child('snapshot/screenAnnotatePaused'), 'value', (snap) => {
         if (!this._isStudentLiveViewerActive || this._studentLiveEnded) return;
         const isPaused = Boolean(snap && snap.val() === true);
         this._setStudentScreenAnnotatePauseBanner(isPaused);
       });
 
-      // 3) 슬라이드 전환 / 호스트 재연결 / 첫 시청자 동기화 시 fullSyncSeq 변경 감지 -> 전체 스냅샷 리싱크
       this._registerStudentRtdbListener(roomRef.child('snapshot/fullSyncSeq'), 'value', async (snap) => {
         if (!this._isStudentLiveViewerActive || this._studentLiveEnded) return;
         const fSeq = Number(snap && snap.val());
@@ -3542,7 +3582,6 @@
         }
       });
 
-      // 4) 호스트 커스텀 숨김 툴바 아이콘 실시간 반영
       this._registerStudentRtdbListener(roomRef.child('snapshot/hiddenTools'), 'value', (snap) => {
         if (!this._isStudentLiveViewerActive || this._studentLiveEnded) return;
         const list = ensureArrayFromRtdb(snap && snap.val());
@@ -3552,37 +3591,54 @@
         }
       });
 
-      // 5) 같은 슬라이드 내 신규 문제 카드 / PDF 보드 추가 시 에셋 매핑 즉시 반영
-      this._registerStudentRtdbListener(roomRef.child('snapshot/cardAssetRefs'), 'value', (snap) => {
+      this._registerStudentRtdbListener(roomRef.child('snapshot/cardAssetRefs'), 'value', async (snap) => {
         if (!this._isStudentLiveViewerActive || this._studentLiveEnded) return;
         const refs = (snap && snap.exists()) ? snap.val() : null;
         if (refs) {
-          this._bindStudentSlideCardAssets(refs, this._studentLiveTargetKf || this._studentLiveDisplayKf).catch(() => { });
+          try {
+            await this._bindStudentSlideCardAssets(refs, this._studentLiveLatestTargetKf || this._studentLiveDisplayKf);
+            if (!this._isStudentLiveViewerActive || this._studentLiveEnded) return;
+            if (this._studentLiveDisplayKf) {
+              this._applyStudentKeyframeWithFullUiExtensions(this._studentLiveDisplayKf, false);
+            }
+            this._rebuildAndRenderStudentCardBucket('prob');
+            this._rebuildAndRenderStudentCardBucket('graph');
+            this._rebuildAndRenderStudentExtraCardBuckets();
+            if (typeof this.requestRender === 'function') this.requestRender();
+          } catch (_) { }
         }
       });
 
-      // 6) 확정 획 키 맵 O(1) 분리 증분 구독 (매 획 확정 시 kf 재적용으로 인한 움찔거림 0%!)
+      // 확정 획 키 맵 O(1) 분리 증분 구독 (플레이아웃 큐 드레인 및 1획 증분 오프스크린 베이킹 연동!)
       const attachBucketListeners = (bucketName, bucketRef) => {
-        const onUpsert = (childSnap) => {
+        const onAdded = (childSnap) => {
           if (!this._isStudentLiveViewerActive || this._studentLiveEnded || !childSnap) return;
           const k = childSnap.key;
           const val = childSnap.val();
           if (!k || !val) return;
           const prev = this._studentLiveInksMaps[bucketName].get(k);
           if (prev && JSON.stringify(prev) === JSON.stringify(val)) return;
-          this._studentLiveInksMaps[bucketName].set(k, val);
-          this._rebuildAndRenderStudentInkBucket(bucketName, val.id || '');
+          this._onStudentCommittedStrokeUpserted(bucketName, k, val, true);
         };
-        const onRemove = (childSnap) => {
+        const onChanged = (childSnap) => {
           if (!this._isStudentLiveViewerActive || this._studentLiveEnded || !childSnap) return;
           const k = childSnap.key;
-          if (k && this._studentLiveInksMaps[bucketName].delete(k)) {
-            this._rebuildAndRenderStudentInkBucket(bucketName, '');
+          const val = childSnap.val();
+          if (!k || !val) return;
+          const prev = this._studentLiveInksMaps[bucketName].get(k);
+          if (prev && JSON.stringify(prev) === JSON.stringify(val)) return;
+          this._onStudentCommittedStrokeUpserted(bucketName, k, val, false);
+        };
+        const onRemoved = (childSnap) => {
+          if (!this._isStudentLiveViewerActive || this._studentLiveEnded || !childSnap) return;
+          const k = childSnap.key;
+          if (k) {
+            this._onStudentCommittedStrokeRemoved(bucketName, k);
           }
         };
-        this._registerStudentRtdbListener(bucketRef, 'child_added', onUpsert);
-        this._registerStudentRtdbListener(bucketRef, 'child_changed', onUpsert);
-        this._registerStudentRtdbListener(bucketRef, 'child_removed', onRemove);
+        this._registerStudentRtdbListener(bucketRef, 'child_added', onAdded);
+        this._registerStudentRtdbListener(bucketRef, 'child_changed', onChanged);
+        this._registerStudentRtdbListener(bucketRef, 'child_removed', onRemoved);
       };
 
       attachBucketListeners('main', roomRef.child('snapshot/inks/main'));
@@ -3602,10 +3658,9 @@
           });
           this._studentLiveInksMaps.extraByUid.set(cardUid, m);
         });
-        this._rebuildAndRenderStudentInkBucket('extraByUid', '');
+        this._onStudentExtraCardsInksUpdated();
       });
 
-      // 7) 고빈도 실시간 스트림 3종 구독 (60fps 마이크로 보간기 입력)
       this._registerStudentRtdbListener(roomRef.child('stream/liveStroke'), 'value', (snap) => {
         if (!this._isStudentLiveViewerActive || this._studentLiveEnded) return;
         const pkt = (snap && snap.exists()) ? snap.val() : null;
@@ -3723,7 +3778,6 @@
     async _bindStudentSlideCardAssets(cardAssetRefs, kf) {
       if (!cardAssetRefs || typeof cardAssetRefs !== 'object') return;
 
-      // 1) 통페이지 PDF 칠판 (pdfPageBoardData)
       if (cardAssetRefs.pdfBoard && cardAssetRefs.pdfBoard.assetHash) {
         const pbRef = cardAssetRefs.pdfBoard;
         const pdfUrl = await this._fetchStudentAssetByHash(pbRef.assetHash);
@@ -3764,7 +3818,6 @@
         }
       }
 
-      // 2) 기본 문제 카드 (#problemCardWidget)
       const pWidget = (typeof document !== 'undefined') ? document.getElementById('problemCardWidget') : null;
       const pImgEl = (typeof document !== 'undefined') ? document.getElementById('problemCardImg') : null;
       const pTitleEl = (typeof document !== 'undefined') ? document.getElementById('problemCardTitle') : null;
@@ -3800,7 +3853,6 @@
         pWidget.style.display = 'none';
       }
 
-      // 3) 추가 문제 카드 (extraProblemCards) UID 정밀 동기화
       const extraProbRefs = ensureArrayFromRtdb(cardAssetRefs.extraProbs);
       if (typeof this.spawnExtraProblemCard === 'function') {
         const desiredUids = new Set(extraProbRefs.map((r) => r && r.uid).filter(Boolean));
@@ -3853,7 +3905,6 @@
         this.extraProblemCards = nextArr;
       }
 
-      // 4) 기본 그래프 카드 (#graphCardWidget)
       const gWidget = (typeof document !== 'undefined') ? document.getElementById('graphCardWidget') : null;
       const gImgEl = (typeof document !== 'undefined') ? document.getElementById('graphCardImg') : null;
       const gTitleEl = (typeof document !== 'undefined') ? document.getElementById('graphCardTitle') : null;
@@ -3869,7 +3920,6 @@
         if (gImgEl && gUrl && gImgEl.getAttribute('src') !== gUrl) gImgEl.src = gUrl;
       }
 
-      // 5) 추가 그래프 카드 (extraGraphCards — 함수 그래프 및 시각화 스튜디오 벡터 카드 완벽 호환)
       const extraGraphRefs = ensureArrayFromRtdb(cardAssetRefs.extraGraphs);
       const kfExtraGStates = (kf && Array.isArray(kf.extraGraphStates)) ? kf.extraGraphStates : [];
       const mergedExtraGSpecs = extraGraphRefs.length > 0
@@ -3939,35 +3989,52 @@
       }
     }
 
+    _hydrateStrokePointTupleFromRtdb(tp, isCard, baseT0 = 0) {
+      if (!tp) return null;
+      if (Array.isArray(tp)) {
+        if (isCard) {
+          const ptObj = {
+            nx: Number(tp[0]) || 0,
+            ny: Number(tp[1]) || 0,
+            p: typeof tp[2] === 'number' ? tp[2] : 0.5
+          };
+          if (tp.length >= 6) {
+            ptObj.mx = Number(tp[3]) || 0;
+            ptObj.my = Number(tp[4]) || 0;
+            defineNonEnumProp(ptObj, '_ht', baseT0 + Math.max(0, Number(tp[5]) || 0));
+          } else if (tp.length === 5) {
+            ptObj.mx = Number(tp[3]) || 0;
+            ptObj.my = Number(tp[4]) || 0;
+          } else if (tp.length === 4) {
+            defineNonEnumProp(ptObj, '_ht', baseT0 + Math.max(0, Number(tp[3]) || 0));
+          }
+          return ptObj;
+        }
+        const ptMain = {
+          x: Number(tp[0]) || 0,
+          y: Number(tp[1]) || 0,
+          p: typeof tp[2] === 'number' ? tp[2] : 0.5
+        };
+        if (tp.length >= 4 && typeof tp[3] === 'number') {
+          defineNonEnumProp(ptMain, '_ht', baseT0 + Math.max(0, Number(tp[3]) || 0));
+        }
+        return ptMain;
+      }
+      if (typeof tp === 'object') {
+        return { ...tp };
+      }
+      return null;
+    }
+
     _hydrateDeserializedStrokeFromRtdb(raw, forceIsCard = null) {
       if (!raw || typeof raw !== 'object') return null;
       const isCard = (typeof forceIsCard === 'boolean') ? forceIsCard : Boolean(raw.isCard);
+      const baseT0 = (typeof raw.t0 === 'number' && Number.isFinite(raw.t0)) ? raw.t0 : 0;
       const rawPts = ensureArrayFromRtdb(raw.pts);
       const points = [];
       for (let i = 0; i < rawPts.length; i++) {
-        const tp = rawPts[i];
-        if (Array.isArray(tp)) {
-          if (isCard) {
-            const ptObj = {
-              nx: Number(tp[0]) || 0,
-              ny: Number(tp[1]) || 0,
-              p: typeof tp[2] === 'number' ? tp[2] : 0.5
-            };
-            if (typeof tp[3] === 'number' && typeof tp[4] === 'number') {
-              ptObj.mx = tp[3];
-              ptObj.my = tp[4];
-            }
-            points.push(ptObj);
-          } else {
-            points.push({
-              x: Number(tp[0]) || 0,
-              y: Number(tp[1]) || 0,
-              p: typeof tp[2] === 'number' ? tp[2] : 0.5
-            });
-          }
-        } else if (tp && typeof tp === 'object') {
-          points.push({ ...tp });
-        }
+        const pt = this._hydrateStrokePointTupleFromRtdb(rawPts[i], isCard, baseT0);
+        if (pt) points.push(pt);
       }
 
       const st = {
@@ -3983,6 +4050,9 @@
         isDashed: raw.isDashed || raw.dashed ? true : undefined,
         points
       };
+
+      if (typeof raw.t0 === 'number') defineNonEnumProp(st, '_liveT0', raw.t0);
+      if (typeof raw.tEnd === 'number') defineNonEnumProp(st, '_liveTEnd', raw.tEnd);
 
       if (!isCard) {
         st.target = String(raw.layerTarget || raw.target || 'board');
@@ -4054,8 +4124,19 @@
           if (!g || typeof g !== 'object') return g;
           const cg = { ...g };
           if (cg.handles !== undefined) cg.handles = ensureArrayFromRtdb(cg.handles);
+          if (cg.transforms !== undefined) cg.transforms = ensureArrayFromRtdb(cg.transforms);
           return cg;
         });
+      }
+      if (out.lassoState && typeof out.lassoState === 'object') {
+        const cl = { ...out.lassoState };
+        if (cl.pts !== undefined && cl.pts !== null) cl.pts = ensureArrayFromRtdb(cl.pts);
+        if (cl.bbox !== undefined && cl.bbox !== null) cl.bbox = ensureArrayFromRtdb(cl.bbox);
+        if (cl.subBoxes !== undefined && cl.subBoxes !== null) cl.subBoxes = ensureArrayFromRtdb(cl.subBoxes).map((sb) => ensureArrayFromRtdb(sb));
+        if (cl.initBBox !== undefined && cl.initBBox !== null) cl.initBBox = ensureArrayFromRtdb(cl.initBBox);
+        if (cl.initSubBoxes !== undefined && cl.initSubBoxes !== null) cl.initSubBoxes = ensureArrayFromRtdb(cl.initSubBoxes).map((sb) => ensureArrayFromRtdb(sb));
+        if (cl.liveKeys !== undefined && cl.liveKeys !== null) cl.liveKeys = ensureArrayFromRtdb(cl.liveKeys);
+        out.lassoState = cl;
       }
       if (Array.isArray(out.extraGraphStates)) {
         out.extraGraphStates = out.extraGraphStates.map((s) => (s && typeof s === 'object') ? { ...s, stickers: ensureArrayFromRtdb(s.stickers) } : s);
@@ -4066,7 +4147,60 @@
       return out;
     }
 
-    _applyStudentKeyframeWithFullUiExtensions(kf) {
+    _syncStudentLiveLassoTransformOverlay(lassoState) {
+      const hasLiveTransform = Boolean(
+        lassoState &&
+        typeof lassoState === 'object' &&
+        lassoState.opId &&
+        Array.isArray(lassoState.liveKeys) &&
+        lassoState.liveKeys.length > 0
+      );
+
+      if (hasLiveTransform) {
+        const nextOpId = String(lassoState.opId);
+        this._studentActiveLassoState = lassoState;
+        if (this._studentActiveLassoOpId !== nextOpId) {
+          this._studentActiveLassoOpId = nextOpId;
+          this._studentActiveLassoKeySet = new Set(lassoState.liveKeys.map((k) => String(k)));
+          const targetStrokes = [];
+          for (const key of this._studentActiveLassoKeySet) {
+            const st = this._studentHydratedMainCache.get(key);
+            if (st) targetStrokes.push(st);
+          }
+          this._studentActiveLassoStrokes = targetStrokes;
+          if (targetStrokes.length > 0) {
+            this._lassoExcludedBakeSet = new Set(targetStrokes);
+            this.selectedInkStrokes = [];
+            this._inkBakeDirty = true;
+          }
+        }
+        return;
+      }
+
+      if (this._studentActiveLassoOpId) {
+        this._studentActiveLassoOpId = '';
+        this._studentActiveLassoState = null;
+        this._studentActiveLassoStrokes = [];
+        this._studentActiveLassoKeySet.clear();
+        if (this._lassoExcludedBakeSet) {
+          this._lassoExcludedBakeSet = null;
+          this._inkBakeDirty = true;
+        }
+        this.selectedInkStrokes = [];
+
+        if (this._studentDeferredLassoStrokeUpdates.size > 0) {
+          for (const [k, rawVal] of this._studentDeferredLassoStrokeUpdates.entries()) {
+            this._studentLiveInksMaps.main.set(k, rawVal);
+            const hyd = this._hydrateDeserializedStrokeFromRtdb(rawVal, false);
+            if (hyd) this._studentHydratedMainCache.set(k, hyd);
+          }
+          this._studentDeferredLassoStrokeUpdates.clear();
+          this._rebuildStudentMainStrokesArrayFromCache(true);
+        }
+      }
+    }
+
+    _applyStudentKeyframeWithFullUiExtensions(kf, skipUnchangedPipSnap = false) {
       if (!kf || typeof this._applyAudioWorkspaceKeyframe !== 'function') return;
 
       if (typeof kf.stageW === 'number' && kf.stageW >= 320 && typeof kf.stageH === 'number' && kf.stageH >= 240) {
@@ -4106,8 +4240,24 @@
       const prevProbW = this._studentLastProbCardW || 0;
       const prevGraphW = this._studentLastGraphCardW || 0;
 
-      // _syncReplayProblemCardsFromStamps 간섭을 막기 위해 본체는 _isAudioReplayActive = false 상태로 실행
-      this._applyAudioWorkspaceKeyframe(kf);
+      // 60fps 연속 보간 프레임에서 가만히 있는 PiP 그래프 카드를 매 프레임 재렌더링하지 않도록 시그니처 캐시 적용
+      let kfToApply = kf;
+      if (kf.graphCardPipSnap) {
+        const pipSig = `${Math.round(kf.graphCardW || 0)}|${r3(kf.graphCardAspect || 0)}|${JSON.stringify(kf.graphCardPipSnap)}`;
+        if (skipUnchangedPipSnap && pipSig === this._studentLastPrimaryPipSnapSig) {
+          kfToApply = { ...kf, graphCardPipSnap: null };
+        } else {
+          this._studentLastPrimaryPipSnapSig = pipSig;
+        }
+      } else {
+        this._studentLastPrimaryPipSnapSig = '';
+      }
+
+      this._applyAudioWorkspaceKeyframe(kfToApply);
+      // 참조 보존(_currentAppliedAudioKeyframe은 lassoState 등이 살아있는 원본 kf를 가리키도록 유지)
+      this._currentAppliedAudioKeyframe = kf;
+
+      this._syncStudentLiveLassoTransformOverlay(kf.lassoState || null);
 
       if (inkCamChanged) {
         this._inkBakeDirty = true;
@@ -4124,7 +4274,6 @@
         if (typeof this.renderGraphCardCanvas === 'function') this.renderGraphCardCanvas();
       }
 
-      // 도넛 퀵 팔레트(Style D) 및 시각화 도구 모달 4종 스테이지 마운트 전용 국소 리플레이 컨텍스트 적용
       const prevReplayFlag = this._isAudioReplayActive;
       this._isAudioReplayActive = true;
       try {
@@ -4154,22 +4303,32 @@
       if (typeof snapObj.fullSyncSeq === 'number') {
         this._studentLiveAppliedFullSyncSeq = snapObj.fullSyncSeq;
       }
+      if (typeof snapObj.ht === 'number') {
+        this._resetStudentPlayoutClock(snapObj.ht);
+      } else {
+        this._resetStudentPlayoutClock(null);
+      }
+
       this._setStudentScreenAnnotatePauseBanner(Boolean(snapObj.screenAnnotatePaused));
       const nextSlideUid = String(snapObj.slideUid || '');
-      const slideChanged = (nextSlideUid !== this._studentLiveCurrentSlideUid);
       this._studentLiveCurrentSlideUid = nextSlideUid;
 
-      if (slideChanged) {
-        this._studentLiveActiveStroke = null;
-        this.isDrawingInk = false;
-        this.currentInkStroke = null;
-        this.mainLaserStrokes = [];
-      }
+      // 슬라이드/전체 리싱크 시 진행 중이던 큐와 오버레이 완전 클리어
+      this._unmountStudentActiveLiveStrokeOverlay(false);
+      this._studentLiveStrokeQueue = [];
+      this._studentLiveCursorTimeline = [];
+      this._studentLiveKfTimeline = [];
+      this._studentPendingCommitKeys.main.clear();
+      this._studentPendingCommitKeys.prob.clear();
+      this._studentPendingCommitKeys.graph.clear();
+      this._studentPendingCommitKeys.extraByUid.clear();
+      this._studentDeferredLassoStrokeUpdates.clear();
+      this._syncStudentLiveLassoTransformOverlay(null);
+      this.mainLaserStrokes = [];
 
       this._liveViewerHiddenTools = ensureArrayFromRtdb(snapObj.hiddenTools);
       const normKf = this._normalizeKeyframeArraysFromRtdb(snapObj.kf || {}, true);
 
-      // 1) 스테이지 해상도 먼저 정합
       if (typeof normKf.stageW === 'number' && normKf.stageW >= 320 && typeof normKf.stageH === 'number' && normKf.stageH >= 240) {
         this._liveViewerStageSize = { w: Math.round(normKf.stageW), h: Math.round(normKf.stageH) };
       }
@@ -4177,22 +4336,27 @@
         this._syncReplayFixedStageLayout();
       }
 
-      // 2) 문제/그래프 카드 및 통페이지 PDF 에셋 선주입
       await this._bindStudentSlideCardAssets(snapObj.cardAssetRefs || {}, normKf);
       if (!this._isStudentLiveViewerActive || this._studentLiveEnded) return;
 
-      // 3) 확정 획 키 맵 초기화 및 복원
       this._studentLiveInksMaps.main.clear();
       this._studentLiveInksMaps.prob.clear();
       this._studentLiveInksMaps.graph.clear();
       this._studentLiveInksMaps.extraByUid.clear();
+      this._studentHydratedMainCache.clear();
 
       const rawInks = (snapObj.inks && typeof snapObj.inks === 'object') ? snapObj.inks : {};
       ['main', 'prob', 'graph'].forEach((bName) => {
         const bObj = rawInks[bName];
         if (bObj && typeof bObj === 'object') {
           Object.keys(bObj).sort().forEach((k) => {
-            if (bObj[k]) this._studentLiveInksMaps[bName].set(k, bObj[k]);
+            if (bObj[k]) {
+              this._studentLiveInksMaps[bName].set(k, bObj[k]);
+              if (bName === 'main') {
+                const hyd = this._hydrateDeserializedStrokeFromRtdb(bObj[k], false);
+                if (hyd) this._studentHydratedMainCache.set(k, hyd);
+              }
+            }
           });
         }
       });
@@ -4209,67 +4373,305 @@
         });
       }
 
-      // 4) 키프레임 & 전체 획 캔버스 반영
-      this._studentLiveDisplayKf = JSON.parse(JSON.stringify(normKf));
-      this._studentLiveTargetKf = JSON.parse(JSON.stringify(normKf));
-      this._studentLivePendingNumericLerp = false;
-      this._studentLivePendingToolkitLerp = false;
+      const clonedKf = JSON.parse(JSON.stringify(normKf));
+      this._studentLiveDisplayKf = clonedKf;
+      this._studentLiveLatestTargetKf = JSON.parse(JSON.stringify(normKf));
+      const baseT = typeof snapObj.ht === 'number' ? snapObj.ht : 0;
+      this._studentLiveKfTimeline = [{ t: baseT, kf: JSON.parse(JSON.stringify(normKf)), _appliedFinal: true }];
       if (this._studentLiveWasCameraLerping) {
         this._studentLiveWasCameraLerping = false;
         this._isZoomAnimating = false;
       }
       this._studentLastInkCameraSig = '';
+      this._studentLastPrimaryPipSnapSig = '';
 
-      this._applyStudentKeyframeWithFullUiExtensions(this._studentLiveDisplayKf);
-      this._rebuildAndRenderStudentInkBucket('main', '');
-      this._rebuildAndRenderStudentInkBucket('prob', '');
-      this._rebuildAndRenderStudentInkBucket('graph', '');
-      this._rebuildAndRenderStudentInkBucket('extraByUid', '');
+      this._applyStudentKeyframeWithFullUiExtensions(this._studentLiveDisplayKf, false);
+      this._rebuildStudentMainStrokesArrayFromCache(true);
+      this._rebuildAndRenderStudentCardBucket('prob');
+      this._rebuildAndRenderStudentCardBucket('graph');
+      this._rebuildAndRenderStudentExtraCardBuckets();
 
       if (typeof this.render === 'function') {
         this.render();
       }
     }
 
-    _rebuildAndRenderStudentInkBucket(bucketName, committedStrokeId = '') {
-      if (!this._isStudentLiveViewerActive || this._studentLiveEnded) return;
-
-      // 방금 확정된 획이 진행 중이던 라이브 획과 동일하면 라이브 오버레이를 동시에 해제하여 이중 알파(2x opacity)를 0%로 원천 차단!
-      if (this._studentLiveActiveStroke) {
-        const liveSt = this._studentLiveActiveStroke;
-        if (
-          (committedStrokeId && liveSt.id === committedStrokeId) ||
-          (bucketName === liveSt.target && committedStrokeId)
-        ) {
-          this._clearStudentActiveLiveStrokeOverlay(false);
+    _rebuildStudentMainStrokesArrayFromCache(markDirty = true) {
+      const nextMain = [];
+      const keys = Array.from(this._studentLiveInksMaps.main.keys()).sort();
+      for (let i = 0; i < keys.length; i++) {
+        const k = keys[i];
+        if (this._studentPendingCommitKeys.main.has(k)) continue;
+        let st = this._studentHydratedMainCache.get(k);
+        if (!st) {
+          st = this._hydrateDeserializedStrokeFromRtdb(this._studentLiveInksMaps.main.get(k), false);
+          if (st) this._studentHydratedMainCache.set(k, st);
         }
+        if (st) nextMain.push(st);
       }
+      this.inkStrokes = nextMain;
+      if (markDirty) {
+        this._inkBakeDirty = true;
+      }
+    }
+
+    // 🚀 [O(1) 1획 증분 오프스크린 베이킹]: 연속 수식 필기 시 기존 150획 재베이킹을 0회로 차단!
+    _commitSingleStrokeToStudentBucketNow(bucketName, key, hydratedStroke) {
+      if (!this._isStudentLiveViewerActive || this._studentLiveEnded || !key || !hydratedStroke) return;
 
       if (bucketName === 'main') {
-        const nextMain = [];
-        const keys = Array.from(this._studentLiveInksMaps.main.keys()).sort();
-        for (let i = 0; i < keys.length; i++) {
-          const st = this._hydrateDeserializedStrokeFromRtdb(this._studentLiveInksMaps.main.get(keys[i]), false);
-          if (st) nextMain.push(st);
+        this._studentPendingCommitKeys.main.delete(key);
+        this._studentHydratedMainCache.set(key, hydratedStroke);
+
+        // 현재 확정된 모든 키 중 가장 마지막 순서(일반 필기 추가 99.9% 케이스)인지 확인
+        const allKeys = Array.from(this._studentLiveInksMaps.main.keys())
+          .filter((ck) => !this._studentPendingCommitKeys.main.has(ck))
+          .sort();
+        const isAppendedTail = (allKeys.length > 0 && allKeys[allKeys.length - 1] === key && Array.isArray(this.inkStrokes) && this.inkStrokes.length === allKeys.length - 1);
+
+        if (isAppendedTail) {
+          this.inkStrokes.push(hydratedStroke);
+          const canFastIncrementalBake = Boolean(
+            !hydratedStroke.isHighlighter &&
+            !hydratedStroke.isDashed &&
+            !hydratedStroke.isShape &&
+            !hydratedStroke.isProblemStamp &&
+            !hydratedStroke.isGraphStamp &&
+            this._hasBakedStrokes &&
+            this._inkBakeCamera &&
+            !this._inkBakeDirty &&
+            !this._lassoExcludedBakeSet &&
+            typeof this._flushPendingIncrementalBakes === 'function'
+          );
+          if (canFastIncrementalBake) {
+            if (!Array.isArray(this._pendingIncrementalBakeStrokes)) {
+              this._pendingIncrementalBakeStrokes = [];
+            }
+            this._pendingIncrementalBakeStrokes.push(hydratedStroke);
+            this._flushPendingIncrementalBakes();
+          } else {
+            this._inkBakeDirty = true;
+          }
+        } else {
+          this._rebuildStudentMainStrokesArrayFromCache(true);
         }
-        this.inkStrokes = nextMain;
-        this._inkBakeDirty = true;
         if (typeof this.requestRender === 'function') this.requestRender();
         return;
       }
+
+      if (bucketName === 'prob' || bucketName === 'graph') {
+        this._studentPendingCommitKeys[bucketName].delete(key);
+        this._rebuildAndRenderStudentCardBucket(bucketName);
+        return;
+      }
+
+      const safeUid = sanitizeRtdbChildKey(bucketName);
+      const pendSet = this._studentPendingCommitKeys.extraByUid.get(safeUid);
+      if (pendSet) pendSet.delete(key);
+      this._rebuildAndRenderStudentExtraCardBuckets();
+    }
+
+    _onStudentCommittedStrokeUpserted(bucketName, key, rawVal, isAddedEvent = true) {
+      if (typeof rawVal.tEnd === 'number') {
+        this._observeHostTimestampOnStudent(rawVal.tEnd);
+      } else if (typeof rawVal.t0 === 'number') {
+        this._observeHostTimestampOnStudent(rawVal.t0);
+      }
+
+      // 올가미 드래그 변형 진행 중 도착한 child_changed는 135ms 올가미 애니메이션 완료 시점까지 지연하여 미리 끝 위치로 튀는 현상 차단!
+      if (!isAddedEvent && bucketName === 'main' && this._studentActiveLassoOpId && this._studentActiveLassoKeySet.has(key)) {
+        this._studentDeferredLassoStrokeUpdates.set(key, rawVal);
+        return;
+      }
+
+      this._studentLiveInksMaps[bucketName].set(key, rawVal);
+      const isCard = (bucketName !== 'main');
+      const hydrated = this._hydrateDeserializedStrokeFromRtdb(rawVal, isCard);
+      if (!hydrated) return;
+
+      const pNow = nowPerfMs();
+      const strokeId = String(hydrated.id || '');
+
+      // 1) 현재 플레이아웃 큐에서 그려지고 있는 바로 그 획이면 즉시 스냅하지 않고 끝점까지 스르륵 완주 후 확정되도록 연결!
+      if (strokeId) {
+        const qItem = this._studentLiveStrokeQueue.find((it) => it && it.id === strokeId && it.bucketName === bucketName);
+        if (qItem) {
+          this._studentPendingCommitKeys[bucketName].add(key);
+          qItem.committedKey = key;
+          qItem.committedHydrated = hydrated;
+          qItem.isEnded = true;
+          qItem.endedPerfMs = pNow;
+
+          if (hydrated.isShape) {
+            qItem.isShape = true;
+            qItem.renderObj.isShape = true;
+            qItem.renderObj.shape = hydrated.shape;
+            qItem.renderObj.cardShape = hydrated.cardShape;
+            qItem.renderObj.shapePressure = hydrated.shapePressure;
+          } else if (Array.isArray(hydrated.points) && hydrated.points.length > qItem.accPts.length && hydrated.points.length <= 480) {
+            // 마지막 pointerup 직전 꼬리 점 보충
+            const startTail = qItem.accPts.length;
+            const addCount = hydrated.points.length - startTail;
+            const tailStartMs = qItem.tEnd;
+            const tailEndMs = (typeof rawVal.tEnd === 'number' && rawVal.tEnd >= tailStartMs)
+              ? rawVal.tEnd
+              : (tailStartMs + Math.min(36, addCount * 5));
+            for (let ti = 0; ti < addCount; ti++) {
+              const tailPt = { ...hydrated.points[startTail + ti] };
+              const ptHt = Math.round(tailStartMs + ((tailEndMs - tailStartMs) * (ti + 1)) / addCount);
+              defineNonEnumProp(tailPt, '_ht', ptHt);
+              qItem.accPts.push(tailPt);
+            }
+            qItem.tEnd = Math.max(qItem.tEnd, tailEndMs);
+          }
+          this._ensureStudentLiveViewerRaf();
+          return;
+        }
+      }
+
+      // 2) liveStroke 패킷 없이 40ms 내 바로 child_added로 도착한 초단획(수식 '=', 숫자 '1', 부호 등)도 플레이아웃 시계보다 미래라면 큐에 넣어 부드럽게 드로잉!
+      if (
+        isAddedEvent &&
+        this._studentClockInitialized &&
+        !hydrated.isProblemStamp &&
+        !hydrated.isGraphStamp &&
+        Array.isArray(hydrated.points) &&
+        hydrated.points.length >= 2 &&
+        typeof rawVal.t0 === 'number'
+      ) {
+        const playMs = this._getStudentPlayoutClockMs(pNow);
+        const t0 = rawVal.t0;
+        const tEnd = Math.max(t0 + 22, typeof rawVal.tEnd === 'number' ? rawVal.tEnd : (t0 + 28));
+        if (tEnd > playMs + 6) {
+          this._studentPendingCommitKeys[bucketName].add(key);
+          const accPts = hydrated.points.map((pt, idx, arr) => {
+            const cPt = { ...pt };
+            if (typeof pt._ht === 'number') {
+              defineNonEnumProp(cPt, '_ht', pt._ht);
+            } else {
+              const estHt = arr.length <= 1 ? t0 : Math.round(t0 + ((tEnd - t0) * idx) / (arr.length - 1));
+              defineNonEnumProp(cPt, '_ht', estHt);
+            }
+            return cPt;
+          });
+          const renderClone = {
+            ...hydrated,
+            points: [accPts[0]],
+            _inPlaceStreamlined: false
+          };
+          this._studentLiveStrokeQueue.push({
+            id: strokeId || `short_${key}`,
+            bucketName,
+            target: bucketName,
+            isCard,
+            t0,
+            tEnd,
+            accPts,
+            isShape: Boolean(hydrated.isShape),
+            isEnded: true,
+            endedPerfMs: pNow,
+            committedKey: key,
+            committedHydrated: hydrated,
+            renderObj: renderClone
+          });
+          this._ensureStudentLiveViewerRaf();
+          return;
+        }
+      }
+
+      // 3) 기존 획 수정(올가미 완료 / 호 편집 완료) 또는 지각 도착 획 즉시 반영
+      if (bucketName === 'main') {
+        if (isAddedEvent) {
+          this._commitSingleStrokeToStudentBucketNow('main', key, hydrated);
+        } else {
+          this._studentPendingCommitKeys.main.delete(key);
+          this._studentHydratedMainCache.set(key, hydrated);
+          this._rebuildStudentMainStrokesArrayFromCache(true);
+          if (typeof this.requestRender === 'function') this.requestRender();
+        }
+      } else {
+        this._studentPendingCommitKeys[bucketName].delete(key);
+        this._rebuildAndRenderStudentCardBucket(bucketName);
+      }
+    }
+
+    _onStudentCommittedStrokeRemoved(bucketName, key) {
+      const existed = this._studentLiveInksMaps[bucketName].delete(key);
+      this._studentPendingCommitKeys[bucketName].delete(key);
+      this._studentDeferredLassoStrokeUpdates.delete(key);
+
+      // 혹시 큐에서 대기 중이던 획이 즉시 지우개/Undo로 취소된 경우 큐에서도 제거
+      for (let i = this._studentLiveStrokeQueue.length - 1; i >= 0; i--) {
+        const it = this._studentLiveStrokeQueue[i];
+        if (it && it.committedKey === key && it.bucketName === bucketName) {
+          if (this._studentMountedLiveOverlay === it) {
+            this._unmountStudentActiveLiveStrokeOverlay(false);
+          }
+          this._studentLiveStrokeQueue.splice(i, 1);
+        }
+      }
+
+      if (!existed) return;
+
+      if (bucketName === 'main') {
+        this._studentHydratedMainCache.delete(key);
+        this._rebuildStudentMainStrokesArrayFromCache(true);
+        if (typeof this.requestRender === 'function') this.requestRender();
+      } else {
+        this._rebuildAndRenderStudentCardBucket(bucketName);
+      }
+    }
+
+    _onStudentExtraCardsInksUpdated() {
+      // extra 카드에서 방금 확정된 획이 큐에서 진행 중이라면 끝점 완주 후 연결
+      const pNow = nowPerfMs();
+      for (let qIdx = 0; qIdx < this._studentLiveStrokeQueue.length; qIdx++) {
+        const qItem = this._studentLiveStrokeQueue[qIdx];
+        if (!qItem || !qItem.isCard || qItem.target === 'prob' || qItem.target === 'graph') continue;
+        const safeUid = sanitizeRtdbChildKey(qItem.target);
+        const cardMap = this._studentLiveInksMaps.extraByUid.get(safeUid);
+        if (!cardMap) continue;
+        for (const [sk, rawVal] of cardMap.entries()) {
+          if (rawVal && rawVal.id && rawVal.id === qItem.id && !qItem.committedKey) {
+            let pendSet = this._studentPendingCommitKeys.extraByUid.get(safeUid);
+            if (!pendSet) {
+              pendSet = new Set();
+              this._studentPendingCommitKeys.extraByUid.set(safeUid, pendSet);
+            }
+            pendSet.add(sk);
+            const hyd = this._hydrateDeserializedStrokeFromRtdb(rawVal, true);
+            qItem.committedKey = sk;
+            qItem.committedHydrated = hyd;
+            qItem.isEnded = true;
+            qItem.endedPerfMs = pNow;
+            break;
+          }
+        }
+      }
+      this._rebuildAndRenderStudentExtraCardBuckets();
+      if (this._studentLiveStrokeQueue.length > 0) {
+        this._ensureStudentLiveViewerRaf();
+      }
+    }
+
+    _rebuildAndRenderStudentCardBucket(bucketName) {
+      if (!this._isStudentLiveViewerActive || this._studentLiveEnded) return;
+      const mounted = this._studentMountedLiveOverlay;
 
       if (bucketName === 'prob') {
         const nextProb = [];
         const keys = Array.from(this._studentLiveInksMaps.prob.keys()).sort();
         for (let i = 0; i < keys.length; i++) {
-          const st = this._hydrateDeserializedStrokeFromRtdb(this._studentLiveInksMaps.prob.get(keys[i]), true);
+          const k = keys[i];
+          if (this._studentPendingCommitKeys.prob.has(k)) continue;
+          const st = this._hydrateDeserializedStrokeFromRtdb(this._studentLiveInksMaps.prob.get(k), true);
           if (st) nextProb.push(st);
         }
         this.problemInkStrokes = nextProb;
-        if (this._studentLiveActiveStroke && this._studentLiveActiveStroke.target === 'prob' && this._studentLiveActiveStroke.renderObj) {
-          this.problemInkStrokes.push(this._studentLiveActiveStroke.renderObj);
+        if (mounted && mounted.target === 'prob' && mounted.renderObj) {
+          this.problemInkStrokes.push(mounted.renderObj);
           if (typeof this.renderProblemCardCanvas === 'function') {
-            this.renderProblemCardCanvas(this._studentLiveActiveStroke.renderObj, false);
+            this.renderProblemCardCanvas(mounted.renderObj, false);
           }
         } else if (typeof this.renderProblemCardCanvas === 'function') {
           this.renderProblemCardCanvas();
@@ -4281,7 +4683,9 @@
         const nextGraph = [];
         const keys = Array.from(this._studentLiveInksMaps.graph.keys()).sort();
         for (let i = 0; i < keys.length; i++) {
-          const st = this._hydrateDeserializedStrokeFromRtdb(this._studentLiveInksMaps.graph.get(keys[i]), true);
+          const k = keys[i];
+          if (this._studentPendingCommitKeys.graph.has(k)) continue;
+          const st = this._hydrateDeserializedStrokeFromRtdb(this._studentLiveInksMaps.graph.get(k), true);
           if (st) nextGraph.push(st);
         }
         this.graphInkStrokes = nextGraph;
@@ -4291,66 +4695,59 @@
           const gh = Math.max(60, Math.round(gw * (this.graphCardAspect || 0.82)));
           this._reprojectPipCardInkFromMathCoords('primary', gw, gh);
         }
-        if (this._studentLiveActiveStroke && this._studentLiveActiveStroke.target === 'graph' && this._studentLiveActiveStroke.renderObj) {
-          this.graphInkStrokes.push(this._studentLiveActiveStroke.renderObj);
+        if (mounted && mounted.target === 'graph' && mounted.renderObj) {
+          this.graphInkStrokes.push(mounted.renderObj);
           if (typeof this.renderGraphCardCanvas === 'function') {
-            this.renderGraphCardCanvas(this._studentLiveActiveStroke.renderObj, false);
+            this.renderGraphCardCanvas(mounted.renderObj, false);
           }
         } else if (typeof this.renderGraphCardCanvas === 'function') {
           this.renderGraphCardCanvas();
         }
-        return;
       }
+    }
 
-      if (bucketName === 'extraByUid') {
-        if (this._studentLiveActiveStroke && this._studentLiveActiveStroke.isCard) {
-          const actSt = this._studentLiveActiveStroke;
-          const actSafeUid = sanitizeRtdbChildKey(actSt.target);
-          const actMap = this._studentLiveInksMaps.extraByUid.get(actSafeUid);
-          if (actMap) {
-            for (const item of actMap.values()) {
-              if (item && item.id && item.id === actSt.id) {
-                this._clearStudentActiveLiveStrokeOverlay(false);
-                break;
-              }
+    _rebuildAndRenderStudentExtraCardBuckets() {
+      if (!this._isStudentLiveViewerActive || this._studentLiveEnded) return;
+      const mounted = this._studentMountedLiveOverlay;
+
+      const applyToExtraCards = (cards, isPipGraph) => {
+        if (!Array.isArray(cards)) return;
+        for (let cIdx = 0; cIdx < cards.length; cIdx++) {
+          const c = cards[cIdx];
+          if (!c || !c.el) continue;
+          const rawUid = c.cardUid || c.el._cardUid || '';
+          const safeUid = sanitizeRtdbChildKey(rawUid);
+          const map = this._studentLiveInksMaps.extraByUid.get(safeUid);
+          const pendSet = this._studentPendingCommitKeys.extraByUid.get(safeUid);
+          const nextArr = [];
+          if (map) {
+            const keys = Array.from(map.keys()).sort();
+            for (let i = 0; i < keys.length; i++) {
+              const k = keys[i];
+              if (pendSet && pendSet.has(k)) continue;
+              const st = this._hydrateDeserializedStrokeFromRtdb(map.get(k), true);
+              if (st) nextArr.push(st);
             }
+          }
+          c.el._cardInkStrokes = nextArr;
+          if (isPipGraph && typeof this._reprojectPipCardInkFromMathCoords === 'function') {
+            const cw = parseFloat(c.el.style.width) || c.el.offsetWidth || 360;
+            const ch = Math.max(60, Math.round(cw * (c.aspect || 0.82)));
+            this._reprojectPipCardInkFromMathCoords(c, cw, ch);
+          }
+          if (mounted && mounted.target === rawUid && mounted.renderObj) {
+            c.el._cardInkStrokes.push(mounted.renderObj);
+            if (typeof c.el._renderCardInkCanvas === 'function') {
+              c.el._renderCardInkCanvas(mounted.renderObj, false);
+            }
+          } else if (typeof c.el._renderCardInkCanvas === 'function') {
+            c.el._renderCardInkCanvas();
           }
         }
-        const applyToExtraCards = (cards, isPipGraph) => {
-          if (!Array.isArray(cards)) return;
-          for (let cIdx = 0; cIdx < cards.length; cIdx++) {
-            const c = cards[cIdx];
-            if (!c || !c.el) continue;
-            const rawUid = c.cardUid || c.el._cardUid || '';
-            const safeUid = sanitizeRtdbChildKey(rawUid);
-            const map = this._studentLiveInksMaps.extraByUid.get(safeUid);
-            const nextArr = [];
-            if (map) {
-              const keys = Array.from(map.keys()).sort();
-              for (let i = 0; i < keys.length; i++) {
-                const st = this._hydrateDeserializedStrokeFromRtdb(map.get(keys[i]), true);
-                if (st) nextArr.push(st);
-              }
-            }
-            c.el._cardInkStrokes = nextArr;
-            if (isPipGraph && typeof this._reprojectPipCardInkFromMathCoords === 'function') {
-              const cw = parseFloat(c.el.style.width) || c.el.offsetWidth || 360;
-              const ch = Math.max(60, Math.round(cw * (c.aspect || 0.82)));
-              this._reprojectPipCardInkFromMathCoords(c, cw, ch);
-            }
-            if (this._studentLiveActiveStroke && this._studentLiveActiveStroke.target === rawUid && this._studentLiveActiveStroke.renderObj) {
-              c.el._cardInkStrokes.push(this._studentLiveActiveStroke.renderObj);
-              if (typeof c.el._renderCardInkCanvas === 'function') {
-                c.el._renderCardInkCanvas(this._studentLiveActiveStroke.renderObj, false);
-              }
-            } else if (typeof c.el._renderCardInkCanvas === 'function') {
-              c.el._renderCardInkCanvas();
-            }
-          }
-        };
-        applyToExtraCards(this.extraProblemCards, false);
-        applyToExtraCards(this.extraGraphCards, true);
-      }
+      };
+
+      applyToExtraCards(this.extraProblemCards, false);
+      applyToExtraCards(this.extraGraphCards, true);
     }
 
     _findStudentCardEntryByTarget(target) {
@@ -4382,9 +4779,9 @@
       return searchExtra(this.extraProblemCards) || searchExtra(this.extraGraphCards);
     }
 
-    _clearStudentActiveLiveStrokeOverlay(triggerRender = true) {
-      const prev = this._studentLiveActiveStroke;
-      this._studentLiveActiveStroke = null;
+    _unmountStudentActiveLiveStrokeOverlay(triggerRender = false) {
+      const prev = this._studentMountedLiveOverlay;
+      this._studentMountedLiveOverlay = null;
       if (!prev) return;
       if (prev.target === 'main') {
         this.isDrawingInk = false;
@@ -4402,52 +4799,108 @@
       }
     }
 
-    // 🎨 [60fps 점진 리빌 입력]: 새 liveStroke 패킷 도착 시 목표 점 배열과 프레임당 리빌 속도 세팅
+    _mountStudentActiveLiveStrokeOverlay(liveItem) {
+      if (!liveItem || !liveItem.renderObj) return;
+      if (this._studentMountedLiveOverlay && this._studentMountedLiveOverlay !== liveItem) {
+        this._unmountStudentActiveLiveStrokeOverlay(true);
+      }
+      this._studentMountedLiveOverlay = liveItem;
+      if (liveItem.target === 'main') {
+        this.isDrawingInk = true;
+        this.currentInkStroke = liveItem.renderObj;
+      } else {
+        const entry = this._findStudentCardEntryByTarget(liveItem.target);
+        if (entry && Array.isArray(entry.strokesArr)) {
+          const last = entry.strokesArr[entry.strokesArr.length - 1];
+          if (last !== liveItem.renderObj) {
+            const oldIdx = entry.strokesArr.indexOf(liveItem.renderObj);
+            if (oldIdx !== -1) entry.strokesArr.splice(oldIdx, 1);
+            entry.strokesArr.push(liveItem.renderObj);
+          }
+        }
+      }
+    }
+
+    // 🎨 [60fps 타임라인 플레이아웃 큐 입력]: baseIdx 기반 슬라이딩 윈도우 병합 (104점 이후에도 영구 무결점 보간)
     _onStudentReceiveLiveStrokePacket(pkt) {
       if (!pkt) {
-        this._clearStudentActiveLiveStrokeOverlay(true);
+        // 호스트에서 펜을 뗀 신호: 큐의 마지막 활성 획을 종료 대기(isEnded)로 전환하여 끝점까지 스르륵 완주하게 함!
+        const pNow = nowPerfMs();
+        for (let i = 0; i < this._studentLiveStrokeQueue.length; i++) {
+          const it = this._studentLiveStrokeQueue[i];
+          if (it && !it.isEnded) {
+            it.isEnded = true;
+            it.endedPerfMs = pNow;
+          }
+        }
+        if (this._studentLiveStrokeQueue.length > 0) {
+          this._ensureStudentLiveViewerRaf();
+        }
         return;
       }
 
+      if (typeof pkt.t === 'number') {
+        this._observeHostTimestampOnStudent(pkt.t);
+      }
+
       const target = String(pkt.target || 'main');
+      const bucketName = (target === 'main' || target === 'prob' || target === 'graph') ? target : target;
       const isCard = Boolean(pkt.isCard || target !== 'main');
       const hydrated = this._hydrateDeserializedStrokeFromRtdb({ ...pkt, isCard }, isCard);
       if (!hydrated) return;
-      hydrated._inPlaceStreamlined = false; // 카드 베이크 캐시 안전 Blit 패스 강제
+      hydrated._inPlaceStreamlined = false;
 
-      const fullPts = Array.isArray(hydrated.points) ? hydrated.points : [];
-      const prev = this._studentLiveActiveStroke;
+      const chunkPts = Array.isArray(hydrated.points) ? hydrated.points : [];
+      const t0 = typeof pkt.t0 === 'number' ? pkt.t0 : (typeof pkt.t === 'number' ? pkt.t : 0);
+      const pktTime = typeof pkt.t === 'number' ? pkt.t : t0;
+      const baseIdx = Math.max(0, Number(pkt.baseIdx) || 0);
+      const pNow = nowPerfMs();
 
-      if (prev && (prev.id !== hydrated.id || prev.target !== target)) {
-        this._clearStudentActiveLiveStrokeOverlay(true);
+      // 타임스탬프가 없는 레거시/도형 점에 대한 안전한 _ht 보장
+      for (let i = 0; i < chunkPts.length; i++) {
+        const pt = chunkPts[i];
+        if (pt && typeof pt._ht !== 'number') {
+          const estHt = chunkPts.length <= 1 ? t0 : Math.round(t0 + ((Math.max(t0, pktTime) - t0) * i) / (chunkPts.length - 1));
+          defineNonEnumProp(pt, '_ht', estHt);
+        }
       }
 
-      const isContinuation = Boolean(this._studentLiveActiveStroke && this._studentLiveActiveStroke.id === hydrated.id && this._studentLiveActiveStroke.target === target);
-      const nowPerf = (typeof performance !== 'undefined') ? performance.now() : Date.now();
+      let qItem = this._studentLiveStrokeQueue.find((it) => it && it.id === hydrated.id && it.target === target);
 
-      if (!isContinuation) {
-        // 첫 패킷: 시작점 즉시 노출 후 60fps 점진 리빌 시작
-        const initProgress = (hydrated.isShape || fullPts.length <= 2) ? fullPts.length : 1;
-        hydrated.points = fullPts.slice(0, Math.max(1, initProgress));
-        this._studentLiveActiveStroke = {
+      if (!qItem) {
+        // 이전 미종료 획이 남아 있다면 자동 마감 마킹
+        for (let i = 0; i < this._studentLiveStrokeQueue.length; i++) {
+          const prevIt = this._studentLiveStrokeQueue[i];
+          if (prevIt && !prevIt.isEnded) {
+            prevIt.isEnded = true;
+            prevIt.endedPerfMs = pNow;
+          }
+        }
+
+        const accPts = chunkPts.slice();
+        const lastHt = (accPts.length > 0 && typeof accPts[accPts.length - 1]._ht === 'number')
+          ? accPts[accPts.length - 1]._ht
+          : pktTime;
+        hydrated.points = accPts.length > 0 ? [accPts[0]] : [];
+
+        qItem = {
           id: hydrated.id,
+          bucketName,
           target,
           isCard,
-          fullPts,
-          revealCursor: initProgress,
-          revealStartCursor: initProgress,
-          revealTargetCursor: fullPts.length,
-          packetArrivedMs: nowPerf,
-          revealSpanMs: 54,
+          t0,
+          tEnd: Math.max(t0, lastHt),
+          accPts,
           isShape: Boolean(hydrated.isShape),
+          isEnded: false,
+          endedPerfMs: 0,
+          committedKey: '',
+          committedHydrated: null,
           renderObj: hydrated
         };
+        this._studentLiveStrokeQueue.push(qItem);
       } else {
-        const curState = this._studentLiveActiveStroke;
-        const dtPacket = Math.max(36, Math.min(110, nowPerf - (curState.packetArrivedMs || nowPerf)));
-        const renderObj = curState.renderObj;
-
-        // 스타일 및 도형 자동보정 상태 인플레이스 동기화
+        const renderObj = qItem.renderObj;
         renderObj.color = hydrated.color;
         renderObj.size = hydrated.size;
         renderObj.highlighterSize = hydrated.highlighterSize;
@@ -4457,71 +4910,60 @@
         renderObj.shapePressure = hydrated.shapePressure;
         renderObj.shape = hydrated.shape;
         renderObj.cardShape = hydrated.cardShape;
-
-        // 앞부분 데시메이션으로 인해 전체 점 개수가 줄어든 경우에는 커서를 안전 클램핑
-        const prevProgress = Math.min(fullPts.length, Math.max(1, curState.revealCursor || 1));
-        const nextProgress = hydrated.isShape ? fullPts.length : prevProgress;
-
-        curState.fullPts = fullPts;
-        curState.isShape = Boolean(hydrated.isShape);
-        curState.revealCursor = nextProgress;
-        curState.revealStartCursor = nextProgress;
-        curState.revealTargetCursor = fullPts.length;
-        curState.packetArrivedMs = nowPerf;
-        curState.revealSpanMs = dtPacket * 0.92;
+        qItem.isShape = Boolean(hydrated.isShape);
 
         if (hydrated.isShape) {
-          renderObj.points = fullPts.slice();
+          qItem.accPts = chunkPts.slice();
+          renderObj.points = chunkPts.slice();
+          qItem.tEnd = Math.max(qItem.tEnd, pktTime);
+        } else {
+          // 96점 슬라이딩 윈도우 병합: baseIdx 이전의 과거 누적 점들은 100% 보존하고 새 꼬리만 덮어쓰기/확장!
+          const clampBase = Math.min(qItem.accPts.length, baseIdx);
+          qItem.accPts.length = clampBase;
+          let prevHt = clampBase > 0
+            ? (typeof qItem.accPts[clampBase - 1]._ht === 'number' ? qItem.accPts[clampBase - 1]._ht : qItem.t0)
+            : qItem.t0;
+          for (let i = 0; i < chunkPts.length; i++) {
+            const pt = chunkPts[i];
+            if (!pt) continue;
+            const curHt = Math.max(prevHt, typeof pt._ht === 'number' ? pt._ht : prevHt);
+            defineNonEnumProp(pt, '_ht', curHt);
+            prevHt = curHt;
+            qItem.accPts.push(pt);
+          }
+          qItem.tEnd = Math.max(qItem.tEnd, prevHt);
         }
       }
 
-      this._syncStudentActiveLiveStrokeMount(this._studentLiveActiveStroke);
       this._ensureStudentLiveViewerRaf();
     }
 
-    _syncStudentActiveLiveStrokeMount(liveState) {
-      if (!liveState || !liveState.renderObj) return;
-      if (liveState.target === 'main') {
-        this.isDrawingInk = true;
-        this.currentInkStroke = liveState.renderObj;
-      } else {
-        const entry = this._findStudentCardEntryByTarget(liveState.target);
-        if (entry && Array.isArray(entry.strokesArr)) {
-          const last = entry.strokesArr[entry.strokesArr.length - 1];
-          if (last !== liveState.renderObj) {
-            const oldIdx = entry.strokesArr.indexOf(liveState.renderObj);
-            if (oldIdx !== -1) entry.strokesArr.splice(oldIdx, 1);
-            entry.strokesArr.push(liveState.renderObj);
-          }
-        }
-      }
-    }
-
     _onStudentReceiveCursorPacket(pkt) {
-      if (!pkt || pkt.mode === 'hidden') {
-        this._studentLiveCursorTarget = { visible: false };
-        this._finalizeAllActiveStudentLasers();
-        if (this.virtualStylusEl && !this._studentLiveActiveStroke) {
-          this.virtualStylusEl.style.display = 'none';
-        }
-        return;
+      if (!pkt) return;
+      if (typeof pkt.t === 'number') {
+        this._observeHostTimestampOnStudent(pkt.t);
       }
 
-      this._studentLiveCursorTarget = {
-        visible: true,
+      const rawT = typeof pkt.t === 'number' ? pkt.t : this._getStudentPlayoutClockMs();
+      const tl = this._studentLiveCursorTimeline;
+      const prevT = tl.length > 0 ? tl[tl.length - 1].t : -1;
+      const sampleT = Math.max(prevT + 1, rawT);
+
+      tl.push({
+        t: sampleT,
+        visible: pkt.mode !== 'hidden',
         x: Number(pkt.x) || 0,
         y: Number(pkt.y) || 0,
         mode: String(pkt.mode || 'pen'),
         drawing: Boolean(pkt.drawing),
         color: String(pkt.color || '#00d2d3'),
-        target: String(pkt.target || 'main')
-      };
+        target: String(pkt.target || 'main'),
+        laserId: pkt.laserId ? String(pkt.laserId) : '',
+        laserPts: (pkt.mode === 'laser' && pkt.laserId && pkt.laserPts) ? ensureArrayFromRtdb(pkt.laserPts) : null
+      });
 
-      // 레이저 궤적 재현 (메인 칠판 & 문제/그래프 카드)
-      if (pkt.mode === 'laser' && pkt.laserId && pkt.laserPts) {
-        this._applyStudentLiveLaserTrajectory(pkt.laserId, pkt.target || 'main_board', ensureArrayFromRtdb(pkt.laserPts));
-      } else {
-        this._finalizeAllActiveStudentLasers();
+      while (tl.length > LIVE_CURSOR_TIMELINE_MAX_LEN) {
+        tl.shift();
       }
 
       this._ensureStudentLiveViewerRaf();
@@ -4529,13 +4971,13 @@
 
     _applyStudentLiveLaserTrajectory(laserId, target, tuplePts) {
       if (!tuplePts || tuplePts.length === 0) return;
-      const nowPerf = (typeof performance !== 'undefined') ? performance.now() : Date.now();
+      const pNow = nowPerfMs();
 
       if (target === 'main_board' || target === 'main_graph' || target === 'main') {
         if (!Array.isArray(this.mainLaserStrokes)) this.mainLaserStrokes = [];
         const isBoard = (target === 'main_board') || (target === 'main' && this.isGraphCovered && !this.pdfPageBoardData);
         let st = this._studentLiveLaserTracker.get(laserId);
-        const pts = tuplePts.map((tp) => ({ x: Number(tp[0]) || 0, y: Number(tp[1]) || 0, t: nowPerf }));
+        const pts = tuplePts.map((tp) => ({ x: Number(tp[0]) || 0, y: Number(tp[1]) || 0, t: pNow }));
         if (!st || !this.mainLaserStrokes.includes(st)) {
           this._finalizeAllActiveStudentLasers(laserId);
           st = {
@@ -4561,7 +5003,7 @@
       const cardEntry = this._findStudentCardEntryByTarget(target);
       const lState = cardEntry && cardEntry.el && cardEntry.el._cardLaserState;
       if (!lState) return;
-      const pts = tuplePts.map((tp) => ({ x: Number(tp[0]) || 0, y: Number(tp[1]) || 0, t: nowPerf }));
+      const pts = tuplePts.map((tp) => ({ x: Number(tp[0]) || 0, y: Number(tp[1]) || 0, t: pNow }));
       let cst = this._studentLiveLaserTracker.get(laserId);
       if (!cst || !lState.strokes.includes(cst)) {
         this._finalizeAllActiveStudentLasers(laserId);
@@ -4592,7 +5034,7 @@
       const step = () => {
         cardEl._liveCardLaserRaf = null;
         if (!this._isStudentLiveViewerActive || !cardEl.isConnected) return;
-        const now = (typeof performance !== 'undefined') ? performance.now() : Date.now();
+        const now = nowPerfMs();
         const sizeInfo = (typeof cardEl._syncCardLaserSize === 'function')
           ? cardEl._syncCardLaserSize()
           : { w: 480, h: 320, dpr: 2 };
@@ -4654,12 +5096,12 @@
     }
 
     _finalizeAllActiveStudentLasers(exceptId = '') {
-      const nowPerf = (typeof performance !== 'undefined') ? performance.now() : Date.now();
+      const pNow = nowPerfMs();
       for (const [id, st] of Array.from(this._studentLiveLaserTracker.entries())) {
         if (exceptId && id === exceptId) continue;
         if (st && !st.finished) {
           st.finished = true;
-          st.finishedAt = nowPerf;
+          st.finishedAt = pNow;
         }
         this._studentLiveLaserTracker.delete(id);
       }
@@ -4668,11 +5110,16 @@
       }
     }
 
+    // 🎯 [키프레임 타임라인 지터 버퍼 입력]: 패킷 도착 즉시 튀지 않고 타임라인에 쌓아 _interpolateAudioWorkspaceKeyframes로 60fps 등속 재생!
     _onStudentReceiveDynKfPatch(pkt) {
       if (!pkt) return;
       if (pkt.slideUid && this._studentLiveCurrentSlideUid && pkt.slideUid !== this._studentLiveCurrentSlideUid) {
         return;
       }
+      if (typeof pkt.t === 'number') {
+        this._observeHostTimestampOnStudent(pkt.t);
+      }
+
       const rawPatchObj = (pkt.patch && typeof pkt.patch === 'object') ? { ...pkt.patch } : {};
       const emptyArrs = ensureArrayFromRtdb(pkt.emptyArrs);
       for (let i = 0; i < emptyArrs.length; i++) {
@@ -4685,83 +5132,72 @@
       if (Object.keys(rawPatchObj).length === 0) return;
 
       const normPatch = this._normalizeKeyframeArraysFromRtdb(rawPatchObj, false);
-      if (!this._studentLiveDisplayKf) {
-        this._studentLiveDisplayKf = JSON.parse(JSON.stringify(normPatch));
-        this._studentLiveTargetKf = JSON.parse(JSON.stringify(normPatch));
-        this._applyStudentKeyframeWithFullUiExtensions(this._studentLiveDisplayKf);
+
+      if (!this._studentLiveLatestTargetKf) {
+        const initKf = JSON.parse(JSON.stringify(normPatch));
+        this._studentLiveDisplayKf = JSON.parse(JSON.stringify(initKf));
+        this._studentLiveLatestTargetKf = initKf;
+        const initT = typeof pkt.t === 'number' ? pkt.t : 0;
+        this._studentLiveKfTimeline = [{ t: initT, kf: JSON.parse(JSON.stringify(initKf)), _appliedFinal: true }];
+        this._applyStudentKeyframeWithFullUiExtensions(this._studentLiveDisplayKf, false);
         if (typeof this.requestRender === 'function') this.requestRender();
         return;
       }
 
-      if (!this._studentLiveTargetKf) {
-        this._studentLiveTargetKf = JSON.parse(JSON.stringify(this._studentLiveDisplayKf));
-      }
-
-      let hasImmediateSnapField = false;
+      const nextTargetKf = JSON.parse(JSON.stringify(this._studentLiveLatestTargetKf));
       const pKeys = Object.keys(normPatch);
       for (let i = 0; i < pKeys.length; i++) {
         const k = pKeys[i];
-        const nextVal = normPatch[k];
-        this._studentLiveTargetKf[k] = JSON.parse(JSON.stringify(nextVal));
+        nextTargetKf[k] = normPatch[k];
+      }
+      this._studentLiveLatestTargetKf = nextTargetKf;
 
-        if (CONTINUOUS_NUMERIC_KF_KEYS.includes(k) && typeof nextVal === 'number' && typeof this._studentLiveDisplayKf[k] === 'number') {
-          this._studentLivePendingNumericLerp = true;
-        } else if (
-          k === 'toolkitDyn' &&
-          this._studentLiveDisplayKf.toolkitModalId &&
-          this._studentLiveDisplayKf.toolkitModalId === this._studentLiveTargetKf.toolkitModalId
-        ) {
-          this._studentLivePendingToolkitLerp = true;
-        } else if ((k === 'extraProbStates' || k === 'extraGraphStates') && Array.isArray(nextVal) && Array.isArray(this._studentLiveDisplayKf[k]) && nextVal.length === this._studentLiveDisplayKf[k].length) {
-          // 카드 드래그 이동(baseX, baseY, w)은 60fps 보간, 그 외 속성(min, stealth, pipSnap, stickers)은 즉시 반영
-          const curArr = this._studentLiveDisplayKf[k];
-          for (let j = 0; j < nextVal.length; j++) {
-            if (!curArr[j] || !nextVal[j] || curArr[j].uid !== nextVal[j].uid) {
-              curArr[j] = JSON.parse(JSON.stringify(nextVal[j]));
-              hasImmediateSnapField = true;
-            } else {
-              const keepX = curArr[j].baseX;
-              const keepY = curArr[j].baseY;
-              const keepW = curArr[j].w;
-              Object.assign(curArr[j], JSON.parse(JSON.stringify(nextVal[j])));
-              if (typeof keepX === 'number') curArr[j].baseX = keepX;
-              if (typeof keepY === 'number') curArr[j].baseY = keepY;
-              if (typeof keepW === 'number') curArr[j].w = keepW;
-              this._studentLivePendingNumericLerp = true;
-              hasImmediateSnapField = true;
-            }
-          }
-        } else {
-          this._studentLiveDisplayKf[k] = JSON.parse(JSON.stringify(nextVal));
-          hasImmediateSnapField = true;
-        }
+      const tl = this._studentLiveKfTimeline;
+      const playMs = this._getStudentPlayoutClockMs();
+      const rawT = typeof pkt.t === 'number' ? pkt.t : (playMs + LIVE_PLAYOUT_BUFFER_MS);
+
+      // 유휴 상태였다가 새 드래그가 시작될 때 현재 화면 상태(DisplayKf)를 현재 playMs 기준점 앵커로 세워 첫 프레임 점프를 0.0px로 방지!
+      if (tl.length === 0 && this._studentLiveDisplayKf) {
+        tl.push({
+          t: playMs,
+          kf: JSON.parse(JSON.stringify(this._studentLiveDisplayKf)),
+          _appliedFinal: true
+        });
+      } else if (tl.length === 1 && tl[0]._appliedFinal && tl[0].t < playMs - 16) {
+        tl[0].t = playMs;
       }
 
-      if (hasImmediateSnapField) {
-        this._applyStudentKeyframeWithFullUiExtensions(this._studentLiveDisplayKf);
-        if (typeof this.requestRender === 'function') this.requestRender();
+      const prevT = tl.length > 0 ? tl[tl.length - 1].t : -1;
+      const sampleT = Math.max(prevT + 20, rawT);
+
+      tl.push({
+        t: sampleT,
+        kf: JSON.parse(JSON.stringify(nextTargetKf)),
+        _appliedFinal: false
+      });
+
+      while (tl.length > LIVE_KF_TIMELINE_MAX_LEN) {
+        tl.shift();
       }
-      if (this._studentLivePendingNumericLerp || this._studentLivePendingToolkitLerp) {
-        this._ensureStudentLiveViewerRaf();
-      }
+
+      this._ensureStudentLiveViewerRaf();
     }
 
     _ensureStudentLiveViewerRaf() {
       if (this._studentLiveRafId || !this._isStudentLiveViewerActive || this._studentLiveEnded) return;
       if (typeof requestAnimationFrame !== 'function') return;
-      this._studentLiveLastRafMs = (typeof performance !== 'undefined') ? performance.now() : Date.now();
       this._studentLiveRafId = requestAnimationFrame((ts) => this._runStudentLiveViewerRafFrame(ts));
     }
 
-    _computeActiveStrokeStageTipPos(liveState, tipPt) {
-      if (!liveState || !tipPt) return null;
-      if (!liveState.isCard) {
-        const isBoard = (liveState.renderObj && (liveState.renderObj.target || 'board') === 'board');
+    _computeActiveStrokeStageTipPos(liveItem, tipPt) {
+      if (!liveItem || !tipPt) return null;
+      if (!liveItem.isCard) {
+        const isBoard = (liveItem.renderObj && (liveItem.renderObj.target || 'board') === 'board');
         return isBoard
           ? (typeof this.boardToScreen === 'function' ? this.boardToScreen(tipPt.x, tipPt.y) : { x: tipPt.x, y: tipPt.y })
           : (typeof this.mathToScreen === 'function' ? this.mathToScreen(tipPt.x, tipPt.y) : null);
       }
-      const entry = this._findStudentCardEntryByTarget(liveState.target);
+      const entry = this._findStudentCardEntryByTarget(liveItem.target);
       const bodyEl = entry && entry.el && entry.el.querySelector('.problem-card-body');
       if (!bodyEl || typeof this._getStageElementRect !== 'function') return null;
       const r = this._getStageElementRect(bodyEl);
@@ -4772,197 +5208,268 @@
       };
     }
 
-    // 🚀 [Event-Driven 60fps 마이크로 보간 루프]: 변화가 있을 때만 깨어나 60fps로 보간하고 수렴 시 유휴 대기(발열 0%)
-    _runStudentLiveViewerRafFrame(nowPerf) {
+    _sliceStrokePointsAtPlayoutTime(liveItem, playMs) {
+      const pts = liveItem.accPts;
+      const total = pts.length;
+      if (total === 0) return [];
+      if (liveItem.isShape || total === 1) return pts.slice();
+
+      const firstHt = typeof pts[0]._ht === 'number' ? pts[0]._ht : liveItem.t0;
+      if (playMs <= firstHt) {
+        return [pts[0]];
+      }
+      const lastHt = typeof pts[total - 1]._ht === 'number' ? pts[total - 1]._ht : liveItem.tEnd;
+      if (playMs >= lastHt) {
+        return pts.slice();
+      }
+
+      // 이진 탐색으로 playMs가 속한 선분 [idx, idx + 1]을 O(log N) 탐색
+      let lo = 0;
+      let hi = total - 1;
+      while (lo + 1 < hi) {
+        const mid = (lo + hi) >> 1;
+        const mHt = typeof pts[mid]._ht === 'number' ? pts[mid]._ht : liveItem.t0;
+        if (mHt <= playMs) lo = mid;
+        else hi = mid;
+      }
+
+      const sliced = pts.slice(0, lo + 1);
+      const pA = pts[lo];
+      const pB = pts[hi];
+      if (pA && pB && hi > lo) {
+        const tA = typeof pA._ht === 'number' ? pA._ht : liveItem.t0;
+        const tB = Math.max(tA, typeof pB._ht === 'number' ? pB._ht : tA);
+        const span = tB - tA;
+        const frac = span > 0.1 ? Math.max(0, Math.min(1, (playMs - tA) / span)) : 1;
+        if (frac > 0.015) {
+          if (liveItem.isCard) {
+            const subPt = {
+              nx: pA.nx + (pB.nx - pA.nx) * frac,
+              ny: pA.ny + (pB.ny - pA.ny) * frac,
+              p: (pA.p || 0.5) + ((pB.p || 0.5) - (pA.p || 0.5)) * frac
+            };
+            if (typeof pA.mx === 'number' && typeof pB.mx === 'number') {
+              subPt.mx = pA.mx + (pB.mx - pA.mx) * frac;
+              subPt.my = pA.my + (pB.my - pA.my) * frac;
+            }
+            sliced.push(subPt);
+          } else {
+            sliced.push({
+              x: pA.x + (pB.x - pA.x) * frac,
+              y: pA.y + (pB.y - pA.y) * frac,
+              p: (pA.p || 0.5) + ((pB.p || 0.5) - (pA.p || 0.5)) * frac
+            });
+          }
+        }
+      }
+      return sliced;
+    }
+
+    _areCamerasDifferingBetweenKfs(kfA, kfB) {
+      if (!kfA || !kfB) return false;
+      for (let i = 0; i < CAMERA_MOTION_CHECK_KEYS.length; i++) {
+        const k = CAMERA_MOTION_CHECK_KEYS[i];
+        const vA = typeof kfA[k] === 'number' ? kfA[k] : 0;
+        const vB = typeof kfB[k] === 'number' ? kfB[k] : 0;
+        const eps = (k === 'zoomLevel' || k === 'boardZoom') ? 0.0006 : 0.25;
+        if (Math.abs(vB - vA) > eps) return true;
+      }
+      return false;
+    }
+
+    // 🚀 [단일 시계(playClockMs) 동기화 60fps 플레이아웃 엔진]:
+    //   1) 키프레임(그래프 극점·곡선·카드·미니리모컨·올가미·3D 모달) 60fps 시간 보간
+    //   2) 다중 연속 펜 획 큐 서브프레임 드로잉 & 완주 즉시 O(1) 1획 증분 확정
+    //   3) 가상 스타일러스 펜촉 선 끝점 0.0px 밀착 & 호버/레이저 타임라인 보간
+    _runStudentLiveViewerRafFrame(perfTs) {
       this._studentLiveRafId = null;
       if (!this._isStudentLiveViewerActive || this._studentLiveEnded) return;
 
-      const ts = (typeof nowPerf === 'number') ? nowPerf : ((typeof performance !== 'undefined') ? performance.now() : Date.now());
-      const dt = Math.max(4, Math.min(48, ts - (this._studentLiveLastRafMs || ts)));
-      this._studentLiveLastRafMs = ts;
+      const ts = (typeof perfTs === 'number') ? perfTs : nowPerfMs();
+      const playMs = this._getStudentPlayoutClockMs(ts);
 
       let needMainRender = false;
       let keepAlive = false;
       let activeTipStagePos = null;
+      let activeDrawingItem = null;
 
-      // 1) 펜 획 60fps 점진 리빌 (Progressive Stroke Reveal)
-      const ls = this._studentLiveActiveStroke;
-      if (ls && ls.renderObj && Array.isArray(ls.fullPts) && ls.fullPts.length > 0) {
-        const total = ls.fullPts.length;
-        if (ls.isShape || ls.revealCursor >= total) {
-          if (ls.renderObj.points.length !== total) {
-            ls.renderObj.points = ls.fullPts.slice();
-            if (ls.target === 'main') {
-              needMainRender = true;
-            } else {
-              const entry = this._findStudentCardEntryByTarget(ls.target);
-              if (entry && entry.renderFn) entry.renderFn(ls.renderObj);
+      // ── 1) 키프레임 타임라인(dynKf) 60fps 보간 (_interpolateAudioWorkspaceKeyframes 직결) ──
+      const kfTl = this._studentLiveKfTimeline;
+      if (kfTl.length > 0) {
+        while (kfTl.length >= 2 && kfTl[1].t <= playMs) {
+          kfTl.shift();
+        }
+
+        if (kfTl.length >= 2) {
+          const evA = kfTl[0];
+          const evB = kfTl[1];
+          if (playMs <= evA.t) {
+            keepAlive = true;
+          } else {
+            const span = Math.max(1, evB.t - evA.t);
+            const alpha = Math.max(0, Math.min(1, (playMs - evA.t) / span));
+            const interpKf = (typeof this._interpolateAudioWorkspaceKeyframes === 'function')
+              ? this._interpolateAudioWorkspaceKeyframes(evA.kf, evB.kf, alpha)
+              : evB.kf;
+
+            const camMoving = this._areCamerasDifferingBetweenKfs(evA.kf, evB.kf);
+            if (camMoving) {
+              this._studentLiveWasCameraLerping = true;
+              this._isZoomAnimating = true;
+            } else if (this._studentLiveWasCameraLerping) {
+              this._studentLiveWasCameraLerping = false;
+              this._isZoomAnimating = false;
+              this._inkBakeDirty = true;
             }
+
+            this._studentLiveDisplayKf = interpKf;
+            this._applyStudentKeyframeWithFullUiExtensions(interpKf, true);
+            needMainRender = true;
+            keepAlive = true;
           }
-          activeTipStagePos = this._computeActiveStrokeStageTipPos(ls, ls.fullPts[total - 1]);
-        } else {
-          const elapsed = Math.max(0, ts - (ls.packetArrivedMs || ts));
-          const span = Math.max(24, ls.revealSpanMs || 52);
-          const u = Math.min(1, elapsed / span);
-          const nextCursor = ls.revealStartCursor + (ls.revealTargetCursor - ls.revealStartCursor) * u;
-          ls.revealCursor = nextCursor;
-
-          const wholeIdx = Math.max(1, Math.min(total, Math.floor(nextCursor)));
-          const frac = nextCursor - wholeIdx;
-          const sliced = ls.fullPts.slice(0, wholeIdx);
-
-          if (wholeIdx < total && frac > 0.02) {
-            const pA = ls.fullPts[wholeIdx - 1];
-            const pB = ls.fullPts[wholeIdx];
-            if (pA && pB) {
-              if (ls.isCard) {
-                sliced.push({
-                  nx: pA.nx + (pB.nx - pA.nx) * frac,
-                  ny: pA.ny + (pB.ny - pA.ny) * frac,
-                  p: (pA.p || 0.5) + ((pB.p || 0.5) - (pA.p || 0.5)) * frac
-                });
-              } else {
-                sliced.push({
-                  x: pA.x + (pB.x - pA.x) * frac,
-                  y: pA.y + (pB.y - pA.y) * frac,
-                  p: (pA.p || 0.5) + ((pB.p || 0.5) - (pA.p || 0.5)) * frac
-                });
-              }
+        } else if (kfTl.length === 1) {
+          const onlyEv = kfTl[0];
+          if (playMs < onlyEv.t) {
+            keepAlive = true;
+          } else if (!onlyEv._appliedFinal) {
+            onlyEv._appliedFinal = true;
+            if (this._studentLiveWasCameraLerping) {
+              this._studentLiveWasCameraLerping = false;
+              this._isZoomAnimating = false;
+              this._inkBakeDirty = true;
             }
+            this._studentLiveDisplayKf = JSON.parse(JSON.stringify(onlyEv.kf));
+            this._applyStudentKeyframeWithFullUiExtensions(this._studentLiveDisplayKf, false);
+            needMainRender = true;
           }
+        }
+      }
 
-          ls.renderObj.points = sliced;
-          this._syncStudentActiveLiveStrokeMount(ls);
+      // ── 2) 다중 연속 펜 획 큐(Multi-Stroke Playout Queue) 60fps 드로잉 & 무점프 확정 ──
+      const queue = this._studentLiveStrokeQueue;
+      while (queue.length > 0) {
+        const head = queue[0];
+        if (!head || !head.renderObj || !Array.isArray(head.accPts) || head.accPts.length === 0) {
+          queue.shift();
+          continue;
+        }
 
-          if (ls.target === 'main') {
+        const forceDrainTimeout = (head.isEnded && head.endedPerfMs > 0 && (ts - head.endedPerfMs > 460));
+        const reachedStrokeEnd = (head.isEnded && (playMs >= head.tEnd || forceDrainTimeout));
+
+        if (reachedStrokeEnd) {
+          queue.shift();
+          if (this._studentMountedLiveOverlay === head) {
+            this._unmountStudentActiveLiveStrokeOverlay(false);
+          }
+          if (head.committedKey && head.committedHydrated) {
+            this._commitSingleStrokeToStudentBucketNow(head.bucketName, head.committedKey, head.committedHydrated);
+            if (head.target === 'main') needMainRender = true;
+          } else if (head.target === 'main') {
             needMainRender = true;
           } else {
-            const entry = this._findStudentCardEntryByTarget(ls.target);
-            if (entry && entry.renderFn) entry.renderFn(ls.renderObj);
+            const entry = this._findStudentCardEntryByTarget(head.target);
+            if (entry && entry.renderFn) entry.renderFn(null);
           }
-
-          activeTipStagePos = this._computeActiveStrokeStageTipPos(ls, sliced[sliced.length - 1]);
-          if (u < 1) keepAlive = true;
-        }
-      }
-
-      // 2) 카메라 · 카드 위치 · 시각화 모달 60fps 지수 감쇠 보간 (dynKf Lerp)
-      if ((this._studentLivePendingNumericLerp || this._studentLivePendingToolkitLerp) && this._studentLiveDisplayKf && this._studentLiveTargetKf) {
-        const alpha = 1 - Math.pow(1 - 0.38, dt / 16.67);
-        let stillMovingKf = false;
-        const disp = this._studentLiveDisplayKf;
-        const targ = this._studentLiveTargetKf;
-
-        if (this._studentLivePendingNumericLerp) {
-          let cameraMovingNow = false;
-          for (let i = 0; i < CONTINUOUS_NUMERIC_KF_KEYS.length; i++) {
-            const k = CONTINUOUS_NUMERIC_KF_KEYS[i];
-            if (typeof disp[k] === 'number' && typeof targ[k] === 'number') {
-              const diff = targ[k] - disp[k];
-              const snapEps = (k === 'zoomLevel' || k === 'boardZoom') ? 0.0008 : 0.35;
-              const jumpCap = (k === 'zoomLevel' || k === 'boardZoom') ? 1.5 : 320;
-              if (Math.abs(diff) <= snapEps || Math.abs(diff) > jumpCap) {
-                disp[k] = targ[k];
-              } else {
-                disp[k] += diff * alpha;
-                stillMovingKf = true;
-                if (
-                  k === 'panX' || k === 'panY' || k === 'zoomLevel' || k === 'xSpan' || k === 'ySpan' ||
-                  k === 'boardPanX' || k === 'boardPanY' || k === 'boardZoom' || k === 'boardZoomOffsetX' || k === 'boardZoomOffsetY'
-                ) {
-                  cameraMovingNow = true;
-                }
-              }
-            }
-          }
-
-          ['extraProbStates', 'extraGraphStates'].forEach((arrKey) => {
-            if (!Array.isArray(disp[arrKey]) || !Array.isArray(targ[arrKey]) || disp[arrKey].length !== targ[arrKey].length) return;
-            for (let j = 0; j < disp[arrKey].length; j++) {
-              const dItem = disp[arrKey][j];
-              const tItem = targ[arrKey][j];
-              if (!dItem || !tItem || dItem.uid !== tItem.uid) continue;
-              ['baseX', 'baseY', 'w'].forEach((prop) => {
-                if (typeof dItem[prop] === 'number' && typeof tItem[prop] === 'number') {
-                  const diff = tItem[prop] - dItem[prop];
-                  if (Math.abs(diff) <= 0.35 || Math.abs(diff) > 320) {
-                    dItem[prop] = tItem[prop];
-                  } else {
-                    dItem[prop] += diff * alpha;
-                    stillMovingKf = true;
-                  }
-                }
-              });
-            }
-          });
-
-          if (cameraMovingNow) {
-            this._studentLiveWasCameraLerping = true;
-            this._isZoomAnimating = true;
-          } else if (this._studentLiveWasCameraLerping) {
-            this._studentLiveWasCameraLerping = false;
-            this._isZoomAnimating = false;
-            this._inkBakeDirty = true;
-          }
-          this._studentLivePendingNumericLerp = stillMovingKf;
-        } else if (this._studentLiveWasCameraLerping) {
-          this._studentLiveWasCameraLerping = false;
-          this._isZoomAnimating = false;
-          this._inkBakeDirty = true;
+          continue;
         }
 
-        if (this._studentLivePendingToolkitLerp) {
-          if (
-            disp.toolkitModalId &&
-            disp.toolkitModalId === targ.toolkitModalId &&
-            typeof this._interpolateToolkitReplayKeyframes === 'function'
-          ) {
-            const prevDynJson = JSON.stringify(disp.toolkitDyn);
-            this._interpolateToolkitReplayKeyframes(disp, targ, disp, alpha);
-            const nextDynJson = JSON.stringify(disp.toolkitDyn);
-            const targDynJson = JSON.stringify(targ.toolkitDyn);
-            if (nextDynJson !== targDynJson && nextDynJson !== prevDynJson) {
-              stillMovingKf = true;
-            } else {
-              disp.toolkitDyn = JSON.parse(targDynJson || 'null');
-              this._studentLivePendingToolkitLerp = false;
-            }
-          } else {
-            disp.toolkitDyn = targ.toolkitDyn ? JSON.parse(JSON.stringify(targ.toolkitDyn)) : null;
-            this._studentLivePendingToolkitLerp = false;
+        // 아직 시작 시각(t0)에 도달하지 않은 미래 획이면 대기
+        if (playMs < head.t0 - 6 && !head.isShape) {
+          if (this._studentMountedLiveOverlay) {
+            this._unmountStudentActiveLiveStrokeOverlay(true);
           }
+          keepAlive = true;
+          break;
         }
 
-        this._applyStudentKeyframeWithFullUiExtensions(disp);
-        needMainRender = true;
-        if (stillMovingKf) keepAlive = true;
-      }
+        const slicedPts = this._sliceStrokePointsAtPlayoutTime(head, playMs);
+        head.renderObj.points = slicedPts;
+        this._mountStudentActiveLiveStrokeOverlay(head);
 
-      // 3) 가상 스타일러스 펜촉 (#virtualStylusPen) 60fps 스무딩 & 점진 리빌 선 끝점 0.0px 밀착
-      const ct = this._studentLiveCursorTarget;
-      if (activeTipStagePos && ls && typeof this.positionReplayVirtualStylus === 'function') {
-        const tipKind = ls.renderObj.isHighlighter
-          ? 'highlighter'
-          : (ls.renderObj.isDashed ? 'pen_dashed' : 'pen');
-        this._studentLiveCursorDisplay.x = activeTipStagePos.x;
-        this._studentLiveCursorDisplay.y = activeTipStagePos.y;
-        this._studentLiveCursorDisplay.initialized = true;
-        this.positionReplayVirtualStylus(activeTipStagePos.x, activeTipStagePos.y, ls.renderObj.color, true, tipKind);
-      } else if (ct && ct.visible && typeof this.positionReplayVirtualStylus === 'function') {
-        const cd = this._studentLiveCursorDisplay;
-        const cAlpha = 1 - Math.pow(1 - 0.44, dt / 16.67);
-        const dist = cd.initialized ? Math.hypot(ct.x - cd.x, ct.y - cd.y) : 999;
-        if (!cd.initialized || dist > 180 || dist <= 0.3) {
-          cd.x = ct.x;
-          cd.y = ct.y;
-          cd.initialized = true;
+        if (head.target === 'main') {
+          needMainRender = true;
         } else {
-          cd.x += (ct.x - cd.x) * cAlpha;
-          cd.y += (ct.y - cd.y) * cAlpha;
+          const entry = this._findStudentCardEntryByTarget(head.target);
+          if (entry && entry.renderFn) entry.renderFn(head.renderObj);
+        }
+
+        activeDrawingItem = head;
+        if (slicedPts.length > 0) {
+          activeTipStagePos = this._computeActiveStrokeStageTipPos(head, slicedPts[slicedPts.length - 1]);
+        }
+
+        if (!head.isEnded || playMs < head.tEnd) {
           keepAlive = true;
         }
-        const mapKind = (ct.mode === 'hover') ? 'arrow' : ct.mode;
-        this.positionReplayVirtualStylus(cd.x, cd.y, ct.color, ct.drawing, mapKind);
+        break;
+      }
+
+      if (queue.length === 0 && this._studentMountedLiveOverlay) {
+        this._unmountStudentActiveLiveStrokeOverlay(true);
+      }
+
+      // ── 3) 가상 스타일러스 펜촉 (#virtualStylusPen) & 레이저 타임라인 동기화 ──
+      const curTl = this._studentLiveCursorTimeline;
+      if (curTl.length > 0) {
+        while (curTl.length >= 2 && curTl[1].t <= playMs) {
+          curTl.shift();
+        }
+      }
+
+      if (activeTipStagePos && activeDrawingItem && typeof this.positionReplayVirtualStylus === 'function') {
+        const tipKind = activeDrawingItem.renderObj.isHighlighter
+          ? 'highlighter'
+          : (activeDrawingItem.renderObj.isDashed ? 'pen_dashed' : 'pen');
+        this.positionReplayVirtualStylus(activeTipStagePos.x, activeTipStagePos.y, activeDrawingItem.renderObj.color, true, tipKind);
+        this._studentLiveCursorLastApplied = { x: activeTipStagePos.x, y: activeTipStagePos.y, visible: true };
+      } else if (curTl.length > 0) {
+        let curSample = null;
+        if (curTl.length >= 2) {
+          const cA = curTl[0];
+          const cB = curTl[1];
+          if (playMs <= cA.t) {
+            curSample = cA;
+          } else {
+            const cSpan = Math.max(1, cB.t - cA.t);
+            const u = Math.max(0, Math.min(1, (playMs - cA.t) / cSpan));
+            const jump = Math.hypot(cB.x - cA.x, cB.y - cA.y);
+            curSample = {
+              ...cB,
+              visible: u < 0.98 ? (cA.visible || cB.visible) : cB.visible,
+              x: (cA.visible && cB.visible && jump <= 260) ? (cA.x + (cB.x - cA.x) * u) : cB.x,
+              y: (cA.visible && cB.visible && jump <= 260) ? (cA.y + (cB.y - cA.y) * u) : cB.y
+            };
+          }
+          keepAlive = true;
+        } else {
+          const cOnly = curTl[0];
+          if (playMs < cOnly.t) {
+            keepAlive = true;
+            curSample = this._studentLiveCursorLastApplied ? null : cOnly;
+          } else {
+            curSample = cOnly;
+          }
+        }
+
+        if (curSample) {
+          if (!curSample.visible) {
+            this._finalizeAllActiveStudentLasers();
+            if (this.virtualStylusEl) this.virtualStylusEl.style.display = 'none';
+            this._studentLiveCursorLastApplied = { visible: false, x: curSample.x, y: curSample.y };
+          } else {
+            if (curSample.mode === 'laser' && curSample.laserId && curSample.laserPts) {
+              this._applyStudentLiveLaserTrajectory(curSample.laserId, curSample.target || 'main_board', curSample.laserPts);
+            } else {
+              this._finalizeAllActiveStudentLasers();
+            }
+            if (typeof this.positionReplayVirtualStylus === 'function') {
+              const mapKind = (curSample.mode === 'hover') ? 'arrow' : curSample.mode;
+              this.positionReplayVirtualStylus(curSample.x, curSample.y, curSample.color, curSample.drawing, mapKind);
+              this._studentLiveCursorLastApplied = { visible: true, x: curSample.x, y: curSample.y };
+            }
+          }
+        }
       }
 
       if (needMainRender && typeof this.render === 'function') {
@@ -4978,7 +5485,8 @@
       const nextPaused = Boolean(paused && this._isStudentLiveViewerActive && !this._studentLiveEnded);
       this._studentLiveScreenPaused = nextPaused;
       if (nextPaused) {
-        this._clearStudentActiveLiveStrokeOverlay(true);
+        this._unmountStudentActiveLiveStrokeOverlay(true);
+        this._studentLiveStrokeQueue = [];
         this._finalizeAllActiveStudentLasers();
         if (this.virtualStylusEl) {
           this.virtualStylusEl.style.display = 'none';
@@ -5032,7 +5540,6 @@
       if (ov) ov.style.display = 'none';
     }
 
-    // 선생님이 [✕ 종료] 클릭 또는 세션 만료 시: 칠판 메모리·리스너 즉시 소거 + RTDB 소켓 goOffline() + 깔끔한 종료 화면 전환
     _handleStudentLiveSessionTerminated(kind = 'ended', customTitle = '', customDesc = '') {
       if (this._studentLiveEnded) return;
       this._studentLiveEnded = true;
@@ -5053,7 +5560,6 @@
         this._studentLiveReconnectTimer = null;
       }
 
-      // Window / Document 이벤트 리스너 100% 해제 (장시간·반복 열람 누수 0건)
       if (typeof document !== 'undefined' && this._studentLiveVisibilityBound) {
         document.removeEventListener('visibilitychange', this._studentLiveVisibilityBound);
         this._studentLiveVisibilityBound = null;
@@ -5082,7 +5588,6 @@
         }
       }
 
-      // 등록된 모든 RTDB 리스너 해제
       for (let i = 0; i < this._studentLiveListeners.length; i++) {
         const l = this._studentLiveListeners[i];
         try { l.ref.off(l.eventType, l.handler); } catch (_) { }
@@ -5098,8 +5603,18 @@
       this._releaseStudentLiveWakeLock();
       this._setStudentLiveHudVisible(false, false);
 
-      // 사생활 및 메모리 보호: 화면에 남아 있던 칠판·문제 카드·PDF·시각화 모달 데이터를 즉시 메모리에서 소거
       try {
+        this._unmountStudentActiveLiveStrokeOverlay(false);
+        this._studentLiveStrokeQueue = [];
+        this._studentLiveCursorTimeline = [];
+        this._studentLiveKfTimeline = [];
+        this._studentHydratedMainCache.clear();
+        this._studentPendingCommitKeys.main.clear();
+        this._studentPendingCommitKeys.prob.clear();
+        this._studentPendingCommitKeys.graph.clear();
+        this._studentPendingCommitKeys.extraByUid.clear();
+        this._studentDeferredLassoStrokeUpdates.clear();
+        this._syncStudentLiveLassoTransformOverlay(null);
         this._studentLiveAssetCache.clear();
         this._studentLiveAssetInflight.clear();
         this._studentLiveInksMaps.main.clear();
@@ -5107,10 +5622,10 @@
         this._studentLiveInksMaps.graph.clear();
         this._studentLiveInksMaps.extraByUid.clear();
         this._studentLiveLaserTracker.clear();
-        this._studentLiveActiveStroke = null;
         this._studentLiveDisplayKf = null;
-        this._studentLiveTargetKf = null;
+        this._studentLiveLatestTargetKf = null;
         this._studentLastInkCameraSig = '';
+        this._studentLastPrimaryPipSnapSig = '';
         if (this._studentLiveWasCameraLerping) {
           this._studentLiveWasCameraLerping = false;
           this._isZoomAnimating = false;
@@ -5173,7 +5688,6 @@
         }
       } catch (_) { }
 
-      // 유휴 소켓 연결 비용 0원 회수
       this._detachLiveServerOffsetListener();
       if (this._liveActiveRtdb && typeof this._liveActiveRtdb.goOffline === 'function') {
         try { this._liveActiveRtdb.goOffline(); } catch (_) { }

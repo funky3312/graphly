@@ -40667,16 +40667,6 @@ body.theme-light #liveBroadcastStatusPill .live-pill-action-btn.is-copied {
   color: #059669;
 }
 
-#liveBroadcastStatusPill .live-pill-qr-btn.is-open {
-  background: rgba(248, 250, 252, 0.2);
-  color: #ffffff;
-}
-
-body.theme-light #liveBroadcastStatusPill .live-pill-qr-btn.is-open {
-  background: #0f172a;
-  color: #ffffff;
-}
-
 #liveBroadcastStatusPill .live-pill-stop-btn {
   padding: 0 8px 0 6px;
   color: #fda4af;
@@ -40694,74 +40684,6 @@ body.theme-light #liveBroadcastStatusPill .live-pill-stop-btn {
 body.theme-light #liveBroadcastStatusPill .live-pill-stop-btn:hover {
   background: #fee2e2;
   color: #b91c1c;
-}
-
-/* 현장 입장용 미니 QR 팝오버 (#liveBroadcastQrPopover) */
-#liveBroadcastQrPopover.live-broadcast-qr-popover {
-  position: absolute;
-  top: calc(100% + 8px);
-  right: 0;
-  width: 204px;
-  padding: 12px;
-  border-radius: 14px;
-  box-sizing: border-box;
-  background: rgba(15, 23, 42, 0.97);
-  border: 1px solid rgba(148, 163, 184, 0.28);
-  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.42), 0 2px 8px rgba(0, 0, 0, 0.22);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-  gap: 6px;
-  z-index: 635;
-}
-
-body.theme-light #liveBroadcastQrPopover.live-broadcast-qr-popover {
-  background: #ffffff;
-  border-color: #cbd5e1;
-  box-shadow: 0 14px 32px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.06);
-}
-
-#liveBroadcastQrPopover .live-qr-canvas-frame {
-  width: 180px;
-  height: 180px;
-  border-radius: 10px;
-  background: #ffffff;
-  padding: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-  border: 1px solid rgba(226, 232, 240, 0.9);
-}
-
-#liveBroadcastQrPopover #liveBroadcastQrCanvas {
-  width: 180px;
-  height: 180px;
-  display: block;
-}
-
-#liveBroadcastQrPopover .live-qr-caption-title {
-  margin-top: 2px;
-  font-size: 12px;
-  font-weight: 700;
-  color: #f8fafc;
-  line-height: 1.3;
-}
-
-body.theme-light #liveBroadcastQrPopover .live-qr-caption-title {
-  color: #0f172a;
-}
-
-#liveBroadcastQrPopover .live-qr-caption-sub {
-  font-size: 11px;
-  font-weight: 500;
-  color: #94a3b8;
-  line-height: 1.25;
-}
-
-body.theme-light #liveBroadcastQrPopover .live-qr-caption-sub {
-  color: #64748b;
 }
 
 @media (max-width: 640px) {

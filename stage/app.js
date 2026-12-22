@@ -3612,18 +3612,23 @@
     }
 
     _beginAudioLassoTransformOp(mode, meta = {}) {
-      if (!this.isAudioRecording) return;
+      if (!this.isAudioRecording && !this.isLiveBroadcasting) return;
       try {
         if (this._activeRecLassoOp) {
           this._commitAudioLassoTransformOp();
         }
         const selected = Array.isArray(this.selectedInkStrokes) ? this.selectedInkStrokes : [];
-        const recT = Math.max(0, Math.round(this.getAudioRecordElapsedMs()));
-        selected.forEach(st => {
-          if (st && !st.id) {
-            st.id = this._nextAudioStrokeId('ink');
-          }
-        });
+        const recT = this.isAudioRecording ? Math.max(0, Math.round(this.getAudioRecordElapsedMs())) : 0;
+        if (this.isAudioRecording) {
+          selected.forEach(st => {
+            if (st && !st.id) {
+              st.id = this._nextAudioStrokeId('ink');
+            }
+          });
+        }
+        const liveKeys = (this.isLiveBroadcasting && typeof this._ensureHostStrokeKey === 'function')
+          ? selected.map(st => this._ensureHostStrokeKey(st)).filter(Boolean)
+          : null;
         const allowedModes = new Set(['move', 'resize', 'rotate', 'flipX', 'flipY']);
         const resolvedMode = allowedModes.has(mode) ? mode : 'move';
         const r1Init = (v) => Math.round((Number(v) || 0) * 10) / 10;
@@ -3653,15 +3658,18 @@
             ? meta.initBBox.slice(0, 4).map(r1Init)
             : null,
           initSubBoxes: cleanInitSubs,
-          origStrokes: selected.map(st => JSON.parse(JSON.stringify(st)))
+          liveKeys: (liveKeys && liveKeys.length > 0) ? liveKeys : null,
+          origStrokes: this.isAudioRecording ? selected.map(st => JSON.parse(JSON.stringify(st))) : null
         };
         this._lastCompletedLassoEndOp = null;
-        this._recordAudioWorkspaceStateIfNeeded(true);
+        if (this.isAudioRecording) {
+          this._recordAudioWorkspaceStateIfNeeded(true);
+        }
       } catch (_) { }
     }
 
     _updateAudioLassoTransformOp(meta = {}) {
-      if (!this.isAudioRecording || !this._activeRecLassoOp) return;
+      if ((!this.isAudioRecording && !this.isLiveBroadcasting) || !this._activeRecLassoOp) return;
       try {
         const op = this._activeRecLassoOp;
         if (op.mode === 'move') {
@@ -3680,7 +3688,9 @@
             op.curFlipScale = meta.flipScale;
           }
         }
-        this._recordAudioWorkspaceStateIfNeeded(false);
+        if (this.isAudioRecording) {
+          this._recordAudioWorkspaceStateIfNeeded(false);
+        }
       } catch (_) { }
     }
 
@@ -3824,6 +3834,9 @@
         out.flipScale = r3(typeof op.curFlipScale === 'number' ? op.curFlipScale : 1);
         if (op.initBBox) out.initBBox = op.initBBox;
         if (op.initSubBoxes) out.initSubBoxes = op.initSubBoxes;
+        if (this.isLiveBroadcasting && Array.isArray(op.liveKeys) && op.liveKeys.length > 0) {
+          out.liveKeys = op.liveKeys;
+        }
       } else if (this._lastCompletedLassoEndOp) {
         out.endOp = { ...this._lastCompletedLassoEndOp };
       }
@@ -4357,31 +4370,43 @@
       const pillModSig = this.pillModules
         ? `${Boolean(this.pillModules.tools)}|${Boolean(this.pillModules.shapes)}|${Boolean(this.pillModules.zoom)}|${Boolean(this.pillModules.color)}|${Boolean(this.pillModules.extra)}`
         : '';
+      const hasActivePillTransform = Boolean(this.isDraggingPillRemote || (pillRemoteEl && pillRemoteEl.style && pillRemoteEl.style.transform));
       const needPillRect = Boolean(
         pillRemoteEl &&
         pillRemoteOpen &&
         typeof pillRemoteEl.getBoundingClientRect === 'function' &&
-        (!this._lastKnownPillRemoteSize || this._lastPillRemoteModSig !== pillModSig || !pillRemoteEl.style.left || !pillRemoteEl.style.top)
+        (hasActivePillTransform || !this._lastKnownPillRemoteSize || this._lastPillRemoteModSig !== pillModSig || !pillRemoteEl.style.left || !pillRemoteEl.style.top)
       );
       const pillRect = needPillRect ? pillRemoteEl.getBoundingClientRect() : null;
       if (pillRect && pillRect.width > 20 && pillRect.height > 20) {
         this._lastKnownPillRemoteSize = { w: pillRect.width, h: pillRect.height };
         this._lastPillRemoteModSig = pillModSig;
       }
-      const pillVw = window.innerWidth || this.screenWidth || 1440;
-      const pillVh = window.innerHeight || this.screenHeight || 900;
+      const wsRectForPill = (this.canvas && typeof this.canvas.getBoundingClientRect === 'function')
+        ? (this.canvasRect && this.canvasRect.width > 20 ? this.canvasRect : this.canvas.getBoundingClientRect())
+        : null;
+      const wsOffsetLeft = (wsRectForPill && Number.isFinite(wsRectForPill.left) && wsRectForPill.left > 0) ? wsRectForPill.left : 0;
+      const wsOffsetTop = (wsRectForPill && Number.isFinite(wsRectForPill.top) && wsRectForPill.top > 0)
+        ? wsRectForPill.top
+        : ((typeof this._getIosTopGuardPx === 'function') ? this._getIosTopGuardPx() : 0);
+      const pillVw = this.screenWidth || window.innerWidth || 1440;
+      const pillVh = this.screenHeight || window.innerHeight || 900;
       const pillRemW = (pillRect && pillRect.width > 20)
         ? pillRect.width
-        : ((this._lastKnownPillRemoteSize && this._lastKnownPillRemoteSize.w) || 112);
+        : ((this._lastKnownPillRemoteSize && this._lastKnownPillRemoteSize.w) || 98);
       const pillRemH = (pillRect && pillRect.height > 20)
         ? pillRect.height
         : ((this._lastKnownPillRemoteSize && this._lastKnownPillRemoteSize.h) || 260);
-      const pillRawL = pillRemoteEl
-        ? (parseFloat(pillRemoteEl.style.left) || (pillRect && pillRect.left > 0 ? pillRect.left : 605))
-        : 605;
-      const pillRawT = pillRemoteEl
-        ? (parseFloat(pillRemoteEl.style.top) || (pillRect && pillRect.top > 0 ? pillRect.top : 76))
-        : 76;
+      const parsedPillStyleL = pillRemoteEl ? parseFloat(pillRemoteEl.style.left) : NaN;
+      const parsedPillStyleT = pillRemoteEl ? parseFloat(pillRemoteEl.style.top) : NaN;
+      const rawViewportPillL = (hasActivePillTransform && pillRect)
+        ? pillRect.left
+        : (Number.isFinite(parsedPillStyleL) ? parsedPillStyleL : (pillRect ? pillRect.left : (pillVw - pillRemW - 68)));
+      const rawViewportPillT = (hasActivePillTransform && pillRect)
+        ? pillRect.top
+        : (Number.isFinite(parsedPillStyleT) ? parsedPillStyleT : (pillRect ? pillRect.top : (wsOffsetTop + 76)));
+      const pillRawL = rawViewportPillL - wsOffsetLeft;
+      const pillRawT = rawViewportPillT - wsOffsetTop;
       const pillAvailW = Math.max(100, pillVw - 68 - pillRemW);
       const pillAvailH = Math.max(100, pillVh - pillRemH);
       const pillRemoteNormX = r3(Math.max(0, Math.min(1, (pillRawL - 64) / pillAvailW)));
@@ -5861,7 +5886,8 @@
             const topGuard = (!isFixedStage && typeof this._getIosTopGuardPx === 'function') ? this._getIosTopGuardPx() : 0;
             const minReplayPillL = (this.isAllUIHidden && Boolean(kf.keepInkOnHide)) ? 8 : 58;
             targetL = Math.max(minReplayPillL, Math.min(vw - remW - 8, targetL));
-            targetT = Math.max(12 + topGuard, Math.min(vh - remH - 12, targetT));
+            targetT = Math.max(8 + topGuard, Math.min(vh - remH - 8, targetT));
+            pillRemoteEl.style.transform = '';
             pillRemoteEl.style.left = `${Math.round(targetL)}px`;
             pillRemoteEl.style.top = `${Math.round(targetT)}px`;
           }
