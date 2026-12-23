@@ -40037,6 +40037,10 @@ body.theme-light #modalNormalStudio .normal-st-tool-btn.temp-off {
   font-family: inherit;
 }
 
+#modalSolidStudio button > * {
+  pointer-events: none;
+}
+
 #modalSolidStudio.n-axis-studio-backdrop,
 body.theme-light #modalSolidStudio.n-axis-studio-backdrop {
   backdrop-filter: none !important;
@@ -40688,7 +40692,7 @@ body.theme-light #modalSolidStudio .solid-st-slider-pill {
 }
 
 #modalSolidStudio .solid-st-slider-pill input[type="range"].wide-range {
-  width: 130px;
+  width: 104px;
 }
 
 #modalSolidStudio .solid-st-slider-val {

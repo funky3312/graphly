@@ -578,17 +578,21 @@
     let camMidY = 0;
 
     if (st.mode === 'net') {
-      let pts3 = [];
-      if (shape.kind === 'poly') {
-        const netData = solidComputeUnfoldedPolyFaces(shape, st.netPatternIdx, st.unfold);
-        netData.outFaces.forEach((of) => of.pts.forEach((p) => pts3.push(p)));
-      } else if (shape.revType === 'cylinder') {
-        pts3 = solidBuildCylinderNetBoundPts(shape, st.unfold);
-      } else if (shape.revType === 'cone') {
-        pts3 = solidBuildConeNetBoundPts(shape, st.unfold);
-      }
+      const innerPad = st.showMatchVerts ? 24 : 16;
+      const availW = Math.max(60, safe.width - innerPad * 2);
+      const availH = Math.max(60, safe.height - innerPad * 2);
 
-      if (pts3.length > 0) {
+      const evalNetFitAt = (u) => {
+        let pts3 = [];
+        if (shape.kind === 'poly') {
+          const netData = solidComputeUnfoldedPolyFaces(shape, st.netPatternIdx, u);
+          netData.outFaces.forEach((of) => of.pts.forEach((p) => pts3.push(p)));
+        } else if (shape.revType === 'cylinder') {
+          pts3 = solidBuildCylinderNetBoundPts(shape, u);
+        } else if (shape.revType === 'cone') {
+          pts3 = solidBuildConeNetBoundPts(shape, u);
+        }
+        if (pts3.length === 0) return null;
         let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
         for (let i = 0; i < pts3.length; i++) {
           const c = toCam(pts3[i]);
@@ -597,15 +601,45 @@
           if (c[1] < minY) minY = c[1];
           if (c[1] > maxY) maxY = c[1];
         }
-        camMidX = (minX + maxX) * 0.5;
-        camMidY = (minY + maxY) * 0.5;
         const spanX = Math.max(0.2, maxX - minX);
         const spanY = Math.max(0.2, maxY - minY);
-        const innerPad = st.showMatchVerts ? 24 : 16;
-        const availW = Math.max(60, safe.width - innerPad * 2);
-        const availH = Math.max(60, safe.height - innerPad * 2);
         const fitScale = Math.min(availW / spanX, availH / spanY);
-        baseScale = Math.min(baseScale, fitScale);
+        return {
+          midX: (minX + maxX) * 0.5,
+          midY: (minY + maxY) * 0.5,
+          scale: Math.min(baseScale, fitScale)
+        };
+      };
+
+      const t = solidClamp(st.unfold, 0, 1);
+      if (t <= 0.001) {
+        const fit0 = evalNetFitAt(0);
+        if (fit0) {
+          camMidX = fit0.midX;
+          camMidY = fit0.midY;
+          baseScale = fit0.scale;
+        }
+      } else if (t >= 0.999) {
+        const fit1 = evalNetFitAt(1);
+        if (fit1) {
+          camMidX = fit1.midX;
+          camMidY = fit1.midY;
+          baseScale = fit1.scale;
+        }
+      } else {
+        const fit0 = evalNetFitAt(0);
+        const fitMid = evalNetFitAt(0.5);
+        const fit1 = evalNetFitAt(1);
+        if (fit0 && fit1) {
+          const s = t * t * (3 - 2 * t);
+          camMidX = fit0.midX + (fit1.midX - fit0.midX) * s;
+          camMidY = fit0.midY + (fit1.midY - fit0.midY) * s;
+          const linMidScale = (fit0.scale + fit1.scale) * 0.5;
+          const midSwingDip = fitMid
+            ? Math.max(0, linMidScale - fitMid.scale * 0.97)
+            : 0;
+          baseScale = fit0.scale + (fit1.scale - fit0.scale) * s - 4 * s * (1 - s) * midSwingDip;
+        }
       }
     } else if (shape.kind === 'rev' && !forCard) {
       const armBound = 1.54;
@@ -2218,6 +2252,11 @@
     let hoverRevPart = null;
     let revSnapLabel = '';
     let netAnimDir = 0;
+    let lastNetDir = 1;
+    let netTween = null;
+    let lastPlayIconKey = '';
+    let lastPlayLblText = '';
+    let lastUnfoldPctText = '';
     let camAnim = null;
     let isDraggingSlider = false;
 
@@ -2313,6 +2352,8 @@
     const resetTransientInputState = () => {
       stopAnimLoop();
       netAnimDir = 0;
+      lastNetDir = 1;
+      netTween = null;
       camAnim = null;
       altPressed = false;
       isDraggingSlider = false;
@@ -2383,20 +2424,43 @@
       }
     };
 
+    const getNextIdleNetDir = () => {
+      if (state.unfold >= 0.92) return -1;
+      if (state.unfold <= 0.08) return 1;
+      return lastNetDir === -1 ? -1 : 1;
+    };
+
     const syncNetSliderUI = () => {
+      const sliderVal = Math.round(state.unfold * 500) / 5;
+      if (rngUnfold && !isDraggingSlider) {
+        const nextValStr = String(sliderVal);
+        if (rngUnfold.value !== nextValStr) rngUnfold.value = nextValStr;
+      }
       const pct = Math.round(state.unfold * 100);
-      if (rngUnfold) rngUnfold.value = String(pct);
-      if (lblUnfoldPct) lblUnfoldPct.textContent = `${pct}%`;
+      const pctTxt = `${pct}%`;
+      if (lblUnfoldPct && lastUnfoldPctText !== pctTxt) {
+        lastUnfoldPctText = pctTxt;
+        lblUnfoldPct.textContent = pctTxt;
+      }
       if (icoPlayNet && lblPlayNet) {
+        let nextKey = 'play';
+        let nextLbl = '펼치기';
         if (netAnimDir !== 0) {
-          icoPlayNet.innerHTML = SOLID_SVG_PAUSE;
-          lblPlayNet.textContent = '일시정지';
-        } else if (state.unfold >= 0.99) {
-          icoPlayNet.innerHTML = SOLID_SVG_REWIND;
-          lblPlayNet.textContent = '접기';
-        } else {
-          icoPlayNet.innerHTML = SOLID_SVG_PLAY;
-          lblPlayNet.textContent = '펼치기';
+          nextKey = 'pause';
+          nextLbl = '일시정지';
+        } else if (getNextIdleNetDir() === -1) {
+          nextKey = 'rewind';
+          nextLbl = '접기';
+        }
+        if (lastPlayIconKey !== nextKey) {
+          lastPlayIconKey = nextKey;
+          icoPlayNet.innerHTML = nextKey === 'pause'
+            ? SOLID_SVG_PAUSE
+            : (nextKey === 'rewind' ? SOLID_SVG_REWIND : SOLID_SVG_PLAY);
+        }
+        if (lastPlayLblText !== nextLbl) {
+          lastPlayLblText = nextLbl;
+          lblPlayNet.textContent = nextLbl;
         }
       }
     };
@@ -2553,7 +2617,7 @@
     };
 
     // 최단 동치각 카메라 전환 (다회전 후 역회전 0%)
-    const animateCameraTo = (targetYaw, targetPitch) => {
+    const animateCameraTo = (targetYaw, targetPitch, customDur = 340) => {
       const shortestTargetYaw = state.yaw + solidNormalizeAngleRad(targetYaw - state.yaw);
       camAnim = {
         sy: state.yaw,
@@ -2561,8 +2625,42 @@
         ty: shortestTargetYaw,
         tp: solidClamp(targetPitch, -1.53, 1.53),
         t0: performance.now(),
-        dur: 340
+        dur: Math.max(180, Number(customDur) || 340)
       };
+      startLoopIfNeeded();
+    };
+
+    const startNetUnfoldAnim = (dir) => {
+      const target = dir > 0 ? 1 : 0;
+      const dist = Math.abs(target - state.unfold);
+      netAnimDir = dir > 0 ? 1 : -1;
+      lastNetDir = netAnimDir;
+      if (dist <= 0.002) {
+        state.unfold = target;
+        netAnimDir = 0;
+        netTween = null;
+        if (dir > 0 && state.pitch < 0.78) {
+          animateCameraTo(state.yaw, 0.92, 520);
+        } else if (dir < 0 && state.pitch > 0.75) {
+          animateCameraTo(-0.62, 0.44, 520);
+        }
+        syncNetSliderUI();
+        renderStudio();
+        return;
+      }
+      const dur = Math.round(solidClamp(dist * 920, 260, 920));
+      netTween = {
+        s0: state.unfold,
+        s1: target,
+        t0: performance.now(),
+        dur
+      };
+      if (netAnimDir === 1 && state.pitch < 0.78) {
+        animateCameraTo(state.yaw, 0.92, Math.max(460, Math.round(dur * 0.72)));
+      } else if (netAnimDir === -1 && state.pitch > 0.75) {
+        animateCameraTo(-0.62, 0.44, Math.max(460, Math.round(dur * 0.72)));
+      }
+      syncNetSliderUI();
       startLoopIfNeeded();
     };
 
@@ -2574,15 +2672,26 @@
       let keepGoing = false;
 
       if (netAnimDir !== 0) {
-        state.unfold += netAnimDir * dt * 0.68;
-        if (state.unfold >= 1) {
-          state.unfold = 1;
-          netAnimDir = 0;
-        } else if (state.unfold <= 0) {
-          state.unfold = 0;
-          netAnimDir = 0;
+        if (netTween) {
+          const u = solidClamp((now - netTween.t0) / netTween.dur, 0, 1);
+          const ease = u < 0.5
+            ? (4 * u * u * u)
+            : (1 - Math.pow(-2 * u + 2, 3) / 2);
+          state.unfold = solidClamp(netTween.s0 + (netTween.s1 - netTween.s0) * ease, 0, 1);
+          if (u >= 1) {
+            state.unfold = netTween.s1;
+            netAnimDir = 0;
+            netTween = null;
+          } else {
+            keepGoing = true;
+          }
         } else {
-          keepGoing = true;
+          state.unfold = solidClamp(state.unfold + netAnimDir * dt * 0.95, 0, 1);
+          if (state.unfold >= 1 || state.unfold <= 0) {
+            netAnimDir = 0;
+          } else {
+            keepGoing = true;
+          }
         }
         syncNetSliderUI();
       }
@@ -3144,6 +3253,7 @@
           state.mode = 'section';
         }
         netAnimDir = 0;
+        netTween = null;
         state.cutPoints = [];
         state.polySlideActive = false;
         state.polySlideRatio = 0.5;
@@ -3177,6 +3287,7 @@
         if (isReplayLocked() || state.mode === 'section') return;
         state.mode = 'section';
         netAnimDir = 0;
+        netTween = null;
         state.zoom = 1.0;
         syncUIControls();
         animateCameraTo(-0.62, 0.44);
@@ -3293,11 +3404,71 @@
       });
     });
 
+    const bindSolidNetBtnTap = (btnEl, handler, minGapMs = 0) => {
+      if (!btnEl || typeof handler !== 'function') return;
+      let downPtrId = null;
+      let downX = 0;
+      let downY = 0;
+      let suppressClickUntil = 0;
+      let lastExecAt = 0;
+
+      const runOnce = () => {
+        const now = performance.now();
+        if (minGapMs > 0 && now - lastExecAt < minGapMs) return;
+        lastExecAt = now;
+        handler();
+      };
+
+      btnEl.addEventListener('pointerdown', (ev) => {
+        if (isReplayLocked()) return;
+        suppressClickUntil = 0;
+        if (ev.pointerType === 'pen' || ev.pointerType === 'touch') {
+          downPtrId = ev.pointerId;
+          downX = ev.clientX;
+          downY = ev.clientY;
+        } else {
+          downPtrId = null;
+        }
+      });
+
+      btnEl.addEventListener('pointerup', (ev) => {
+        if (downPtrId === null || ev.pointerId !== downPtrId) return;
+        downPtrId = null;
+        if (isReplayLocked()) return;
+        const moved = Math.hypot(ev.clientX - downX, ev.clientY - downY);
+        const r = btnEl.getBoundingClientRect();
+        const pad = 14;
+        const inside = r.width > 0 &&
+          ev.clientX >= r.left - pad && ev.clientX <= r.right + pad &&
+          ev.clientY >= r.top - pad && ev.clientY <= r.bottom + pad;
+        if (moved <= 22 && inside) {
+          suppressClickUntil = performance.now() + 400;
+          try { btnEl.blur(); } catch (_) { }
+          runOnce();
+        }
+      });
+
+      btnEl.addEventListener('pointercancel', () => {
+        downPtrId = null;
+      });
+
+      btnEl.addEventListener('click', () => {
+        if (isReplayLocked()) return;
+        if (suppressClickUntil > 0 && performance.now() < suppressClickUntil) {
+          suppressClickUntil = 0;
+          return;
+        }
+        suppressClickUntil = 0;
+        runOnce();
+      });
+    };
+
     if (rngUnfold) {
       rngUnfold.addEventListener('pointerdown', () => { isDraggingSlider = true; });
       const endUnfoldSlide = () => {
         if (isDraggingSlider) {
           isDraggingSlider = false;
+          syncNetSliderUI();
           recordSolidStudioAudioState(true);
         }
       };
@@ -3307,7 +3478,12 @@
       rngUnfold.addEventListener('input', () => {
         if (isReplayLocked()) return;
         netAnimDir = 0;
-        state.unfold = solidClamp(Number(rngUnfold.value) / 100, 0, 1);
+        netTween = null;
+        const nextVal = solidClamp(Number(rngUnfold.value) / 100, 0, 1);
+        if (Math.abs(nextVal - state.unfold) > 0.003) {
+          lastNetDir = nextVal < state.unfold ? -1 : 1;
+        }
+        state.unfold = nextVal;
         syncNetSliderUI();
         renderStudio();
         recordSolidStudioAudioState(false);
@@ -3315,38 +3491,28 @@
     }
 
     if (btnPlayNet) {
-      btnPlayNet.addEventListener('click', () => {
-        if (isReplayLocked()) return;
+      bindSolidNetBtnTap(btnPlayNet, () => {
         if (netAnimDir !== 0) {
           netAnimDir = 0;
+          netTween = null;
+          camAnim = null;
           syncNetSliderUI();
+          renderStudio();
           recordSolidStudioAudioState(true);
         } else {
-          netAnimDir = state.unfold >= 0.99 ? -1 : 1;
-          if (netAnimDir === 1 && state.pitch < 0.78) {
-            animateCameraTo(state.yaw, 0.92);
-          } else if (netAnimDir === -1 && state.pitch > 0.75) {
-            animateCameraTo(-0.62, 0.44);
-          }
-          syncNetSliderUI();
-          startLoopIfNeeded();
+          startNetUnfoldAnim(getNextIdleNetDir());
           recordSolidStudioAudioState(true);
         }
-      });
+      }, 90);
     }
 
     if (btnNetPattern) {
-      btnNetPattern.addEventListener('click', () => {
-        if (isReplayLocked()) return;
+      bindSolidNetBtnTap(btnNetPattern, () => {
         const shape = SOLID_SHAPES_CATALOG[state.shapeId];
         if (!shape || !shape.netPatterns) return;
         state.netPatternIdx = (state.netPatternIdx + 1) % shape.netPatterns.length;
         if (state.unfold < 0.15) {
-          netAnimDir = 1;
-          if (state.pitch < 0.78) {
-            animateCameraTo(state.yaw, 0.92);
-          }
-          startLoopIfNeeded();
+          startNetUnfoldAnim(1);
         }
         syncUIControls();
         renderStudio();
@@ -3355,8 +3521,7 @@
     }
 
     if (btnMatchVerts) {
-      btnMatchVerts.addEventListener('click', () => {
-        if (isReplayLocked()) return;
+      bindSolidNetBtnTap(btnMatchVerts, () => {
         state.showMatchVerts = !state.showMatchVerts;
         syncUIControls();
         renderStudio();
@@ -3365,15 +3530,16 @@
     }
 
     if (btnTopViewNet) {
-      btnTopViewNet.addEventListener('click', () => {
-        if (isReplayLocked()) return;
+      bindSolidNetBtnTap(btnTopViewNet, () => {
         netAnimDir = 0;
+        netTween = null;
         if (state.unfold < 0.2) {
           state.unfold = 1;
+          lastNetDir = 1;
           syncNetSliderUI();
         }
         state.zoom = 1.0;
-        animateCameraTo(0, 1.56);
+        animateCameraTo(0, 1.56, 420);
         recordSolidStudioAudioState(true);
       });
     }
@@ -3516,7 +3682,7 @@
     // 입체도형 · 전개도 리플레이 표준 브리지 & /stage/mp4/ 풀 UI 100% 순수 벡터 합성
     // =========================================================================
     this._isSolidStudioActivelyAnimating = () => Boolean(
-      this.isSolidStudioOpen && (rafId || netAnimDir !== 0 || camAnim || pointerState.isDown || isDraggingSlider)
+      this.isSolidStudioOpen && (rafId || netAnimDir !== 0 || netTween || camAnim || pointerState.isDown || isDraggingSlider)
     );
 
     this._getSolidStudioActiveCursorKind = (targetEl, isPointerDown, clientX, clientY) => {
@@ -3618,6 +3784,7 @@
 
     this._applySolidStudioReplayState = (staticSt, dynSt, opts = null) => {
       stopAnimLoop();
+      netTween = null;
       camAnim = null;
       pointerState.isDown = false;
       pointerState.draggingPointIdx = -1;
@@ -4235,7 +4402,7 @@
             if (netAnimDir !== 0) {
               outCtx.fillRect(px(5), py(4), 5 * u, 16 * u);
               outCtx.fillRect(px(14), py(4), 5 * u, 16 * u);
-            } else if (state.unfold >= 0.99) {
+            } else if (getNextIdleNetDir() === -1) {
               outCtx.beginPath(); outCtx.moveTo(px(18), py(4)); outCtx.lineTo(px(4), py(12)); outCtx.lineTo(px(18), py(20)); outCtx.closePath(); outCtx.fill();
             } else {
               outCtx.beginPath(); outCtx.moveTo(px(6), py(4)); outCtx.lineTo(px(20), py(12)); outCtx.lineTo(px(6), py(20)); outCtx.closePath(); outCtx.fill();
