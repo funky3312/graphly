@@ -1,13 +1,13 @@
 {
-  "version": "1.2.17",
-  "notes": "Premium 모바일 무선 수식 프롬프터 지원 (계정 고정 QR · 홈화면 앱 자동 연결)",
+  "version": "1.2.18",
+  "notes": "수식 프롬프터 조준 미리보기 시야 개선 및 타이틀바 Premium 디자인 정돈",
   "publishedAt": "2026-12-23",
   "url": "https://graphly.net/downloads/GraphlySetup_Windows_x64.exe",
-  "sha256": "2b08d17abcf8583c5438541d4dfbde5300b3b9da0bfe077511669a1b5d06ed04",
-  "size": 17545628,
+  "sha256": "3ec3403060359daa1cf3d5aada307f8b8e9cd207c54a1c20482ba7e3e3ba7db3",
+  "size": 17545917,
   "windows": {
     "url": "https://graphly.net/downloads/GraphlySetup_Windows_x64.exe",
-    "sha256": "2b08d17abcf8583c5438541d4dfbde5300b3b9da0bfe077511669a1b5d06ed04",
-    "size": 17545628
+    "sha256": "3ec3403060359daa1cf3d5aada307f8b8e9cd207c54a1c20482ba7e3e3ba7db3",
+    "size": 17545917
   }
 }
