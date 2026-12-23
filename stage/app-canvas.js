@@ -13090,6 +13090,99 @@
       this.engine.baseYToWorldY(g, h.y, true)
     );
 
+    const drawGeomVertexLabels = (polyPts, labels) => {
+      const n = polyPts.length;
+      if (n < 3) return;
+      const isInsidePoly = (px, py) => {
+        let inside = false;
+        for (let i = 0, j = n - 1; i < n; j = i++) {
+          const xi = polyPts[i].x, yi = polyPts[i].y;
+          const xj = polyPts[j].x, yj = polyPts[j].y;
+          const dy = yj - yi;
+          if (((yi > py) !== (yj > py)) && (px < (xj - xi) * (py - yi) / (Math.abs(dy) > 1e-9 ? dy : 1e-9) + xi)) {
+            inside = !inside;
+          }
+        }
+        return inside;
+      };
+
+      let cx = 0, cy = 0;
+      for (let i = 0; i < n; i++) {
+        cx += polyPts[i].x;
+        cy += polyPts[i].y;
+      }
+      cx /= n;
+      cy /= n;
+
+      const distPx = isPip ? 13.5 : 17;
+      const fallbackDirs = [
+        { x: -Math.SQRT1_2, y: Math.SQRT1_2 },
+        { x: Math.SQRT1_2, y: Math.SQRT1_2 },
+        { x: Math.SQRT1_2, y: -Math.SQRT1_2 },
+        { x: -Math.SQRT1_2, y: -Math.SQRT1_2 }
+      ];
+
+      ctx.save();
+      ctx.shadowBlur = 0;
+      ctx.font = isPip ? 'bold 10px system-ui, -apple-system, sans-serif' : 'bold 11px system-ui, -apple-system, sans-serif';
+      ctx.fillStyle = curveColor;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+
+      for (let i = 0; i < n; i++) {
+        const p = polyPts[i];
+        if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) continue;
+        const pPrev = polyPts[(i - 1 + n) % n];
+        const pNext = polyPts[(i + 1) % n];
+
+        const e1x = pPrev.x - p.x, e1y = pPrev.y - p.y;
+        const e2x = pNext.x - p.x, e2y = pNext.y - p.y;
+        const len1 = Math.hypot(e1x, e1y);
+        const len2 = Math.hypot(e2x, e2y);
+
+        let ox = 0, oy = 0;
+        if (len1 > 1e-3 && len2 > 1e-3) {
+          const u1x = e1x / len1, u1y = e1y / len1;
+          const u2x = e2x / len2, u2y = e2y / len2;
+          const bx = -(u1x + u2x);
+          const by = -(u1y + u2y);
+          const bLen = Math.hypot(bx, by);
+          if (bLen > 1e-3) {
+            ox = bx / bLen;
+            oy = by / bLen;
+          } else {
+            ox = -u1y;
+            oy = u1x;
+          }
+        } else if (len1 > 1e-3) {
+          ox = -e1x / len1;
+          oy = -e1y / len1;
+        } else if (len2 > 1e-3) {
+          ox = -e2x / len2;
+          oy = -e2y / len2;
+        } else {
+          const rx = p.x - cx, ry = p.y - cy;
+          const rLen = Math.hypot(rx, ry);
+          if (rLen > 1e-3) {
+            ox = rx / rLen;
+            oy = ry / rLen;
+          } else {
+            const fb = fallbackDirs[i % 4];
+            ox = fb.x;
+            oy = fb.y;
+          }
+        }
+
+        if (isInsidePoly(p.x + ox * 3, p.y + oy * 3) && !isInsidePoly(p.x - ox * 3, p.y - oy * 3)) {
+          ox = -ox;
+          oy = -oy;
+        }
+
+        ctx.fillText(labels[i] || '', p.x + ox * distPx, p.y + oy * distPx);
+      }
+      ctx.restore();
+    };
+
     // [📐 평면도형 특수 케이스: 원 (Circle)]
     if (g.type === 'geom_circle' && g.handles.length >= 2) {
       const s0 = mapGeomPt(g.handles[0]);
@@ -13238,16 +13331,7 @@
 
       // 꼭짓점 라벨 (A, B, C)
       if (!isExport) {
-        ctx.save();
-        ctx.font = 'bold 11px system-ui, -apple-system, sans-serif';
-        ctx.fillStyle = curveColor;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        const labels = ['A', 'B', 'C'];
-        pts.forEach((p, i) => {
-          ctx.fillText(labels[i], p.x + (p.x >= pts[0].x ? 12 : -12), p.y - 12);
-        });
-        ctx.restore();
+        drawGeomVertexLabels(pts.slice(0, 3), ['A', 'B', 'C']);
       }
 
       ctx.restore();
@@ -13347,16 +13431,7 @@
 
       // 꼭짓점 라벨 (A, B, C, D)
       if (!isExport) {
-        ctx.save();
-        ctx.font = 'bold 11px system-ui, -apple-system, sans-serif';
-        ctx.fillStyle = curveColor;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        const labels = ['A', 'B', 'C', 'D'];
-        pts.forEach((p, i) => {
-          ctx.fillText(labels[i], p.x + (i === 1 || i === 2 ? 12 : -12), p.y + (i < 2 ? 12 : -12));
-        });
-        ctx.restore();
+        drawGeomVertexLabels(pts.slice(0, 4), ['A', 'B', 'C', 'D']);
       }
 
       ctx.restore();
