@@ -679,7 +679,7 @@ body.theme-light .rail-zoom-action-btn:active {
 }
 
 .rail-drawer[data-active-panel="panelPresets"] {
-  width: 344px;
+  width: 276px;
 }
 
 .rail-drawer[data-active-panel="panelPresets"] .drawer-header {
@@ -23808,11 +23808,15 @@ body:not(.theme-light) .cloud-share-pop-btn.is-primary:hover:not(:disabled) {
 }
 
 /* ============================================================================
-   [v88: 그래프 추가 창 (#panelPresets) — 시안 1 Pure Ink Charcoal · 3탭 + 1:1 정사각형 개형 아틀라스]
+   [v88: 그래프 추가 창 (#panelPresets) — 시안 1 Pure Ink Charcoal · 슬림 3탭(276px) + 무테두리 개형 아틀라스]
    - 엄격한 스코프 격리: 오직 .rail-drawer[data-active-panel="panelPresets"] 및 #panelPresets 내부에만 적용
    ============================================================================ */
+#panelPresets button > * {
+  pointer-events: none;
+}
+
 .rail-drawer[data-active-panel="panelPresets"] {
-  width: 344px;
+  width: 276px;
   border-radius: 12px;
 }
 
@@ -23829,7 +23833,7 @@ body:not(.theme-light) .rail-drawer[data-active-panel="panelPresets"] {
 }
 
 .rail-drawer[data-active-panel="panelPresets"] .drawer-header {
-  padding: 10px 12px;
+  padding: 9px 12px;
 }
 
 body.theme-light .rail-drawer[data-active-panel="panelPresets"] .drawer-header {
@@ -23843,10 +23847,10 @@ body:not(.theme-light) .rail-drawer[data-active-panel="panelPresets"] .drawer-he
 }
 
 .rail-drawer[data-active-panel="panelPresets"] .drawer-subpanels-container {
-  padding: 10px 12px 12px;
+  padding: 8px 10px 10px;
   overflow-y: auto;
   overflow-x: hidden;
-  gap: 8px;
+  gap: 6px;
 }
 
 #panelPresets.active {
@@ -23855,7 +23859,7 @@ body:not(.theme-light) .rail-drawer[data-active-panel="panelPresets"] .drawer-he
   display: flex;
   flex-direction: column;
   overflow: visible;
-  gap: 8px;
+  gap: 6px;
 }
 
 #panelPresets>.preset-panel-main-section {
@@ -23870,8 +23874,8 @@ body:not(.theme-light) .rail-drawer[data-active-panel="panelPresets"] .drawer-he
 #panelPresets .preset-panel-top-bar {
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin-bottom: 10px;
+  gap: 5px;
+  margin-bottom: 8px;
   flex-shrink: 0;
 }
 
@@ -23879,7 +23883,7 @@ body:not(.theme-light) .rail-drawer[data-active-panel="panelPresets"] .drawer-he
   flex: 1;
   min-width: 0;
   display: grid;
-  grid-template-columns: 1.12fr 0.84fr 1.04fr;
+  grid-template-columns: 1.12fr 0.78fr 1.10fr;
   gap: 2px;
   padding: 2px;
   margin: 0;
@@ -23895,19 +23899,20 @@ body:not(.theme-light) #panelPresets .preset-seg-tabs {
 
 #panelPresets .preset-seg-tabs .cat-tab-btn,
 #panelPresets .preset-seg-tabs .cat-tab-btn.cat-tab-my-graphs {
-  height: 28px;
-  padding: 0 5px;
+  height: 26px;
+  padding: 0 3px;
   border-radius: 6px;
   border: 1px solid transparent;
   background: transparent;
   color: #64748b;
-  font-size: 11.5px;
+  font-size: 11.2px;
   font-weight: 600;
-  letter-spacing: -0.015em;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: 3px;
   cursor: pointer;
   transition: background 0.13s ease, color 0.13s ease, border-color 0.13s ease, box-shadow 0.13s ease;
 }
@@ -23975,11 +23980,12 @@ body:not(.theme-light) #panelPresets .cat-tab-btn.active .preset-tab-count-pill 
 
 #panelPresets .preset-clear-btn {
   height: 32px;
-  padding: 0 9px;
+  padding: 0 8px;
   border-radius: 8px;
-  font-size: 11px;
+  font-size: 10.8px;
   font-weight: 600;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.015em;
+  white-space: nowrap;
   background: #ffffff;
   border: 1px solid #e2e8f0;
   color: #64748b;
@@ -24019,7 +24025,7 @@ body:not(.theme-light) #panelPresets .preset-clear-btn:hover {
 #panelPresets .preset-tab-scroll-body {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 7px;
   overflow-y: auto;
   overflow-x: hidden;
   min-height: 0;
@@ -24038,26 +24044,26 @@ body:not(.theme-light) #panelPresets .preset-clear-btn:hover {
 #panelPresets .preset-group-block {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 4px;
 }
 
 #panelPresets .preset-group-label {
-  font-size: 10.5px;
+  font-size: 10.2px;
   font-weight: 700;
   color: #64748b;
   letter-spacing: -0.01em;
   padding: 0 1px;
-  line-height: 1.25;
+  line-height: 1.2;
 }
 
 body:not(.theme-light) #panelPresets .preset-group-label {
   color: #94a3b8;
 }
 
-/* 무아이콘 텍스트 칩 그리드 (일차·이차 / 유리·무리·지수·로그 / sin·cos·tan / 원·삼각형·사각형) */
+/* 슬림 칩 그리드 (1행 4열 일차·이차·유리·무리 / 2행 5열 지수·로그·sin·cos·tan / 평면도형 3열) */
 #panelPresets .preset-chip-grid {
   display: grid;
-  gap: 5px;
+  gap: 4px;
 }
 
 #panelPresets .preset-chip-grid.cols-2 {
@@ -24072,10 +24078,14 @@ body:not(.theme-light) #panelPresets .preset-group-label {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
+#panelPresets .preset-chip-grid.cols-5 {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
 #panelPresets .preset-chip-btn {
-  height: 29px;
-  min-height: 29px;
-  padding: 0 6px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0 3px;
   border-radius: 7px;
   background: #ffffff;
   border: 1px solid #e2e8f0;
@@ -24083,22 +24093,34 @@ body:not(.theme-light) #panelPresets .preset-group-label {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0;
+  gap: 3.5px;
   box-shadow: none;
   transform: none !important;
   transition: background 0.13s ease, border-color 0.13s ease, color 0.13s ease, box-shadow 0.13s ease;
 }
 
+#panelPresets .preset-geom-mini-ico {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+  opacity: 0.85;
+}
+
+#panelPresets .preset-chip-btn:hover .preset-geom-mini-ico,
+#panelPresets .preset-chip-btn.active .preset-geom-mini-ico {
+  opacity: 1;
+}
+
 #panelPresets .preset-chip-btn .func-name-text {
-  font-size: 11.5px;
+  font-size: 11.3px;
   font-weight: 600;
   color: inherit;
-  letter-spacing: -0.015em;
+  letter-spacing: -0.02em;
 }
 
 #panelPresets .preset-chip-btn.is-math-label .func-name-text {
   font-family: 'STIX Two Text', 'Pretendard', serif;
-  font-size: 12.8px;
+  font-size: 12.5px;
   font-weight: 600;
   letter-spacing: 0;
 }
@@ -24140,20 +24162,90 @@ body:not(.theme-light) #panelPresets .preset-chip-btn.active {
   box-shadow: inset 0 0 0 0.6px #f1f5f9;
 }
 
-/* 3열 1:1 정사각형 개형 썸네일 그리드 (삼차 3종 · 사차 5종 · 미적분 개형 아틀라스) */
-#panelPresets .preset-square-grid {
+/* 미적분 탭 최상단 직선 보조선 1클릭 추가 버튼 */
+#panelPresets .preset-calc-quick-line-btn {
+  width: 100%;
+  height: 29px;
+  min-height: 29px;
+  padding: 0 8px;
+  border-radius: 7px;
+  border: 1px dashed #94a3b8;
+  background: #f8fafc;
+  color: #0f172a;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  flex-shrink: 0;
+  box-shadow: none;
+  transform: none !important;
+  transition: background 0.13s ease, border-color 0.13s ease, color 0.13s ease, box-shadow 0.13s ease;
+}
+
+#panelPresets .preset-calc-quick-line-btn .func-name-text {
+  font-size: 11.2px;
+  font-weight: 700;
+  color: inherit;
+  letter-spacing: -0.015em;
+}
+
+#panelPresets .preset-calc-quick-line-btn:hover {
+  background: #f1f5f9;
+  border-style: solid;
+  border-color: #0f172a;
+  color: #0f172a;
+  box-shadow: none;
+}
+
+#panelPresets .preset-calc-quick-line-btn.active {
+  background: #ffffff;
+  border-style: solid;
+  border-color: #0f172a;
+  color: #0f172a;
+  box-shadow: inset 0 0 0 0.6px #0f172a;
+}
+
+body:not(.theme-light) #panelPresets .preset-calc-quick-line-btn {
+  background: rgba(30, 41, 59, 0.55);
+  border-color: rgba(148, 163, 184, 0.4);
+  color: #f1f5f9;
+}
+
+body:not(.theme-light) #panelPresets .preset-calc-quick-line-btn:hover {
+  background: rgba(51, 65, 85, 0.78);
+  border-style: solid;
+  border-color: #e2e8f0;
+  color: #ffffff;
+}
+
+body:not(.theme-light) #panelPresets .preset-calc-quick-line-btn.active {
+  background: rgba(51, 65, 85, 0.9);
+  border-style: solid;
+  border-color: #f1f5f9;
+  color: #ffffff;
+  box-shadow: inset 0 0 0 0.6px #f1f5f9;
+}
+
+/* 무테두리 Pure Ink 슬림 개형 타일 그리드 (삼차 3열 · 사차 3×2열 · 미적분 2×2열) */
+#panelPresets .preset-square-grid,
+#panelPresets .preset-square-grid.cols-3 {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
+  gap: 4px;
+}
+
+#panelPresets .preset-square-grid.cols-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
 }
 
 #panelPresets .preset-square-card {
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: flex-start;
-  gap: 5px;
-  padding: 6px 4px 6px;
+  justify-content: center;
+  gap: 1px;
+  padding: 3px 2px 4px;
   min-height: 0;
   border-radius: 8px;
   background: #ffffff;
@@ -24164,15 +24256,20 @@ body:not(.theme-light) #panelPresets .preset-chip-btn.active {
   transition: background 0.13s ease, border-color 0.13s ease, color 0.13s ease, box-shadow 0.13s ease;
 }
 
+#panelPresets .preset-square-grid.cols-2 .preset-square-card {
+  padding: 6px 4px 7px;
+  gap: 3px;
+}
+
 #panelPresets .preset-square-card:hover {
-  background: #ffffff;
+  background: #f8fafc;
   border-color: #64748b;
   color: #0f172a;
-  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.05);
+  box-shadow: none;
 }
 
 #panelPresets .preset-square-card.active {
-  background: #ffffff;
+  background: #f8fafc;
   border-color: #0f172a;
   color: #0f172a;
   box-shadow: inset 0 0 0 0.65px #0f172a;
@@ -24185,48 +24282,34 @@ body:not(.theme-light) #panelPresets .preset-square-card {
 }
 
 body:not(.theme-light) #panelPresets .preset-square-card:hover {
-  background: rgba(30, 41, 59, 0.85);
+  background: rgba(51, 65, 85, 0.78);
   border-color: rgba(203, 213, 225, 0.48);
   color: #f8fafc;
 }
 
 body:not(.theme-light) #panelPresets .preset-square-card.active {
-  background: rgba(51, 65, 85, 0.78);
+  background: rgba(51, 65, 85, 0.9);
   border-color: #f1f5f9;
   color: #ffffff;
   box-shadow: inset 0 0 0 0.65px #f1f5f9;
 }
 
 #panelPresets .preset-sq-canvas {
-  width: 68px;
-  height: 68px;
-  aspect-ratio: 1 / 1;
-  border-radius: 6px;
-  background: #f8fafc;
-  border: 1px solid #edf2f7;
+  width: 44px;
+  height: 36px;
+  border-radius: 0;
+  background: transparent;
+  border: none;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  overflow: hidden;
-  transition: background 0.13s ease, border-color 0.13s ease;
+  overflow: visible;
 }
 
-#panelPresets .preset-square-card:hover .preset-sq-canvas,
-#panelPresets .preset-square-card.active .preset-sq-canvas {
-  background: #f1f5f9;
-  border-color: #e2e8f0;
-}
-
-body:not(.theme-light) #panelPresets .preset-sq-canvas {
-  background: rgba(15, 23, 42, 0.82);
-  border-color: rgba(148, 163, 184, 0.14);
-}
-
-body:not(.theme-light) #panelPresets .preset-square-card:hover .preset-sq-canvas,
-body:not(.theme-light) #panelPresets .preset-square-card.active .preset-sq-canvas {
-  background: rgba(15, 23, 42, 0.96);
-  border-color: rgba(148, 163, 184, 0.28);
+#panelPresets .preset-square-grid.cols-2 .preset-sq-canvas {
+  width: 54px;
+  height: 48px;
 }
 
 #panelPresets .preset-sq-svg {
@@ -24250,7 +24333,7 @@ body:not(.theme-light) #panelPresets .preset-square-card.active .preset-sq-canva
 
 #panelPresets .preset-sq-svg .sq-curve {
   stroke: #0f172a;
-  stroke-width: 2.05;
+  stroke-width: 2.15;
   stroke-linecap: round;
   stroke-linejoin: round;
   fill: none;
@@ -24258,22 +24341,22 @@ body:not(.theme-light) #panelPresets .preset-square-card.active .preset-sq-canva
 
 #panelPresets .preset-sq-svg .sq-dot-solid {
   fill: #0f172a;
-  stroke: #f8fafc;
+  stroke: #ffffff;
   stroke-width: 1.1;
 }
 
 #panelPresets .preset-sq-svg .sq-dot-hollow {
-  fill: #f8fafc;
+  fill: #ffffff;
   stroke: #475569;
   stroke-width: 1.45;
 }
 
 body:not(.theme-light) #panelPresets .preset-sq-svg .sq-axis {
-  stroke: rgba(148, 163, 184, 0.3);
+  stroke: rgba(148, 163, 184, 0.34);
 }
 
 body:not(.theme-light) #panelPresets .preset-sq-svg .sq-guide {
-  stroke: rgba(148, 163, 184, 0.62);
+  stroke: rgba(148, 163, 184, 0.65);
 }
 
 body:not(.theme-light) #panelPresets .preset-sq-svg .sq-curve {
@@ -24282,19 +24365,19 @@ body:not(.theme-light) #panelPresets .preset-sq-svg .sq-curve {
 
 body:not(.theme-light) #panelPresets .preset-sq-svg .sq-dot-solid {
   fill: #f8fafc;
-  stroke: #0f172a;
+  stroke: #1e293b;
 }
 
 body:not(.theme-light) #panelPresets .preset-sq-svg .sq-dot-hollow {
-  fill: #0f172a;
+  fill: #1e293b;
   stroke: #cbd5e1;
 }
 
 #panelPresets .preset-sq-label {
-  font-size: 10.6px;
+  font-size: 10.2px;
   font-weight: 600;
   line-height: 1.2;
-  letter-spacing: -0.025em;
+  letter-spacing: -0.02em;
   color: inherit;
   text-align: center;
   width: 100%;
@@ -24309,9 +24392,9 @@ body:not(.theme-light) #panelPresets .preset-sq-svg .sq-dot-hollow {
 
 #panelPresets .preset-square-card.is-formula-label .preset-sq-label {
   font-family: 'STIX Two Text', 'Pretendard', serif;
-  font-size: 11.8px;
+  font-size: 11.3px;
   font-weight: 600;
-  letter-spacing: 0;
+  letter-spacing: -0.01em;
 }
 
 /* 탭 3: 내 그래프 전용 풀-탭 스타일 (시안 1 Pure Ink Charcoal — 노란/주황 컬러 및 이모지 완전 제거) */

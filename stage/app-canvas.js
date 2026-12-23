@@ -456,6 +456,200 @@
       return emptyRes;
     }
 
+    // [📐 단일 사각형(geom_quad) 미니멀 스마트 스냅 — 4단계 순수 사칙연산 & 안내 배지 0개(snappedPoints: [])]
+    if (
+      g.type === 'geom_quad' &&
+      g.handles.length === 4 &&
+      handleIdx >= 0 &&
+      handleIdx < 4 &&
+      (!g.shapeMode || g.shapeMode === 'free') &&
+      !g.originCenter
+    ) {
+      if (!Number.isFinite(rawWorldX) || !Number.isFinite(rawWorldY)) return emptyRes;
+      const pipBoost = this._isRenderingGraphSnapshot ? 1.7 : 1.0;
+      const lineTolX = (Number.isFinite(snapDistX) && snapDistX > 0) ? snapDistX * pipBoost : 0;
+      const lineTolY = (Number.isFinite(snapDistY) && snapDistY > 0) ? snapDistY * pipBoost : 0;
+      if (lineTolX <= 0 || lineTolY <= 0) return emptyRes;
+      const ptTol = Math.max(lineTolX, lineTolY) * 1.2;
+
+      const prev = this.engine.getHandleWorldPos(g, g.handles[(handleIdx + 3) % 4]);
+      const next = this.engine.getHandleWorldPos(g, g.handles[(handleIdx + 1) % 4]);
+      const opp = this.engine.getHandleWorldPos(g, g.handles[(handleIdx + 2) % 4]);
+      if (
+        !prev || !next || !opp ||
+        !Number.isFinite(prev.x) || !Number.isFinite(prev.y) ||
+        !Number.isFinite(next.x) || !Number.isFinite(next.y) ||
+        !Number.isFinite(opp.x) || !Number.isFinite(opp.y)
+      ) {
+        return emptyRes;
+      }
+
+      const canSnapX = (this.showYAxis !== false);
+      const canSnapY = (this.showXAxis !== false);
+
+      // 1단계: 핵심 도형 완성 포인트 스냅 (원점·원점대칭·평사/직사각/정사각/마름모 완성점·허공 마름모 반사점·등변사다리꼴 대칭점)
+      const ptTargets = [
+        { x: prev.x + next.x - opp.x, y: prev.y + next.y - opp.y }
+      ];
+      if (canSnapX && canSnapY) {
+        ptTargets.unshift({ x: 0, y: 0 });
+        ptTargets.push({ x: -opp.x, y: -opp.y });
+      }
+
+      const mDiagX = 0.5 * (prev.x + next.x);
+      const mDiagY = 0.5 * (prev.y + next.y);
+      const dxD = next.x - prev.x;
+      const dyD = next.y - prev.y;
+      const dLen2 = dxD * dxD + dyD * dyD;
+      if (dLen2 > 0.09) {
+        const dLen = Math.sqrt(dLen2);
+        const bx = -dyD / dLen;
+        const by = dxD / dLen;
+        const tOpp = (opp.x - mDiagX) * bx + (opp.y - mDiagY) * by;
+        ptTargets.push({ x: mDiagX - tOpp * bx, y: mDiagY - tOpp * by });
+      }
+
+      const addIsoTrapPt = (baseA, baseB, otherTop) => {
+        const bx = baseB.x - baseA.x;
+        const by = baseB.y - baseA.y;
+        const bLen2 = bx * bx + by * by;
+        if (bLen2 <= 0.09) return;
+        const midBX = 0.5 * (baseA.x + baseB.x);
+        const midBY = 0.5 * (baseA.y + baseB.y);
+        const invBLen = 1.0 / Math.sqrt(bLen2);
+        const ux = bx * invBLen;
+        const uy = by * invBLen;
+        const proj = (otherTop.x - midBX) * ux + (otherTop.y - midBY) * uy;
+        const symX = otherTop.x - 2 * proj * ux;
+        const symY = otherTop.y - 2 * proj * uy;
+        if (Math.hypot(symX - otherTop.x, symY - otherTop.y) > 0.25) {
+          ptTargets.push({ x: symX, y: symY });
+        }
+      };
+      addIsoTrapPt(opp, prev, next);
+      addIsoTrapPt(opp, next, prev);
+
+      let bestPt = null;
+      let bestPtD = ptTol;
+      for (let i = 0; i < ptTargets.length; i++) {
+        const pt = ptTargets[i];
+        const d = Math.hypot(rawWorldX - pt.x, rawWorldY - pt.y);
+        if (d < bestPtD) {
+          bestPtD = d;
+          bestPt = pt;
+        }
+      }
+
+      let finalX = rawWorldX;
+      let finalY = rawWorldY;
+
+      if (bestPt) {
+        finalX = bestPt.x;
+        finalY = bestPt.y;
+      } else {
+        // 2단계: 가로(y)·세로(x) 보조선 정렬 스냅 (좌표축 + 이웃 2점 + 마주 보는 대각 1점)
+        let snappedLineX = false;
+        let snappedLineY = false;
+
+        const xCands = canSnapX ? [0, prev.x, next.x, opp.x] : [prev.x, next.x, opp.x];
+        let minDX = lineTolX;
+        for (let i = 0; i < xCands.length; i++) {
+          const cx = xCands[i];
+          const d = Math.abs(rawWorldX - cx);
+          if (d < minDX) {
+            minDX = d;
+            finalX = cx;
+            snappedLineX = true;
+          }
+        }
+
+        const yCands = canSnapY ? [0, prev.y, next.y, opp.y] : [prev.y, next.y, opp.y];
+        let minDY = lineTolY;
+        for (let i = 0; i < yCands.length; i++) {
+          const cy = yCands[i];
+          const d = Math.abs(rawWorldY - cy);
+          if (d < minDY) {
+            minDY = d;
+            finalY = cy;
+            snappedLineY = true;
+          }
+        }
+
+        // 3단계: 정사각형 / 마름모 '이웃 변 길이 일치' 스냅 (prev·next 후보 중 최단거리 선택)
+        if (snappedLineX !== snappedLineY) {
+          const edgePairs = [
+            { anchor: prev, refLen: Math.hypot(opp.x - prev.x, opp.y - prev.y) },
+            { anchor: next, refLen: Math.hypot(opp.x - next.x, opp.y - next.y) }
+          ];
+          if (snappedLineX) {
+            let bestEqDY = lineTolY;
+            let bestEqY = null;
+            for (let i = 0; i < edgePairs.length; i++) {
+              const { anchor, refLen } = edgePairs[i];
+              if (refLen < 0.25) continue;
+              const dx = finalX - anchor.x;
+              if (Math.abs(dx) <= refLen) {
+                const dy = Math.sqrt(Math.max(0, refLen * refLen - dx * dx));
+                const c1 = anchor.y + dy;
+                const c2 = anchor.y - dy;
+                const d1 = Math.abs(rawWorldY - c1);
+                if (d1 < bestEqDY) { bestEqDY = d1; bestEqY = c1; }
+                const d2 = Math.abs(rawWorldY - c2);
+                if (d2 < bestEqDY) { bestEqDY = d2; bestEqY = c2; }
+              }
+            }
+            if (bestEqY !== null) {
+              finalY = bestEqY;
+              snappedLineY = true;
+            }
+          } else {
+            let bestEqDX = lineTolX;
+            let bestEqX = null;
+            for (let i = 0; i < edgePairs.length; i++) {
+              const { anchor, refLen } = edgePairs[i];
+              if (refLen < 0.25) continue;
+              const dy = finalY - anchor.y;
+              if (Math.abs(dy) <= refLen) {
+                const dx = Math.sqrt(Math.max(0, refLen * refLen - dy * dy));
+                const c1 = anchor.x + dx;
+                const c2 = anchor.x - dx;
+                const d1 = Math.abs(rawWorldX - c1);
+                if (d1 < bestEqDX) { bestEqDX = d1; bestEqX = c1; }
+                const d2 = Math.abs(rawWorldX - c2);
+                if (d2 < bestEqDX) { bestEqDX = d2; bestEqX = c2; }
+              }
+            }
+            if (bestEqX !== null) {
+              finalX = bestEqX;
+              snappedLineX = true;
+            }
+          }
+        }
+
+        // 4단계: 허공 다이아몬드 마름모 보조 — 대각선(prev - next) 수직이등분선 슬라이딩 스냅
+        if (!snappedLineX && !snappedLineY && dLen2 > 0.09) {
+          const dLen = Math.sqrt(dLen2);
+          const bx = -dyD / dLen;
+          const by = dxD / dLen;
+          const t = (rawWorldX - mDiagX) * bx + (rawWorldY - mDiagY) * by;
+          const projX = mDiagX + t * bx;
+          const projY = mDiagY + t * by;
+          if (Math.hypot(rawWorldX - projX, rawWorldY - projY) < Math.min(lineTolX, lineTolY) * 0.85) {
+            finalX = projX;
+            finalY = projY;
+          }
+        }
+      }
+
+      if (!Number.isFinite(finalX) || !Number.isFinite(finalY)) {
+        return emptyRes;
+      }
+
+      const snappedAxisX = Boolean(canSnapX && Math.abs(finalX) < 1e-4);
+      const snappedAxisY = Boolean(canSnapY && Math.abs(finalY) < 1e-4);
+      return { x: finalX, y: finalY, snappedX: snappedAxisX, snappedY: snappedAxisY, snappedPoints: [] };
+    }
+
     const h = g.handles[handleIdx];
     const PURE_NON_SNAP_POINT_TYPES = new Set([
       '2nd_quadratic', '3rd_monotonic', '3rd_basic_cubic', '4th_basic_bowl', '4th_skew',
@@ -12780,6 +12974,84 @@
     // [📐 평면도형 특수 케이스: 사각형 (Quadrilateral)]
     if (g.type === 'geom_quad' && g.handles.length >= 4) {
       const pts = g.handles.map(mapGeomPt);
+
+      // 단일 사각형 꼭짓점 드래그 중 가로·세로 정렬 점선 보조선 (draggedHandleIdx 생명주기 직결 · 잔상 0%)
+      if (
+        !isExport &&
+        !this.isCleanView &&
+        this.useMagneticSnap !== false &&
+        g === this.activeGraph &&
+        this.draggedHandleIdx !== null &&
+        this.draggedHandleIdx >= 0 &&
+        this.draggedHandleIdx < 4 &&
+        (!g.shapeMode || g.shapeMode === 'free') &&
+        !g.originCenter
+      ) {
+        const dIdx = this.draggedHandleIdx;
+        const wpCur = this.engine.getHandleWorldPos(g, g.handles[dIdx]);
+        const pCur = pts[dIdx];
+        if (wpCur && pCur && Number.isFinite(wpCur.x) && Number.isFinite(wpCur.y)) {
+          const eps = 1e-4;
+          const onYAxis = (this.showAxes !== false) && (this.showYAxis !== false) && Math.abs(wpCur.x) < eps;
+          const onXAxis = (this.showAxes !== false) && (this.showXAxis !== false) && Math.abs(wpCur.y) < eps;
+          let vMinY = pCur.y, vMaxY = pCur.y, hasVertAlign = false;
+          let hMinX = pCur.x, hMaxX = pCur.x, hasHorizAlign = false;
+
+          for (let i = 0; i < 4; i++) {
+            if (i === dIdx) continue;
+            const wpOther = this.engine.getHandleWorldPos(g, g.handles[i]);
+            const pOther = pts[i];
+            if (!wpOther || !pOther || !Number.isFinite(wpOther.x) || !Number.isFinite(wpOther.y)) continue;
+            if (Math.abs(wpCur.x - wpOther.x) < eps) {
+              hasVertAlign = true;
+              if (pOther.y < vMinY) vMinY = pOther.y;
+              if (pOther.y > vMaxY) vMaxY = pOther.y;
+            }
+            if (Math.abs(wpCur.y - wpOther.y) < eps) {
+              hasHorizAlign = true;
+              if (pOther.x < hMinX) hMinX = pOther.x;
+              if (pOther.x > hMaxX) hMaxX = pOther.x;
+            }
+          }
+
+          if (onYAxis || hasVertAlign || onXAxis || hasHorizAlign) {
+            const pad = isPip ? 16 : 24;
+            ctx.save();
+            ctx.shadowBlur = 0;
+            ctx.strokeStyle = this.isMonochromeMode
+              ? 'rgba(15, 23, 42, 0.55)'
+              : (curTheme.isLight ? 'rgba(217, 119, 6, 0.85)' : 'rgba(251, 191, 36, 0.85)');
+            ctx.lineWidth = isPip ? 1.15 : 1.35;
+            ctx.setLineDash(isPip ? [4, 3.5] : [5, 4]);
+
+            if (onYAxis || hasVertAlign) {
+              ctx.beginPath();
+              if (onYAxis) {
+                ctx.moveTo(pCur.x, 0);
+                ctx.lineTo(pCur.x, this.screenHeight);
+              } else {
+                ctx.moveTo(pCur.x, vMinY - pad);
+                ctx.lineTo(pCur.x, vMaxY + pad);
+              }
+              ctx.stroke();
+            }
+
+            if (onXAxis || hasHorizAlign) {
+              ctx.beginPath();
+              if (onXAxis) {
+                ctx.moveTo(0, pCur.y);
+                ctx.lineTo(this.screenWidth, pCur.y);
+              } else {
+                ctx.moveTo(hMinX - pad, pCur.y);
+                ctx.lineTo(hMaxX + pad, pCur.y);
+              }
+              ctx.stroke();
+            }
+            ctx.restore();
+          }
+        }
+      }
+
       ctx.beginPath();
       ctx.moveTo(pts[0].x, pts[0].y);
       ctx.lineTo(pts[1].x, pts[1].y);
