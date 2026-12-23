@@ -632,15 +632,42 @@
     } catch (_) { }
   };
 
+  GraphApp.prototype._captureToolkitDrawerReplayState = function () {
+    if (this.isDrawerCollapsed || this.activeDrawerPanel !== 'panelToolkit') return null;
+    const prefs = this._getToolkitDrawerPrefs();
+    return {
+      edit: Boolean(this._toolkitDrawerEditing),
+      showHidden: Boolean(this._toolkitDrawerShowHidden),
+      orderIds: Array.isArray(prefs.orderIds) ? [...prefs.orderIds] : [],
+      hiddenIds: Array.isArray(prefs.hiddenIds) ? [...prefs.hiddenIds] : []
+    };
+  };
+
+  GraphApp.prototype._getToolkitDrawerReplaySig = function () {
+    if (this.isDrawerCollapsed || this.activeDrawerPanel !== 'panelToolkit') return '';
+    const prefs = this._getToolkitDrawerPrefs();
+    const ord = Array.isArray(prefs.orderIds) ? prefs.orderIds.join(',') : '';
+    const hid = Array.isArray(prefs.hiddenIds) ? prefs.hiddenIds.join(',') : '';
+    return `${this._toolkitDrawerEditing ? 1 : 0}:${this._toolkitDrawerShowHidden ? 1 : 0}:${ord}:${hid}`;
+  };
+
+  GraphApp.prototype._notifyToolkitDrawerStateChanged = function () {
+    if (typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+      this._recordAudioWorkspaceStateIfNeeded(true);
+    }
+    if (typeof this._markHostLiveKeyframeDirty === 'function') {
+      this._markHostLiveKeyframeDirty(true);
+    }
+  };
+
   GraphApp.prototype.renderMathToolkitPanel = function (opts = null) {
     const container = document.getElementById('toolkitDrawerGrid');
     if (!container) return;
-    container.innerHTML = '';
 
-    const preserveUi = Boolean(opts && opts.preserveUiState);
-    if (!preserveUi) {
-      this._toolkitDrawerEditing = false;
-      this._toolkitDrawerShowHidden = false;
+    const tools = Array.isArray(this.mathToolkitRegistry) ? this.mathToolkitRegistry.filter(Boolean) : [];
+    if (tools.length === 0) {
+      container.innerHTML = '';
+      return;
     }
 
     const isReplayOrViewer = Boolean(
@@ -648,19 +675,65 @@
       this.isStudentAudioVideoOnlyMode ||
       this._isStudentLiveViewerActive
     );
+    const replayState = (opts && opts.replayState && typeof opts.replayState === 'object')
+      ? opts.replayState
+      : null;
+
+    let effEditing = false;
+    let effShowHidden = false;
+    let effOrderIds = [];
+    let effHiddenIds = [];
+    let showEditChrome = true;
+
     if (isReplayOrViewer) {
-      this._toolkitDrawerEditing = false;
-      this._toolkitDrawerShowHidden = false;
+      if (replayState) {
+        effEditing = Boolean(replayState.edit);
+        effShowHidden = Boolean(replayState.showHidden);
+        effOrderIds = Array.isArray(replayState.orderIds)
+          ? replayState.orderIds.filter(id => typeof id === 'string' && id)
+          : [];
+        effHiddenIds = Array.isArray(replayState.hiddenIds)
+          ? replayState.hiddenIds.filter(id => typeof id === 'string' && id)
+          : [];
+        showEditChrome = true;
+      } else {
+        // toolkitPanelState가 없는 구버전 녹화본 하위호환: 편집 OFF · 전체 도구 표시
+        effEditing = false;
+        effShowHidden = false;
+        effOrderIds = [];
+        effHiddenIds = [];
+        showEditChrome = false;
+      }
+      const nextReplaySig = `${this.currentThemeKey || ''}|${tools.map(t => t.id).join(',')}|${replayState ? 1 : 0}|${effEditing ? 1 : 0}|${effShowHidden ? 1 : 0}|${effOrderIds.join(',')}|${effHiddenIds.join(',')}`;
+      if (container.dataset && container.dataset.replaySig === nextReplaySig && container.childElementCount > 0) {
+        return;
+      }
+      if (container.dataset) {
+        container.dataset.replaySig = nextReplaySig;
+      }
+    } else {
+      if (container.dataset && container.dataset.replaySig) {
+        delete container.dataset.replaySig;
+      }
+      const preserveUi = Boolean(opts && opts.preserveUiState);
+      if (!preserveUi) {
+        this._toolkitDrawerEditing = false;
+        this._toolkitDrawerShowHidden = false;
+      }
+      const prefs = this._getToolkitDrawerPrefs();
+      effEditing = Boolean(this._toolkitDrawerEditing);
+      effShowHidden = Boolean(this._toolkitDrawerShowHidden);
+      effOrderIds = prefs.orderIds;
+      effHiddenIds = prefs.hiddenIds;
+      showEditChrome = true;
     }
 
-    const tools = Array.isArray(this.mathToolkitRegistry) ? this.mathToolkitRegistry.filter(Boolean) : [];
-    if (tools.length === 0) return;
+    container.innerHTML = '';
 
-    const prefs = this._getToolkitDrawerPrefs();
     const toolMap = new Map(tools.map(t => [t.id, t]));
     const orderedTools = [];
     const placedSet = new Set();
-    prefs.orderIds.forEach((id) => {
+    effOrderIds.forEach((id) => {
       const t = toolMap.get(id);
       if (t && !placedSet.has(id)) {
         orderedTools.push(t);
@@ -674,7 +747,7 @@
       }
     });
 
-    const hiddenSet = new Set(prefs.hiddenIds.filter(id => placedSet.has(id)));
+    const hiddenSet = new Set(effHiddenIds.filter(id => placedSet.has(id)));
     if (hiddenSet.size >= orderedTools.length && orderedTools.length > 0) {
       hiddenSet.delete(orderedTools[0].id);
     }
@@ -690,11 +763,17 @@
     const arrowDownSvg = `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>`;
     const defaultIconSvg = `<svg viewBox="0 0 24 20" class="mini-func-icon" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="2" width="7" height="7" rx="1.5"/><polygon points="17.5 2 21 9 14 9"/><circle cx="6.5" cy="15" r="3"/><path d="M13 16c1.5-4 3-4 4 0 1 2.8 2.2 1 3.2-2.5"/></svg>`;
 
+    const isInteractionLocked = () => Boolean(
+      this._isAudioReplayActive ||
+      this.isStudentAudioVideoOnlyMode ||
+      this._isStudentLiveViewerActive
+    );
+
     const titleRow = container.previousElementSibling;
     if (titleRow && titleRow.classList.contains('section-title')) {
-      if (isReplayOrViewer) {
+      if (!showEditChrome) {
         titleRow.innerHTML = `<span>도구 선택</span>`;
-      } else if (this._toolkitDrawerEditing) {
+      } else if (effEditing) {
         titleRow.innerHTML = `
           <span>표시 및 순서 (${visibleTools.length}/${orderedTools.length})</span>
           <button type="button" id="btnToolkitInlineEdit" class="toolkit-inline-edit-btn is-done">
@@ -704,9 +783,11 @@
         const doneBtn = titleRow.querySelector('#btnToolkitInlineEdit');
         if (doneBtn) {
           doneBtn.onclick = () => {
+            if (isInteractionLocked()) return;
             this._toolkitDrawerEditing = false;
             this._toolkitDrawerShowHidden = false;
             this.renderMathToolkitPanel({ preserveUiState: true });
+            this._notifyToolkitDrawerStateChanged();
           };
         }
       } else {
@@ -720,15 +801,17 @@
         const editBtn = titleRow.querySelector('#btnToolkitInlineEdit');
         if (editBtn) {
           editBtn.onclick = () => {
+            if (isInteractionLocked()) return;
             this._toolkitDrawerEditing = true;
             this._toolkitDrawerShowHidden = false;
             this.renderMathToolkitPanel({ preserveUiState: true });
+            this._notifyToolkitDrawerStateChanged();
           };
         }
       }
     }
 
-    if (this._toolkitDrawerEditing && !isReplayOrViewer) {
+    if (effEditing) {
       const curOrderIds = orderedTools.map(t => t.id);
 
       const quickBar = document.createElement('div');
@@ -742,8 +825,10 @@
       const showAllBtn = quickBar.querySelector('#btnToolkitShowAll');
       if (showAllBtn) {
         showAllBtn.onclick = () => {
+          if (isInteractionLocked()) return;
           this._saveToolkitDrawerPrefs(curOrderIds, []);
           this.renderMathToolkitPanel({ preserveUiState: true });
+          this._notifyToolkitDrawerStateChanged();
         };
       }
       container.appendChild(quickBar);
@@ -758,15 +843,17 @@
 
         const toggleBtn = document.createElement('button');
         toggleBtn.type = 'button';
+        toggleBtn.id = `btnTkEditToggle_${tool.id}`;
         toggleBtn.className = 'toolkit-edit-toggle-btn';
         toggleBtn.dataset.editToolId = tool.id;
         toggleBtn.title = displayTitle;
         toggleBtn.innerHTML = `
-          <span class="toolkit-chk-box" aria-hidden="true">${checkSvg}</span>
+          <span class="toolkit-chk-box" aria-hidden="true">${isOff ? '' : checkSvg}</span>
           <span class="func-icon-wrap">${tool.iconSvg || defaultIconSvg}</span>
           <span class="func-name-text">${displayTitle}</span>
         `;
         toggleBtn.onclick = () => {
+          if (isInteractionLocked()) return;
           const nextHidden = new Set(hiddenSet);
           if (isOff) {
             nextHidden.delete(tool.id);
@@ -781,6 +868,7 @@
           }
           this._saveToolkitDrawerPrefs(curOrderIds, Array.from(nextHidden));
           this.renderMathToolkitPanel({ preserveUiState: true });
+          this._notifyToolkitDrawerStateChanged();
         };
 
         const arrowsWrap = document.createElement('div');
@@ -788,32 +876,36 @@
 
         const upBtn = document.createElement('button');
         upBtn.type = 'button';
+        upBtn.id = `btnTkOrderUp_${tool.id}`;
         upBtn.className = 'toolkit-order-arrow-btn';
         upBtn.title = '위로 이동';
         upBtn.disabled = idx === 0;
         upBtn.innerHTML = arrowUpSvg;
         upBtn.onclick = () => {
-          if (idx <= 0) return;
+          if (isInteractionLocked() || idx <= 0) return;
           const nextOrder = [...curOrderIds];
           const [moved] = nextOrder.splice(idx, 1);
           nextOrder.splice(idx - 1, 0, moved);
           this._saveToolkitDrawerPrefs(nextOrder, Array.from(hiddenSet));
           this.renderMathToolkitPanel({ preserveUiState: true });
+          this._notifyToolkitDrawerStateChanged();
         };
 
         const downBtn = document.createElement('button');
         downBtn.type = 'button';
+        downBtn.id = `btnTkOrderDown_${tool.id}`;
         downBtn.className = 'toolkit-order-arrow-btn';
         downBtn.title = '아래로 이동';
         downBtn.disabled = idx === orderedTools.length - 1;
         downBtn.innerHTML = arrowDownSvg;
         downBtn.onclick = () => {
-          if (idx >= orderedTools.length - 1) return;
+          if (isInteractionLocked() || idx >= orderedTools.length - 1) return;
           const nextOrder = [...curOrderIds];
           const [moved] = nextOrder.splice(idx, 1);
           nextOrder.splice(idx + 1, 0, moved);
           this._saveToolkitDrawerPrefs(nextOrder, Array.from(hiddenSet));
           this.renderMathToolkitPanel({ preserveUiState: true });
+          this._notifyToolkitDrawerStateChanged();
         };
 
         arrowsWrap.appendChild(upBtn);
@@ -841,6 +933,7 @@
         <span class="toolkit-open-chevron" aria-hidden="true">${chevronSvg}</span>
       `;
       btn.onclick = () => {
+        if (isInteractionLocked()) return;
         if (!this.isDrawerCollapsed && typeof this.closeDrawer === 'function') {
           this.closeDrawer();
         }
@@ -849,13 +942,10 @@
       return btn;
     };
 
-    const effectiveVisible = isReplayOrViewer ? orderedTools : visibleTools;
-    const effectiveHidden = isReplayOrViewer ? [] : hiddenTools;
-
     let currentGrid = null;
     let currentCols = 0;
 
-    effectiveVisible.forEach((tool, idx) => {
+    visibleTools.forEach((tool, idx) => {
       const targetCols = tool.cols === 2 ? 2 : 1;
       if (tool.dividerBefore && idx > 0) {
         const divLine = document.createElement('div');
@@ -872,25 +962,27 @@
       currentGrid.appendChild(buildLaunchButton(tool));
     });
 
-    if (effectiveHidden.length > 0) {
+    if (hiddenTools.length > 0) {
       const hiddenToggleBtn = document.createElement('button');
       hiddenToggleBtn.type = 'button';
       hiddenToggleBtn.id = 'btnToolkitToggleHidden';
-      hiddenToggleBtn.className = 'toolkit-hidden-toggle-btn' + (this._toolkitDrawerShowHidden ? ' expanded' : '');
+      hiddenToggleBtn.className = 'toolkit-hidden-toggle-btn' + (effShowHidden ? ' expanded' : '');
       hiddenToggleBtn.innerHTML = `
-        <span>숨긴 도구 ${effectiveHidden.length}개</span>
+        <span>숨긴 도구 ${hiddenTools.length}개</span>
         ${chevronDownSvg}
       `;
       hiddenToggleBtn.onclick = () => {
+        if (isInteractionLocked()) return;
         this._toolkitDrawerShowHidden = !this._toolkitDrawerShowHidden;
         this.renderMathToolkitPanel({ preserveUiState: true });
+        this._notifyToolkitDrawerStateChanged();
       };
       container.appendChild(hiddenToggleBtn);
 
-      if (this._toolkitDrawerShowHidden) {
+      if (effShowHidden) {
         const hiddenGrid = document.createElement('div');
         hiddenGrid.className = 'func-cat-grid cols-1';
-        effectiveHidden.forEach((tool) => {
+        hiddenTools.forEach((tool) => {
           hiddenGrid.appendChild(buildLaunchButton(tool, 'is-hidden-item'));
         });
         container.appendChild(hiddenGrid);
