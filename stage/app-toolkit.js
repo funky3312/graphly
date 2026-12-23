@@ -980,6 +980,76 @@
       }
     });
 
+    // 5호 정식 도구 등록: 수형도 (100% 순수 벡터 스마트 수형도 스튜디오)
+    if (typeof this.initTreeStudioModal === 'function') {
+      this.initTreeStudioModal();
+    }
+    this.registerMathToolkitTool({
+      id: 'tree_diagram_studio',
+      title: '수형도',
+      drawerTitle: '수형도',
+      desc: '기호 세트를 선택하고 클릭·일괄배치·우측 밀기 제스처로 수형도를 깔끔하게 작도해 칠판 벡터 카드로 삽입합니다.',
+      cardAspect: 360 / 520,
+      supportsReplay: true,
+      iconSvg: `<svg viewBox="0 0 24 20" class="mini-func-icon" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round"><circle cx="4" cy="10" r="2"/><circle cx="12.5" cy="5.2" r="1.8"/><circle cx="12.5" cy="14.8" r="1.8"/><circle cx="20" cy="2.8" r="1.5"/><circle cx="20" cy="7.6" r="1.5"/><circle cx="20" cy="14.8" r="1.5"/><path d="M5.9 9.1L10.7 6.1M5.9 10.9L10.7 13.9"/><path d="M14.3 4.6L18.5 3.2M14.3 5.8L18.5 7.2M14.3 14.8H18.5"/></svg>`,
+      open: (initialState = null) => {
+        if (typeof this.openTreeStudioModal === 'function') {
+          this.openTreeStudioModal(initialState);
+        }
+      },
+      canRenderCard: (st) => Boolean(st && typeof st === 'object' && Array.isArray(st.roots) && st.roots.length > 0),
+      renderCard: (targetCtx, st, w, h, opts) => {
+        if (typeof this.renderTreeStudioBoardCardDiagram !== 'function') return false;
+        const res = this.renderTreeStudioBoardCardDiagram(st, {
+          ...(opts || {}),
+          targetCtx,
+          targetW: w,
+          targetH: h,
+          skipDataUrl: true
+        });
+        return Boolean(res && res.rendered);
+      },
+      exportCard: (st, opts) => {
+        if (typeof this.renderTreeStudioBoardCardDiagram !== 'function') return null;
+        return this.renderTreeStudioBoardCardDiagram(st, opts);
+      },
+      getModalBackdropElement: () => document.getElementById('modalTreeStudio'),
+      getModalBoxElement: () => {
+        const m = document.getElementById('modalTreeStudio');
+        return m ? (m.querySelector('.tree-studio-card') || m) : null;
+      },
+      isActivelyAnimatingOrDragging: () => Boolean(this._isTreeStudioActivelyAnimating && this._isTreeStudioActivelyAnimating()),
+      getActiveCursorKind: (targetEl, isPointerDown, clientX, clientY) => {
+        if (typeof this._getTreeStudioActiveCursorKind === 'function') {
+          return this._getTreeStudioActiveCursorKind(targetEl, isPointerDown, clientX, clientY);
+        }
+        return isPointerDown ? 'pointer' : 'arrow';
+      },
+      captureReplayState: () => (typeof this._captureTreeStudioReplayState === 'function' ? this._captureTreeStudioReplayState() : null),
+      applyReplayState: (staticSt, dynSt, opts) => {
+        if (typeof this._applyTreeStudioReplayState === 'function') {
+          this._applyTreeStudioReplayState(staticSt, dynSt, opts);
+        }
+      },
+      lerpReplayState: (stA, dynA, stB, dynB, alpha) => {
+        if (typeof this._lerpTreeStudioReplayState === 'function') {
+          return this._lerpTreeStudioReplayState(stA, dynA, stB, dynB, alpha);
+        }
+        return { staticState: stA, dynState: dynA };
+      },
+      closeFromReplay: (opts) => {
+        if (typeof this.closeTreeStudioModal === 'function') {
+          this.closeTreeStudioModal({ ...(opts || {}), fromReplay: true, immediate: true });
+        }
+      },
+      renderModalToExportCanvas: (outCtx, helper) => {
+        if (typeof this._renderTreeStudioModalToExportCanvas === 'function') {
+          return this._renderTreeStudioModalToExportCanvas(outCtx, helper);
+        }
+        return false;
+      }
+    });
+
     const launcherModal = document.getElementById('modalMathToolkitLauncher');
     const btnClose = document.getElementById('btnCloseMathToolkit');
 
