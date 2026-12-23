@@ -1050,6 +1050,70 @@
       }
     });
 
+    // 6호 정식 도구 등록: 부등식 수직선 (100% 순수 벡터 부등식 수직선 스튜디오)
+    if (typeof this.initIneqStudioModal === 'function') {
+      this.initIneqStudioModal();
+    }
+    this.registerMathToolkitTool({
+      id: 'ineq_numberline_studio',
+      title: '부등식 수직선',
+      drawerTitle: '부등식 수직선',
+      desc: '드래그와 원탭으로 연립·미지수 부등식 수직선을 작도하고 여백이 재단된 순수 벡터 카드로 칠판에 삽입합니다.',
+      cardAspect: 132 / 560,
+      supportsReplay: true,
+      iconSvg: `<svg viewBox="0 0 24 20" class="mini-func-icon" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round"><line x1="2" y1="15.5" x2="22" y2="15.5"/><polyline points="19.5 13 22 15.5 19.5 18"/><path d="M6.5 15.5V7h10v8.5"/><circle cx="6.5" cy="15.5" r="2" fill="currentColor"/><circle cx="16.5" cy="15.5" r="2" fill="none"/></svg>`,
+      open: (initialState = null) => {
+        if (typeof this.openIneqStudioModal === 'function') {
+          this.openIneqStudioModal(initialState);
+        }
+      },
+      canRenderCard: (st) => Boolean(st && typeof st === 'object' && Array.isArray(st.intervals) && st.intervals.length > 0),
+      renderCard: (targetCtx, st, w, h, opts) => {
+        if (typeof this.renderIneqStudioBoardCardDiagram !== 'function') return false;
+        const res = this.renderIneqStudioBoardCardDiagram(st, {
+          ...(opts || {}),
+          targetCtx,
+          targetW: w,
+          targetH: h,
+          skipDataUrl: true
+        });
+        return Boolean(res && res.rendered);
+      },
+      exportCard: (st, opts) => {
+        if (typeof this.renderIneqStudioBoardCardDiagram !== 'function') return null;
+        return this.renderIneqStudioBoardCardDiagram(st, opts);
+      },
+      getModalBackdropElement: () => document.getElementById('modalIneqStudio'),
+      getModalBoxElement: () => {
+        const m = document.getElementById('modalIneqStudio');
+        return m ? (m.querySelector('.ineq-studio-card') || m) : null;
+      },
+      isActivelyAnimatingOrDragging: () => Boolean(this._isIneqStudioActivelyAnimating && this._isIneqStudioActivelyAnimating()),
+      getActiveCursorKind: (targetEl, isPointerDown, clientX, clientY) => {
+        if (typeof this._getIneqStudioActiveCursorKind === 'function') {
+          return this._getIneqStudioActiveCursorKind(targetEl, isPointerDown, clientX, clientY);
+        }
+        return isPointerDown ? 'pointer' : 'arrow';
+      },
+      captureReplayState: () => (typeof this._captureIneqStudioReplayState === 'function' ? this._captureIneqStudioReplayState() : null),
+      applyReplayState: (staticSt, dynSt, opts) => {
+        if (typeof this._applyIneqStudioReplayState === 'function') {
+          this._applyIneqStudioReplayState(staticSt, dynSt, opts);
+        }
+      },
+      lerpReplayState: (stA, dynA, stB, dynB, alpha) => {
+        if (typeof this._lerpIneqStudioReplayState === 'function') {
+          return this._lerpIneqStudioReplayState(stA, dynA, stB, dynB, alpha);
+        }
+        return { staticState: stA, dynState: dynA };
+      },
+      closeFromReplay: (opts) => {
+        if (typeof this.closeIneqStudioModal === 'function') {
+          this.closeIneqStudioModal({ ...(opts || {}), fromReplay: true, immediate: true });
+        }
+      }
+    });
+
     const launcherModal = document.getElementById('modalMathToolkitLauncher');
     const btnClose = document.getElementById('btnCloseMathToolkit');
 

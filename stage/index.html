@@ -38,7 +38,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=STIX+Two+Text:ital,wght@0,400..700;1,400..700&family=Gaegu:wght@700&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261224_425_stage">
+  <link rel="stylesheet" href="style.css?v=20261224_426_stage">
   <script>
     (function () {
       try {
@@ -4923,23 +4923,24 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js" defer></script>
-  <script src="engine.js?v=20261224_425_stage"></script>
-  <script src="app-core.js?v=20261224_425_stage"></script>
-  <script src="app-ink.js?v=20261224_425_stage"></script>
-  <script src="app-pdf.js?v=20261224_425_stage"></script>
-  <script src="app-cards.js?v=20261224_425_stage"></script>
-  <script src="app-cloud.js?v=20261224_425_stage"></script>
-  <script src="app-cloud-vault.js?v=20261224_425_stage"></script>
-  <script src="app-viewer.js?v=20261224_425_stage"></script>
-  <script src="app-canvas.js?v=20261224_425_stage"></script>
-  <script src="app-toolkit.js?v=20261224_425_stage"></script>
-  <script src="app-toolkit-naxis.js?v=20261224_425_stage"></script>
-  <script src="app-toolkit-blocks.js?v=20261224_425_stage"></script>
-  <script src="app-toolkit-normal.js?v=20261224_425_stage"></script>
-  <script src="app-toolkit-solid.js?v=20261224_425_stage"></script>
-  <script src="app-toolkit-tree.js?v=20261224_425_stage"></script>
-  <script src="app.js?v=20261224_425_stage"></script>
-  <script src="app-live.js?v=20261224_425_stage"></script>
+  <script src="engine.js?v=20261224_426_stage"></script>
+  <script src="app-core.js?v=20261224_426_stage"></script>
+  <script src="app-ink.js?v=20261224_426_stage"></script>
+  <script src="app-pdf.js?v=20261224_426_stage"></script>
+  <script src="app-cards.js?v=20261224_426_stage"></script>
+  <script src="app-cloud.js?v=20261224_426_stage"></script>
+  <script src="app-cloud-vault.js?v=20261224_426_stage"></script>
+  <script src="app-viewer.js?v=20261224_426_stage"></script>
+  <script src="app-canvas.js?v=20261224_426_stage"></script>
+  <script src="app-toolkit.js?v=20261224_426_stage"></script>
+  <script src="app-toolkit-naxis.js?v=20261224_426_stage"></script>
+  <script src="app-toolkit-blocks.js?v=20261224_426_stage"></script>
+  <script src="app-toolkit-normal.js?v=20261224_426_stage"></script>
+  <script src="app-toolkit-solid.js?v=20261224_426_stage"></script>
+  <script src="app-toolkit-tree.js?v=20261224_426_stage"></script>
+  <script src="app-toolkit-ineq.js?v=20261224_426_stage"></script>
+  <script src="app.js?v=20261224_426_stage"></script>
+  <script src="app-live.js?v=20261224_426_stage"></script>
 
   <!-- [📐 수학 시각화 도구 선택 모달 (하위 호환 숨김 유지용 DOM — 좌측 서랍 #panelToolkit으로 일원화됨)] -->
   <div id="modalMathToolkitLauncher" class="n-axis-studio-backdrop math-toolkit-backdrop" style="display: none;">
@@ -5717,6 +5718,126 @@
     </div>
   </div>
 
+  <!-- [100% 순수 벡터 부등식 수직선 스튜디오 모달] -->
+  <div id="modalIneqStudio" class="n-axis-studio-backdrop ineq-studio-backdrop" data-toolkit-replay-modal="ineq_numberline_studio" style="display: none;">
+    <div class="n-axis-studio-card ineq-studio-card">
+      <div class="n-axis-studio-header ineq-studio-header">
+        <div class="n-axis-header-title">
+          <span class="n-axis-logo"><svg width="16" height="16" viewBox="0 0 24 20" fill="none" stroke="currentColor"
+              stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="2" y1="15.5" x2="22" y2="15.5" />
+              <polyline points="19.5 13 22 15.5 19.5 18" />
+              <path d="M6.5 15.5V7h10v8.5" />
+              <circle cx="6.5" cy="15.5" r="2" fill="currentColor" />
+              <circle cx="16.5" cy="15.5" r="2" fill="none" />
+            </svg></span>
+          <span class="n-axis-title-text">부등식 수직선</span>
+        </div>
+        <div class="n-axis-header-actions" style="display:flex; align-items:center; gap:7px;">
+          <button type="button" id="btnIneqUndo" class="btn-n-axis-close ineq-hdr-undo-btn" disabled title="되돌리기 (Ctrl+Z)"><svg width="15"
+              height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+              stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="9 14 4 9 9 4" />
+              <path d="M20 20v-7a4 4 0 0 0-4-4H4" />
+            </svg></button>
+          <button type="button" id="btnIneqArchiveToBoard" class="btn-n-axis-archive">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"
+              stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="7 10 12 15 17 10" />
+              <line x1="12" y1="15" x2="12" y2="3" />
+            </svg>
+            <span>캔버스 삽입</span>
+          </button>
+          <button type="button" id="btnCloseIneqStudio" class="btn-n-axis-close" title="닫기 (Esc)"><svg width="15"
+              height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"
+              stroke-linecap="round" stroke-linejoin="round">
+              <line x1="18" y1="6" x2="6" y2="18" />
+              <line x1="6" y1="6" x2="18" y2="18" />
+            </svg></button>
+        </div>
+      </div>
+
+      <div class="n-axis-studio-body ineq-studio-body" id="ineqStudioBody">
+        <canvas id="ineqStudioCanvas"></canvas>
+
+        <div class="ineq-top-status-hud" id="ineqTopStatusHud"></div>
+
+        <div class="ineq-range-zoom-ctrl" id="ineqRangeZoomCtrl">
+          <button type="button" class="ineq-zoom-vec-btn" id="btnIneqZoomOut" title="범위 넓히기">
+            <svg width="13" height="13" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round">
+              <line x1="4.5" y1="10" x2="15.5" y2="10" />
+            </svg>
+          </button>
+          <span id="lblIneqRangeSpan" class="ineq-range-span-text">-5 ~ 5</span>
+          <button type="button" class="ineq-zoom-vec-btn" id="btnIneqZoomIn" title="범위 좁히기">
+            <svg width="13" height="13" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round">
+              <line x1="10" y1="4.5" x2="10" y2="15.5" />
+              <line x1="4.5" y1="10" x2="15.5" y2="10" />
+            </svg>
+          </button>
+          <button type="button" class="ineq-zoom-vec-btn" id="btnIneqResetOrigin" title="원점(-5 ~ 5) 복귀">
+            <svg width="13" height="13" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="10" cy="10" r="5.5" />
+              <circle cx="10" cy="10" r="1.5" fill="currentColor" />
+            </svg>
+          </button>
+        </div>
+
+        <div class="ineq-label-popover" id="ineqLabelPopover">
+          <div class="ineq-pop-chip-grid" id="ineqPopChipGrid"></div>
+          <div class="ineq-pop-custom-row">
+            <input type="text" id="ineqPopCustomInput" class="ineq-pop-custom-input" placeholder="문자·숫자 입력 (예: 2k-1)" maxlength="12" />
+            <button type="button" id="btnIneqPopApply" class="ineq-pop-apply-btn">적용</button>
+          </div>
+        </div>
+
+        <nav class="ineq-st-bottom-dock" id="ineqBottomDock">
+          <button type="button" id="btnIneqIntDots" class="ineq-st-tool-btn is-on" title="범위 내 정수 점 표시">
+            <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
+              <line x1="2.5" y1="13.5" x2="17.5" y2="13.5" />
+              <circle cx="10" cy="13.5" r="3.2" fill="currentColor" />
+              <path d="M6.2 8.2a5.4 5.4 0 0 1 7.6 0" stroke-width="1.6" opacity="0.75" />
+            </svg>
+            <span>정수 점</span>
+          </button>
+
+          <button type="button" id="btnIneqAxisTicks" class="ineq-st-tool-btn is-on" title="정수 눈금 표시 ON/OFF">
+            <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
+              <line x1="2" y1="10" x2="18" y2="10" />
+              <line x1="5.5" y1="6.8" x2="5.5" y2="13.2" />
+              <line x1="10" y1="6.8" x2="10" y2="13.2" />
+              <line x1="14.5" y1="6.8" x2="14.5" y2="13.2" />
+            </svg>
+            <span>정수 눈금</span>
+          </button>
+
+          <button type="button" id="btnIneqAutoFit" class="ineq-st-tool-btn" title="그려진 구간에 맞춰 눈금 범위 자동 정렬">
+            <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M6.5 3.5H3.5v3" />
+              <path d="M13.5 3.5h3v3" />
+              <path d="M3.5 13.5v3h3" />
+              <path d="M16.5 13.5v3h-3" />
+              <line x1="6.5" y1="10" x2="13.5" y2="10" />
+            </svg>
+            <span>구간 맞춤</span>
+          </button>
+
+          <div class="ineq-st-dock-v-divider"></div>
+
+          <button type="button" id="btnIneqClearAll" class="ineq-st-tool-btn" title="비우기">
+            <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 6H16" />
+              <path d="M7.5 6V4.2C7.5 3.6 8 3.2 8.6 3.2H11.4C12 3.2 12.5 3.6 12.5 4.2V6" />
+              <path d="M5.8 6L6.6 15.6C6.7 16.4 7.3 17 8.1 17H11.9C12.7 17 13.3 16.4 13.4 15.6L14.2 6" />
+            </svg>
+            <span>비우기</span>
+          </button>
+        </nav>
+      </div>
+    </div>
+  </div>
+
   <!-- [❓ 사용법 안내 5탭 와이드 모달 — 하단 5탭 · 온디맨드 지연 로드 · 코어 무간섭] -->
   <div id="modalQuickGuide" class="smart-modal-backdrop qguide-modal-backdrop" aria-hidden="true">
     <div class="smart-modal-card qguide-modal-card" id="qguideModalCard" role="dialog" aria-modal="true" aria-labelledby="qguideModalTitle">
@@ -5886,8 +6007,8 @@
       </div>
     </div>
   </div>
-  <script src="app-intro.js?v=20261224_425_stage"></script>
-  <script src="app-telemetry.js?v=20261224_425_stage" defer></script>
+  <script src="app-intro.js?v=20261224_426_stage"></script>
+  <script src="app-telemetry.js?v=20261224_426_stage" defer></script>
 
   <script>
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
