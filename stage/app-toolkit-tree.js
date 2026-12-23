@@ -294,6 +294,7 @@
     if (this._treeStudioInitialized) return;
     this._treeStudioInitialized = true;
     this.isTreeStudioOpen = false;
+    const app = this;
 
     const modal = document.getElementById('modalTreeStudio');
     const studioHeaderEl = modal ? modal.querySelector('.tree-studio-header') : null;
@@ -378,7 +379,10 @@
     let pinnedPopTarget = null;
     let pinnedPopCoords = null;
     let lastPopRenderedSig = '';
+    let renderedPopSetSig = '';
     let lastBuilderRenderedSig = '';
+    let renderedBuilderGridTab = '';
+    let renderedPickedSetSig = '__init__';
     let lastAppliedReplayStaticSig = '';
 
     let downInfo = null;
@@ -406,59 +410,134 @@
 
     const isBuilderOpen = () => !builderOverlay.classList.contains('hidden');
 
-    // 액정타블렛 펜 슬립(<=22px) 원탭 보정 헬퍼
-    const bindPenSafeTap = (btnEl, handler) => {
-      if (!btnEl || typeof handler !== 'function') return;
-      let downPtrId = null;
-      let downX = 0;
-      let downY = 0;
-      let suppressClickUntil = 0;
+    // 모달 전역 위임형 버튼 탭/클릭 엔진 (마우스 · 액정타블렛 펜 · 아이패드 터치 100% 호환 & 합성 고스트 click 완벽 차단)
+    const btnTapRules = [];
+    let activeBtnTap = null;
+    let suppressSynthesizedClickUntil = 0;
+    let lastPenTouchTapAt = 0;
 
-      btnEl.addEventListener('pointerdown', (ev) => {
-        if (isReplayLocked() || btnEl.disabled) return;
-        suppressClickUntil = 0;
-        if (ev.pointerType === 'pen' || ev.pointerType === 'touch') {
-          downPtrId = ev.pointerId;
-          downX = ev.clientX;
-          downY = ev.clientY;
-        } else {
-          downPtrId = null;
-        }
-      });
-
-      btnEl.addEventListener('pointerup', (ev) => {
-        if (downPtrId === null || ev.pointerId !== downPtrId) return;
-        downPtrId = null;
-        if (isReplayLocked() || btnEl.disabled) return;
-        const moved = Math.hypot(ev.clientX - downX, ev.clientY - downY);
-        const r = btnEl.getBoundingClientRect();
-        const pad = 12;
-        const inside = r.width > 0 &&
-          ev.clientX >= r.left - pad && ev.clientX <= r.right + pad &&
-          ev.clientY >= r.top - pad && ev.clientY <= r.bottom + pad;
-        if (moved <= 22 && inside) {
-          ev.stopPropagation();
-          suppressClickUntil = performance.now() + 380;
-          try { btnEl.blur(); } catch (_) { }
-          handler(ev);
-        }
-      });
-
-      btnEl.addEventListener('pointercancel', () => {
-        downPtrId = null;
-      });
-
-      btnEl.addEventListener('click', (ev) => {
-        if (isReplayLocked() || btnEl.disabled) return;
-        if (suppressClickUntil > 0 && performance.now() < suppressClickUntil) {
-          suppressClickUntil = 0;
-          return;
-        }
-        suppressClickUntil = 0;
-        ev.stopPropagation();
-        handler(ev);
+    const registerModalBtnTap = (containerEl, itemSelector, handler) => {
+      if (!containerEl || typeof handler !== 'function') return;
+      btnTapRules.push({
+        container: containerEl,
+        selector: itemSelector || null,
+        handler
       });
     };
+
+    const resolveRegisteredModalBtn = (targetNode) => {
+      if (!targetNode || typeof targetNode.closest !== 'function') return null;
+      const btn = targetNode.closest('button');
+      if (!btn || !modal.contains(btn) || btn.disabled) return null;
+      for (let i = 0; i < btnTapRules.length; i++) {
+        const rule = btnTapRules[i];
+        if (!rule.selector) {
+          if (rule.container === btn) return { btn, handler: rule.handler };
+        } else if (rule.container.contains(btn) && btn.matches(rule.selector)) {
+          return { btn, handler: rule.handler };
+        }
+      }
+      return null;
+    };
+
+    window.addEventListener('pointerdown', (ev) => {
+      if (suppressSynthesizedClickUntil <= 0) return;
+      const now = performance.now();
+      if (ev.pointerType !== 'mouse' || (now - lastPenTouchTapAt > 80)) {
+        suppressSynthesizedClickUntil = 0;
+      }
+    }, true);
+
+    window.addEventListener('click', (ev) => {
+      if (suppressSynthesizedClickUntil <= 0) return;
+      if (isReplayLocked() || ev.isTrusted === false) return;
+      const now = performance.now();
+      suppressSynthesizedClickUntil = 0;
+      if (now < lastPenTouchTapAt + 420) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (typeof ev.stopImmediatePropagation === 'function') {
+          ev.stopImmediatePropagation();
+        }
+      }
+    }, true);
+
+    modal.addEventListener('pointerdown', (ev) => {
+      if (!this.isTreeStudioOpen || isReplayLocked()) return;
+      if (ev.pointerType === 'mouse' && typeof ev.button === 'number' && ev.button !== 0) return;
+      const hit = resolveRegisteredModalBtn(ev.target);
+      if (!hit) {
+        activeBtnTap = null;
+        return;
+      }
+      activeBtnTap = {
+        ptrId: ev.pointerId,
+        ptrType: ev.pointerType || 'mouse',
+        btn: hit.btn,
+        handler: hit.handler,
+        x0: ev.clientX,
+        y0: ev.clientY
+      };
+    });
+
+    modal.addEventListener('pointerup', (ev) => {
+      if (!activeBtnTap || ev.pointerId !== activeBtnTap.ptrId) return;
+      const tap = activeBtnTap;
+      activeBtnTap = null;
+      if (!this.isTreeStudioOpen || isReplayLocked() || !tap.btn || tap.btn.disabled) return;
+
+      const moved = Math.hypot(ev.clientX - tap.x0, ev.clientY - tap.y0);
+      const r = tap.btn.getBoundingClientRect();
+      const pad = 12;
+      const nearBtn = r.width > 0 &&
+        ev.clientX >= r.left - pad && ev.clientX <= r.right + pad &&
+        ev.clientY >= r.top - pad && ev.clientY <= r.bottom + pad;
+      const upHit = resolveRegisteredModalBtn(ev.target);
+      const upOnSameBtn = Boolean(upHit && upHit.btn === tap.btn);
+
+      if (tap.ptrType === 'pen' || tap.ptrType === 'touch') {
+        if (moved <= 22 && nearBtn) {
+          const now = performance.now();
+          lastPenTouchTapAt = now;
+          suppressSynthesizedClickUntil = now + 420;
+          ev.stopPropagation();
+          try { tap.btn.blur(); } catch (_) { }
+          tap.handler(tap.btn, ev);
+        }
+        return;
+      }
+
+      // 마우스 클릭 시 버튼 경계 슬립(<=14px)으로 네이티브 click이 유실되는 경우에만 안전 복구
+      if (!upOnSameBtn && moved <= 14 && nearBtn) {
+        const now = performance.now();
+        lastPenTouchTapAt = now;
+        suppressSynthesizedClickUntil = now + 260;
+        ev.stopPropagation();
+        try { tap.btn.blur(); } catch (_) { }
+        tap.handler(tap.btn, ev);
+      }
+    });
+
+    modal.addEventListener('pointercancel', (ev) => {
+      if (activeBtnTap && ev.pointerId === activeBtnTap.ptrId) {
+        activeBtnTap = null;
+      }
+    });
+
+    modal.addEventListener('click', (ev) => {
+      if (!this.isTreeStudioOpen || isReplayLocked()) return;
+      if (suppressSynthesizedClickUntil > 0 && performance.now() < suppressSynthesizedClickUntil) {
+        suppressSynthesizedClickUntil = 0;
+        ev.preventDefault();
+        ev.stopPropagation();
+        return;
+      }
+      const hit = resolveRegisteredModalBtn(ev.target);
+      if (!hit) return;
+      ev.stopPropagation();
+      try { hit.btn.blur(); } catch (_) { }
+      hit.handler(hit.btn, ev);
+    });
 
     const syncTreeStudioScale = () => {
       if (!studioBody || modal.style.display === 'none') return;
@@ -600,7 +679,7 @@
     }
 
     // =====================================================================
-    // 기호 세트 빌더 UI 렌더링 (리플레이 가상 펜 추적용 고유 ID 100% 부여)
+    // 기호 세트 빌더 UI 렌더링 (DOM 제자리 갱신 + 리플레이 가상 펜 추적용 고유 ID 100% 부여)
     // =====================================================================
     function renderBuilderUI(forceRebuild = false) {
       const sig = `${builderTab}|${draftSet.join(',')}|${hasStartedOnce ? 1 : 0}`;
@@ -613,49 +692,53 @@
 
       const chars = TREE_TAB_CHARS[builderTab] || TREE_TAB_CHARS.upper;
       charGridEl.className = 'tree-char-grid' + (builderTab === 'num' ? ' is-num-grid' : '');
-      charGridEl.innerHTML = '';
 
-      for (let i = 0; i < chars.length; i++) {
-        const ch = chars[i];
-        const code = ch.charCodeAt(0);
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.id = `btnTreeTile_${code}`;
-        const picked = draftSet.includes(ch);
-        btn.className = 'tree-char-tile' + (picked ? ' picked' : '');
-        btn.textContent = ch;
-        bindPenSafeTap(btn, () => {
-          const idx = draftSet.indexOf(ch);
-          if (idx !== -1) draftSet.splice(idx, 1);
-          else draftSet.push(ch);
-          renderBuilderUI(true);
-          recordTreeStudioAudioState(true);
-        });
-        charGridEl.appendChild(btn);
+      if (renderedBuilderGridTab !== builderTab || charGridEl.children.length !== chars.length) {
+        renderedBuilderGridTab = builderTab;
+        charGridEl.innerHTML = '';
+        for (let i = 0; i < chars.length; i++) {
+          const ch = chars[i];
+          const code = ch.charCodeAt(0);
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.id = `btnTreeTile_${code}`;
+          btn.dataset.ch = ch;
+          btn.className = 'tree-char-tile';
+          btn.textContent = ch;
+          charGridEl.appendChild(btn);
+        }
       }
 
-      pickedChipsEl.innerHTML = '';
-      if (draftSet.length === 0) {
-        const span = document.createElement('span');
-        span.className = 'tree-picked-empty';
-        span.textContent = '위에서 기호를 눌러 담아주세요 (예: A, B, C 또는 1, 2, 3)';
-        pickedChipsEl.appendChild(span);
-      } else {
-        for (let i = 0; i < draftSet.length; i++) {
-          const ch = draftSet[i];
-          const code = ch.charCodeAt(0);
-          const chip = document.createElement('button');
-          chip.type = 'button';
-          chip.id = `btnTreePicked_${code}`;
-          chip.className = 'tree-picked-item';
-          chip.textContent = `${ch} ×`;
-          chip.title = '클릭하여 제외';
-          bindPenSafeTap(chip, () => {
-            draftSet = draftSet.filter((x) => x !== ch);
-            renderBuilderUI(true);
-            recordTreeStudioAudioState(true);
-          });
-          pickedChipsEl.appendChild(chip);
+      const pickedLookup = new Set(draftSet);
+      const gridTiles = charGridEl.children;
+      for (let i = 0; i < gridTiles.length; i++) {
+        const tileEl = gridTiles[i];
+        const ch = tileEl.dataset ? tileEl.dataset.ch : '';
+        tileEl.classList.toggle('picked', pickedLookup.has(ch));
+      }
+
+      const nextPickedSig = draftSet.join('\x1f');
+      if (renderedPickedSetSig !== nextPickedSig) {
+        renderedPickedSetSig = nextPickedSig;
+        pickedChipsEl.innerHTML = '';
+        if (draftSet.length === 0) {
+          const span = document.createElement('span');
+          span.className = 'tree-picked-empty';
+          span.textContent = '위에서 기호를 눌러 담아주세요 (예: A, B, C 또는 1, 2, 3)';
+          pickedChipsEl.appendChild(span);
+        } else {
+          for (let i = 0; i < draftSet.length; i++) {
+            const ch = draftSet[i];
+            const code = ch.charCodeAt(0);
+            const chip = document.createElement('button');
+            chip.type = 'button';
+            chip.id = `btnTreePicked_${code}`;
+            chip.dataset.ch = ch;
+            chip.className = 'tree-picked-item';
+            chip.textContent = `${ch} ×`;
+            chip.title = '클릭하여 제외';
+            pickedChipsEl.appendChild(chip);
+          }
         }
       }
 
@@ -663,21 +746,37 @@
       btnCloseBuilder.style.display = hasStartedOnce ? 'inline-flex' : 'none';
     }
 
-    builderTabsWrap.querySelectorAll('.tree-b-tab').forEach((btn) => {
-      bindPenSafeTap(btn, () => {
-        builderTab = btn.dataset.tab || 'upper';
-        renderBuilderUI(true);
-        recordTreeStudioAudioState(true);
-      });
+    registerModalBtnTap(charGridEl, '.tree-char-tile', (btn) => {
+      const ch = btn.dataset ? btn.dataset.ch : '';
+      if (!ch) return;
+      const idx = draftSet.indexOf(ch);
+      if (idx !== -1) draftSet.splice(idx, 1);
+      else draftSet.push(ch);
+      renderBuilderUI(true);
+      recordTreeStudioAudioState(true);
     });
 
-    bindPenSafeTap(btnClearPicked, () => {
+    registerModalBtnTap(pickedChipsEl, '.tree-picked-item', (chip) => {
+      const ch = chip.dataset ? chip.dataset.ch : '';
+      if (!ch) return;
+      draftSet = draftSet.filter((x) => x !== ch);
+      renderBuilderUI(true);
+      recordTreeStudioAudioState(true);
+    });
+
+    registerModalBtnTap(builderTabsWrap, '.tree-b-tab', (btn) => {
+      builderTab = btn.dataset.tab || 'upper';
+      renderBuilderUI(true);
+      recordTreeStudioAudioState(true);
+    });
+
+    registerModalBtnTap(btnClearPicked, null, () => {
       draftSet = [];
       renderBuilderUI(true);
       recordTreeStudioAudioState(true);
     });
 
-    bindPenSafeTap(btnFinishSet, () => {
+    registerModalBtnTap(btnFinishSet, null, () => {
       if (!draftSet.length) return;
       activeSet = draftSet.slice();
       hasStartedOnce = true;
@@ -692,7 +791,7 @@
       recordTreeStudioAudioState(true);
     });
 
-    bindPenSafeTap(btnOpenSetBuilder, () => {
+    registerModalBtnTap(btnOpenSetBuilder, null, () => {
       draftSet = activeSet.slice();
       renderBuilderUI(true);
       builderOverlay.classList.remove('hidden');
@@ -700,7 +799,7 @@
       recordTreeStudioAudioState(true);
     });
 
-    bindPenSafeTap(btnCloseBuilder, () => {
+    registerModalBtnTap(btnCloseBuilder, null, () => {
       builderOverlay.classList.add('hidden');
       requestRender();
       recordTreeStudioAudioState(true);
@@ -920,7 +1019,7 @@
       recordTreeStudioAudioState(true);
     }
 
-    function swipeSpawnBatch(targetKey) {
+    const swipeSpawnBatch = (targetKey) => {
       if (!activeSet.length) return;
       pushUndo();
       quickPruneIds.clear();
@@ -969,7 +1068,7 @@
       recordTreeStudioAudioState(true);
 
       requestAnimationFrame(() => {
-        if (!this.isTreeStudioOpen) return;
+        if (!app.isTreeStudioOpen) return;
         const pIt = layoutItems.find((x) => x.id === pNode.id);
         if (pIt) {
           const neededRight = pIt.tx + TREE_COL_STEP + 64;
@@ -980,7 +1079,7 @@
           }
         }
       });
-    }
+    };
 
     function quickDeleteByNodeId(nodeId) {
       const found = findNode(nodeId);
@@ -997,7 +1096,7 @@
       recordTreeStudioAudioState(true);
     }
 
-    function expandAllFrontierBatch() {
+    const expandAllFrontierBatch = () => {
       if (!activeSet.length || isBuilderOpen()) return;
 
       if (roots.length === 0) {
@@ -1024,8 +1123,8 @@
       collectLeaves(roots);
 
       if (leaves.length * activeSet.length > 240) {
-        if (typeof this.showToast === 'function') {
-          this.showToast('가지가 너무 많아집니다. 불필요한 노드를 먼저 정리한 뒤 펼쳐주세요.');
+        if (typeof app.showToast === 'function') {
+          app.showToast('⚠️ 가지가 너무 많아집니다. 불필요한 노드를 먼저 정리한 뒤 펼쳐주세요.');
         }
         return;
       }
@@ -1047,7 +1146,7 @@
       }
       requestRender();
       recordTreeStudioAudioState(true);
-    }
+    };
 
     function setDeleteMode(on, silentRecord = false) {
       isDeleteMode = Boolean(on);
@@ -1100,20 +1199,30 @@
       }
 
       const activeLabels = new Set((childList || []).map((c) => c.label));
-      const popSig = `${activeSet.join(',')}|${Array.from(activeLabels).sort().join(',')}|${selectedTarget === 'ROOT' && roots.length === 0 ? 0 : 1}`;
+      const nextPopSetSig = activeSet.join('\x1f');
+      const popSig = `${nextPopSetSig}|${Array.from(activeLabels).sort().join(',')}|${selectedTarget === 'ROOT' && roots.length === 0 ? 0 : 1}`;
       if (popSig !== lastPopRenderedSig) {
         lastPopRenderedSig = popSig;
-        popSymbolsWrap.innerHTML = '';
-        for (let i = 0; i < activeSet.length; i++) {
-          const sym = activeSet[i];
-          const code = sym.charCodeAt(0);
-          const b = document.createElement('button');
-          b.type = 'button';
-          b.id = `btnTreePopSym_${code}_${i}`;
-          b.className = 'tree-pop-sym-btn' + (activeLabels.has(sym) ? ' active' : '');
-          b.textContent = sym;
-          bindPenSafeTap(b, () => toggleSymbol(sym));
-          popSymbolsWrap.appendChild(b);
+        if (renderedPopSetSig !== nextPopSetSig || popSymbolsWrap.children.length !== activeSet.length) {
+          renderedPopSetSig = nextPopSetSig;
+          popSymbolsWrap.innerHTML = '';
+          for (let i = 0; i < activeSet.length; i++) {
+            const sym = activeSet[i];
+            const code = sym.charCodeAt(0);
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.id = `btnTreePopSym_${code}_${i}`;
+            b.dataset.sym = sym;
+            b.className = 'tree-pop-sym-btn';
+            b.textContent = sym;
+            popSymbolsWrap.appendChild(b);
+          }
+        }
+        const popBtns = popSymbolsWrap.children;
+        for (let i = 0; i < popBtns.length; i++) {
+          const b = popBtns[i];
+          const sym = b.dataset ? b.dataset.sym : '';
+          b.classList.toggle('active', activeLabels.has(sym));
         }
         const allIn = activeSet.every((s) => activeLabels.has(s));
         btnPopBatch.textContent = allIn ? '비우기' : '일괄';
@@ -1445,15 +1554,15 @@
       g.restore();
     }
 
-    function requestRender() {
-      if (!this.isTreeStudioOpen) return;
+    const requestRender = () => {
+      if (!app.isTreeStudioOpen) return;
       if (countBadgeText) {
         countBadgeText.textContent = `총 ${countLeaves()}가지`;
       }
       if (!rafId) {
         rafId = requestAnimationFrame(renderTick);
       }
-    }
+    };
 
     const renderTick = () => {
       rafId = 0;
@@ -1609,6 +1718,7 @@
 
     viewportEl.addEventListener('pointerdown', (e) => {
       if (!this.isTreeStudioOpen || isReplayLocked() || isBuilderOpen()) return;
+      if (e.pointerType === 'mouse' && typeof e.button === 'number' && e.button !== 0) return;
       if (popoverEl.contains(e.target)) return;
       const pt = clientToVirtual(e.clientX, e.clientY);
       const delHit = hitTestQuickDeleteBadge(pt.vx, pt.vy);
@@ -1755,13 +1865,17 @@
     // =====================================================================
     // 상단·팝업 버튼 바인딩 & 모달 열기/닫기/캔버스 삽입
     // =====================================================================
-    bindPenSafeTap(btnPopBatch, () => batchToggleSelected());
-    bindPenSafeTap(btnPopDelete, () => deleteSelectedNode());
-    bindPenSafeTap(btnTopBatch, () => expandAllFrontierBatch());
-    bindPenSafeTap(btnDeleteMode, () => setDeleteMode(!isDeleteMode));
-    bindPenSafeTap(btnUndo, () => performUndo());
+    registerModalBtnTap(popSymbolsWrap, '.tree-pop-sym-btn', (btn) => {
+      const sym = btn.dataset ? btn.dataset.sym : '';
+      if (sym) toggleSymbol(sym);
+    });
+    registerModalBtnTap(btnPopBatch, null, () => batchToggleSelected());
+    registerModalBtnTap(btnPopDelete, null, () => deleteSelectedNode());
+    registerModalBtnTap(btnTopBatch, null, () => expandAllFrontierBatch());
+    registerModalBtnTap(btnDeleteMode, null, () => setDeleteMode(!isDeleteMode));
+    registerModalBtnTap(btnUndo, null, () => performUndo());
 
-    bindPenSafeTap(btnClear, () => {
+    registerModalBtnTap(btnClear, null, () => {
       if (isBuilderOpen()) return;
       if (roots.length > 0) pushUndo();
       roots = [];
@@ -1778,6 +1892,7 @@
     const resetTransientState = () => {
       stopAnimLoop();
       downInfo = null;
+      activeBtnTap = null;
       swipeDragVisual = null;
       hoverTarget = null;
       hoverQuickDelId = null;
@@ -1908,11 +2023,11 @@
     };
 
     if (btnClose) {
-      bindPenSafeTap(btnClose, () => closeModal());
+      registerModalBtnTap(btnClose, null, () => closeModal());
     }
 
     if (btnArchive) {
-      bindPenSafeTap(btnArchive, () => {
+      registerModalBtnTap(btnArchive, null, () => {
         if (roots.length === 0 || isBuilderOpen()) {
           if (typeof this.showToast === 'function') {
             this.showToast('먼저 수형도를 그려주세요.');

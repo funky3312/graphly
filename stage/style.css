@@ -40981,6 +40981,8 @@ body.theme-light #modalTreeStudio .btn-n-axis-close.replay-ui-btn-hover {
   min-height: 0;
   display: flex;
   flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
   overflow: hidden;
   user-select: none;
   -webkit-user-select: none;
@@ -40993,6 +40995,8 @@ body.theme-light #modalTreeStudio .tree-studio-body {
 
 /* 서브 컨트롤 바 */
 #modalTreeStudio .tree-st-subbar {
+  width: 100%;
+  box-sizing: border-box;
   height: 46px;
   padding: 0 14px;
   display: flex;
@@ -41182,8 +41186,9 @@ body.theme-light #modalTreeStudio .tree-node-popover {
 }
 
 #modalTreeStudio .tree-node-popover.hidden {
+  display: none !important;
   opacity: 0;
-  pointer-events: none;
+  pointer-events: none !important;
   transform: scale(0.93);
 }
 
@@ -41232,7 +41237,7 @@ body.theme-light #modalTreeStudio .tree-pop-sym-btn.replay-ui-btn-hover {
 
 #modalTreeStudio .tree-pop-sym-btn:active,
 #modalTreeStudio .tree-pop-sym-btn.replay-ui-btn-active {
-  transform: scale(0.92);
+  transform: scale(0.96);
 }
 
 #modalTreeStudio .tree-pop-sym-btn.active {
@@ -41321,6 +41326,10 @@ body.theme-light #modalTreeStudio .tree-pop-del-btn.replay-ui-btn-hover {
   align-items: center;
   justify-content: center;
   padding: 16px;
+  box-sizing: border-box;
+  overflow-y: auto;
+  pointer-events: auto;
+  touch-action: manipulation;
   background: rgba(11, 17, 32, 0.93);
   transition: opacity 0.15s ease;
 }
@@ -41330,17 +41339,22 @@ body.theme-light #modalTreeStudio .tree-overlay-layer {
 }
 
 #modalTreeStudio .tree-overlay-layer.hidden {
+  display: none !important;
   opacity: 0;
-  pointer-events: none;
+  pointer-events: none !important;
 }
 
 #modalTreeStudio .tree-builder-box {
   width: min(496px, 100%);
+  max-height: 100%;
+  box-sizing: border-box;
+  overflow-y: auto;
   border-radius: 16px;
   padding: 20px;
   display: flex;
   flex-direction: column;
   gap: 13px;
+  pointer-events: auto;
   background: #1e293b;
   border: 1.5px solid rgba(148, 163, 184, 0.26);
   box-shadow: 0 22px 48px rgba(0, 0, 0, 0.55);
@@ -41465,7 +41479,7 @@ body.theme-light #modalTreeStudio .tree-char-tile.replay-ui-btn-hover {
 
 #modalTreeStudio .tree-char-tile:active,
 #modalTreeStudio .tree-char-tile.replay-ui-btn-active {
-  transform: scale(0.92);
+  transform: scale(0.96);
 }
 
 #modalTreeStudio .tree-char-tile.picked {
