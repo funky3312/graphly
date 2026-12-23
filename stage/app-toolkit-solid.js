@@ -556,6 +556,96 @@
     return allPts;
   }
 
+  const solidNetFullBoundCache = new Map();
+
+  function solidGetFullNet3DPivotAndRadius(shape, shapeId, patIdx) {
+    if (!shape || shape.noNet) return null;
+    const pIdx = (shape.kind === 'poly' && Array.isArray(shape.netPatterns) && shape.netPatterns.length > 0)
+      ? ((patIdx || 0) % shape.netPatterns.length)
+      : 0;
+    const cacheKey = `${shapeId}_${pIdx}`;
+    if (solidNetFullBoundCache.has(cacheKey)) {
+      return solidNetFullBoundCache.get(cacheKey);
+    }
+
+    let pts3 = [];
+    if (shape.kind === 'poly') {
+      const netData = solidComputeUnfoldedPolyFaces(shape, pIdx, 1.0);
+      netData.outFaces.forEach((of) => of.pts.forEach((p) => pts3.push(p)));
+    } else if (shape.revType === 'cylinder') {
+      pts3 = solidBuildCylinderNetBoundPts(shape, 1.0);
+    } else if (shape.revType === 'cone') {
+      pts3 = solidBuildConeNetBoundPts(shape, 1.0);
+    }
+    if (pts3.length === 0) return null;
+
+    let minY = Infinity, maxY = -Infinity;
+    const pts2 = [];
+    for (let i = 0; i < pts3.length; i++) {
+      const p = pts3[i];
+      if (p[1] < minY) minY = p[1];
+      if (p[1] > maxY) maxY = p[1];
+      pts2.push({ x: p[0], y: p[2] });
+    }
+
+    const hull = solidComputeConvexHull2D(pts2);
+    const u = hull.length >= 2 ? hull : pts2;
+    let bestCx = u[0].x;
+    let bestCz = u[0].y;
+    let bestR2 = Infinity;
+
+    const evalCircle = (cx, cz) => {
+      let maxD2 = 0;
+      for (let i = 0; i < u.length; i++) {
+        const dx = u[i].x - cx;
+        const dz = u[i].y - cz;
+        const d2 = dx * dx + dz * dz;
+        if (d2 > maxD2) {
+          maxD2 = d2;
+          if (maxD2 >= bestR2) return;
+        }
+      }
+      bestR2 = maxD2;
+      bestCx = cx;
+      bestCz = cz;
+    };
+
+    for (let i = 0; i < u.length; i++) {
+      for (let j = i + 1; j < u.length; j++) {
+        evalCircle((u[i].x + u[j].x) * 0.5, (u[i].y + u[j].y) * 0.5);
+      }
+    }
+    for (let i = 0; i < u.length; i++) {
+      const ax = u[i].x, az = u[i].y, a2 = ax * ax + az * az;
+      for (let j = i + 1; j < u.length; j++) {
+        const bx = u[j].x, bz = u[j].y, b2 = bx * bx + bz * bz;
+        for (let k = j + 1; k < u.length; k++) {
+          const cx = u[k].x, cz = u[k].y;
+          const d = 2 * (ax * (bz - cz) + bx * (cz - az) + cx * (az - bz));
+          if (Math.abs(d) < 1e-6) continue;
+          const c2 = cx * cx + cz * cz;
+          const ux = (a2 * (bz - cz) + b2 * (cz - az) + c2 * (az - bz)) / d;
+          const uz = (a2 * (cx - bx) + b2 * (ax - cx) + c2 * (bx - ax)) / d;
+          evalCircle(ux, uz);
+        }
+      }
+    }
+
+    const pivot = [bestCx, (minY + maxY) * 0.5, bestCz];
+    let maxR3 = Math.sqrt(Math.max(0, bestR2));
+    for (let i = 0; i < pts3.length; i++) {
+      const d3 = solidV3.dist(pts3[i], pivot);
+      if (d3 > maxR3) maxR3 = d3;
+    }
+
+    const entry = {
+      pivot,
+      radius: Math.max(0.35, maxR3)
+    };
+    solidNetFullBoundCache.set(cacheKey, entry);
+    return entry;
+  }
+
   function solidMakeCamera(st, w, h, forCard) {
     const cy = Math.cos(st.yaw);
     const sy = Math.sin(st.yaw);
@@ -578,68 +668,22 @@
     let camMidY = 0;
 
     if (st.mode === 'net') {
-      const innerPad = st.showMatchVerts ? 24 : 16;
-      const availW = Math.max(60, safe.width - innerPad * 2);
-      const availH = Math.max(60, safe.height - innerPad * 2);
-
-      const evalNetFitAt = (u) => {
-        let pts3 = [];
-        if (shape.kind === 'poly') {
-          const netData = solidComputeUnfoldedPolyFaces(shape, st.netPatternIdx, u);
-          netData.outFaces.forEach((of) => of.pts.forEach((p) => pts3.push(p)));
-        } else if (shape.revType === 'cylinder') {
-          pts3 = solidBuildCylinderNetBoundPts(shape, u);
-        } else if (shape.revType === 'cone') {
-          pts3 = solidBuildConeNetBoundPts(shape, u);
-        }
-        if (pts3.length === 0) return null;
-        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-        for (let i = 0; i < pts3.length; i++) {
-          const c = toCam(pts3[i]);
-          if (c[0] < minX) minX = c[0];
-          if (c[0] > maxX) maxX = c[0];
-          if (c[1] < minY) minY = c[1];
-          if (c[1] > maxY) maxY = c[1];
-        }
-        const spanX = Math.max(0.2, maxX - minX);
-        const spanY = Math.max(0.2, maxY - minY);
-        const fitScale = Math.min(availW / spanX, availH / spanY);
-        return {
-          midX: (minX + maxX) * 0.5,
-          midY: (minY + maxY) * 0.5,
-          scale: Math.min(baseScale, fitScale)
-        };
-      };
-
-      const t = solidClamp(st.unfold, 0, 1);
-      if (t <= 0.001) {
-        const fit0 = evalNetFitAt(0);
-        if (fit0) {
-          camMidX = fit0.midX;
-          camMidY = fit0.midY;
-          baseScale = fit0.scale;
-        }
-      } else if (t >= 0.999) {
-        const fit1 = evalNetFitAt(1);
-        if (fit1) {
-          camMidX = fit1.midX;
-          camMidY = fit1.midY;
-          baseScale = fit1.scale;
-        }
-      } else {
-        const fit0 = evalNetFitAt(0);
-        const fitMid = evalNetFitAt(0.5);
-        const fit1 = evalNetFitAt(1);
-        if (fit0 && fit1) {
-          const s = t * t * (3 - 2 * t);
-          camMidX = fit0.midX + (fit1.midX - fit0.midX) * s;
-          camMidY = fit0.midY + (fit1.midY - fit0.midY) * s;
-          const linMidScale = (fit0.scale + fit1.scale) * 0.5;
-          const midSwingDip = fitMid
-            ? Math.max(0, linMidScale - fitMid.scale * 0.97)
-            : 0;
-          baseScale = fit0.scale + (fit1.scale - fit0.scale) * s - 4 * s * (1 - s) * midSwingDip;
-        }
+      const bound = solidGetFullNet3DPivotAndRadius(shape, st.shapeId, st.netPatternIdx);
+      if (bound) {
+        const innerPad = st.showMatchVerts ? 22 : 14;
+        const availMin = Math.max(60, Math.min(safe.width, safe.height) - innerPad * 2);
+        const fullFitScale = ((availMin * 0.5) / bound.radius) * st.zoom;
+        const targetScale1 = Math.min(baseScale, fullFitScale);
+        const t = solidClamp(st.unfold, 0, 1);
+        const s = t * t * (3 - 2 * t);
+        const cPiv = toCam([
+          bound.pivot[0] * s,
+          bound.pivot[1] * s,
+          bound.pivot[2] * s
+        ]);
+        camMidX = cPiv[0];
+        camMidY = cPiv[1];
+        baseScale = baseScale + (targetScale1 - baseScale) * s;
       }
     } else if (shape.kind === 'rev' && !forCard) {
       const armBound = 1.54;
@@ -1447,7 +1491,40 @@
   }
 
   function solidRenderPolyNetScene(ctx, cam, pal, poly, st) {
-    if (st.unfold < 0.004 && !st.showMatchVerts) {
+    const drawMatchVertBadges = (getPositionsFn) => {
+      if (!st.showMatchVerts) return;
+      const splitIds = solidGetSplitVertexIds(poly, st.netPatternIdx);
+      const labels = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
+      const badgeItems = [];
+      splitIds.forEach((origV, gIdx) => {
+        const color = pal.matchColors[gIdx % pal.matchColors.length];
+        const lbl = labels[gIdx % labels.length];
+        const positions = getPositionsFn(origV) || [];
+        positions.forEach((pos3) => {
+          badgeItems.push({ sp: cam.project(pos3), color, lbl });
+        });
+      });
+      badgeItems.sort((a, b) => a.sp.z - b.sp.z);
+      badgeItems.forEach(({ sp, color, lbl }) => {
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(sp.x, sp.y, 9.2, 0, Math.PI * 2);
+        ctx.fillStyle = color;
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = '#ffffff';
+        ctx.stroke();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '800 10.5px "Pretendard", -apple-system, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(lbl, sp.x, sp.y + 0.5);
+        ctx.restore();
+      });
+    };
+
+    if (st.unfold < 0.004) {
       const faceFront = poly.faces.map((f) => cam.vecToCam(f.normal)[2] > 1e-5);
       poly.faces.forEach((f, fi) => {
         if (faceFront[fi]) {
@@ -1464,6 +1541,7 @@
           solidDrawSegment(ctx, cam.project(poly.verts[e.v0]), cam.project(poly.verts[e.v1]), pal.edgeSolid, 2.2, null);
         }
       });
+      drawMatchVertBadges((origV) => (poly.verts[origV] ? [poly.verts[origV]] : []));
       return;
     }
 
@@ -1506,33 +1584,7 @@
       }
     });
 
-    if (st.showMatchVerts) {
-      const splitIds = solidGetSplitVertexIds(poly, st.netPatternIdx);
-      const labels = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
-      splitIds.forEach((origV, gIdx) => {
-        const color = pal.matchColors[gIdx % pal.matchColors.length];
-        const lbl = labels[gIdx % labels.length];
-        const positions = netData.vertGroups.get(origV) || [];
-        positions.forEach((pos3) => {
-          const sp = cam.project(pos3);
-          ctx.save();
-          ctx.beginPath();
-          ctx.arc(sp.x, sp.y, 9.2, 0, Math.PI * 2);
-          ctx.fillStyle = color;
-          ctx.fill();
-          ctx.lineWidth = 2;
-          ctx.strokeStyle = '#ffffff';
-          ctx.stroke();
-
-          ctx.fillStyle = '#ffffff';
-          ctx.font = '800 10.5px "Pretendard", -apple-system, sans-serif';
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText(lbl, sp.x, sp.y + 0.5);
-          ctx.restore();
-        });
-      });
-    }
+    drawMatchVertBadges((origV) => netData.vertGroups.get(origV) || []);
   }
 
   function solidRenderClosedRevSolidForNet(ctx, cam, pal, shape, st) {
