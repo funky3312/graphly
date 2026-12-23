@@ -650,6 +650,184 @@
       return { x: finalX, y: finalY, snappedX: snappedAxisX, snappedY: snappedAxisY, snappedPoints: [] };
     }
 
+    // [📐 삼각형(geom_triangle) 미니멀 스마트 스냅 — 정삼각형(√3/2)·직각·직각이등변·이등변 & 안내 배지 0개(snappedPoints: [])]
+    if (
+      g.type === 'geom_triangle' &&
+      g.handles.length === 3 &&
+      handleIdx >= 0 &&
+      handleIdx < 3
+    ) {
+      if (!Number.isFinite(rawWorldX) || !Number.isFinite(rawWorldY)) return emptyRes;
+      const pipBoost = this._isRenderingGraphSnapshot ? 1.7 : 1.0;
+      const lineTolX = (Number.isFinite(snapDistX) && snapDistX > 0) ? snapDistX * pipBoost : 0;
+      const lineTolY = (Number.isFinite(snapDistY) && snapDistY > 0) ? snapDistY * pipBoost : 0;
+      if (lineTolX <= 0 || lineTolY <= 0) return emptyRes;
+      const ptTol = Math.max(lineTolX, lineTolY) * 1.2;
+
+      const p1 = this.engine.getHandleWorldPos(g, g.handles[(handleIdx + 1) % 3]);
+      const p2 = this.engine.getHandleWorldPos(g, g.handles[(handleIdx + 2) % 3]);
+      if (
+        !p1 || !p2 ||
+        !Number.isFinite(p1.x) || !Number.isFinite(p1.y) ||
+        !Number.isFinite(p2.x) || !Number.isFinite(p2.y)
+      ) {
+        return emptyRes;
+      }
+
+      const canSnapX = (this.showYAxis !== false);
+      const canSnapY = (this.showXAxis !== false);
+
+      const midX = 0.5 * (p1.x + p2.x);
+      const midY = 0.5 * (p1.y + p2.y);
+      const dxB = p2.x - p1.x;
+      const dyB = p2.y - p1.y;
+      const bLen2 = dxB * dxB + dyB * dyB;
+      const bLen = bLen2 > 1e-12 ? Math.sqrt(bLen2) : 0;
+
+      // 1단계: 특수 삼각형 완성 포인트 스냅 (원점 · 정삼각형 √3/2 · 직각이등변 꼭짓점 직각/끝점 직각)
+      const ptTargets = [];
+      if (canSnapX && canSnapY) {
+        ptTargets.push({ x: 0, y: 0 });
+      }
+      if (bLen2 > 0.36) {
+        const nx = -dyB / bLen;
+        const ny = dxB / bLen;
+        const eqH = 0.5 * Math.sqrt(3) * bLen;
+        const rtApexH = 0.5 * bLen;
+        // 정삼각형 완성점 (2곳)
+        ptTargets.push({ x: midX + eqH * nx, y: midY + eqH * ny });
+        ptTargets.push({ x: midX - eqH * nx, y: midY - eqH * ny });
+        // 직각이등변삼각형 — 드래그 꼭짓점이 직각 (∠P = 90°, 2곳)
+        ptTargets.push({ x: midX + rtApexH * nx, y: midY + rtApexH * ny });
+        ptTargets.push({ x: midX - rtApexH * nx, y: midY - rtApexH * ny });
+        // 직각이등변삼각형 — 밑변 양 끝점이 직각 (∠p1 = 90° / ∠p2 = 90°, 4곳)
+        ptTargets.push({ x: p1.x + bLen * nx, y: p1.y + bLen * ny });
+        ptTargets.push({ x: p1.x - bLen * nx, y: p1.y - bLen * ny });
+        ptTargets.push({ x: p2.x + bLen * nx, y: p2.y + bLen * ny });
+        ptTargets.push({ x: p2.x - bLen * nx, y: p2.y - bLen * ny });
+      }
+
+      let bestPt = null;
+      let bestPtD = ptTol;
+      for (let i = 0; i < ptTargets.length; i++) {
+        const pt = ptTargets[i];
+        const d = Math.hypot(rawWorldX - pt.x, rawWorldY - pt.y);
+        if (d < bestPtD) {
+          bestPtD = d;
+          bestPt = pt;
+        }
+      }
+
+      let finalX = rawWorldX;
+      let finalY = rawWorldY;
+
+      if (bestPt) {
+        finalX = bestPt.x;
+        finalY = bestPt.y;
+      } else {
+        // 2단계: 가로(y)·세로(x) 보조선 정렬 스냅 (좌표축 + 두 꼭짓점 + 수평/수직 밑변의 중점 M)
+        let snappedLineX = false;
+        let snappedLineY = false;
+
+        const xCands = canSnapX ? [0, p1.x, p2.x] : [p1.x, p2.x];
+        if (bLen > 0.3 && Math.abs(dyB) < 1e-4) {
+          xCands.push(midX);
+        }
+        let minDX = lineTolX;
+        for (let i = 0; i < xCands.length; i++) {
+          const cx = xCands[i];
+          const d = Math.abs(rawWorldX - cx);
+          if (d < minDX) {
+            minDX = d;
+            finalX = cx;
+            snappedLineX = true;
+          }
+        }
+
+        const yCands = canSnapY ? [0, p1.y, p2.y] : [p1.y, p2.y];
+        if (bLen > 0.3 && Math.abs(dxB) < 1e-4) {
+          yCands.push(midY);
+        }
+        let minDY = lineTolY;
+        for (let i = 0; i < yCands.length; i++) {
+          const cy = yCands[i];
+          const d = Math.abs(rawWorldY - cy);
+          if (d < minDY) {
+            minDY = d;
+            finalY = cy;
+            snappedLineY = true;
+          }
+        }
+
+        // 3단계: 단일 축 정렬 중 '밑변 길이 일치(|P-p1|=L 또는 |P-p2|=L)' 최단거리 스냅
+        if (snappedLineX !== snappedLineY && bLen2 > 0.36) {
+          const anchors = [p1, p2];
+          if (snappedLineX) {
+            let bestEqDY = lineTolY;
+            let bestEqY = null;
+            for (let i = 0; i < anchors.length; i++) {
+              const anchor = anchors[i];
+              const dx = finalX - anchor.x;
+              if (Math.abs(dx) <= bLen) {
+                const dy = Math.sqrt(Math.max(0, bLen2 - dx * dx));
+                const c1 = anchor.y + dy;
+                const c2 = anchor.y - dy;
+                const d1 = Math.abs(rawWorldY - c1);
+                if (d1 < bestEqDY) { bestEqDY = d1; bestEqY = c1; }
+                const d2 = Math.abs(rawWorldY - c2);
+                if (d2 < bestEqDY) { bestEqDY = d2; bestEqY = c2; }
+              }
+            }
+            if (bestEqY !== null) {
+              finalY = bestEqY;
+              snappedLineY = true;
+            }
+          } else {
+            let bestEqDX = lineTolX;
+            let bestEqX = null;
+            for (let i = 0; i < anchors.length; i++) {
+              const anchor = anchors[i];
+              const dy = finalY - anchor.y;
+              if (Math.abs(dy) <= bLen) {
+                const dx = Math.sqrt(Math.max(0, bLen2 - dy * dy));
+                const c1 = anchor.x + dx;
+                const c2 = anchor.x - dx;
+                const d1 = Math.abs(rawWorldX - c1);
+                if (d1 < bestEqDX) { bestEqDX = d1; bestEqX = c1; }
+                const d2 = Math.abs(rawWorldX - c2);
+                if (d2 < bestEqDX) { bestEqDX = d2; bestEqX = c2; }
+              }
+            }
+            if (bestEqX !== null) {
+              finalX = bestEqX;
+              snappedLineX = true;
+            }
+          }
+        }
+
+        // 4단계: 기울어진 이등변삼각형 보조 — 밑변(p1 - p2) 수직이등분선 슬라이딩 스냅
+        if (!snappedLineX && !snappedLineY && bLen2 > 0.09) {
+          const nx = -dyB / bLen;
+          const ny = dxB / bLen;
+          const t = (rawWorldX - midX) * nx + (rawWorldY - midY) * ny;
+          const projX = midX + t * nx;
+          const projY = midY + t * ny;
+          if (Math.hypot(rawWorldX - projX, rawWorldY - projY) < Math.min(lineTolX, lineTolY) * 0.85) {
+            finalX = projX;
+            finalY = projY;
+          }
+        }
+      }
+
+      if (!Number.isFinite(finalX) || !Number.isFinite(finalY)) {
+        return emptyRes;
+      }
+
+      const snappedAxisX = Boolean(canSnapX && Math.abs(finalX) < 1e-4);
+      const snappedAxisY = Boolean(canSnapY && Math.abs(finalY) < 1e-4);
+      return { x: finalX, y: finalY, snappedX: snappedAxisX, snappedY: snappedAxisY, snappedPoints: [] };
+    }
+
     const h = g.handles[handleIdx];
     const PURE_NON_SNAP_POINT_TYPES = new Set([
       '2nd_quadratic', '3rd_monotonic', '3rd_basic_cubic', '4th_basic_bowl', '4th_skew',
@@ -12944,6 +13122,111 @@
     // [📐 평면도형 특수 케이스: 삼각형 (Triangle)]
     if (g.type === 'geom_triangle' && g.handles.length >= 3) {
       const pts = g.handles.map(mapGeomPt);
+
+      // 삼각형 꼭짓점 드래그 중 가로·세로 정렬 점선 보조선 (draggedHandleIdx 생명주기 직결 · 잔상 0%)
+      if (
+        !isExport &&
+        !this.isCleanView &&
+        this.useMagneticSnap !== false &&
+        g === this.activeGraph &&
+        this.draggedHandleIdx !== null &&
+        this.draggedHandleIdx >= 0 &&
+        this.draggedHandleIdx < 3
+      ) {
+        const dIdx = this.draggedHandleIdx;
+        const i1 = (dIdx + 1) % 3;
+        const i2 = (dIdx + 2) % 3;
+        const wpCur = this.engine.getHandleWorldPos(g, g.handles[dIdx]);
+        const wp1 = this.engine.getHandleWorldPos(g, g.handles[i1]);
+        const wp2 = this.engine.getHandleWorldPos(g, g.handles[i2]);
+        const pCur = pts[dIdx];
+        const s1 = pts[i1];
+        const s2 = pts[i2];
+        if (
+          wpCur && wp1 && wp2 && pCur && s1 && s2 &&
+          Number.isFinite(wpCur.x) && Number.isFinite(wpCur.y) &&
+          Number.isFinite(wp1.x) && Number.isFinite(wp1.y) &&
+          Number.isFinite(wp2.x) && Number.isFinite(wp2.y)
+        ) {
+          const eps = 1e-4;
+          const onYAxis = (this.showAxes !== false) && (this.showYAxis !== false) && Math.abs(wpCur.x) < eps;
+          const onXAxis = (this.showAxes !== false) && (this.showXAxis !== false) && Math.abs(wpCur.y) < eps;
+          let vMinY = pCur.y, vMaxY = pCur.y, hasVertAlign = false;
+          let hMinX = pCur.x, hMaxX = pCur.x, hasHorizAlign = false;
+
+          const otherPairs = [{ wp: wp1, sp: s1 }, { wp: wp2, sp: s2 }];
+          for (let i = 0; i < otherPairs.length; i++) {
+            const { wp, sp } = otherPairs[i];
+            if (Math.abs(wpCur.x - wp.x) < eps) {
+              hasVertAlign = true;
+              if (sp.y < vMinY) vMinY = sp.y;
+              if (sp.y > vMaxY) vMaxY = sp.y;
+            }
+            if (Math.abs(wpCur.y - wp.y) < eps) {
+              hasHorizAlign = true;
+              if (sp.x < hMinX) hMinX = sp.x;
+              if (sp.x > hMaxX) hMaxX = sp.x;
+            }
+          }
+
+          // 수평/수직 밑변의 중점(이등변·정삼각형 높이 대칭축) 정렬 시 높이 방향 점선 병합
+          if (Math.abs(wp1.y - wp2.y) < eps && Math.abs(wp2.x - wp1.x) > 0.3) {
+            const midWX = 0.5 * (wp1.x + wp2.x);
+            if (Math.abs(wpCur.x - midWX) < eps) {
+              const midSY = 0.5 * (s1.y + s2.y);
+              hasVertAlign = true;
+              if (midSY < vMinY) vMinY = midSY;
+              if (midSY > vMaxY) vMaxY = midSY;
+            }
+          }
+          if (Math.abs(wp1.x - wp2.x) < eps && Math.abs(wp2.y - wp1.y) > 0.3) {
+            const midWY = 0.5 * (wp1.y + wp2.y);
+            if (Math.abs(wpCur.y - midWY) < eps) {
+              const midSX = 0.5 * (s1.x + s2.x);
+              hasHorizAlign = true;
+              if (midSX < hMinX) hMinX = midSX;
+              if (midSX > hMaxX) hMaxX = midSX;
+            }
+          }
+
+          if (onYAxis || hasVertAlign || onXAxis || hasHorizAlign) {
+            const pad = isPip ? 16 : 24;
+            ctx.save();
+            ctx.shadowBlur = 0;
+            ctx.strokeStyle = this.isMonochromeMode
+              ? 'rgba(15, 23, 42, 0.55)'
+              : (curTheme.isLight ? 'rgba(217, 119, 6, 0.85)' : 'rgba(251, 191, 36, 0.85)');
+            ctx.lineWidth = isPip ? 1.15 : 1.35;
+            ctx.setLineDash(isPip ? [4, 3.5] : [5, 4]);
+
+            if (onYAxis || hasVertAlign) {
+              ctx.beginPath();
+              if (onYAxis) {
+                ctx.moveTo(pCur.x, 0);
+                ctx.lineTo(pCur.x, this.screenHeight);
+              } else {
+                ctx.moveTo(pCur.x, vMinY - pad);
+                ctx.lineTo(pCur.x, vMaxY + pad);
+              }
+              ctx.stroke();
+            }
+
+            if (onXAxis || hasHorizAlign) {
+              ctx.beginPath();
+              if (onXAxis) {
+                ctx.moveTo(0, pCur.y);
+                ctx.lineTo(this.screenWidth, pCur.y);
+              } else {
+                ctx.moveTo(hMinX - pad, pCur.y);
+                ctx.lineTo(hMaxX + pad, pCur.y);
+              }
+              ctx.stroke();
+            }
+            ctx.restore();
+          }
+        }
+      }
+
       ctx.beginPath();
       ctx.moveTo(pts[0].x, pts[0].y);
       ctx.lineTo(pts[1].x, pts[1].y);
