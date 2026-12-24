@@ -4367,6 +4367,9 @@
       const funcGridScrollTop = drawerOpen && funcGridEl ? Math.round(funcGridEl.scrollTop || 0) : 0;
       const activeCatBtn = document.querySelector('#railDrawer .cat-tab-btn.active');
       const activePresetCat = this._currentCat || ((activeCatBtn && activeCatBtn.dataset && activeCatBtn.dataset.cat) ? activeCatBtn.dataset.cat : '');
+      const toolkitPanelState = (drawerOpen && this.activeDrawerPanel === 'panelToolkit' && typeof this._captureToolkitDrawerReplayState === 'function')
+        ? this._captureToolkitDrawerReplayState()
+        : null;
       const cropChoiceBar = document.getElementById('pdfToGraphCropFloatingBar');
       const isPdfCropChoiceMenuOpen = Boolean(this._isPdfCropChoiceMenuOpen || (cropChoiceBar && cropChoiceBar.style.display !== 'none'));
       const pwPopoverEl = document.getElementById('pwRegionPopover');
@@ -4500,6 +4503,7 @@
         drawerOpen,
         activeDrawerPanel: this.activeDrawerPanel || '',
         activePresetCat,
+        toolkitPanelState,
         drawerScrollTop,
         funcGridScrollTop,
         inkMode: Boolean(this.isInkMode),
@@ -6048,7 +6052,7 @@
             railDrawerEl.dataset.activePanel = activePanelId;
           }
           if (activePanelId === 'panelToolkit' && typeof this.renderMathToolkitPanel === 'function') {
-            this.renderMathToolkitPanel();
+            this.renderMathToolkitPanel({ replayState: kf.toolkitPanelState || null });
           }
           if (activePanelId === 'panelPiecewise' && typeof this.syncPeriodicUI === 'function') {
             this.syncPeriodicUI();
@@ -6417,7 +6421,10 @@
         : '0';
       const popBits = `${Boolean(ctxSymPopEl && ctxSymPopEl.style.display !== 'none') ? 1 : 0}${Boolean(ctxAbsPopEl && ctxAbsPopEl.style.display !== 'none') ? 1 : 0}${Boolean(railAddPopEl && railAddPopEl.style.display !== 'none') ? 1 : 0}${Boolean(railResetPopEl && railResetPopEl.style.display !== 'none') ? 1 : 0}${Boolean(inkSizeFlyoutEl && inkSizeFlyoutEl.style.display !== 'none') ? 1 : 0}${Boolean(inkShapesPopEl && inkShapesPopEl.style.display !== 'none') ? 1 : 0}${Boolean(quickThemeEl && (quickThemeEl.classList.contains('open') || quickThemeEl.style.display === 'block' || quickThemeEl.style.display === 'flex')) ? 1 : 0}:${quickDonutSig}:${this._detectActiveUnrenderedPopupKind() || ''}`;
       const activeToolkitModalSig = this._activeToolkitModalId || (this.isNAxisStudioOpen ? 'n_axis_composite' : '');
-      const uiDiscreteSig = `${Boolean(this.isGraphCovered)}|${Boolean(this.isAllUIHidden)}|${Boolean(this.keepInkBarOnHide)}|${Boolean(this.keepSlideBarOnHide)}|${this.currentThemeKey || ''}|${this.boardPaperType || ''}|${Boolean(this.isMonochromeMode)}|${curDrawerOpen}|${this.activeDrawerPanel || ''}|${this._currentCat || ''}|${Boolean(this.isInkMode)}|${Boolean(this.isBottomInkBarHidden)}|${this.inkDockPosition || 'bottom'}|${this.activeInkTool || ''}|${this.quickShapeMode || ''}|${Boolean(this.isPenDashed)}|${this.inkPenStyle || ''}|${Boolean(this.isQuickPillRemoteOpen)}|${Boolean(this.isGraphSnapMode)}|${Boolean(this.isPdfToGraphCropMode)}|${Boolean(this._isPdfCropChoiceMenuOpen)}|${Boolean(this.isCurveSelected)}|${Boolean(this.useIntersectionDetector)}|${Boolean(this.showGridNumbers)}|${Boolean(this.showInverseGuide)}|${this._openPwRegionIdx ?? ''}|${popBits}|${hasLassoSel}|${Boolean(this.isLassoSelecting)}|${Boolean(this.isDraggingLassoSelection)}|${Boolean(this.isResizingLassoSelection)}|${Boolean(this.isRotatingLassoSelection)}|${Boolean(this._lassoFlipAnim)}|${activeToolkitModalSig}`;
+      const toolkitPanelSig = (curDrawerOpen && this.activeDrawerPanel === 'panelToolkit' && typeof this._getToolkitDrawerReplaySig === 'function')
+        ? this._getToolkitDrawerReplaySig()
+        : '';
+      const uiDiscreteSig = `${Boolean(this.isGraphCovered)}|${Boolean(this.isAllUIHidden)}|${Boolean(this.keepInkBarOnHide)}|${Boolean(this.keepSlideBarOnHide)}|${this.currentThemeKey || ''}|${this.boardPaperType || ''}|${Boolean(this.isMonochromeMode)}|${curDrawerOpen}|${this.activeDrawerPanel || ''}|${this._currentCat || ''}|${Boolean(this.isInkMode)}|${Boolean(this.isBottomInkBarHidden)}|${this.inkDockPosition || 'bottom'}|${this.activeInkTool || ''}|${this.quickShapeMode || ''}|${Boolean(this.isPenDashed)}|${this.inkPenStyle || ''}|${Boolean(this.isQuickPillRemoteOpen)}|${Boolean(this.isGraphSnapMode)}|${Boolean(this.isPdfToGraphCropMode)}|${Boolean(this._isPdfCropChoiceMenuOpen)}|${Boolean(this.isCurveSelected)}|${Boolean(this.useIntersectionDetector)}|${Boolean(this.showGridNumbers)}|${Boolean(this.showInverseGuide)}|${this._openPwRegionIdx ?? ''}|${popBits}|${hasLassoSel}|${Boolean(this.isLassoSelecting)}|${Boolean(this.isDraggingLassoSelection)}|${Boolean(this.isResizingLassoSelection)}|${Boolean(this.isRotatingLassoSelection)}|${Boolean(this._lassoFlipAnim)}|${activeToolkitModalSig}|${toolkitPanelSig}`;
       const uiDiscreteChanged = (uiDiscreteSig !== this._lastRecordedUiDiscreteSig);
 
       const isActivelyDraggingGraph = Boolean(
@@ -6463,6 +6470,7 @@
         kf.drawerOpen,
         kf.activeDrawerPanel,
         kf.activePresetCat,
+        kf.toolkitPanelState,
         kf.drawerScrollTop,
         kf.funcGridScrollTop,
         kf.inkMode,

@@ -3035,7 +3035,7 @@ class GraphApp {
     this.activeGraphIdx = this.graphs.length - 1;
     this.selectedHandleIdx = null;
     this.isCurveSelected = true;
-    if (this._currentCat !== '⭐ 내 그래프') {
+    if (this._currentCat !== '⭐ 내 그래프' && (this.isDrawerCollapsed || this.activeDrawerPanel !== 'panelPresets')) {
       this._currentCat = this.normalizePresetTab(newGraph.category);
     }
 
@@ -4232,25 +4232,33 @@ class GraphApp {
       };
     };
 
+    const GEOM_MINI_ICONS = {
+      geom_circle: '<svg class="preset-geom-mini-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.65" aria-hidden="true"><circle cx="8" cy="8" r="5.3"/></svg>',
+      geom_triangle: '<svg class="preset-geom-mini-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="8,2.6 13.8,13 2.2,13"/></svg>',
+      geom_quad: '<svg class="preset-geom-mini-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="3.4" width="11" height="9.2" rx="1"/></svg>'
+    };
+
     const createTextChipRow = (items, cols) => {
       const row = document.createElement('div');
       row.className = `preset-chip-grid cols-${cols}`;
-      items.forEach(({ key, label, isMath }) => {
+      items.forEach(({ key, label, isMath, iconSvg }) => {
         if (!this.meta || !this.meta[key]) return;
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = isMath ? 'func-btn preset-chip-btn is-math-label' : 'func-btn preset-chip-btn';
         btn.dataset.preset = key;
-        btn.innerHTML = `<span class="func-name-text">${label}</span>`;
+        btn.innerHTML = iconSvg
+          ? `${iconSvg}<span class="func-name-text">${label}</span>`
+          : `<span class="func-name-text">${label}</span>`;
         bindPresetClick(btn, key);
         row.appendChild(btn);
       });
       return row;
     };
 
-    const createSquareThumbGrid = (items) => {
+    const createSquareThumbGrid = (items, cols = 3) => {
       const sqGrid = document.createElement('div');
-      sqGrid.className = 'preset-square-grid';
+      sqGrid.className = cols === 2 ? 'preset-square-grid cols-2' : 'preset-square-grid cols-3';
       items.forEach(({ key, label, isFormula }) => {
         if (!this.meta || !this.meta[key]) return;
         const btn = document.createElement('button');
@@ -4278,55 +4286,72 @@ class GraphApp {
     scrollWrap.className = 'preset-tab-scroll-body';
 
     if (activeTab === 'tab_basic') {
-      // 1. 기본 · 초월 · 삼각 (텍스트 칩 — 이름만으로 즉시 식별되는 기본 함수군)
+      // 1. 기본 · 삼각 (1행 4열 + 2행 5열 슬림 칩)
       const basicGroup = document.createElement('div');
       basicGroup.className = 'preset-group-block';
-      basicGroup.appendChild(createSectionTitle('기본 함수'));
+      basicGroup.appendChild(createSectionTitle('기본 · 삼각'));
       basicGroup.appendChild(createTextChipRow([
         { key: '1st_linear', label: '일차' },
-        { key: '2nd_quadratic', label: '이차' }
-      ], 2));
-      basicGroup.appendChild(createTextChipRow([
+        { key: '2nd_quadratic', label: '이차' },
         { key: 'rational_basic', label: '유리' },
-        { key: 'sqrt_basic', label: '무리' },
-        { key: 'exp_basic', label: '지수' },
-        { key: 'log_basic', label: '로그' }
+        { key: 'sqrt_basic', label: '무리' }
       ], 4));
       basicGroup.appendChild(createTextChipRow([
+        { key: 'exp_basic', label: '지수' },
+        { key: 'log_basic', label: '로그' },
         { key: 'sin_1period', label: 'sin', isMath: true },
         { key: 'cos_1period', label: 'cos', isMath: true },
         { key: 'tan_1period', label: 'tan', isMath: true }
-      ], 3));
+      ], 5));
       scrollWrap.appendChild(basicGroup);
 
-      // 2. 삼차 · 사차 개형 (3열 1:1 정사각형 개형 아틀라스 — 접선·극점 마커 정밀 구분)
-      const polyGroup = document.createElement('div');
-      polyGroup.className = 'preset-group-block';
-      polyGroup.appendChild(createSectionTitle('삼차 · 사차 개형'));
-      polyGroup.appendChild(createSquareThumbGrid([
-        { key: '3rd_monotonic', label: '삼차 · 단조' },
-        { key: '3rd_basic_cubic', label: '삼차 (y=x³)' },
-        { key: '3rd_normal', label: '삼차 · 극값 2' },
-        { key: '4th_basic_bowl', label: '사차 (y=x⁴)' },
-        { key: '4th_skew', label: '사차 · 비대칭 U' },
-        { key: '4th_inflection', label: '사차 · 삼중근' },
-        { key: '4th_symmetric', label: '사차 · 대칭 W' },
-        { key: '4th_asymmetric', label: '사차 · 비대칭 W' }
-      ]));
-      scrollWrap.appendChild(polyGroup);
+      // 2. 삼차 개형 (3열 무테두리 Pure Ink 슬림 타일)
+      const cubicGroup = document.createElement('div');
+      cubicGroup.className = 'preset-group-block';
+      cubicGroup.appendChild(createSectionTitle('삼차 개형'));
+      cubicGroup.appendChild(createSquareThumbGrid([
+        { key: '3rd_normal', label: '극값 2' },
+        { key: '3rd_basic_cubic', label: 'x³' },
+        { key: '3rd_monotonic', label: '단조' }
+      ], 3));
+      scrollWrap.appendChild(cubicGroup);
 
-      // 3. 평면도형 (3열 텍스트 칩)
+      // 3. 사차 개형 (3열 × 2행 무테두리 Pure Ink 슬림 타일)
+      const quarticGroup = document.createElement('div');
+      quarticGroup.className = 'preset-group-block';
+      quarticGroup.appendChild(createSectionTitle('사차 개형'));
+      quarticGroup.appendChild(createSquareThumbGrid([
+        { key: '4th_asymmetric', label: '비대칭 W' },
+        { key: '4th_symmetric', label: '대칭 W' },
+        { key: '4th_inflection', label: '삼중근' },
+        { key: '4th_skew', label: '비대칭 U' },
+        { key: '4th_basic_bowl', label: 'x⁴' }
+      ], 3));
+      scrollWrap.appendChild(quarticGroup);
+
+      // 4. 평면도형 (3열 1행 고정 · 미니 선형 벡터 아이콘 + 라벨)
       const geomGroup = document.createElement('div');
       geomGroup.className = 'preset-group-block';
       geomGroup.appendChild(createSectionTitle('평면도형'));
       geomGroup.appendChild(createTextChipRow([
-        { key: 'geom_circle', label: '원' },
-        { key: 'geom_triangle', label: '삼각형' },
-        { key: 'geom_quad', label: '사각형' }
+        { key: 'geom_circle', label: '원', iconSvg: GEOM_MINI_ICONS.geom_circle },
+        { key: 'geom_triangle', label: '삼각형', iconSvg: GEOM_MINI_ICONS.geom_triangle },
+        { key: 'geom_quad', label: '사각형', iconSvg: GEOM_MINI_ICONS.geom_quad }
       ], 3));
       scrollWrap.appendChild(geomGroup);
     } else if (activeTab === 'tab_calculus') {
-      // 미적분 1:1 정사각형 개형 아틀라스 (좌표축 · 점근선 · 원점 통과/접함 · 극점 수선 포함)
+      // 최상단 직선 보조선 1클릭 추가 버튼 (녹화 리플레이 #railDrawer [data-preset="1st_linear"] 정합)
+      if (this.meta && this.meta['1st_linear']) {
+        const quickLineBtn = document.createElement('button');
+        quickLineBtn.type = 'button';
+        quickLineBtn.className = 'func-btn preset-calc-quick-line-btn';
+        quickLineBtn.dataset.preset = '1st_linear';
+        quickLineBtn.innerHTML = '<span class="func-name-text">＋ 일차 (직선 보조선 추가)</span>';
+        bindPresetClick(quickLineBtn, '1st_linear');
+        scrollWrap.appendChild(quickLineBtn);
+      }
+
+      // 미적분 현행 4종 (2열 × 2행 빈칸 없는 대칭 슬림 타일)
       const calcGroup = document.createElement('div');
       calcGroup.className = 'preset-group-block';
       calcGroup.appendChild(createSectionTitle('초월 · 분수 개형'));
@@ -4335,7 +4360,7 @@ class GraphApp {
         { key: 'killer_exp_quad', label: 'ax²·e⁻ᵇˣ', isFormula: true },
         { key: 'killer_log_frac', label: 'a·lnx/x', isFormula: true },
         { key: 'killer_frac_odd', label: 'ax/(x²+b)', isFormula: true }
-      ]));
+      ], 2));
       scrollWrap.appendChild(calcGroup);
     }
 
@@ -5845,16 +5870,7 @@ class GraphApp {
   syncShapePanel() {
     const panel = document.getElementById('quadModePanel');
     if (!panel) return;
-    const isBasicTab = (this.normalizePresetTab(this._currentCat) === 'tab_basic');
-    const ctx = this._resolvePresetTargetContext();
-    const g = ctx ? ctx.g : null;
-    const isQuad = Boolean(isBasicTab && g && g.type === 'geom_quad');
-    panel.style.display = isQuad ? '' : 'none';
-    if (!isQuad) return;
-    const mode = g.shapeMode || 'free';
-    document.querySelectorAll('.quad-mode-btn').forEach(b => b.classList.toggle('active', b.dataset.qmode === mode));
-    const chk = document.getElementById('chkQuadOrigin');
-    if (chk) chk.checked = !!g.originCenter;
+    panel.style.display = 'none';
   }
 
   initShapeControls() {
