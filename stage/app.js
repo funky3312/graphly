@@ -131,7 +131,7 @@
           if (!t || typeof t.closest !== 'function') return;
           if (t.closest(
             '#wrapAudioRecordToggle, #wrapStealthRecordDot, button, a, input, select, textarea, label, ' +
-            '.modal-backdrop, .cloud-modal-backdrop, .cloud-dup-modal-backdrop, #gdeskExitConfirmOverlay, .n-axis-studio-backdrop, #sidebarRail, #railDrawer, ' +
+            '.modal-backdrop, .cloud-modal-backdrop, .cloud-dup-modal-backdrop, #gdeskExitConfirmOverlay, .n-axis-studio-backdrop, #sidebarRail, #railDrawer, #floatingTimerWidget, ' +
             '#inkFloatingToolbar, #inkShapesPopover, #inkClipsPopover, #rightActionToolbar, #quickPillRemote, .problem-card-header, .card-btn'
           )) {
             return;
@@ -1057,6 +1057,7 @@
             tEl.closest('.n-axis-studio-backdrop') ||
             tEl.closest('.quick-pill-remote') ||
             tEl.closest('#quickPillRemote') ||
+            tEl.closest('#floatingTimerWidget') ||
             tEl.closest('.sidebar-rail') ||
             tEl.closest('#sidebarRail') ||
             tEl.closest('.rail-dock') ||
@@ -4396,6 +4397,9 @@
       const quickDonutPalette = (typeof this._getQuickDonutAudioKeyframeState === 'function')
         ? this._getQuickDonutAudioKeyframeState()
         : null;
+      const timerWidgetState = (typeof this._captureToolkitTimerReplayState === 'function')
+        ? this._captureToolkitTimerReplayState(forLive)
+        : null;
       const quickThemeOpen = Boolean(quickThemeEl && (quickThemeEl.classList.contains('open') || quickThemeEl.style.display === 'block' || quickThemeEl.style.display === 'flex'));
       const unrenderedPopupKind = this._detectActiveUnrenderedPopupKind();
       const railAddTargetPop = (railAddPopEl && railAddPopEl.style.display !== 'none')
@@ -4533,6 +4537,7 @@
         inkShapesPopOpen,
         quickShapeMode,
         quickDonutPalette,
+        timerWidgetState,
         quickThemeOpen,
         unrenderedPopupKind,
         railAddTargetPop,
@@ -6296,6 +6301,9 @@
         if (typeof this.applyReplayQuickDonutKeyframe === 'function') {
           this.applyReplayQuickDonutKeyframe(kf.quickDonutPalette || null);
         }
+        if (typeof this._applyReplayToolkitTimerKeyframe === 'function') {
+          this._applyReplayToolkitTimerKeyframe(kf.timerWidgetState || null, this.audioPlayCurrentMs);
+        }
         if (typeof this._applyReplayToolkitModalKeyframe === 'function') {
           this._applyReplayToolkitModalKeyframe(kf);
         }
@@ -6397,7 +6405,7 @@
       if (isBusyDrawingNow) {
         this._lastAudioInkActivePerfMs = performance.now();
       }
-      if (capLive && (force || !isBusyDrawingNow || this.isQuickDonutPaletteOpen)) {
+      if (capLive && (force || !isBusyDrawingNow || this.isQuickDonutPaletteOpen || this._isDraggingToolkitTimer)) {
         if (typeof this._markHostLiveKeyframeDirty === 'function') {
           this._markHostLiveKeyframeDirty(Boolean(force));
         }
@@ -6424,7 +6432,10 @@
       const toolkitPanelSig = (curDrawerOpen && this.activeDrawerPanel === 'panelToolkit' && typeof this._getToolkitDrawerReplaySig === 'function')
         ? this._getToolkitDrawerReplaySig()
         : '';
-      const uiDiscreteSig = `${Boolean(this.isGraphCovered)}|${Boolean(this.isAllUIHidden)}|${Boolean(this.keepInkBarOnHide)}|${Boolean(this.keepSlideBarOnHide)}|${this.currentThemeKey || ''}|${this.boardPaperType || ''}|${Boolean(this.isMonochromeMode)}|${curDrawerOpen}|${this.activeDrawerPanel || ''}|${this._currentCat || ''}|${Boolean(this.isInkMode)}|${Boolean(this.isBottomInkBarHidden)}|${this.inkDockPosition || 'bottom'}|${this.activeInkTool || ''}|${this.quickShapeMode || ''}|${Boolean(this.isPenDashed)}|${this.inkPenStyle || ''}|${Boolean(this.isQuickPillRemoteOpen)}|${Boolean(this.isGraphSnapMode)}|${Boolean(this.isPdfToGraphCropMode)}|${Boolean(this._isPdfCropChoiceMenuOpen)}|${Boolean(this.isCurveSelected)}|${Boolean(this.useIntersectionDetector)}|${Boolean(this.showGridNumbers)}|${Boolean(this.showInverseGuide)}|${this._openPwRegionIdx ?? ''}|${popBits}|${hasLassoSel}|${Boolean(this.isLassoSelecting)}|${Boolean(this.isDraggingLassoSelection)}|${Boolean(this.isResizingLassoSelection)}|${Boolean(this.isRotatingLassoSelection)}|${Boolean(this._lassoFlipAnim)}|${activeToolkitModalSig}|${toolkitPanelSig}`;
+      const timerWidgetSig = (this._tkTimerState && this._tkTimerState.isOpen)
+        ? `1:${this._tkTimerState.mode}:${this._tkTimerState.viewMode}:${this._tkTimerState.isRunning ? 1 : 0}:${this._tkTimerState.runSessionSeq || 0}`
+        : '0';
+      const uiDiscreteSig = `${Boolean(this.isGraphCovered)}|${Boolean(this.isAllUIHidden)}|${Boolean(this.keepInkBarOnHide)}|${Boolean(this.keepSlideBarOnHide)}|${this.currentThemeKey || ''}|${this.boardPaperType || ''}|${Boolean(this.isMonochromeMode)}|${curDrawerOpen}|${this.activeDrawerPanel || ''}|${this._currentCat || ''}|${Boolean(this.isInkMode)}|${Boolean(this.isBottomInkBarHidden)}|${this.inkDockPosition || 'bottom'}|${this.activeInkTool || ''}|${this.quickShapeMode || ''}|${Boolean(this.isPenDashed)}|${this.inkPenStyle || ''}|${Boolean(this.isQuickPillRemoteOpen)}|${Boolean(this.isGraphSnapMode)}|${Boolean(this.isPdfToGraphCropMode)}|${Boolean(this._isPdfCropChoiceMenuOpen)}|${Boolean(this.isCurveSelected)}|${Boolean(this.useIntersectionDetector)}|${Boolean(this.showGridNumbers)}|${Boolean(this.showInverseGuide)}|${this._openPwRegionIdx ?? ''}|${popBits}|${hasLassoSel}|${Boolean(this.isLassoSelecting)}|${Boolean(this.isDraggingLassoSelection)}|${Boolean(this.isResizingLassoSelection)}|${Boolean(this.isRotatingLassoSelection)}|${Boolean(this._lassoFlipAnim)}|${activeToolkitModalSig}|${toolkitPanelSig}|${timerWidgetSig}`;
       const uiDiscreteChanged = (uiDiscreteSig !== this._lastRecordedUiDiscreteSig);
 
       const isActivelyDraggingGraph = Boolean(
@@ -6447,6 +6458,7 @@
         this.isRotatingLassoSelection ||
         Boolean(this._lassoFlipAnim) ||
         this.isDraggingTextLabel ||
+        this._isDraggingToolkitTimer ||
         (typeof this._isToolkitActivelyAnimatingOrDragging === 'function' && this._isToolkitActivelyAnimatingOrDragging())
       );
       const dragStartedNow = Boolean(isActivelyDraggingGraph && !this._wasActivelyDraggingGraph);
@@ -6499,6 +6511,7 @@
         kf.inkShapesPopOpen,
         kf.quickShapeMode,
         kf.quickDonutPalette,
+        (typeof this._getToolkitTimerReplayHashKey === 'function') ? this._getToolkitTimerReplayHashKey(kf.timerWidgetState) : kf.timerWidgetState,
         kf.quickThemeOpen,
         kf.unrenderedPopupKind,
         kf.railAddTargetPop,
@@ -6722,6 +6735,7 @@
         { id: 'panelQuickExport', sel: '#panelQuickExport' },
         { id: 'rightActionToolbar', sel: '#rightActionToolbar, .canvas-quick-toolbar' },
         { id: 'quickPillRemote', sel: '#quickPillRemote' },
+        { id: 'floatingTimerWidget', sel: '#floatingTimerWidget' },
         { id: 'graphSnapFloatingBar', sel: '#graphSnapFloatingBar, .graph-snap-floating-bar' },
         { id: 'pdfToGraphCropFloatingBar', sel: '#pdfToGraphCropFloatingBar' },
         { id: 'ctxSymmetryPopover', sel: '#ctxSymmetryPopover' },
@@ -9135,6 +9149,9 @@
       if (typeof this._interpolateToolkitReplayKeyframes === 'function') {
         this._interpolateToolkitReplayKeyframes(kfA, kfB, merged, alpha);
       }
+      if (typeof this._interpolateToolkitTimerReplayKeyframes === 'function') {
+        this._interpolateToolkitTimerReplayKeyframes(kfA, kfB, merged, alpha);
+      }
 
       if (
         Array.isArray(kfA.graphs) &&
@@ -10309,6 +10326,9 @@
           this._applyAudioWorkspaceKeyframe(prevEv.state);
         }
       }
+      if (typeof this._syncReplayToolkitTimerAt === 'function') {
+        this._syncReplayToolkitTimerAt(playMs);
+      }
     }
 
     _projectCanvasCursorAtEventCamera(ev) {
@@ -11002,6 +11022,7 @@
           const isTransientContextBar = (
             Boolean(ev.tkModalId) ||
             barIdStr === 'quickDonutPaletteOverlay' ||
+            barIdStr === 'floatingTimerWidget' ||
             barIdStr === 'lassoActionFloatingBar' ||
             barIdStr === 'curveContextBar' ||
             barIdStr === 'ctxSymmetryPopover' ||
@@ -13068,6 +13089,7 @@
         'inkFloatingToolbar',
         'rightActionToolbar',
         'quickPillRemote',
+        'floatingTimerWidget',
         'graphSnapFloatingBar',
         'pdfToGraphCropFloatingBar',
         'curveContextBar',

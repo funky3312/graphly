@@ -43763,3 +43763,557 @@ body:not(.theme-light) #panelSettings #settingsAccountSection .settings-auth-leg
 #panelSettings #settingsAccountSection #settingsAccountLoggedOutActions[style*="display:none"] ~ .settings-auth-legal-note {
   display: none !important;
 }
+
+/* =========================================================================
+   ⏱ 시각화 도구 서랍(#panelToolkit) 좌상단 [타이머] 버튼 & 100% 올벡터 플로팅 타이머·스톱워치 (#floatingTimerWidget)
+   ========================================================================= */
+#panelToolkit .toolkit-timer-launch-btn {
+  height: 23px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 10.8px;
+  font-weight: 650;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+#panelToolkit .toolkit-timer-launch-btn:hover {
+  background: #f8fafc;
+  border-color: #94a3b8;
+}
+
+#panelToolkit .toolkit-timer-launch-btn.is-open {
+  background: rgba(37, 99, 235, 0.1);
+  border-color: rgba(37, 99, 235, 0.34);
+  color: #2563eb;
+  font-weight: 700;
+}
+
+body:not(.theme-light) #panelToolkit .toolkit-timer-launch-btn {
+  background: rgba(30, 41, 59, 0.65);
+  border-color: rgba(148, 163, 184, 0.28);
+  color: #f8fafc;
+}
+
+body:not(.theme-light) #panelToolkit .toolkit-timer-launch-btn:hover {
+  background: rgba(51, 65, 85, 0.82);
+  border-color: rgba(226, 232, 240, 0.45);
+}
+
+body:not(.theme-light) #panelToolkit .toolkit-timer-launch-btn.is-open {
+  background: rgba(96, 165, 250, 0.16);
+  border-color: rgba(96, 165, 250, 0.42);
+  color: #60a5fa;
+}
+
+#floatingTimerWidget {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 120;
+  background: rgba(255, 255, 255, 0.97);
+  border: 1px solid rgba(15, 23, 42, 0.14);
+  box-shadow: 0 20px 44px -10px rgba(15, 23, 42, 0.18), 0 6px 16px -4px rgba(15, 23, 42, 0.08);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  color: #0f172a;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+#floatingTimerWidget *,
+#floatingTimerWidget *::before,
+#floatingTimerWidget *::after {
+  box-sizing: border-box;
+}
+
+#floatingTimerWidget button > svg,
+#floatingTimerWidget button > span {
+  pointer-events: none;
+}
+
+#floatingTimerWidget.is-hidden {
+  display: none !important;
+}
+
+#floatingTimerWidget.is-dragging {
+  cursor: grabbing;
+}
+
+#floatingTimerWidget.is-replay-readonly {
+  pointer-events: none !important;
+}
+
+body:not(.theme-light) #floatingTimerWidget {
+  background: rgba(15, 23, 42, 0.96);
+  border-color: rgba(148, 163, 184, 0.26);
+  box-shadow: 0 24px 52px rgba(0, 0, 0, 0.65);
+  color: #f8fafc;
+}
+
+#floatingTimerWidget.view-normal {
+  width: 304px;
+  border-radius: 15px;
+  padding: 12px 14px 14px;
+}
+
+#floatingTimerWidget.view-large {
+  width: 464px;
+  border-radius: 20px;
+  padding: 16px 22px 20px;
+}
+
+#floatingTimerWidget.view-compact {
+  width: auto;
+  min-width: 244px;
+  border-radius: 13px;
+  padding: 8px 10px 8px 12px;
+}
+
+#floatingTimerWidget .tw-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+#floatingTimerWidget .tw-mode-tabs {
+  display: inline-flex;
+  padding: 2.5px;
+  border-radius: 8px;
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  gap: 2px;
+}
+
+body:not(.theme-light) #floatingTimerWidget .tw-mode-tabs {
+  background: rgba(30, 41, 59, 0.9);
+  border-color: rgba(148, 163, 184, 0.2);
+}
+
+#floatingTimerWidget .tw-mode-tab {
+  height: 25px;
+  padding: 0 11px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: #64748b;
+  font-size: 11.8px;
+  font-weight: 650;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+body:not(.theme-light) #floatingTimerWidget .tw-mode-tab {
+  color: #94a3b8;
+}
+
+#floatingTimerWidget .tw-mode-tab.active {
+  background: #ffffff;
+  color: #0f172a;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.1);
+}
+
+body:not(.theme-light) #floatingTimerWidget .tw-mode-tab.active {
+  background: #334155;
+  color: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+}
+
+#floatingTimerWidget .tw-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+#floatingTimerWidget .tw-icon-btn {
+  width: 27px;
+  height: 27px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #64748b;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+body:not(.theme-light) #floatingTimerWidget .tw-icon-btn {
+  color: #94a3b8;
+}
+
+#floatingTimerWidget .tw-icon-btn:hover:not(:disabled) {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+
+body:not(.theme-light) #floatingTimerWidget .tw-icon-btn:hover:not(:disabled) {
+  background: rgba(51, 65, 85, 0.9);
+  color: #f8fafc;
+}
+
+#floatingTimerWidget .tw-icon-btn:disabled {
+  opacity: 0.32;
+  cursor: default;
+}
+
+#floatingTimerWidget .tw-display-box {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 14px 0 12px;
+}
+
+#floatingTimerWidget.view-large .tw-display-box {
+  padding: 22px 0 18px;
+}
+
+#floatingTimerWidget .tw-center-ring-stage {
+  position: relative;
+  width: 172px;
+  height: 172px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#floatingTimerWidget.view-large .tw-center-ring-stage {
+  width: 272px;
+  height: 272px;
+}
+
+#floatingTimerWidget .tw-center-ring-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+#floatingTimerWidget .tw-side-gauge-svg {
+  flex-shrink: 0;
+  display: block;
+  pointer-events: none;
+}
+
+#floatingTimerWidget .tw-ring-track {
+  stroke: #e2e8f0;
+}
+
+#floatingTimerWidget .tw-ring-progress {
+  stroke: #0f172a;
+}
+
+body:not(.theme-light) #floatingTimerWidget .tw-ring-track {
+  stroke: rgba(148, 163, 184, 0.22);
+}
+
+body:not(.theme-light) #floatingTimerWidget .tw-ring-progress {
+  stroke: #f8fafc;
+}
+
+#floatingTimerWidget .timer-digits-btn {
+  position: relative;
+  z-index: 2;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  cursor: pointer;
+  padding: 3px 9px;
+  border-radius: 10px;
+  transition: background 0.12s ease;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#floatingTimerWidget .timer-digits-btn.editable:hover {
+  background: #f1f5f9;
+}
+
+body:not(.theme-light) #floatingTimerWidget .timer-digits-btn.editable:hover {
+  background: rgba(51, 65, 85, 0.85);
+}
+
+#floatingTimerWidget .timer-digits-btn:not(.editable) {
+  cursor: grab;
+}
+
+#floatingTimerWidget .timer-digits {
+  font-size: 46px;
+  font-weight: 760;
+  line-height: 1.05;
+  letter-spacing: -0.025em;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+  color: #0f172a;
+}
+
+body:not(.theme-light) #floatingTimerWidget .timer-digits {
+  color: #f8fafc;
+}
+
+#floatingTimerWidget .tw-center-ring-stage .timer-digits {
+  font-size: 38px;
+}
+
+#floatingTimerWidget.view-large .timer-digits {
+  font-size: 88px;
+  letter-spacing: -0.03em;
+}
+
+#floatingTimerWidget.view-large .tw-center-ring-stage .timer-digits {
+  font-size: 66px;
+}
+
+#floatingTimerWidget .tw-inline-input-wrap {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+#floatingTimerWidget .tw-time-input {
+  width: 66px;
+  height: 44px;
+  border-radius: 9px;
+  border: 1.5px solid #94a3b8;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 25px;
+  font-weight: 750;
+  font-family: inherit;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  outline: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+body:not(.theme-light) #floatingTimerWidget .tw-time-input {
+  background: rgba(30, 41, 59, 0.85);
+  border-color: rgba(148, 163, 184, 0.45);
+  color: #f8fafc;
+}
+
+#floatingTimerWidget .tw-center-ring-stage .tw-time-input {
+  width: 54px;
+  height: 38px;
+  font-size: 21px;
+}
+
+#floatingTimerWidget .tw-time-input:focus {
+  border-color: #0f172a;
+}
+
+body:not(.theme-light) #floatingTimerWidget .tw-time-input:focus {
+  border-color: #f8fafc;
+}
+
+#floatingTimerWidget.view-large .tw-time-input {
+  width: 102px;
+  height: 66px;
+  font-size: 42px;
+  border-radius: 12px;
+}
+
+#floatingTimerWidget.view-large .tw-center-ring-stage .tw-time-input {
+  width: 86px;
+  height: 58px;
+  font-size: 36px;
+}
+
+#floatingTimerWidget .tw-time-colon {
+  font-size: 24px;
+  font-weight: 750;
+  color: #64748b;
+}
+
+body:not(.theme-light) #floatingTimerWidget .tw-time-colon {
+  color: #94a3b8;
+}
+
+#floatingTimerWidget.view-large .tw-time-colon {
+  font-size: 40px;
+}
+
+#floatingTimerWidget .tw-preset-row {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 5px;
+  margin-bottom: 10px;
+}
+
+#floatingTimerWidget .tw-preset-chip {
+  height: 29px;
+  padding: 0 2px;
+  border-radius: 7px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  color: #334155;
+  font-size: 11.3px;
+  font-weight: 650;
+  font-family: inherit;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: background 0.11s ease, border-color 0.11s ease, color 0.11s ease;
+}
+
+body:not(.theme-light) #floatingTimerWidget .tw-preset-chip {
+  background: rgba(30, 41, 59, 0.78);
+  border-color: rgba(148, 163, 184, 0.22);
+  color: #cbd5e1;
+}
+
+#floatingTimerWidget.view-large .tw-preset-chip {
+  height: 35px;
+  font-size: 12.5px;
+}
+
+#floatingTimerWidget .tw-preset-chip:hover {
+  background: #f1f5f9;
+  border-color: #94a3b8;
+  color: #0f172a;
+}
+
+body:not(.theme-light) #floatingTimerWidget .tw-preset-chip:hover {
+  background: rgba(51, 65, 85, 0.92);
+  border-color: rgba(226, 232, 240, 0.42);
+  color: #f8fafc;
+}
+
+#floatingTimerWidget .tw-action-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+#floatingTimerWidget .tw-sub-btn {
+  height: 36px;
+  padding: 0 13px;
+  border-radius: 9px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  color: #334155;
+  font-size: 12.2px;
+  font-weight: 650;
+  font-family: inherit;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+body:not(.theme-light) #floatingTimerWidget .tw-sub-btn {
+  background: rgba(30, 41, 59, 0.78);
+  border-color: rgba(148, 163, 184, 0.22);
+  color: #cbd5e1;
+}
+
+#floatingTimerWidget .tw-sub-btn:hover:not(:disabled) {
+  background: #f1f5f9;
+  border-color: #94a3b8;
+  color: #0f172a;
+}
+
+body:not(.theme-light) #floatingTimerWidget .tw-sub-btn:hover:not(:disabled) {
+  background: rgba(51, 65, 85, 0.92);
+  border-color: rgba(226, 232, 240, 0.42);
+  color: #f8fafc;
+}
+
+#floatingTimerWidget .tw-sub-btn:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+
+#floatingTimerWidget .tw-main-btn {
+  flex: 1;
+  height: 36px;
+  padding: 0 16px;
+  border-radius: 9px;
+  border: none;
+  background: #0f172a;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 750;
+  font-family: inherit;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+
+body:not(.theme-light) #floatingTimerWidget .tw-main-btn {
+  background: #f8fafc;
+  color: #0f172a;
+}
+
+#floatingTimerWidget .tw-main-btn:hover:not(:disabled) {
+  background: #1e293b;
+}
+
+body:not(.theme-light) #floatingTimerWidget .tw-main-btn:hover:not(:disabled) {
+  background: #e2e8f0;
+}
+
+#floatingTimerWidget .tw-main-btn:disabled {
+  opacity: 0.36;
+  cursor: default;
+}
+
+#floatingTimerWidget.view-large .tw-sub-btn,
+#floatingTimerWidget.view-large .tw-main-btn {
+  height: 44px;
+  font-size: 14.5px;
+  border-radius: 11px;
+}
+
+#floatingTimerWidget .tw-compact-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+#floatingTimerWidget .tw-compact-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+#floatingTimerWidget.view-compact .timer-digits {
+  font-size: 22.5px;
+  font-weight: 760;
+  letter-spacing: -0.02em;
+}
+
+#floatingTimerWidget .tw-compact-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}

@@ -3517,13 +3517,20 @@
       return inksPayload;
     }
 
+    _serializeHostKfFieldForDiff(k, val) {
+      if (k === 'timerWidgetState' && val && typeof this._getToolkitTimerReplayHashKey === 'function') {
+        return JSON.stringify(this._getToolkitTimerReplayHashKey(val));
+      }
+      return JSON.stringify(val);
+    }
+
     _cacheHostBaseKeyframeFields(kf) {
       this._hostBaseKfFieldJson.clear();
       if (!kf || typeof kf !== 'object') return;
       const keys = Object.keys(kf);
       for (let i = 0; i < keys.length; i++) {
         const k = keys[i];
-        this._hostBaseKfFieldJson.set(k, JSON.stringify(kf[k]));
+        this._hostBaseKfFieldJson.set(k, this._serializeHostKfFieldForDiff(k, kf[k]));
       }
     }
 
@@ -4179,7 +4186,7 @@
       for (let i = 0; i < keys.length; i++) {
         const k = keys[i];
         const val = cleanKf[k];
-        const nextJson = JSON.stringify(val);
+        const nextJson = this._serializeHostKfFieldForDiff(k, val);
         const prevJson = this._hostBaseKfFieldJson.get(k);
         if (nextJson !== prevJson) {
           this._hostBaseKfFieldJson.set(k, nextJson);
@@ -5618,7 +5625,7 @@
         }
       });
       if (applyFullDefaults) {
-        ['toolkitModalId', 'toolkitStatic', 'toolkitDyn', 'pwPopover', 'quickShapeMode', 'quickDonutPalette', 'unrenderedPopupKind', 'railAddTargetPop', 'snapDragRect', 'lassoState', 'stickerDraft', 'cardStickerDraft', 'dropLineHoverCandidate', 'pdfBoardLayout', 'probCardUid', 'graphCardUid', 'graphCardPipSnap'].forEach((nk) => {
+        ['toolkitModalId', 'toolkitStatic', 'toolkitDyn', 'pwPopover', 'quickShapeMode', 'quickDonutPalette', 'timerWidgetState', 'unrenderedPopupKind', 'railAddTargetPop', 'snapDragRect', 'lassoState', 'stickerDraft', 'cardStickerDraft', 'dropLineHoverCandidate', 'pdfBoardLayout', 'probCardUid', 'graphCardUid', 'graphCardPipSnap'].forEach((nk) => {
           if (out[nk] === undefined) out[nk] = null;
         });
       }
@@ -7197,7 +7204,8 @@
       const keepAlive = Boolean(
         this._studentNeedsImmediateRender ||
         (this._studentActiveLiveStrokes && this._studentActiveLiveStrokes.size > 0) ||
-        playMs < ((this._studentMaxPlayoutTargetMs || 0) + 36)
+        playMs < ((this._studentMaxPlayoutTargetMs || 0) + 36) ||
+        (typeof this._isReplayToolkitTimerActivelyTicking === 'function' && this._isReplayToolkitTimerActivelyTicking())
       );
       if (keepAlive) {
         this._studentLiveRafId = requestAnimationFrame((nextTs) => this._runStudentLiveViewerRafFrame(nextTs));
