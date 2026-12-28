@@ -143,8 +143,12 @@ body.ios-top-guard-active.ui-all-hidden-mode #graphSnapFloatingBar {
   top: calc(18px + var(--ios-top-safe-guard, 36px)) !important;
 }
 
-body.ios-top-guard-active .ui-hidden-edge-pull-tab {
-  top: calc(52px + var(--ios-top-safe-guard, 36px)) !important;
+body.ios-top-guard-active #btnRestoreAllUITab.ui-hidden-edge-pull-tab {
+  top: calc(15px + var(--ios-top-safe-guard, 36px)) !important;
+}
+
+body.graphly-desktop-app:not(.fullscreen-mode):not(.screen-annotate-mode):not(.gdesk-sa-isolated-canvas) #btnRestoreAllUITab.ui-hidden-edge-pull-tab {
+  top: calc(15px + var(--app-top-chrome-offset, 32px)) !important;
 }
 
 body.ios-top-guard-active .pdf-to-graph-crop-bar {
@@ -211,6 +215,14 @@ body.ios-top-guard-active .smart-modal-card > .smart-modal-body {
 body.ios-top-guard-active .stealth-rec-dot-wrap,
 body.graphly-desktop-app:not(.fullscreen-mode):not(.screen-annotate-mode):not(.gdesk-sa-isolated-canvas) .stealth-rec-dot-wrap {
   top: calc(10px + var(--app-top-chrome-offset, 32px)) !important;
+}
+
+body.ios-top-guard-active.ui-all-hidden-mode .stealth-rec-dot-wrap {
+  top: calc(17px + var(--ios-top-safe-guard, 36px)) !important;
+}
+
+body.graphly-desktop-app.ui-all-hidden-mode:not(.fullscreen-mode):not(.screen-annotate-mode):not(.gdesk-sa-isolated-canvas) .stealth-rec-dot-wrap {
+  top: calc(17px + var(--app-top-chrome-offset, 32px)) !important;
 }
 
 body.ios-top-guard-active .welcome-splash,
@@ -13484,9 +13496,15 @@ body.audio-replay-active #quickDonutPaletteOverlay *,
 body.student-audio-video-only #inkClipsPopover,
 body.student-audio-video-only #inkClipsPopover *,
 body.audio-replay-active #inkClipsPopover,
-body.audio-replay-active #inkClipsPopover *,
+body.audio-replay-active #inkClipsPopover * {
+  pointer-events: none !important;
+}
+
 body.student-audio-video-only #btnRestoreAllUITab,
-body.audio-replay-active #btnRestoreAllUITab {
+body.audio-replay-active #btnRestoreAllUITab,
+body.student-live-viewer-mode #btnRestoreAllUITab,
+body.gdesk-capturing-screen #btnRestoreAllUITab {
+  opacity: 0 !important;
   pointer-events: none !important;
 }
 
@@ -18437,113 +18455,127 @@ body.ui-all-hidden-mode #pdfToGraphCropFloatingBar {
 
 body.ui-all-hidden-mode #graphSnapFloatingBar {
   top: 18px !important;
-  right: 40px !important;
+  right: 54px !important;
 }
 
-/* 메뉴 숨김(H) + 필기바 유지 시: 사라진 좌·우 아이콘 외곽 라인(18px)으로 필기바 정렬 & 우측 복귀 탭(52~96px, 터치 쿠션 106px) 침범 차단 */
+body.ui-all-hidden-mode.stealth-rec-dot-visible #graphSnapFloatingBar {
+  right: 84px !important;
+}
+
+body.ui-all-hidden-mode.ui-hide-keep-slide .lesson-playlist-nav-bar,
+body.ui-all-hidden-mode.ui-hide-keep-slide .pdf-board-nav-bar {
+  right: 54px !important;
+}
+
+body.ui-all-hidden-mode.ui-hide-keep-slide.stealth-rec-dot-visible .lesson-playlist-nav-bar,
+body.ui-all-hidden-mode.ui-hide-keep-slide.stealth-rec-dot-visible .pdf-board-nav-bar {
+  right: 84px !important;
+}
+
+body.ui-all-hidden-mode .stealth-rec-dot-wrap {
+  top: 17px;
+  right: 52px;
+}
+
+/* 메뉴 숨김(H) + 필기바 유지 시: 좌·우 모두 18px 외곽 + 세로 정중앙(top: 50%) 대칭 배치 (PC 창모드 스크롤·우하단 쏠림 해소) */
 body.ui-all-hidden-mode.ui-hide-keep-ink #inkFloatingToolbar.ink-floating-toolbar[data-dock-pos="left"] {
   left: 18px;
 }
 
 body.ui-all-hidden-mode.ui-hide-keep-ink #inkFloatingToolbar.ink-floating-toolbar[data-dock-pos="right"] {
   right: 18px;
-  top: 106px;
-  bottom: 14px;
-  margin-top: auto;
-  margin-bottom: auto;
-  height: max-content;
-  max-height: calc(100% - 120px);
-  transform: none;
+  top: 50%;
+  bottom: auto;
+  margin-top: 0;
+  margin-bottom: 0;
+  height: auto;
+  max-height: calc(100% - 28px);
+  transform: translateY(-50%);
 }
 
-/* 숨기는 순간 제자리에서 3회 선명하게 깜빡인 뒤 서서히 완전 투명(opacity: 0) 소멸, 마우스 접근 시 제자리 재등장 */
-@keyframes uiHiddenTabBlink3 {
-  0%, 11% {
-    opacity: 0.98;
-  }
-  23% {
-    opacity: 0.06;
-  }
-  35%, 45% {
-    opacity: 0.98;
-  }
-  57% {
-    opacity: 0.06;
-  }
-  69%, 78% {
-    opacity: 0.98;
-  }
-  100% {
-    opacity: 0;
+@media (max-height: 700px) {
+  body.ui-all-hidden-mode.ui-hide-keep-ink:not(.replay-fixed-stage) #inkFloatingToolbar.ink-floating-toolbar[data-dock-pos="right"] {
+    top: 48px;
+    bottom: 10px;
+    margin-top: auto;
+    margin-bottom: auto;
+    height: max-content;
+    max-height: calc(100% - 58px);
+    transform: none;
   }
 }
 
-.ui-hidden-edge-pull-tab {
+@media (max-height: 736px) {
+  body.ios-top-guard-active.ui-all-hidden-mode.ui-hide-keep-ink:not(.replay-fixed-stage) #inkFloatingToolbar.ink-floating-toolbar[data-dock-pos="right"],
+  body.graphly-desktop-app:not(.fullscreen-mode):not(.screen-annotate-mode):not(.gdesk-sa-isolated-canvas).ui-all-hidden-mode.ui-hide-keep-ink:not(.replay-fixed-stage) #inkFloatingToolbar.ink-floating-toolbar[data-dock-pos="right"] {
+    top: 48px;
+    bottom: 10px;
+    margin-top: auto;
+    margin-bottom: auto;
+    height: max-content;
+    max-height: calc(100% - 58px);
+    transform: none;
+  }
+}
+
+/* 우상단 상시 은은 노출(35%) 복귀 미니박스 (28×28px · 양옆 툴바창 아이콘) */
+#btnRestoreAllUITab.ui-hidden-edge-pull-tab {
   position: fixed;
-  top: 52px;
-  right: 0;
+  top: 15px;
+  right: 18px;
   width: 28px;
-  height: 44px;
+  height: 28px;
   padding: 0;
-  border-radius: 7px 0 0 7px;
-  border: 1px solid rgba(59, 130, 246, 0.78);
-  border-right: none;
-  background: rgba(37, 99, 235, 0.22);
-  color: #2563eb;
-  box-shadow: -3px 4px 14px rgba(37, 99, 235, 0.26);
+  box-sizing: border-box;
+  border-radius: 7.5px;
+  border: 1px solid rgba(100, 116, 139, 0.38);
+  background: rgba(255, 255, 255, 0.92);
+  color: #334155;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
   z-index: 620;
-  opacity: 0;
+  opacity: 0.35;
   touch-action: none;
   -webkit-user-select: none;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
-  transition: opacity 0.36s ease, background 0.22s ease, border-color 0.22s ease, color 0.22s ease, box-shadow 0.22s ease;
+  transition: opacity 0.16s ease, background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease, transform 0.12s ease;
 }
 
-.ui-hidden-edge-pull-tab svg {
+#btnRestoreAllUITab.ui-hidden-edge-pull-tab svg {
   pointer-events: none;
 }
 
-/* 시각 크기는 유지하고 우측 베젤(Slide Over) 간섭 회피용 최소 투명 터치 쿠션만 확보 */
-.ui-hidden-edge-pull-tab::before {
-  content: '';
-  position: absolute;
-  top: -10px;
-  bottom: -10px;
-  left: -10px;
-  right: 0;
-}
-
-body:not(.theme-light) .ui-hidden-edge-pull-tab {
-  border-color: rgba(147, 197, 253, 0.88);
-  background: rgba(59, 130, 246, 0.38);
-  color: #bfdbfe;
-  box-shadow: -3px 4px 16px rgba(59, 130, 246, 0.38);
-}
-
-.ui-hidden-edge-pull-tab.peek-highlight {
-  animation: uiHiddenTabBlink3 2.5s ease-in-out forwards;
-}
-
-body.gdesk-capturing-screen .ui-hidden-edge-pull-tab.peek-highlight {
-  animation: none !important;
-  opacity: 0 !important;
+body:not(.theme-light) #btnRestoreAllUITab.ui-hidden-edge-pull-tab {
+  border-color: rgba(148, 163, 184, 0.34);
+  background: rgba(15, 23, 42, 0.88);
+  color: #cbd5e1;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.28);
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .ui-hidden-edge-pull-tab:not(.peek-highlight):hover {
-    opacity: 0.96;
-    transition: opacity 0.18s ease;
+  #btnRestoreAllUITab.ui-hidden-edge-pull-tab:hover {
+    opacity: 1;
+    border-color: #3b82f6;
+    background: #ffffff;
+    color: #1d4ed8;
+    box-shadow: 0 4px 12px rgba(37, 99, 235, 0.18);
+  }
+
+  body:not(.theme-light) #btnRestoreAllUITab.ui-hidden-edge-pull-tab:hover {
+    border-color: #60a5fa;
+    background: rgba(30, 41, 59, 0.98);
+    color: #93c5fd;
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.42);
   }
 }
 
-.ui-hidden-edge-pull-tab:not(.peek-highlight):active {
-  opacity: 0.96;
-  transition: opacity 0.1s ease;
+#btnRestoreAllUITab.ui-hidden-edge-pull-tab:active {
+  opacity: 1;
+  transform: scale(0.95);
 }
 
 /* ============================================================================
@@ -43032,26 +43064,34 @@ body.theme-light #liveBroadcastStatusPill.live-broadcast-status-pill {
   color: #0f172a;
 }
 
-/* H 전체 숨김 모드에서도 body 직속 알약은 우상단 안전 위치(스텔스 녹화 점 왼쪽)에 유지 */
+/* H 전체 숨김 모드에서도 body 직속 알약은 우상단 1줄(복귀 미니박스·녹화 점·페이지바/스냅바 왼쪽)에 나란히 정렬 */
 body.ui-all-hidden-mode #liveBroadcastStatusPill.live-broadcast-status-pill {
-  top: 10px;
-  right: 40px;
+  top: 14px;
+  right: 54px;
 }
 
-body.ios-top-guard-active #liveBroadcastStatusPill.live-broadcast-status-pill {
+body.ui-all-hidden-mode.stealth-rec-dot-visible #liveBroadcastStatusPill.live-broadcast-status-pill {
+  right: 84px;
+}
+
+body.ui-all-hidden-mode.ui-hide-keep-slide:not(.workspace-graph-mode) #liveBroadcastStatusPill.live-broadcast-status-pill,
+body.ui-all-hidden-mode.graph-snap-bar-visible #liveBroadcastStatusPill.live-broadcast-status-pill {
+  right: 196px;
+}
+
+body.ui-all-hidden-mode.stealth-rec-dot-visible.ui-hide-keep-slide:not(.workspace-graph-mode) #liveBroadcastStatusPill.live-broadcast-status-pill,
+body.ui-all-hidden-mode.stealth-rec-dot-visible.graph-snap-bar-visible #liveBroadcastStatusPill.live-broadcast-status-pill {
+  right: 226px;
+}
+
+body.ios-top-guard-active #liveBroadcastStatusPill.live-broadcast-status-pill,
+body.ios-top-guard-active.ui-all-hidden-mode #liveBroadcastStatusPill.live-broadcast-status-pill {
   top: calc(14px + var(--ios-top-safe-guard, 36px));
 }
 
-body.ios-top-guard-active.ui-all-hidden-mode #liveBroadcastStatusPill.live-broadcast-status-pill {
-  top: calc(10px + var(--ios-top-safe-guard, 36px));
-}
-
-body.graphly-desktop-app:not(.fullscreen-mode):not(.screen-annotate-mode):not(.gdesk-sa-isolated-canvas) #liveBroadcastStatusPill.live-broadcast-status-pill {
-  top: calc(14px + var(--app-top-chrome-offset, 32px));
-}
-
+body.graphly-desktop-app:not(.fullscreen-mode):not(.screen-annotate-mode):not(.gdesk-sa-isolated-canvas) #liveBroadcastStatusPill.live-broadcast-status-pill,
 body.graphly-desktop-app.ui-all-hidden-mode:not(.fullscreen-mode):not(.screen-annotate-mode):not(.gdesk-sa-isolated-canvas) #liveBroadcastStatusPill.live-broadcast-status-pill {
-  top: calc(10px + var(--app-top-chrome-offset, 32px));
+  top: calc(14px + var(--app-top-chrome-offset, 32px));
 }
 
 #liveBroadcastStatusPill .live-pill-status-group {

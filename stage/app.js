@@ -7609,8 +7609,12 @@
         sideMenu.classList.toggle('is-paused', Boolean(this.isAudioRecording && isPaused));
         sideMenu.style.display = (this.isAudioRecording && !useStealthRecUI && this._isAudioRecMenuOpen) ? 'flex' : 'none';
       }
+      const showStealthDot = Boolean(this.isAudioRecording && useStealthRecUI);
       if (wrapStealthDot) {
-        wrapStealthDot.style.display = (this.isAudioRecording && useStealthRecUI) ? 'flex' : 'none';
+        wrapStealthDot.style.display = showStealthDot ? 'flex' : 'none';
+      }
+      if (typeof document !== 'undefined' && document.body) {
+        document.body.classList.toggle('stealth-rec-dot-visible', showStealthDot);
       }
       if (btnStealthDot) {
         btnStealthDot.classList.toggle('is-paused', Boolean(this.isAudioRecording && isPaused));
@@ -14126,13 +14130,6 @@
           restoreTab.classList.remove('peek-highlight');
           restoreTab.style.display = 'flex';
           restoreTab.title = dispKey ? `메뉴 표시 (${dispKey})` : '메뉴 표시';
-          // 아이콘이 사라진 직후 제자리에서 3회 깜빡인 뒤 서서히 완전 투명(opacity: 0)으로 소멸
-          void restoreTab.offsetWidth;
-          restoreTab.classList.add('peek-highlight');
-          this._uiHiddenNoticeTimer = setTimeout(() => {
-            restoreTab.classList.remove('peek-highlight');
-            this._uiHiddenNoticeTimer = null;
-          }, 2550);
         }
       } else {
         document.body.classList.remove('ui-all-hidden-mode');

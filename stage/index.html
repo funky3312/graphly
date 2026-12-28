@@ -38,7 +38,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=STIX+Two+Text:ital,wght@0,400..700;1,400..700&family=Gaegu:wght@700&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261228_430_stage">
+  <link rel="stylesheet" href="style.css?v=20261229_431_stage">
   <script>
     (function () {
       try {
@@ -1864,12 +1864,14 @@
           </svg></span>
       </button>
 
-      <!-- 👁️ 아이콘 모두 숨김 상태 전용: 우측 상단 초슬림·초투명 손잡이 복귀 탭 (숨기는 순간 1.2초간 나왔다가 연해지며 우측으로 은폐) -->
+      <!-- 👁️ 아이콘 모두 숨김 상태 전용: 우측 상단 상시 은은 노출 미니 네모박스 복귀 버튼 (28×28px · 양옆 툴바창 아이콘) -->
       <button type="button" id="btnRestoreAllUITab" class="ui-hidden-edge-pull-tab" style="display: none;"
         title="메뉴 표시 (H)">
-        <svg width="10" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"
+        <svg width="14.5" height="14.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
           stroke-linecap="round" stroke-linejoin="round">
-          <polyline points="15 18 9 12 15 6" />
+          <rect x="3" y="4" width="18" height="16" rx="3" />
+          <line x1="7.5" y1="8.5" x2="7.5" y2="15.5" />
+          <line x1="16.5" y1="8.5" x2="16.5" y2="15.5" />
         </svg>
       </button>
 
@@ -4926,24 +4928,24 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js" defer></script>
-  <script src="engine.js?v=20261228_430_stage"></script>
-  <script src="app-core.js?v=20261228_430_stage"></script>
-  <script src="app-ink.js?v=20261228_430_stage"></script>
-  <script src="app-pdf.js?v=20261228_430_stage"></script>
-  <script src="app-cards.js?v=20261228_430_stage"></script>
-  <script src="app-cloud.js?v=20261228_430_stage"></script>
-  <script src="app-cloud-vault.js?v=20261228_430_stage"></script>
-  <script src="app-viewer.js?v=20261228_430_stage"></script>
-  <script src="app-canvas.js?v=20261228_430_stage"></script>
-  <script src="app-toolkit.js?v=20261228_430_stage"></script>
-  <script src="app-toolkit-naxis.js?v=20261228_430_stage"></script>
-  <script src="app-toolkit-blocks.js?v=20261228_430_stage"></script>
-  <script src="app-toolkit-normal.js?v=20261228_430_stage"></script>
-  <script src="app-toolkit-solid.js?v=20261228_430_stage"></script>
-  <script src="app-toolkit-tree.js?v=20261228_430_stage"></script>
-  <script src="app-toolkit-ineq.js?v=20261228_430_stage"></script>
-  <script src="app.js?v=20261228_430_stage"></script>
-  <script src="app-live.js?v=20261228_430_stage"></script>
+  <script src="engine.js?v=20261229_431_stage"></script>
+  <script src="app-core.js?v=20261229_431_stage"></script>
+  <script src="app-ink.js?v=20261229_431_stage"></script>
+  <script src="app-pdf.js?v=20261229_431_stage"></script>
+  <script src="app-cards.js?v=20261229_431_stage"></script>
+  <script src="app-cloud.js?v=20261229_431_stage"></script>
+  <script src="app-cloud-vault.js?v=20261229_431_stage"></script>
+  <script src="app-viewer.js?v=20261229_431_stage"></script>
+  <script src="app-canvas.js?v=20261229_431_stage"></script>
+  <script src="app-toolkit.js?v=20261229_431_stage"></script>
+  <script src="app-toolkit-naxis.js?v=20261229_431_stage"></script>
+  <script src="app-toolkit-blocks.js?v=20261229_431_stage"></script>
+  <script src="app-toolkit-normal.js?v=20261229_431_stage"></script>
+  <script src="app-toolkit-solid.js?v=20261229_431_stage"></script>
+  <script src="app-toolkit-tree.js?v=20261229_431_stage"></script>
+  <script src="app-toolkit-ineq.js?v=20261229_431_stage"></script>
+  <script src="app.js?v=20261229_431_stage"></script>
+  <script src="app-live.js?v=20261229_431_stage"></script>
 
   <!-- [📐 수학 시각화 도구 선택 모달 (하위 호환 숨김 유지용 DOM — 좌측 서랍 #panelToolkit으로 일원화됨)] -->
   <div id="modalMathToolkitLauncher" class="n-axis-studio-backdrop math-toolkit-backdrop" style="display: none;">
@@ -6010,8 +6012,8 @@
       </div>
     </div>
   </div>
-  <script src="app-intro.js?v=20261228_430_stage"></script>
-  <script src="app-telemetry.js?v=20261228_430_stage" defer></script>
+  <script src="app-intro.js?v=20261229_431_stage"></script>
+  <script src="app-telemetry.js?v=20261229_431_stage" defer></script>
 
   <script>
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
