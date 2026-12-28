@@ -323,6 +323,11 @@
   };
 
   GraphApp.prototype._cleanupReplayToolkitModals = function () {
+    if (this._replayToolkitTimerAppliedOpen || this._replayToolkitTimerAppliedState) {
+      if (typeof this._restoreLiveToolkitTimerAfterReplay === 'function') {
+        this._restoreLiveToolkitTimerAfterReplay();
+      }
+    }
     if (!this._toolkitModalOpenedByReplay && !Array.isArray(this.mathToolkitRegistry)) return;
     this._toolkitModalOpenedByReplay = false;
     if (Array.isArray(this.mathToolkitRegistry)) {
@@ -638,6 +643,7 @@
     return {
       edit: Boolean(this._toolkitDrawerEditing),
       showHidden: Boolean(this._toolkitDrawerShowHidden),
+      timerOpen: Boolean(this._tkTimerState && this._tkTimerState.isOpen),
       orderIds: Array.isArray(prefs.orderIds) ? [...prefs.orderIds] : [],
       hiddenIds: Array.isArray(prefs.hiddenIds) ? [...prefs.hiddenIds] : []
     };
@@ -648,7 +654,8 @@
     const prefs = this._getToolkitDrawerPrefs();
     const ord = Array.isArray(prefs.orderIds) ? prefs.orderIds.join(',') : '';
     const hid = Array.isArray(prefs.hiddenIds) ? prefs.hiddenIds.join(',') : '';
-    return `${this._toolkitDrawerEditing ? 1 : 0}:${this._toolkitDrawerShowHidden ? 1 : 0}:${ord}:${hid}`;
+    const tOpen = (this._tkTimerState && this._tkTimerState.isOpen) ? 1 : 0;
+    return `${this._toolkitDrawerEditing ? 1 : 0}:${this._toolkitDrawerShowHidden ? 1 : 0}:${tOpen}:${ord}:${hid}`;
   };
 
   GraphApp.prototype._notifyToolkitDrawerStateChanged = function () {
@@ -681,6 +688,7 @@
 
     let effEditing = false;
     let effShowHidden = false;
+    let effTimerOpen = false;
     let effOrderIds = [];
     let effHiddenIds = [];
     let showEditChrome = true;
@@ -689,6 +697,9 @@
       if (replayState) {
         effEditing = Boolean(replayState.edit);
         effShowHidden = Boolean(replayState.showHidden);
+        effTimerOpen = (replayState.timerOpen !== undefined)
+          ? Boolean(replayState.timerOpen)
+          : Boolean(this._replayToolkitTimerAppliedOpen);
         effOrderIds = Array.isArray(replayState.orderIds)
           ? replayState.orderIds.filter(id => typeof id === 'string' && id)
           : [];
@@ -700,12 +711,16 @@
         // toolkitPanelState가 없는 구버전 녹화본 하위호환: 편집 OFF · 전체 도구 표시
         effEditing = false;
         effShowHidden = false;
+        effTimerOpen = false;
         effOrderIds = [];
         effHiddenIds = [];
         showEditChrome = false;
       }
-      const nextReplaySig = `${this.currentThemeKey || ''}|${tools.map(t => t.id).join(',')}|${replayState ? 1 : 0}|${effEditing ? 1 : 0}|${effShowHidden ? 1 : 0}|${effOrderIds.join(',')}|${effHiddenIds.join(',')}`;
+      const nextReplaySig = `${this.currentThemeKey || ''}|${tools.map(t => t.id).join(',')}|${replayState ? 1 : 0}|${effEditing ? 1 : 0}|${effShowHidden ? 1 : 0}|${effTimerOpen ? 1 : 0}|${effOrderIds.join(',')}|${effHiddenIds.join(',')}`;
       if (container.dataset && container.dataset.replaySig === nextReplaySig && container.childElementCount > 0) {
+        if (typeof this._syncToolkitDrawerTimerBtnDomOnly === 'function') {
+          this._syncToolkitDrawerTimerBtnDomOnly();
+        }
         return;
       }
       if (container.dataset) {
@@ -723,6 +738,7 @@
       const prefs = this._getToolkitDrawerPrefs();
       effEditing = Boolean(this._toolkitDrawerEditing);
       effShowHidden = Boolean(this._toolkitDrawerShowHidden);
+      effTimerOpen = Boolean(this._tkTimerState && this._tkTimerState.isOpen);
       effOrderIds = prefs.orderIds;
       effHiddenIds = prefs.hiddenIds;
       showEditChrome = true;
@@ -791,13 +807,43 @@
           };
         }
       } else {
+        const timerIconSvg = `<svg width="12.5" height="12.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 1.5"/><path d="M9.5 2h5"/><path d="M12 2v3"/></svg>`;
+        const curTimerLabel = (effTimerOpen && typeof this._getCurrentToolkitTimerDisplayLabel === 'function')
+          ? this._getCurrentToolkitTimerDisplayLabel(isReplayOrViewer)
+          : '타이머';
         titleRow.innerHTML = `
-          <span>도구 선택</span>
+          <button type="button" id="btnToolkitLaunchTimer" class="toolkit-timer-launch-btn${effTimerOpen ? ' is-open' : ''}" title="${effTimerOpen ? '타이머 닫기' : '타이머 · 스톱워치 열기'}">
+            ${timerIconSvg}
+            <span class="tk-timer-btn-label">${curTimerLabel}</span>
+          </button>
           <button type="button" id="btnToolkitInlineEdit" class="toolkit-inline-edit-btn" title="표시할 도구 및 순서 편집">
             ${slidersSvg}
             <span>편집</span>
           </button>
         `;
+        const launchTimerBtn = titleRow.querySelector('#btnToolkitLaunchTimer');
+        if (launchTimerBtn) {
+          launchTimerBtn.onclick = () => {
+            if (isInteractionLocked()) return;
+            if (typeof this.initToolkitTimerWidget === 'function') {
+              this.initToolkitTimerWidget();
+            }
+            if (this._tkTimerState && this._tkTimerState.isOpen) {
+              if (typeof this.closeToolkitTimerWidget === 'function') {
+                this.closeToolkitTimerWidget();
+              }
+              this.renderMathToolkitPanel({ preserveUiState: true });
+              this._notifyToolkitDrawerStateChanged();
+            } else {
+              if (!this.isDrawerCollapsed && typeof this.closeDrawer === 'function') {
+                this.closeDrawer();
+              }
+              if (typeof this.openToolkitTimerWidget === 'function') {
+                this.openToolkitTimerWidget();
+              }
+            }
+          };
+        }
         const editBtn = titleRow.querySelector('#btnToolkitInlineEdit');
         if (editBtn) {
           editBtn.onclick = () => {
@@ -1609,6 +1655,1017 @@
       });
     }
 
+    if (typeof this.initToolkitTimerWidget === 'function') {
+      this.initToolkitTimerWidget();
+    }
+
     this.renderMathToolkitPanel();
+  };
+
+  // =========================================================================
+  // 2. 시각화 도구 서랍 연동 100% 올벡터 범용 [타이머 · 스톱워치] 플로팅 위젯
+  //    - 1안(중앙 원형 링) · 00:00 시작 · 직접 숫자 입력 · 최소화 되감기(↺)
+  //    - 최초 오픈 시에만 센터 등장, 이후 상단(top) 고정 & 현재 위치 크기/탭 전환
+  //    - [▶ 영상보기] · 📡 실시간 화면 공유(?live=) · /mp4/ 유휴 패킷 0B 1:1 벡터 동기화
+  // =========================================================================
+  const TK_TIMER_SVG = {
+    minimize: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="5" y1="12" x2="19" y2="12"/></svg>`,
+    restoreCard: `<svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="14" rx="2.5"/></svg>`,
+    expand: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>`,
+    shrink: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg>`,
+    close: `<svg width="14.5" height="14.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`,
+    play: `<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>`,
+    pause: `<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>`,
+    reset: `<svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>`
+  };
+
+  function formatTkTimerMs(ms, isTimer) {
+    const safeMs = Math.max(0, Number(ms) || 0);
+    const totalSec = isTimer ? Math.ceil(safeMs / 1000) : Math.floor(safeMs / 1000);
+    const mins = Math.floor(totalSec / 60);
+    const secs = totalSec % 60;
+    return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  }
+
+  function buildTkTimerRingSvg(size, strokeWidth, ratio) {
+    const half = size / 2;
+    const r = half - strokeWidth / 2 - 1;
+    const circ = 2 * Math.PI * r;
+    const clamped = Math.max(0, Math.min(1, Number(ratio) || 0));
+    const offset = circ * (1 - clamped);
+    const visOpacity = clamped <= 0.0008 ? 0 : 1;
+    return `
+      <svg class="${size >= 100 ? 'tw-center-ring-svg' : 'tw-side-gauge-svg'}" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" fill="none" data-timer-ring-circ="${circ.toFixed(3)}" data-timer-ring-ratio="${clamped.toFixed(4)}" data-timer-ring-sw="${strokeWidth}">
+        <circle class="tw-ring-track" cx="${half}" cy="${half}" r="${r}" stroke-width="${strokeWidth}" />
+        <circle class="tw-ring-progress" cx="${half}" cy="${half}" r="${r}" stroke-width="${strokeWidth}"
+          stroke-linecap="round"
+          transform="rotate(-90 ${half} ${half})"
+          stroke-dasharray="${circ.toFixed(3)}"
+          stroke-dashoffset="${offset.toFixed(3)}"
+          style="opacity:${visOpacity};" />
+      </svg>
+    `;
+  }
+
+  function updateTkTimerRingDomLive(rootEl, ratio) {
+    if (!rootEl) return;
+    const clamped = Math.max(0, Math.min(1, Number(ratio) || 0));
+    rootEl.querySelectorAll('svg[data-timer-ring-circ]').forEach((svg) => {
+      svg.dataset.timerRingRatio = clamped.toFixed(4);
+      const circ = parseFloat(svg.dataset.timerRingCirc) || 0;
+      const prog = svg.querySelector('.tw-ring-progress');
+      if (prog && circ > 0) {
+        prog.setAttribute('stroke-dashoffset', (circ * (1 - clamped)).toFixed(3));
+        prog.style.opacity = clamped <= 0.0008 ? '0' : '1';
+      }
+    });
+  }
+
+  GraphApp.prototype._getToolkitTimerStageBounds = function (forReplayStage = false) {
+    if (forReplayStage && typeof this._isFixedReplayStageActive === 'function' && this._isFixedReplayStageActive()) {
+      return {
+        w: Math.max(320, Number(this.screenWidth) || 1440),
+        h: Math.max(240, Number(this.screenHeight) || 900),
+        isFixedStage: true
+      };
+    }
+    const wsEl = (typeof document !== 'undefined') ? document.querySelector('.main-workspace') : null;
+    const r = (wsEl && typeof wsEl.getBoundingClientRect === 'function') ? wsEl.getBoundingClientRect() : null;
+    return {
+      w: Math.max(320, (r && r.width > 40) ? r.width : (window.innerWidth || this.screenWidth || 1440)),
+      h: Math.max(240, (r && r.height > 40) ? r.height : (window.innerHeight || this.screenHeight || 900)),
+      isFixedStage: false
+    };
+  };
+
+  GraphApp.prototype._getCurrentToolkitTimerDisplayLabel = function (isReplay = false) {
+    if (isReplay) {
+      return this._replayToolkitTimerLastText || '타이머';
+    }
+    const st = this._tkTimerState;
+    if (!st || !st.isOpen) return '타이머';
+    return st.mode === 'timer'
+      ? formatTkTimerMs(st.remainMs, true)
+      : formatTkTimerMs(st.elapsedMs, false);
+  };
+
+  GraphApp.prototype._syncToolkitDrawerTimerBtnDomOnly = function () {
+    if (typeof document === 'undefined') return;
+    const btn = document.getElementById('btnToolkitLaunchTimer');
+    if (!btn) return;
+    const isReplay = Boolean(
+      this._isAudioReplayActive ||
+      this.isStudentAudioVideoOnlyMode ||
+      this._isStudentLiveViewerActive
+    );
+    const isOpenNow = isReplay
+      ? Boolean(this._replayToolkitTimerAppliedOpen)
+      : Boolean(this._tkTimerState && this._tkTimerState.isOpen);
+    btn.classList.toggle('is-open', isOpenNow);
+    const lbl = btn.querySelector('.tk-timer-btn-label');
+    if (lbl) {
+      lbl.textContent = isOpenNow ? this._getCurrentToolkitTimerDisplayLabel(isReplay) : '타이머';
+    }
+    btn.title = isOpenNow ? '타이머 닫기' : '타이머 · 스톱워치 열기';
+  };
+
+  GraphApp.prototype._notifyToolkitTimerStateChanged = function (force = true) {
+    if (typeof this._recordAudioWorkspaceStateIfNeeded === 'function') {
+      this._recordAudioWorkspaceStateIfNeeded(Boolean(force));
+    }
+    if (typeof this._markHostLiveKeyframeDirty === 'function') {
+      this._markHostLiveKeyframeDirty(Boolean(force));
+    }
+  };
+
+  GraphApp.prototype._ensureToolkitTimerRaf = function () {
+    const st = this._tkTimerState;
+    if (!st || !st.isOpen || !st.isRunning) {
+      if (this._tkTimerRafId) {
+        cancelAnimationFrame(this._tkTimerRafId);
+        this._tkTimerRafId = null;
+      }
+      return;
+    }
+    if (this._tkTimerRafId) return;
+    const step = (now) => {
+      this._tkTimerRafId = null;
+      const cur = this._tkTimerState;
+      if (!cur || !cur.isOpen || !cur.isRunning) return;
+      if (this._isAudioReplayActive || this.isStudentAudioVideoOnlyMode || this._isStudentLiveViewerActive) return;
+
+      const dt = Math.max(0, now - (cur.lastTickPerfMs || now));
+      cur.lastTickPerfMs = now;
+
+      if (cur.mode === 'timer') {
+        cur.remainMs = Math.max(0, cur.remainMs - dt);
+        if (cur.remainMs <= 0) {
+          cur.remainMs = 0;
+          cur.isRunning = false;
+          cur.runSessionSeq = (cur.runSessionSeq || 0) + 1;
+          this.renderToolkitTimerWidget();
+          this._syncToolkitDrawerTimerBtnDomOnly();
+          this._notifyToolkitTimerStateChanged(true);
+          return;
+        }
+      } else {
+        cur.elapsedMs += dt;
+      }
+
+      const widgetEl = document.getElementById('floatingTimerWidget');
+      if (widgetEl && !cur.isEditingDigits) {
+        const txt = this._getCurrentToolkitTimerDisplayLabel(false);
+        const dEl = widgetEl.querySelector('.timer-digits');
+        if (dEl && dEl.textContent !== txt) dEl.textContent = txt;
+        if (cur.mode === 'timer') {
+          const ratio = cur.targetMs > 0 ? (cur.remainMs / cur.targetMs) : 0;
+          updateTkTimerRingDomLive(widgetEl, ratio);
+        }
+      }
+      this._syncToolkitDrawerTimerBtnDomOnly();
+      this._tkTimerRafId = requestAnimationFrame(step);
+    };
+    this._tkTimerRafId = requestAnimationFrame(step);
+  };
+
+  GraphApp.prototype._clampAndApplyToolkitTimerPosition = function () {
+    const st = this._tkTimerState;
+    const widgetEl = (typeof document !== 'undefined') ? document.getElementById('floatingTimerWidget') : null;
+    if (!st || !widgetEl || !st.isOpen) return;
+    const bounds = this._getToolkitTimerStageBounds(false);
+    const wRect = (typeof this._getStageElementRect === 'function' && bounds.isFixedStage)
+      ? this._getStageElementRect(widgetEl)
+      : widgetEl.getBoundingClientRect();
+    const wWidth = (wRect && wRect.width > 20) ? wRect.width : (st.viewMode === 'large' ? 464 : (st.viewMode === 'compact' ? 244 : 304));
+    const wHeight = (wRect && wRect.height > 20) ? wRect.height : (st.viewMode === 'large' ? 440 : (st.viewMode === 'compact' ? 44 : 310));
+    const pad = 10;
+    const maxX = Math.max(pad, bounds.w - wWidth - pad);
+    const maxY = Math.max(pad, bounds.h - wHeight - pad);
+    st.posX = Math.min(maxX, Math.max(pad, Number(st.posX) || 0));
+    st.posY = Math.min(maxY, Math.max(pad, Number(st.posY) || 0));
+    const availW = Math.max(1, bounds.w - wWidth - pad * 2);
+    const availH = Math.max(1, bounds.h - wHeight - pad * 2);
+    st.normX = Math.round(Math.max(0, Math.min(1, (st.posX - pad) / availW)) * 10000) / 10000;
+    st.normY = Math.round(Math.max(0, Math.min(1, (st.posY - pad) / availH)) * 10000) / 10000;
+    widgetEl.style.left = `${Math.round(st.posX)}px`;
+    widgetEl.style.top = `${Math.round(st.posY)}px`;
+  };
+
+  GraphApp.prototype._buildToolkitTimerHtml = function (spec) {
+    const isTimer = spec.mode === 'timer';
+    const viewMode = spec.viewMode || 'normal';
+    const timeStr = isTimer
+      ? formatTkTimerMs(spec.remainMs, true)
+      : formatTkTimerMs(spec.elapsedMs, false);
+    const ratio = (isTimer && spec.targetMs > 0)
+      ? Math.max(0, Math.min(1, spec.remainMs / spec.targetMs))
+      : 0;
+    const rewindMs = spec.targetMs > 0 ? spec.targetMs : (spec.lastRunTargetMs || 0);
+
+    if (viewMode === 'compact') {
+      const playDisabled = isTimer && !spec.isRunning && spec.remainMs <= 0 && rewindMs <= 0;
+      const rewindDisabled = isTimer
+        ? (rewindMs <= 0 || (!spec.isRunning && spec.remainMs === rewindMs))
+        : (!spec.isRunning && spec.elapsedMs === 0);
+      return `
+        <div class="tw-compact-row">
+          <div class="tw-compact-left">
+            ${isTimer ? buildTkTimerRingSvg(22, 2.7, ratio) : ''}
+            <span class="timer-digits">${timeStr}</span>
+          </div>
+          <div class="tw-compact-actions">
+            <button type="button" class="tw-icon-btn" id="btnTwCompactPlay" title="${spec.isRunning ? '일시정지' : '시작'}" ${playDisabled ? 'disabled' : ''}>
+              ${spec.isRunning ? TK_TIMER_SVG.pause : TK_TIMER_SVG.play}
+            </button>
+            <button type="button" class="tw-icon-btn" id="btnTwCompactRewind" title="${isTimer ? '설정 시간으로 되감기' : '00:00 되감기'}" ${rewindDisabled ? 'disabled' : ''}>
+              ${TK_TIMER_SVG.reset}
+            </button>
+            <button type="button" class="tw-icon-btn" id="btnTwCompactRestore" title="창 펼치기">
+              ${TK_TIMER_SVG.restoreCard}
+            </button>
+            <button type="button" class="tw-icon-btn" id="btnTwCompactClose" title="닫기">
+              ${TK_TIMER_SVG.close}
+            </button>
+          </div>
+        </div>
+      `;
+    }
+
+    const isLarge = viewMode === 'large';
+    const canEditDigits = !spec.isReplay && isTimer && !spec.isRunning;
+    const curTotalSec = Math.ceil(Math.max(0, spec.remainMs) / 1000);
+    const curMins = Math.floor(curTotalSec / 60);
+    const curSecs = curTotalSec % 60;
+
+    let innerDigitsHtml = '';
+    if (spec.isEditingDigits && isTimer && !spec.isRunning) {
+      if (spec.isReplay) {
+        const dispMin = String(spec.editMin !== undefined ? spec.editMin : curMins);
+        const dispSec = String(spec.editSec !== undefined ? spec.editSec : curSecs).padStart(2, '0');
+        innerDigitsHtml = `
+          <div class="tw-inline-input-wrap" data-no-drag="true">
+            <span class="tw-time-input tw-time-input-mirror">${dispMin}</span>
+            <span class="tw-time-colon">:</span>
+            <span class="tw-time-input tw-time-input-mirror">${dispSec}</span>
+          </div>
+        `;
+      } else {
+        const valMin = spec.editMin !== undefined ? spec.editMin : String(curMins);
+        const valSec = spec.editSec !== undefined ? spec.editSec : String(curSecs).padStart(2, '0');
+        innerDigitsHtml = `
+          <div class="tw-inline-input-wrap" data-no-drag="true">
+            <input type="number" id="inpTwMin" class="tw-time-input" min="0" max="199" value="${valMin}" aria-label="분" />
+            <span class="tw-time-colon">:</span>
+            <input type="number" id="inpTwSec" class="tw-time-input" min="0" max="59" value="${valSec}" aria-label="초" />
+          </div>
+        `;
+      }
+    } else {
+      innerDigitsHtml = `
+        <button type="button" class="timer-digits-btn${canEditDigits ? ' editable' : ''}" id="btnTwDigits">
+          <span class="timer-digits">${timeStr}</span>
+        </button>
+      `;
+    }
+
+    const displayBoxInner = isTimer
+      ? `
+        <div class="tw-center-ring-stage">
+          ${buildTkTimerRingSvg(isLarge ? 272 : 172, isLarge ? 8 : 5.8, ratio)}
+          ${innerDigitsHtml}
+        </div>
+      `
+      : innerDigitsHtml;
+
+    const resetDisabled = isTimer
+      ? (!spec.isRunning && spec.remainMs === 0 && spec.targetMs === 0 && !spec.isEditingDigits)
+      : (!spec.isRunning && spec.elapsedMs === 0);
+    const startDisabled = isTimer && !spec.isRunning && spec.remainMs <= 0 && rewindMs <= 0 && !spec.isEditingDigits;
+
+    return `
+      <div class="tw-card-header">
+        <div class="tw-mode-tabs" role="tablist">
+          <button type="button" class="tw-mode-tab${isTimer ? ' active' : ''}" id="btnTwModeTimer" data-mode="timer">타이머</button>
+          <button type="button" class="tw-mode-tab${!isTimer ? ' active' : ''}" id="btnTwModeStopwatch" data-mode="stopwatch">스톱워치</button>
+        </div>
+        <div class="tw-header-actions">
+          <button type="button" class="tw-icon-btn" id="btnTwMinimize" title="작게">${TK_TIMER_SVG.minimize}</button>
+          <button type="button" class="tw-icon-btn" id="btnTwToggleLarge" title="${isLarge ? '기본 크기' : '크게'}">${isLarge ? TK_TIMER_SVG.shrink : TK_TIMER_SVG.expand}</button>
+          <button type="button" class="tw-icon-btn" id="btnTwClose" title="닫기">${TK_TIMER_SVG.close}</button>
+        </div>
+      </div>
+
+      <div class="tw-display-box">
+        ${displayBoxInner}
+      </div>
+
+      ${isTimer ? `
+        <div class="tw-preset-row">
+          <button type="button" class="tw-preset-chip" id="btnTwAdd30" data-add-sec="30">+30초</button>
+          <button type="button" class="tw-preset-chip" id="btnTwAdd60" data-add-sec="60">+1분</button>
+          <button type="button" class="tw-preset-chip" id="btnTwAdd180" data-add-sec="180">+3분</button>
+          <button type="button" class="tw-preset-chip" id="btnTwAdd300" data-add-sec="300">+5분</button>
+          <button type="button" class="tw-preset-chip" id="btnTwAdd600" data-add-sec="600">+10분</button>
+        </div>
+      ` : ''}
+
+      <div class="tw-action-row">
+        <button type="button" class="tw-sub-btn" id="btnTwReset" ${resetDisabled ? 'disabled' : ''}>
+          ${TK_TIMER_SVG.reset}
+          <span>초기화</span>
+        </button>
+        <button type="button" class="tw-main-btn" id="btnTwMainAction" ${startDisabled ? 'disabled' : ''}>
+          ${spec.isRunning ? TK_TIMER_SVG.pause : TK_TIMER_SVG.play}
+          <span>${spec.isRunning ? '일시정지' : '시작'}</span>
+        </button>
+      </div>
+    `;
+  };
+
+  GraphApp.prototype.renderToolkitTimerWidget = function () {
+    const st = this._tkTimerState;
+    const widgetEl = (typeof document !== 'undefined') ? document.getElementById('floatingTimerWidget') : null;
+    if (!st || !widgetEl) return;
+
+    if (!st.isOpen) {
+      widgetEl.classList.add('is-hidden');
+      widgetEl.style.display = 'none';
+      return;
+    }
+
+    widgetEl.classList.remove('is-hidden', 'is-replay-readonly', 'view-normal', 'view-compact', 'view-large');
+    widgetEl.classList.add(`view-${st.viewMode}`);
+    widgetEl.style.display = 'block';
+    delete widgetEl.dataset.replayStructSig;
+
+    widgetEl.innerHTML = this._buildToolkitTimerHtml({
+      isReplay: false,
+      mode: st.mode,
+      viewMode: st.viewMode,
+      targetMs: st.targetMs,
+      lastRunTargetMs: st.lastRunTargetMs,
+      remainMs: st.remainMs,
+      elapsedMs: st.elapsedMs,
+      isRunning: st.isRunning,
+      isEditingDigits: st.isEditingDigits,
+      editMin: st.editMinStr,
+      editSec: st.editSecStr
+    });
+
+    const isLocked = () => Boolean(
+      this._isAudioReplayActive ||
+      this.isStudentAudioVideoOnlyMode ||
+      this._isStudentLiveViewerActive
+    );
+
+    const bumpSeqAndNotify = () => {
+      st.runSessionSeq = (st.runSessionSeq || 0) + 1;
+      this._syncToolkitDrawerTimerBtnDomOnly();
+      this._notifyToolkitTimerStateChanged(true);
+    };
+
+    const startClock = () => {
+      if (st.mode === 'timer') {
+        if (st.remainMs <= 0) {
+          const rw = st.targetMs > 0 ? st.targetMs : st.lastRunTargetMs;
+          if (rw > 0) {
+            st.targetMs = rw;
+            st.remainMs = rw;
+          } else {
+            return;
+          }
+        }
+        st.lastRunTargetMs = st.targetMs;
+      }
+      st.isEditingDigits = false;
+      st.isRunning = true;
+      st.lastTickPerfMs = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+      this.renderToolkitTimerWidget();
+      this._ensureToolkitTimerRaf();
+      bumpSeqAndNotify();
+    };
+
+    const pauseClock = () => {
+      st.isRunning = false;
+      this._ensureToolkitTimerRaf();
+      this.renderToolkitTimerWidget();
+      bumpSeqAndNotify();
+    };
+
+    const clearToZero = () => {
+      st.isRunning = false;
+      st.isEditingDigits = false;
+      if (st.mode === 'timer') {
+        st.targetMs = 0;
+        st.remainMs = 0;
+        st.lastRunTargetMs = 0;
+      } else {
+        st.elapsedMs = 0;
+      }
+      this._ensureToolkitTimerRaf();
+      this.renderToolkitTimerWidget();
+      bumpSeqAndNotify();
+    };
+
+    const rewindToTarget = () => {
+      st.isRunning = false;
+      st.isEditingDigits = false;
+      if (st.mode === 'timer') {
+        const rw = st.targetMs > 0 ? st.targetMs : st.lastRunTargetMs;
+        if (rw > 0) {
+          st.targetMs = rw;
+          st.remainMs = rw;
+        }
+      } else {
+        st.elapsedMs = 0;
+      }
+      this._ensureToolkitTimerRaf();
+      this.renderToolkitTimerWidget();
+      bumpSeqAndNotify();
+    };
+
+    const addSeconds = (secDelta) => {
+      const addMs = secDelta * 1000;
+      const maxMs = (199 * 60 + 59) * 1000;
+      if (!st.isRunning && st.remainMs === st.targetMs) {
+        st.targetMs = Math.min(maxMs, Math.max(0, st.targetMs + addMs));
+        st.remainMs = st.targetMs;
+      } else {
+        st.remainMs = Math.min(maxMs, Math.max(0, st.remainMs + addMs));
+        if (st.remainMs > st.targetMs) {
+          st.targetMs = st.remainMs;
+        }
+      }
+      if (st.targetMs > 0) {
+        st.lastRunTargetMs = st.targetMs;
+      }
+      this.renderToolkitTimerWidget();
+      bumpSeqAndNotify();
+    };
+
+    const changeViewModeAtCurrentSpot = (nextView) => {
+      const wsEl = document.querySelector('.main-workspace');
+      const wsRect = wsEl ? wsEl.getBoundingClientRect() : { left: 0, top: 0 };
+      const before = widgetEl.getBoundingClientRect();
+      const prevCenterX = (before.left - wsRect.left) + before.width / 2;
+      const prevTopY = st.posY;
+
+      if (st.viewMode === 'normal' || st.viewMode === 'large') {
+        st.lastCardView = st.viewMode;
+      }
+      st.viewMode = nextView;
+      this.renderToolkitTimerWidget();
+
+      const after = widgetEl.getBoundingClientRect();
+      st.posX = prevCenterX - after.width / 2;
+      st.posY = prevTopY;
+      this._clampAndApplyToolkitTimerPosition();
+      bumpSeqAndNotify();
+    };
+
+    const flushPendingDigitEdit = () => {
+      if (!st.isEditingDigits) return;
+      const curMinInp = widgetEl.querySelector('#inpTwMin');
+      const curSecInp = widgetEl.querySelector('#inpTwSec');
+      if (curMinInp && curSecInp) {
+        const mRaw = parseInt(curMinInp.value, 10);
+        const sRaw = parseInt(curSecInp.value, 10);
+        const m = Math.max(0, Math.min(199, Number.isFinite(mRaw) ? mRaw : 0));
+        const s = Math.max(0, Math.min(59, Number.isFinite(sRaw) ? sRaw : 0));
+        const totalMs = (m * 60 + s) * 1000;
+        st.targetMs = totalMs;
+        st.remainMs = totalMs;
+        if (totalMs > 0) st.lastRunTargetMs = totalMs;
+      }
+      st.isEditingDigits = false;
+    };
+
+    // compact 뷰 바인딩
+    if (st.viewMode === 'compact') {
+      const btnPlay = widgetEl.querySelector('#btnTwCompactPlay');
+      const btnRew = widgetEl.querySelector('#btnTwCompactRewind');
+      const btnRes = widgetEl.querySelector('#btnTwCompactRestore');
+      const btnCls = widgetEl.querySelector('#btnTwCompactClose');
+      if (btnPlay) btnPlay.onclick = () => { if (!isLocked()) { st.isRunning ? pauseClock() : startClock(); } };
+      if (btnRew) btnRew.onclick = () => { if (!isLocked()) rewindToTarget(); };
+      if (btnRes) btnRes.onclick = () => { if (!isLocked()) changeViewModeAtCurrentSpot(st.lastCardView || 'normal'); };
+      if (btnCls) btnCls.onclick = () => { if (!isLocked()) this.closeToolkitTimerWidget(); };
+      return;
+    }
+
+    // normal / large 뷰 바인딩
+    widgetEl.querySelectorAll('.tw-mode-tab').forEach((tab) => {
+      tab.onclick = () => {
+        if (isLocked()) return;
+        flushPendingDigitEdit();
+        const nextMode = tab.dataset.mode;
+        if (!nextMode || nextMode === st.mode) return;
+        st.isRunning = false;
+        st.mode = nextMode;
+        this._ensureToolkitTimerRaf();
+        this.renderToolkitTimerWidget();
+        this._clampAndApplyToolkitTimerPosition();
+        bumpSeqAndNotify();
+      };
+    });
+
+    const btnMin = widgetEl.querySelector('#btnTwMinimize');
+    if (btnMin) {
+      btnMin.onclick = () => {
+        if (isLocked()) return;
+        flushPendingDigitEdit();
+        changeViewModeAtCurrentSpot('compact');
+      };
+    }
+
+    const btnLg = widgetEl.querySelector('#btnTwToggleLarge');
+    if (btnLg) {
+      btnLg.onclick = () => {
+        if (isLocked()) return;
+        flushPendingDigitEdit();
+        changeViewModeAtCurrentSpot(st.viewMode === 'large' ? 'normal' : 'large');
+      };
+    }
+
+    const btnCls = widgetEl.querySelector('#btnTwClose');
+    if (btnCls) {
+      btnCls.onclick = () => {
+        if (isLocked()) return;
+        this.closeToolkitTimerWidget();
+      };
+    }
+
+    const btnDigits = widgetEl.querySelector('#btnTwDigits');
+    if (btnDigits && st.mode === 'timer' && !st.isRunning) {
+      btnDigits.onclick = () => {
+        if (isLocked()) return;
+        const curSec = Math.ceil(Math.max(0, st.remainMs) / 1000);
+        st.editMinStr = String(Math.floor(curSec / 60));
+        st.editSecStr = String(curSec % 60).padStart(2, '0');
+        st.isEditingDigits = true;
+        this.renderToolkitTimerWidget();
+        bumpSeqAndNotify();
+        const minInp = widgetEl.querySelector('#inpTwMin');
+        if (minInp) {
+          minInp.focus();
+          minInp.select();
+        }
+      };
+    }
+
+    const minInp = widgetEl.querySelector('#inpTwMin');
+    const secInp = widgetEl.querySelector('#inpTwSec');
+    if (minInp && secInp) {
+      const onInputSync = () => {
+        st.editMinStr = String(minInp.value || '').slice(0, 3);
+        st.editSecStr = String(secInp.value || '').slice(0, 2);
+        this._notifyToolkitTimerStateChanged(false);
+      };
+      minInp.addEventListener('input', onInputSync);
+      secInp.addEventListener('input', onInputSync);
+
+      const commitEdit = (andStart) => {
+        flushPendingDigitEdit();
+        if (andStart && st.remainMs > 0) {
+          startClock();
+        } else {
+          this.renderToolkitTimerWidget();
+          bumpSeqAndNotify();
+        }
+      };
+      const onKey = (e) => {
+        e.stopPropagation();
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          commitEdit(true);
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          st.isEditingDigits = false;
+          this.renderToolkitTimerWidget();
+          bumpSeqAndNotify();
+        }
+      };
+      minInp.addEventListener('keydown', onKey);
+      secInp.addEventListener('keydown', onKey);
+
+      const wrap = widgetEl.querySelector('.tw-inline-input-wrap');
+      if (wrap) {
+        wrap.addEventListener('focusout', (e) => {
+          if (e.relatedTarget && widgetEl.contains(e.relatedTarget)) return;
+          commitEdit(false);
+        });
+      }
+    }
+
+    widgetEl.querySelectorAll('.tw-preset-chip').forEach((chip) => {
+      chip.onclick = () => {
+        if (isLocked()) return;
+        flushPendingDigitEdit();
+        addSeconds(parseInt(chip.dataset.addSec, 10) || 0);
+      };
+    });
+
+    const btnReset = widgetEl.querySelector('#btnTwReset');
+    if (btnReset) {
+      btnReset.onclick = () => {
+        if (isLocked()) return;
+        st.isEditingDigits = false;
+        clearToZero();
+      };
+    }
+
+    const btnMain = widgetEl.querySelector('#btnTwMainAction');
+    if (btnMain) {
+      btnMain.onclick = () => {
+        if (isLocked()) return;
+        flushPendingDigitEdit();
+        if (st.isRunning) pauseClock();
+        else startClock();
+      };
+    }
+  };
+
+  GraphApp.prototype.openToolkitTimerWidget = function () {
+    this.initToolkitTimerWidget();
+    const st = this._tkTimerState;
+    const widgetEl = (typeof document !== 'undefined') ? document.getElementById('floatingTimerWidget') : null;
+    if (!st || !widgetEl) return;
+
+    st.isOpen = true;
+    st.mode = 'timer';
+    st.viewMode = 'normal';
+    st.lastCardView = 'normal';
+    st.isEditingDigits = false;
+    st.targetMs = 0;
+    st.remainMs = 0;
+    st.lastRunTargetMs = 0;
+    st.elapsedMs = 0;
+    st.isRunning = false;
+    st.runSessionSeq = (st.runSessionSeq || 0) + 1;
+
+    this._ensureToolkitTimerRaf();
+    this.renderToolkitTimerWidget();
+
+    // 최초 생성 시에만 화면 중앙 좌표로 배치
+    const bounds = this._getToolkitTimerStageBounds(false);
+    const wRect = widgetEl.getBoundingClientRect();
+    const wW = (wRect && wRect.width > 20) ? wRect.width : 304;
+    const wH = (wRect && wRect.height > 20) ? wRect.height : 310;
+    st.posX = (bounds.w - wW) / 2;
+    st.posY = (bounds.h - wH) / 2;
+    this._clampAndApplyToolkitTimerPosition();
+    this._syncToolkitDrawerTimerBtnDomOnly();
+    this._notifyToolkitTimerStateChanged(true);
+  };
+
+  GraphApp.prototype.closeToolkitTimerWidget = function (opts = null) {
+    const st = this._tkTimerState;
+    const widgetEl = (typeof document !== 'undefined') ? document.getElementById('floatingTimerWidget') : null;
+    if (st) {
+      st.isOpen = false;
+      st.isRunning = false;
+      st.isEditingDigits = false;
+      st.runSessionSeq = (st.runSessionSeq || 0) + 1;
+    }
+    this._isDraggingToolkitTimer = false;
+    this._ensureToolkitTimerRaf();
+    if (widgetEl) {
+      widgetEl.classList.remove('is-dragging');
+      widgetEl.classList.add('is-hidden');
+      widgetEl.style.display = 'none';
+    }
+    this._syncToolkitDrawerTimerBtnDomOnly();
+    if (!(opts && opts.silent)) {
+      this._notifyToolkitTimerStateChanged(true);
+    }
+  };
+
+  GraphApp.prototype.initToolkitTimerWidget = function () {
+    if (this._toolkitTimerInitialized) return;
+    if (typeof document === 'undefined') return;
+    const widgetEl = document.getElementById('floatingTimerWidget');
+    if (!widgetEl) return;
+    this._toolkitTimerInitialized = true;
+
+    this._tkTimerState = {
+      isOpen: false,
+      mode: 'timer',
+      viewMode: 'normal',
+      lastCardView: 'normal',
+      isEditingDigits: false,
+      editMinStr: '0',
+      editSecStr: '00',
+      targetMs: 0,
+      remainMs: 0,
+      lastRunTargetMs: 0,
+      elapsedMs: 0,
+      isRunning: false,
+      lastTickPerfMs: 0,
+      posX: 0,
+      posY: 0,
+      normX: 0.5,
+      normY: 0.5,
+      runSessionSeq: 0
+    };
+    this._tkTimerRafId = null;
+    this._isDraggingToolkitTimer = false;
+
+    // 칠판 가상 펜(#virtualStylusPen) 잔상 숨김
+    widgetEl.addEventListener('pointerenter', () => {
+      if (
+        this.virtualStylusEl &&
+        !this.isAudioPlaying &&
+        !this._isAudioReplayActive &&
+        !this.isStudentAudioVideoOnlyMode &&
+        !this._isStudentLiveViewerActive
+      ) {
+        this.virtualStylusEl.style.display = 'none';
+      }
+    });
+
+    // 포인터 드래그 및 칠판 필기/600ms 도넛 홀드 버블링 차단
+    let dragSession = null;
+    let lastDragRecordPerfMs = 0;
+
+    widgetEl.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      if (this._isAudioReplayActive || this.isStudentAudioVideoOnlyMode || this._isStudentLiveViewerActive) return;
+      const st = this._tkTimerState;
+      if (!st || !st.isOpen) return;
+
+      const hitBtn = e.target.closest('button');
+      if (hitBtn && !(hitBtn.id === 'btnTwDigits' && !hitBtn.classList.contains('editable'))) return;
+      if (e.target.closest('input, [data-no-drag="true"]')) return;
+
+      e.preventDefault();
+      dragSession = {
+        pointerId: e.pointerId,
+        startClientX: e.clientX,
+        startClientY: e.clientY,
+        origX: st.posX,
+        origY: st.posY
+      };
+      this._isDraggingToolkitTimer = true;
+      widgetEl.classList.add('is-dragging');
+      try { widgetEl.setPointerCapture(e.pointerId); } catch (_) { }
+    });
+
+    widgetEl.addEventListener('pointermove', (e) => {
+      if (!dragSession || e.pointerId !== dragSession.pointerId) return;
+      const st = this._tkTimerState;
+      if (!st || !st.isOpen) return;
+      st.posX = dragSession.origX + (e.clientX - dragSession.startClientX);
+      st.posY = dragSession.origY + (e.clientY - dragSession.startClientY);
+      this._clampAndApplyToolkitTimerPosition();
+
+      const nowPerf = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+      if (nowPerf - lastDragRecordPerfMs >= 45) {
+        lastDragRecordPerfMs = nowPerf;
+        if (typeof this._isCapturingWorkspaceStream === 'function' && this._isCapturingWorkspaceStream()) {
+          this._notifyToolkitTimerStateChanged(false);
+        }
+      }
+    });
+
+    const endDrag = (e) => {
+      if (!dragSession || (e && e.pointerId !== dragSession.pointerId)) return;
+      try { widgetEl.releasePointerCapture(dragSession.pointerId); } catch (_) { }
+      dragSession = null;
+      this._isDraggingToolkitTimer = false;
+      widgetEl.classList.remove('is-dragging');
+      this._notifyToolkitTimerStateChanged(true);
+    };
+    widgetEl.addEventListener('pointerup', endDrag);
+    widgetEl.addEventListener('pointercancel', endDrag);
+
+    window.addEventListener('resize', () => {
+      if (this._isAudioReplayActive || this.isStudentAudioVideoOnlyMode || this._isStudentLiveViewerActive) return;
+      if (this._tkTimerState && this._tkTimerState.isOpen) {
+        this._clampAndApplyToolkitTimerPosition();
+      }
+    });
+  };
+
+  // =========================================================================
+  // 2-B. 타이머 · 스톱워치 리플레이 / 실시간 공유(?live=) / MP4 브리지
+  // =========================================================================
+  GraphApp.prototype._captureToolkitTimerReplayState = function (forLive = false) {
+    const st = this._tkTimerState;
+    if (!st || !st.isOpen) return null;
+    const capturedAtT = (forLive && typeof this._getHostLiveClockMs === 'function')
+      ? Math.round(this._getHostLiveClockMs())
+      : ((this.isAudioRecording && typeof this.getAudioRecordElapsedMs === 'function')
+        ? Math.round(this.getAudioRecordElapsedMs())
+        : 0);
+    return {
+      open: true,
+      mode: st.mode || 'timer',
+      view: st.viewMode || 'normal',
+      lastCardView: st.lastCardView || 'normal',
+      targetMs: Math.round(st.targetMs || 0),
+      lastRunTargetMs: Math.round(st.lastRunTargetMs || 0),
+      snapRemainMs: Math.round(st.remainMs || 0),
+      snapElapsedMs: Math.round(st.elapsedMs || 0),
+      running: Boolean(st.isRunning),
+      capturedAtT,
+      posX: Math.round(st.posX || 0),
+      posY: Math.round(st.posY || 0),
+      normX: typeof st.normX === 'number' ? st.normX : 0.5,
+      normY: typeof st.normY === 'number' ? st.normY : 0.5,
+      editDigits: Boolean(st.isEditingDigits),
+      editMin: st.isEditingDigits ? String(st.editMinStr || '0') : undefined,
+      editSec: st.isEditingDigits ? String(st.editSecStr || '00') : undefined,
+      seq: st.runSessionSeq || 0
+    };
+  };
+
+  GraphApp.prototype._getToolkitTimerReplayHashKey = function (twSt) {
+    if (!twSt || !twSt.open) return null;
+    return {
+      o: 1,
+      m: twSt.mode,
+      v: twSt.view,
+      t: twSt.targetMs,
+      lr: twSt.lastRunTargetMs || 0,
+      r: twSt.running ? 1 : 0,
+      rem: twSt.running ? 0 : (twSt.snapRemainMs || 0),
+      ela: twSt.running ? 0 : (twSt.snapElapsedMs || 0),
+      seq: twSt.seq || 0,
+      x: Math.round(twSt.posX || 0),
+      y: Math.round(twSt.posY || 0),
+      ed: twSt.editDigits ? `${twSt.editMin || ''}:${twSt.editSec || ''}` : ''
+    };
+  };
+
+  GraphApp.prototype._computeToolkitTimerEffectiveAt = function (twSt, playMs) {
+    if (!twSt || !twSt.open) return null;
+    const isTimer = twSt.mode === 'timer';
+    const dt = (twSt.running && typeof playMs === 'number' && typeof twSt.capturedAtT === 'number')
+      ? Math.max(0, playMs - twSt.capturedAtT)
+      : 0;
+    let effRemainMs = Math.max(0, Number(twSt.snapRemainMs) || 0);
+    let effElapsedMs = Math.max(0, Number(twSt.snapElapsedMs) || 0);
+    let effRunning = Boolean(twSt.running);
+    if (effRunning) {
+      if (isTimer) {
+        effRemainMs = Math.max(0, effRemainMs - dt);
+        if (effRemainMs <= 0) {
+          effRemainMs = 0;
+          effRunning = false;
+        }
+      } else {
+        effElapsedMs += dt;
+      }
+    }
+    return {
+      isTimer,
+      effRemainMs,
+      effElapsedMs,
+      effRunning,
+      timeStr: isTimer ? formatTkTimerMs(effRemainMs, true) : formatTkTimerMs(effElapsedMs, false),
+      ratio: (isTimer && twSt.targetMs > 0) ? Math.max(0, Math.min(1, effRemainMs / twSt.targetMs)) : 0
+    };
+  };
+
+  GraphApp.prototype._interpolateToolkitTimerReplayKeyframes = function (kfA, kfB, merged, alpha) {
+    if (!kfA || !kfB || !merged) return;
+    const tA = kfA.timerWidgetState;
+    const tB = kfB.timerWidgetState;
+    if (!tA || !tB || !tA.open || !tB.open) return;
+    if (tA.view !== tB.view) return;
+    const lerp = (a, b) => (typeof a === 'number' && typeof b === 'number') ? (a + (b - a) * alpha) : a;
+    merged.timerWidgetState = {
+      ...tA,
+      posX: lerp(tA.posX, tB.posX),
+      posY: lerp(tA.posY, tB.posY),
+      normX: lerp(tA.normX, tB.normX),
+      normY: lerp(tA.normY, tB.normY)
+    };
+  };
+
+  GraphApp.prototype._restoreLiveToolkitTimerAfterReplay = function () {
+    this._replayToolkitTimerAppliedState = null;
+    this._replayToolkitTimerAppliedOpen = false;
+    this._replayToolkitTimerLastText = '타이머';
+    const widgetEl = (typeof document !== 'undefined') ? document.getElementById('floatingTimerWidget') : null;
+    if (widgetEl) {
+      widgetEl.classList.remove('is-replay-readonly');
+      delete widgetEl.dataset.replayStructSig;
+    }
+    if (this._tkTimerState && this._tkTimerState.isOpen) {
+      if (this._tkTimerState.isRunning) {
+        this._tkTimerState.lastTickPerfMs = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+      }
+      this.renderToolkitTimerWidget();
+      this._clampAndApplyToolkitTimerPosition();
+      this._ensureToolkitTimerRaf();
+    } else if (widgetEl) {
+      widgetEl.classList.add('is-hidden');
+      widgetEl.style.display = 'none';
+    }
+    this._syncToolkitDrawerTimerBtnDomOnly();
+  };
+
+  GraphApp.prototype._applyReplayToolkitTimerKeyframe = function (twSt, playMs = null) {
+    if (!this._isAudioReplayActive && !this.isStudentAudioVideoOnlyMode && !this._isStudentLiveViewerActive) {
+      this._restoreLiveToolkitTimerAfterReplay();
+      return;
+    }
+    const widgetEl = (typeof document !== 'undefined') ? document.getElementById('floatingTimerWidget') : null;
+    if (!widgetEl) return;
+
+    if (!twSt || !twSt.open) {
+      this._replayToolkitTimerAppliedState = null;
+      this._replayToolkitTimerAppliedOpen = false;
+      this._replayToolkitTimerLastText = '타이머';
+      widgetEl.classList.add('is-hidden');
+      widgetEl.classList.remove('is-replay-readonly');
+      widgetEl.style.display = 'none';
+      delete widgetEl.dataset.replayStructSig;
+      this._syncToolkitDrawerTimerBtnDomOnly();
+      return;
+    }
+
+    this._replayToolkitTimerAppliedState = twSt;
+    this._replayToolkitTimerAppliedOpen = true;
+    const eff = this._computeToolkitTimerEffectiveAt(twSt, playMs);
+    this._replayToolkitTimerLastText = eff ? eff.timeStr : '00:00';
+
+    const viewMode = twSt.view || 'normal';
+    widgetEl.classList.remove('is-hidden', 'view-normal', 'view-compact', 'view-large');
+    widgetEl.classList.add('is-replay-readonly', `view-${viewMode}`);
+    widgetEl.style.display = 'block';
+
+    const structSig = `${this.currentThemeKey || ''}|${twSt.mode}|${viewMode}|${twSt.targetMs}|${twSt.lastRunTargetMs || 0}|${eff.effRunning ? 1 : 0}|${eff.effRemainMs === 0 ? 1 : 0}|${eff.effElapsedMs === 0 ? 1 : 0}|${twSt.editDigits ? `${twSt.editMin}:${twSt.editSec}` : '0'}`;
+    if (widgetEl.dataset.replayStructSig !== structSig) {
+      widgetEl.dataset.replayStructSig = structSig;
+      widgetEl.innerHTML = this._buildToolkitTimerHtml({
+        isReplay: true,
+        mode: twSt.mode || 'timer',
+        viewMode,
+        targetMs: twSt.targetMs || 0,
+        lastRunTargetMs: twSt.lastRunTargetMs || 0,
+        remainMs: eff.effRemainMs,
+        elapsedMs: eff.effElapsedMs,
+        isRunning: eff.effRunning,
+        isEditingDigits: Boolean(twSt.editDigits),
+        editMin: twSt.editMin,
+        editSec: twSt.editSec
+      });
+    } else if (!twSt.editDigits) {
+      const dEl = widgetEl.querySelector('.timer-digits');
+      if (dEl && dEl.textContent !== eff.timeStr) dEl.textContent = eff.timeStr;
+      if (eff.isTimer) updateTkTimerRingDomLive(widgetEl, eff.ratio);
+    }
+
+    const bounds = this._getToolkitTimerStageBounds(true);
+    const r = (typeof this._getStageElementRect === 'function' && bounds.isFixedStage)
+      ? this._getStageElementRect(widgetEl)
+      : widgetEl.getBoundingClientRect();
+    const wW = (r && r.width > 20) ? r.width : (viewMode === 'large' ? 464 : (viewMode === 'compact' ? 244 : 304));
+    const wH = (r && r.height > 20) ? r.height : (viewMode === 'large' ? 440 : (viewMode === 'compact' ? 44 : 310));
+    const pad = 10;
+    let targetX = typeof twSt.posX === 'number' ? twSt.posX : ((bounds.w - wW) / 2);
+    let targetY = typeof twSt.posY === 'number' ? twSt.posY : ((bounds.h - wH) / 2);
+    if (!bounds.isFixedStage && typeof twSt.normX === 'number' && typeof twSt.normY === 'number') {
+      targetX = pad + twSt.normX * Math.max(1, bounds.w - wW - pad * 2);
+      targetY = pad + twSt.normY * Math.max(1, bounds.h - wH - pad * 2);
+    }
+    targetX = Math.max(pad, Math.min(Math.max(pad, bounds.w - wW - pad), targetX));
+    targetY = Math.max(pad, Math.min(Math.max(pad, bounds.h - wH - pad), targetY));
+    widgetEl.style.left = `${Math.round(targetX)}px`;
+    widgetEl.style.top = `${Math.round(targetY)}px`;
+
+    this._syncToolkitDrawerTimerBtnDomOnly();
+  };
+
+  GraphApp.prototype._syncReplayToolkitTimerAt = function (playMs) {
+    const twSt = this._replayToolkitTimerAppliedState;
+    if (!twSt || !twSt.open) return;
+    const widgetEl = (typeof document !== 'undefined') ? document.getElementById('floatingTimerWidget') : null;
+    if (!widgetEl || widgetEl.classList.contains('is-hidden')) return;
+    const eff = this._computeToolkitTimerEffectiveAt(twSt, playMs);
+    if (!eff) return;
+    this._replayToolkitTimerLastText = eff.timeStr;
+
+    const structSig = `${this.currentThemeKey || ''}|${twSt.mode}|${twSt.view || 'normal'}|${twSt.targetMs}|${twSt.lastRunTargetMs || 0}|${eff.effRunning ? 1 : 0}|${eff.effRemainMs === 0 ? 1 : 0}|${eff.effElapsedMs === 0 ? 1 : 0}|${twSt.editDigits ? `${twSt.editMin}:${twSt.editSec}` : '0'}`;
+    if (widgetEl.dataset.replayStructSig !== structSig) {
+      this._applyReplayToolkitTimerKeyframe(twSt, playMs);
+      return;
+    }
+
+    if (!twSt.editDigits) {
+      const dEl = widgetEl.querySelector('.timer-digits');
+      if (dEl && dEl.textContent !== eff.timeStr) dEl.textContent = eff.timeStr;
+      if (eff.isTimer) updateTkTimerRingDomLive(widgetEl, eff.ratio);
+    }
+    this._syncToolkitDrawerTimerBtnDomOnly();
+  };
+
+  GraphApp.prototype._isReplayToolkitTimerActivelyTicking = function () {
+    const twSt = this._replayToolkitTimerAppliedState;
+    if (!twSt || !twSt.open || !twSt.running) return false;
+    const eff = this._computeToolkitTimerEffectiveAt(twSt, this.audioPlayCurrentMs || 0);
+    return Boolean(eff && eff.effRunning);
   };
 })();

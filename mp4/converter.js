@@ -1133,6 +1133,7 @@
     '#quickDonutPaletteOverlay',
     '#inkSizeFlyout',
     '#quickPillRemote',
+    '#floatingTimerWidget',
     '#graphSnapFloatingBar',
     '#pdfToGraphCropFloatingBar',
     '#btnCancelPdfCropToGraph',
@@ -1410,6 +1411,7 @@
     }
 
     if (tag === 'svg') {
+      if (el.dataset && el.dataset.timerRingRatio !== undefined) return;
       outList.push(el);
       return;
     }
@@ -1584,8 +1586,42 @@
     const ow = sw * fitScale;
     const oh = sh * fitScale;
 
-    // 1. Inline <svg> vector icon / preset thumbnail
+    // 1. Inline <svg> vector icon / preset thumbnail (+ 타이머 원형 게이지 순수 벡터 직접 렌더링)
     if (tag === 'svg') {
+      if (el.dataset && el.dataset.timerRingRatio !== undefined) {
+        const ratio = Math.max(0, Math.min(1, parseFloat(el.dataset.timerRingRatio) || 0));
+        const rawSw = parseFloat(el.dataset.timerRingSw) || 5.8;
+        const vbAttr = el.getAttribute('viewBox') || '';
+        const vbParts = vbAttr.trim().split(/[\s,]+/);
+        const vbSize = Math.max(10, parseFloat(vbParts[2]) || sw || 100);
+        const scaleSvg = Math.min(ow, oh) / vbSize;
+        const cxRing = ox + ow * 0.5;
+        const cyRing = oy + oh * 0.5;
+        const rRing = Math.max(2, (vbSize * 0.5 - rawSw * 0.5 - 1) * scaleSvg);
+        const lwRing = Math.max(1, rawSw * scaleSvg);
+
+        outCtx.save();
+        outCtx.globalAlpha = effOpacity;
+        outCtx.beginPath();
+        outCtx.arc(cxRing, cyRing, rRing, 0, Math.PI * 2);
+        outCtx.strokeStyle = isLight ? '#e2e8f0' : 'rgba(148, 163, 184, 0.22)';
+        outCtx.lineWidth = lwRing;
+        outCtx.stroke();
+
+        if (ratio > 0.0008) {
+          const startAng = -Math.PI * 0.5;
+          const endAng = startAng + ratio * Math.PI * 2;
+          outCtx.beginPath();
+          outCtx.arc(cxRing, cyRing, rRing, startAng, endAng, false);
+          outCtx.strokeStyle = isLight ? '#0f172a' : '#f8fafc';
+          outCtx.lineWidth = lwRing;
+          outCtx.lineCap = 'round';
+          outCtx.stroke();
+        }
+        outCtx.restore();
+        return;
+      }
+
       const key = el._mp4SvgCacheKey;
       const entry = key ? svgRasterCache.get(key) : null;
       if (entry && entry.ready && entry.img) {
