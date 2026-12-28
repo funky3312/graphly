@@ -1035,36 +1035,6 @@
       }
     }
 
-    const upcomingItems = [
-      {
-        title: '삼각함수 단위원',
-        iconSvg: `<svg viewBox="0 0 24 20" class="mini-func-icon" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round"><circle cx="6.8" cy="10" r="4.6"/><path d="M6.8 10L10 6.8"/><path d="M13.2 10c1.3-4.6 3-4.6 4.3 0s3 4.6 4.3 0"/></svg>`
-      },
-      {
-        title: '교점 개수 그래프',
-        iconSvg: `<svg viewBox="0 0 24 20" class="mini-func-icon" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.4 14.8C5.4 3.2 8.8 3.2 12 10c3.2 6.8 6.6 6.8 9.6-4.8"/><path d="M2 10h20" stroke-width="1.6" stroke-dasharray="2.2 2.2"/></svg>`
-      }
-    ];
-
-    const upcomingDivider = document.createElement('div');
-    upcomingDivider.className = 'func-block-divider';
-    container.appendChild(upcomingDivider);
-
-    const upcomingGrid = document.createElement('div');
-    upcomingGrid.className = 'func-cat-grid cols-1';
-    upcomingItems.forEach((item) => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'func-btn toolkit-tool-btn is-upcoming';
-      btn.disabled = true;
-      btn.innerHTML = `
-        <span class="func-icon-wrap">${item.iconSvg}</span>
-        <span class="func-name-text">${item.title}</span>
-      `;
-      upcomingGrid.appendChild(btn);
-    });
-    container.appendChild(upcomingGrid);
-
     const suggestDivider = document.createElement('div');
     suggestDivider.className = 'func-block-divider';
     container.appendChild(suggestDivider);
