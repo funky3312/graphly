@@ -1,13 +1,13 @@
 {
-  "version": "1.2.18",
-  "notes": "수식 프롬프터 조준 미리보기 시야 개선 및 타이틀바 Premium 디자인 정돈",
-  "publishedAt": "2026-12-23",
+  "version": "1.2.19",
+  "notes": "수식 스탬프 물리 픽셀 직결 렌더링 화질 개선 (용량 증가 0B)",
+  "publishedAt": "2026-12-29",
   "url": "https://graphly.net/downloads/GraphlySetup_Windows_x64.exe",
-  "sha256": "3ec3403060359daa1cf3d5aada307f8b8e9cd207c54a1c20482ba7e3e3ba7db3",
-  "size": 17545917,
+  "sha256": "0f37834b35afe0f3a376ff87ab4bfe7f58747ddbf7adbb33f6cecb1e9913db40",
+  "size": 17613243,
   "windows": {
     "url": "https://graphly.net/downloads/GraphlySetup_Windows_x64.exe",
-    "sha256": "3ec3403060359daa1cf3d5aada307f8b8e9cd207c54a1c20482ba7e3e3ba7db3",
-    "size": 17545917
+    "sha256": "0f37834b35afe0f3a376ff87ab4bfe7f58747ddbf7adbb33f6cecb1e9913db40",
+    "size": 17613243
   }
 }
