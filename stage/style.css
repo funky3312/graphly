@@ -18440,6 +18440,22 @@ body.ui-all-hidden-mode #graphSnapFloatingBar {
   right: 40px !important;
 }
 
+/* 메뉴 숨김(H) + 필기바 유지 시: 사라진 좌·우 아이콘 외곽 라인(18px)으로 필기바 정렬 & 우측 복귀 탭(52~96px, 터치 쿠션 106px) 침범 차단 */
+body.ui-all-hidden-mode.ui-hide-keep-ink #inkFloatingToolbar.ink-floating-toolbar[data-dock-pos="left"] {
+  left: 18px;
+}
+
+body.ui-all-hidden-mode.ui-hide-keep-ink #inkFloatingToolbar.ink-floating-toolbar[data-dock-pos="right"] {
+  right: 18px;
+  top: 106px;
+  bottom: 14px;
+  margin-top: auto;
+  margin-bottom: auto;
+  height: max-content;
+  max-height: calc(100% - 120px);
+  transform: none;
+}
+
 /* 숨기는 순간 제자리에서 3회 선명하게 깜빡인 뒤 서서히 완전 투명(opacity: 0) 소멸, 마우스 접근 시 제자리 재등장 */
 @keyframes uiHiddenTabBlink3 {
   0%, 11% {
@@ -30568,6 +30584,11 @@ body.theme-light #inkFloatingToolbar.ink-floating-toolbar {
   width: 50px;
   padding: 7px 5px;
   gap: 4.5px;
+}
+
+#inkFloatingToolbar[data-dock-pos="left"] > *,
+#inkFloatingToolbar[data-dock-pos="right"] > * {
+  flex-shrink: 0;
 }
 
 #inkFloatingToolbar .ink-divider {

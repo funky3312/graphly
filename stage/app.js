@@ -14057,14 +14057,27 @@
         }
       }
 
+      const wasHidden = Boolean(this.isAllUIHidden);
       const nextVal = (typeof forceVal === 'boolean') ? forceVal : !this.isAllUIHidden;
       this.isAllUIHidden = nextVal;
+      const didShiftSideInkBar = (
+        wasHidden !== nextVal &&
+        Boolean(this.keepInkBarOnHide) &&
+        (this.inkDockPosition === 'left' || this.inkDockPosition === 'right')
+      );
 
       const restoreTab = document.getElementById('btnRestoreAllUITab');
 
       if (this._uiHiddenNoticeTimer) {
         clearTimeout(this._uiHiddenNoticeTimer);
         this._uiHiddenNoticeTimer = null;
+      }
+
+      if (didShiftSideInkBar) {
+        if (typeof this.closeInkShapesPopover === 'function') this.closeInkShapesPopover();
+        if (!this.isQuickPillRemoteOpen && !this.isInkClipsPinned && typeof this.closeInkClipsPopover === 'function') {
+          this.closeInkClipsPopover();
+        }
       }
 
       if (nextVal) {
