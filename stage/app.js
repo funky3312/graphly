@@ -77,8 +77,16 @@
       this._lastRecordedStateHash = '';
       this._enteredAudioFromViewerSlideIdx = null;
       this._isAudioRecMenuOpen = false;
+      this._isAudioRecPostDoneOpen = false;
+      this._audioRecPostDoneTimeStr = '00:00';
+      this._audioRecPostDoneTimer = null;
+      this._isAudioRecPostDoneHovered = false;
+      this._audioRecPostDoneOpenedAt = 0;
 
       const btnFab = document.getElementById('btnAudioRecordToggle');
+      const sideMenuEl = document.getElementById('panelAudioRecordActions');
+      const btnDonePreview = document.getElementById('btnAudioDonePreview');
+      const btnDoneExport = document.getElementById('btnAudioDoneExport');
       const btnStealthDot = document.getElementById('btnStealthRecordDot');
       const btnMicMute = document.getElementById('btnAudioMicMuteToggle');
       const btnPauseRec = document.getElementById('btnAudioPauseRecord');
@@ -105,7 +113,55 @@
             this.syncAudioRecordUI();
           } else {
             this._isAudioRecMenuOpen = false;
+            if (this._isAudioRecPostDoneOpen) {
+              this._dismissAudioRecPostDoneCard({ skipSync: true });
+            }
             this.startAudioRecording();
+          }
+        };
+      }
+
+      if (sideMenuEl && !sideMenuEl._postDoneHoverBound) {
+        sideMenuEl._postDoneHoverBound = true;
+        const onPostDoneMouseActive = (e) => {
+          if (!this._isAudioRecPostDoneOpen || !e || e.pointerType !== 'mouse') return;
+          if ((performance.now() - (this._audioRecPostDoneOpenedAt || 0)) < 180) return;
+          this._isAudioRecPostDoneHovered = true;
+          if (this._audioRecPostDoneTimer) {
+            clearTimeout(this._audioRecPostDoneTimer);
+            this._audioRecPostDoneTimer = null;
+          }
+        };
+        sideMenuEl.addEventListener('pointerenter', onPostDoneMouseActive, { passive: true });
+        sideMenuEl.addEventListener('pointermove', onPostDoneMouseActive, { passive: true });
+        sideMenuEl.addEventListener('pointerleave', (e) => {
+          if (!e || e.pointerType !== 'mouse') return;
+          this._isAudioRecPostDoneHovered = false;
+          if (this._isAudioRecPostDoneOpen) {
+            this._scheduleAudioRecPostDoneFade(1400);
+          }
+        }, { passive: true });
+      }
+
+      if (btnDonePreview) {
+        btnDonePreview.onclick = (e) => {
+          e.stopPropagation();
+          this._dismissAudioRecPostDoneCard();
+          if (typeof this.openCurrentWorkspaceInSmartViewer === 'function') {
+            this.openCurrentWorkspaceInSmartViewer();
+          }
+        };
+      }
+
+      if (btnDoneExport) {
+        btnDoneExport.onclick = (e) => {
+          e.stopPropagation();
+          this._dismissAudioRecPostDoneCard();
+          const btnExp = document.getElementById('btnExport');
+          if (btnExp) {
+            btnExp.click();
+          } else if (typeof this._openShareModalWithCloudPackage === 'function') {
+            this._openShareModalWithCloudPackage();
           }
         };
       }
@@ -143,7 +199,7 @@
         }, { capture: true, passive: true });
 
         window.addEventListener('pointerdown', (e) => {
-          if (!this._isAudioRecMenuOpen) return;
+          if (!this._isAudioRecMenuOpen && !this._isAudioRecPostDoneOpen) return;
           if (this.isAudioRecording && this.isAudioRecordPaused && this._autoPausedByAppBackground) return;
           const t = e.target;
           if (t && typeof t.closest === 'function' && (
@@ -151,6 +207,9 @@
             t.closest('#wrapStealthRecordDot')
           )) return;
           this._isAudioRecMenuOpen = false;
+          if (this._isAudioRecPostDoneOpen) {
+            this._dismissAudioRecPostDoneCard({ skipSync: true });
+          }
           this.syncAudioRecordUI();
         }, { passive: true });
       }
@@ -174,7 +233,7 @@
         btnStopRec.onclick = (e) => {
           e.stopPropagation();
           this._isAudioRecMenuOpen = false;
-          this.stopAudioRecording();
+          this.stopAudioRecording({ showPostDoneCard: true });
         };
       }
 
@@ -7133,6 +7192,9 @@
     }
 
     async startAudioRecording(options = {}) {
+      if (this._isAudioRecPostDoneOpen) {
+        this._dismissAudioRecPostDoneCard({ skipSync: true });
+      }
       if (this._stoppingAudioRecordingPromise) {
         try { await this._stoppingAudioRecordingPromise; } catch (e) { }
       }
@@ -7369,6 +7431,12 @@
       // 1) 진행 중인 비동기 레코더 부팅/롤오버 토큰 즉시 무효화 및 시계 홀드 정산
       this._audioSegmentToken = (this._audioSegmentToken || 0) + 1;
       this._flushRecorderBootHoldIfActive(true, true);
+      const preStopHudElapsedMs = Math.max(
+        0,
+        this.audioSessionStartMs
+          ? this.getAudioSessionElapsedMs()
+          : this.getAudioRecordElapsedMs()
+      );
 
       const wasPausedStandby = Boolean(this._isPausedStandbyOnSlide);
       const activeRec = this.audioMediaRecorder;
@@ -7508,6 +7576,26 @@
         this._slideDirty = true;
         this.saveCurrentSlideIntoPlaylist();
       }
+      const isHiddenForPostDone = Boolean(
+        this.isAllUIHidden ||
+        (typeof document !== 'undefined' && document.body && document.body.classList.contains('ui-all-hidden-mode')) ||
+        (typeof this.isToolbarToolHiddenInDOM === 'function' && this.isToolbarToolHiddenInDOM('wrapAudioRecordToggle'))
+      );
+      const finalDoneDisplayMs = preStopHudElapsedMs > 0
+        ? preStopHudElapsedMs
+        : (Number(committedSyncData && committedSyncData.durationMs) || 0);
+      const shouldOpenPostDoneCard = Boolean(
+        options &&
+        options.showPostDoneCard &&
+        !isHiddenForPostDone &&
+        finalDoneDisplayMs > 0
+      );
+      if (shouldOpenPostDoneCard) {
+        this._showAudioRecPostDoneCard(finalDoneDisplayMs, { skipSync: true });
+      } else if (this._isAudioRecPostDoneOpen) {
+        this._dismissAudioRecPostDoneCard({ skipSync: true });
+      }
+
       this._clearAudioRecStartEdgeCue();
       this.syncAudioRecordUI();
 
@@ -7557,7 +7645,7 @@
           this._flushWorkspaceAutoBackupNow({ reason: 'record_stop' }).catch(() => { });
         }
 
-        if (!options || !options.silentToast) {
+        if ((!options || !options.silentToast) && !shouldOpenPostDoneCard) {
           this.showToast('⏹ 영상 녹화가 완료되었습니다.');
         }
         return committedSyncData || this.audioSyncData;
@@ -7577,6 +7665,43 @@
       if (!this._pendingSlideAudioFinalizers) this._pendingSlideAudioFinalizers = [];
       this._pendingSlideAudioFinalizers.push(stopTask);
       return stopTask;
+    }
+
+    _scheduleAudioRecPostDoneFade(delayMs = 3000) {
+      if (this._audioRecPostDoneTimer) {
+        clearTimeout(this._audioRecPostDoneTimer);
+        this._audioRecPostDoneTimer = null;
+      }
+      this._audioRecPostDoneTimer = setTimeout(() => {
+        this._audioRecPostDoneTimer = null;
+        if (!this._isAudioRecPostDoneOpen || this._isAudioRecPostDoneHovered) return;
+        this._dismissAudioRecPostDoneCard();
+      }, Math.max(300, Number(delayMs) || 3000));
+    }
+
+    _showAudioRecPostDoneCard(elapsedMs, options = {}) {
+      this._isAudioRecPostDoneOpen = true;
+      this._isAudioRecPostDoneHovered = false;
+      this._audioRecPostDoneOpenedAt = performance.now();
+      this._audioRecPostDoneTimeStr = this.formatAudioTimeMmSs(Math.max(0, Number(elapsedMs) || 0));
+      this._scheduleAudioRecPostDoneFade(3000);
+      if (!options || !options.skipSync) {
+        this.syncAudioRecordUI();
+      }
+    }
+
+    _dismissAudioRecPostDoneCard(options = {}) {
+      if (this._audioRecPostDoneTimer) {
+        clearTimeout(this._audioRecPostDoneTimer);
+        this._audioRecPostDoneTimer = null;
+      }
+      const wasOpen = Boolean(this._isAudioRecPostDoneOpen);
+      this._isAudioRecPostDoneOpen = false;
+      this._isAudioRecPostDoneHovered = false;
+      this._audioRecPostDoneOpenedAt = 0;
+      if (wasOpen && (!options || !options.skipSync)) {
+        this.syncAudioRecordUI();
+      }
     }
 
     syncAudioRecordUI() {
@@ -7605,9 +7730,18 @@
         btnFab.classList.toggle('is-paused', Boolean(this.isAudioRecording && isPaused));
         btnFab.classList.toggle('has-audio', hasAudio && !this.isAudioRecording);
       }
+      const showPostDone = Boolean(!this.isAudioRecording && !useStealthRecUI && this._isAudioRecPostDoneOpen);
       if (sideMenu) {
         sideMenu.classList.toggle('is-paused', Boolean(this.isAudioRecording && isPaused));
-        sideMenu.style.display = (this.isAudioRecording && !useStealthRecUI && this._isAudioRecMenuOpen) ? 'flex' : 'none';
+        sideMenu.classList.toggle('is-post-done', showPostDone);
+        sideMenu.style.display = ((this.isAudioRecording && !useStealthRecUI && this._isAudioRecMenuOpen) || showPostDone) ? 'flex' : 'none';
+      }
+      if (showPostDone) {
+        const lblDoneTime = document.getElementById('lblAudioRecDoneTime');
+        const doneStr = this._audioRecPostDoneTimeStr || '00:00';
+        if (lblDoneTime && lblDoneTime.textContent !== doneStr) {
+          lblDoneTime.textContent = doneStr;
+        }
       }
       const showStealthDot = Boolean(this.isAudioRecording && useStealthRecUI);
       if (wrapStealthDot) {
@@ -7627,9 +7761,9 @@
         stealthSideMenu.style.display = (this.isAudioRecording && useStealthRecUI && this._isAudioRecMenuOpen) ? 'flex' : 'none';
       }
       const hudStatusMain = document.getElementById('lblAudioRecHudStatus');
-      if (hudStatusMain) hudStatusMain.textContent = isPaused ? 'PAUSED' : 'REC';
+      if (hudStatusMain) hudStatusMain.textContent = isPaused ? 'PAUSE' : 'REC';
       const hudStatusStealth = document.getElementById('lblStealthRecHudStatus');
-      if (hudStatusStealth) hudStatusStealth.textContent = isPaused ? 'PAUSED' : 'REC';
+      if (hudStatusStealth) hudStatusStealth.textContent = isPaused ? 'PAUSE' : 'REC';
       this._syncAudioRecPopupHudTime();
 
       if (!bar) {
@@ -17377,7 +17511,7 @@
           if (e && e.repeat) return true;
           if (this.isAudioRecording) {
             this._isAudioRecMenuOpen = false;
-            this.stopAudioRecording();
+            this.stopAudioRecording({ showPostDoneCard: true });
             return true;
           }
           return false;
