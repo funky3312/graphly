@@ -31695,7 +31695,7 @@ body.theme-light #panelStealthRecordActions .audio-rec-side-btn.audio-btn-stop:h
   color: #be123c !important;
 }
 
-/* [녹화 종료 직후 3.0초 자동 소멸 완료 상태 (.is-post-done): 동일 96×92px 제자리 전환] */
+/* [녹화 종료 직후 2.0초 자동 소멸 완료 상태 (.is-post-done): 동일 96×92px 제자리 전환] */
 #panelAudioRecordActions:not(.is-post-done) .audio-rec-done-header,
 #panelAudioRecordActions:not(.is-post-done) .audio-rec-done-actions,
 #panelAudioRecordActions.is-post-done .audio-rec-hud-header,

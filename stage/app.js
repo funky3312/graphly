@@ -123,8 +123,8 @@
 
       if (sideMenuEl && !sideMenuEl._postDoneHoverBound) {
         sideMenuEl._postDoneHoverBound = true;
-        const onPostDoneMouseActive = (e) => {
-          if (!this._isAudioRecPostDoneOpen || !e || e.pointerType !== 'mouse') return;
+        const onPostDonePointerActive = (e) => {
+          if (!this._isAudioRecPostDoneOpen || !e || e.pointerType === 'touch') return;
           if ((performance.now() - (this._audioRecPostDoneOpenedAt || 0)) < 180) return;
           this._isAudioRecPostDoneHovered = true;
           if (this._audioRecPostDoneTimer) {
@@ -132,13 +132,13 @@
             this._audioRecPostDoneTimer = null;
           }
         };
-        sideMenuEl.addEventListener('pointerenter', onPostDoneMouseActive, { passive: true });
-        sideMenuEl.addEventListener('pointermove', onPostDoneMouseActive, { passive: true });
+        sideMenuEl.addEventListener('pointerenter', onPostDonePointerActive, { passive: true });
+        sideMenuEl.addEventListener('pointermove', onPostDonePointerActive, { passive: true });
         sideMenuEl.addEventListener('pointerleave', (e) => {
-          if (!e || e.pointerType !== 'mouse') return;
+          if (!e || e.pointerType === 'touch') return;
           this._isAudioRecPostDoneHovered = false;
           if (this._isAudioRecPostDoneOpen) {
-            this._scheduleAudioRecPostDoneFade(1400);
+            this._scheduleAudioRecPostDoneFade(1000);
           }
         }, { passive: true });
       }
@@ -211,7 +211,7 @@
             this._dismissAudioRecPostDoneCard({ skipSync: true });
           }
           this.syncAudioRecordUI();
-        }, { passive: true });
+        }, { capture: true, passive: true });
       }
 
       if (btnMicMute) {
@@ -7667,7 +7667,7 @@
       return stopTask;
     }
 
-    _scheduleAudioRecPostDoneFade(delayMs = 3000) {
+    _scheduleAudioRecPostDoneFade(delayMs = 2000) {
       if (this._audioRecPostDoneTimer) {
         clearTimeout(this._audioRecPostDoneTimer);
         this._audioRecPostDoneTimer = null;
@@ -7676,7 +7676,7 @@
         this._audioRecPostDoneTimer = null;
         if (!this._isAudioRecPostDoneOpen || this._isAudioRecPostDoneHovered) return;
         this._dismissAudioRecPostDoneCard();
-      }, Math.max(300, Number(delayMs) || 3000));
+      }, Math.max(300, Number(delayMs) || 2000));
     }
 
     _showAudioRecPostDoneCard(elapsedMs, options = {}) {
@@ -7684,7 +7684,7 @@
       this._isAudioRecPostDoneHovered = false;
       this._audioRecPostDoneOpenedAt = performance.now();
       this._audioRecPostDoneTimeStr = this.formatAudioTimeMmSs(Math.max(0, Number(elapsedMs) || 0));
-      this._scheduleAudioRecPostDoneFade(3000);
+      this._scheduleAudioRecPostDoneFade(2000);
       if (!options || !options.skipSync) {
         this.syncAudioRecordUI();
       }
