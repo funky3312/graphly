@@ -21,9 +21,12 @@
   const LIVE_VIEWER_HEARTBEAT_MS = 30 * 1000;
   const LIVE_RECONNECT_BADGE_DELAY_MS = 350;
   const LIVE_SLIDE_SWITCH_DEBOUNCE_MS = 220;
-  const LIVE_ASSET_MAX_CHARS = 295000; // database.rules.json (<= 320,000) 안전 마진
+  const LIVE_ASSET_MAX_CHARS = 295000; // database.rules.json (<= 320,000) 단일 노드 안전 마진
+  const LIVE_ASSET_CHUNK_PREFIX = '__GLIVE_CHUNKS__:';
+  const LIVE_PDF_DATA_URL_PREFIX = 'data:application/pdf;base64,';
   const LIVE_HOST_ASSET_HASH_CACHE_MAX = 160;
-  const LIVE_STUDENT_ASSET_CACHE_MAX = 36;
+  const LIVE_STUDENT_ASSET_CACHE_MAX = 18;
+  const LIVE_STUDENT_INACTIVE_VEC_PDF_KEEP = 6;
   const LIVE_TRANSPARENT_1PX_GIF = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 
   // 🎯 [60fps 무끊김 · 1.00x 등속 재생 핵심 상수]: 180ms 등속 플레이아웃 지터 버퍼 & 슬라이딩 윈도우 audioSyncData 어댑터
@@ -213,7 +216,11 @@
       this._hostUploadedAssetHashes = new Set();
       this._hostRawUrlToAssetHash = new Map();
       this._hostPdfCanvasWeakCache = (typeof WeakMap !== 'undefined') ? new WeakMap() : null;
+      this._hostPdfLibSrcDocCache = new Map();
+      this._hostPdfPageVecCache = new Map();
+      this._hostPdfPageVecInflight = new Map();
       this._hostAssetCompressCanvas = null;
+      this._hostAlphaProbeCanvas = null;
       this._hostStrokeKeySeq = 0;
       this._hostLiveStrokeUidSeq = 0;
       this._hostSnapshotSeq = 0;
@@ -309,6 +316,7 @@
       this._studentLiveListeners = [];
       this._studentLiveAssetCache = new Map();
       this._studentLiveAssetInflight = new Map();
+      this._studentMountedLivePdfUids = new Set();
       this._studentLiveAppliedSnapshotSeq = -1;
       this._studentLiveLatestRemoteSeq = -1;
       this._studentLiveAppliedFullSyncSeq = -1;
@@ -2237,6 +2245,9 @@
       this._hostUploadedAssetHashes = new Set();
       this._hostRawUrlToAssetHash = new Map();
       this._hostPdfCanvasWeakCache = (typeof WeakMap !== 'undefined') ? new WeakMap() : null;
+      this._hostPdfLibSrcDocCache = new Map();
+      this._hostPdfPageVecCache = new Map();
+      this._hostPdfPageVecInflight = new Map();
       this._hostStrokeKeySeq = 0;
       this._hostLiveStrokeUidSeq = 0;
       this._hostSnapshotSeq = 0;
@@ -2290,8 +2301,16 @@
         this._hostAssetCompressCanvas.height = 0;
         this._hostAssetCompressCanvas = null;
       }
+      if (this._hostAlphaProbeCanvas) {
+        this._hostAlphaProbeCanvas.width = 0;
+        this._hostAlphaProbeCanvas.height = 0;
+        this._hostAlphaProbeCanvas = null;
+      }
       if (this._hostUploadedAssetHashes) this._hostUploadedAssetHashes.clear();
       if (this._hostRawUrlToAssetHash) this._hostRawUrlToAssetHash.clear();
+      if (this._hostPdfLibSrcDocCache) this._hostPdfLibSrcDocCache.clear();
+      if (this._hostPdfPageVecCache) this._hostPdfPageVecCache.clear();
+      if (this._hostPdfPageVecInflight) this._hostPdfPageVecInflight.clear();
       this._hostCommittedSigs = { main: new Map(), prob: new Map(), graph: new Map(), extraByUid: new Map() };
       this._hostBaseKfFieldJson = new Map();
       this._hostDirtyDynKfState = null;
@@ -2474,6 +2493,171 @@
       });
     }
 
+    _getHostLiveAssetMaxChunks(preferMultiViewerEco = false) {
+      const vc = Math.max(0, Number(this._liveViewerCount) || 0);
+      if (vc >= 4 && preferMultiViewerEco) return 2;
+      if (vc >= 3) return 2;
+      return 3;
+    }
+
+    async _uploadHostLiveAssetString(roomRef, assetHash, payloadStr) {
+      if (!roomRef || !assetHash || typeof payloadStr !== 'string' || !payloadStr) return false;
+      if (this._hostUploadedAssetHashes.has(assetHash)) return true;
+      if (payloadStr.length <= LIVE_ASSET_MAX_CHARS) {
+        await roomRef.child('assets').child(assetHash).set(payloadStr);
+        this._hostUploadedAssetHashes.add(assetHash);
+        return true;
+      }
+      const chunkCount = Math.ceil(payloadStr.length / LIVE_ASSET_MAX_CHARS);
+      if (chunkCount < 2 || chunkCount > 4) return false;
+      const batch = {};
+      for (let i = 0; i < chunkCount; i++) {
+        batch[`${assetHash}_${i}`] = payloadStr.slice(i * LIVE_ASSET_MAX_CHARS, (i + 1) * LIVE_ASSET_MAX_CHARS);
+      }
+      batch[assetHash] = `${LIVE_ASSET_CHUNK_PREFIX}${chunkCount}`;
+      await roomRef.child('assets').update(batch);
+      this._hostUploadedAssetHashes.add(assetHash);
+      return true;
+    }
+
+    _tryResolveKnownUploadedPdfPageVecHash(origDocUid, srcPageNum) {
+      const uid = String(origDocUid || '').trim();
+      if (!uid || !this._hostPdfPageVecCache) return '';
+      const safePage = Math.max(1, Math.floor(Number(srcPageNum) || 1));
+      const hit = this._hostPdfPageVecCache.get(`${uid}:${safePage}`);
+      if (hit && hit.hash && this._hostUploadedAssetHashes.has(hit.hash)) {
+        return hit.hash;
+      }
+      return '';
+    }
+
+    async _prepareAndUploadHostLivePdfPageVector(origDocUid, srcPageNum) {
+      if (!this.isLiveBroadcasting || !this._liveRoomRef) return '';
+      const uid = String(origDocUid || '').trim();
+      if (!uid || !this._pdfBytesByDocUid || !this._pdfBytesByDocUid.has(uid)) return '';
+      if (typeof this._ensurePdfLibLoaded !== 'function' || typeof this._uint8ArrayToBase64Fast !== 'function') return '';
+
+      const safePage = Math.max(1, Math.floor(Number(srcPageNum) || 1));
+      const pageKey = `${uid}:${safePage}`;
+      const roomRef = this._liveRoomRef;
+      const maxVecChars = ((Number(this._liveViewerCount) || 0) >= 4)
+        ? LIVE_ASSET_MAX_CHARS
+        : (LIVE_ASSET_MAX_CHARS * 2);
+
+      if (!this._hostPdfPageVecCache) this._hostPdfPageVecCache = new Map();
+      if (this._hostPdfPageVecCache.has(pageKey)) {
+        const cached = this._hostPdfPageVecCache.get(pageKey);
+        if (cached && cached.skipVec) return '';
+        if (cached && cached.hash && cached.dataUrl) {
+          if (cached.dataUrl.length > maxVecChars && !this._hostUploadedAssetHashes.has(cached.hash)) {
+            return '';
+          }
+          const ok = await this._uploadHostLiveAssetString(roomRef, cached.hash, cached.dataUrl);
+          return ok ? cached.hash : '';
+        }
+      }
+
+      if (!this._hostPdfPageVecInflight) this._hostPdfPageVecInflight = new Map();
+      if (this._hostPdfPageVecInflight.has(pageKey)) {
+        return await this._hostPdfPageVecInflight.get(pageKey);
+      }
+
+      const task = (async () => {
+        try {
+          // 호스트 원본 _pdfBytesByDocUid는 읽기 전용으로만 접근 (_mountEmbeddedPdfBytes 호출 금지로 원본 문서 퇴거 간섭 0%)
+          const rawBytes = this._pdfBytesByDocUid.get(uid);
+          const srcBytes = rawBytes ? (rawBytes instanceof Uint8Array ? rawBytes : new Uint8Array(rawBytes)) : null;
+          if (!srcBytes || srcBytes.byteLength < 64) return '';
+
+          const PDFLib = await this._ensurePdfLibLoaded();
+          if (!PDFLib || !PDFLib.PDFDocument) return '';
+
+          if (!this._hostPdfLibSrcDocCache) this._hostPdfLibSrcDocCache = new Map();
+          let srcDocEntry = this._hostPdfLibSrcDocCache.get(uid);
+          if (!srcDocEntry || srcDocEntry.byteLength !== srcBytes.byteLength) {
+            if (this._hostPdfLibSrcDocCache.size >= 2) {
+              const oldestUid = this._hostPdfLibSrcDocCache.keys().next().value;
+              if (oldestUid !== undefined) this._hostPdfLibSrcDocCache.delete(oldestUid);
+            }
+            srcDocEntry = {
+              byteLength: srcBytes.byteLength,
+              docPromise: PDFLib.PDFDocument.load(srcBytes, { password: '', ignoreEncryption: true })
+            };
+            this._hostPdfLibSrcDocCache.set(uid, srcDocEntry);
+          }
+
+          const srcDoc = await srcDocEntry.docPromise;
+          const totalPages = srcDoc ? srcDoc.getPageCount() : 0;
+          if (!(totalPages >= 1)) return '';
+
+          const zeroIdx = Math.max(0, Math.min(totalPages - 1, safePage - 1));
+          const subDoc = await PDFLib.PDFDocument.create();
+          const [copiedPage] = await subDoc.copyPages(srcDoc, [zeroIdx]);
+          if (!copiedPage) return '';
+          subDoc.addPage(copiedPage);
+          const subBytes = await subDoc.save();
+          if (!subBytes || subBytes.byteLength < 64) return '';
+
+          const b64 = this._uint8ArrayToBase64Fast(subBytes);
+          if (!b64) return '';
+          const pdfDataUrl = `${LIVE_PDF_DATA_URL_PREFIX}${b64}`;
+
+          if (this._hostPdfPageVecCache.size >= 32) {
+            const oldestKey = this._hostPdfPageVecCache.keys().next().value;
+            if (oldestKey !== undefined) this._hostPdfPageVecCache.delete(oldestKey);
+          }
+
+          // 스캔본 PDF처럼 단일 페이지가 허용 한도를 넘으면 벡터 대신 래스터 폴백으로 전환
+          if (pdfDataUrl.length > (LIVE_ASSET_MAX_CHARS * 2)) {
+            this._hostPdfPageVecCache.set(pageKey, { hash: '', dataUrl: '', skipVec: true });
+            return '';
+          }
+
+          const vecHash = computeLiveAssetHash(pdfDataUrl);
+          if (!vecHash) return '';
+          this._hostPdfPageVecCache.set(pageKey, { hash: vecHash, dataUrl: pdfDataUrl, skipVec: false });
+
+          if (pdfDataUrl.length > maxVecChars) {
+            return '';
+          }
+          if (!this.isLiveBroadcasting || this._liveRoomRef !== roomRef) return '';
+          const uploaded = await this._uploadHostLiveAssetString(roomRef, vecHash, pdfDataUrl);
+          return uploaded ? vecHash : '';
+        } catch (_) {
+          if (this._hostPdfLibSrcDocCache) this._hostPdfLibSrcDocCache.delete(uid);
+          return '';
+        } finally {
+          if (this._hostPdfPageVecInflight) this._hostPdfPageVecInflight.delete(pageKey);
+        }
+      })();
+
+      this._hostPdfPageVecInflight.set(pageKey, task);
+      return await task;
+    }
+
+    _drawableHasTransparentPixels(drawable) {
+      if (!drawable || typeof document === 'undefined') return false;
+      try {
+        if (!this._hostAlphaProbeCanvas) {
+          this._hostAlphaProbeCanvas = document.createElement('canvas');
+        }
+        const pCv = this._hostAlphaProbeCanvas;
+        pCv.width = 48;
+        pCv.height = 48;
+        const pCtx = pCv.getContext('2d', { willReadFrequently: true }) || pCv.getContext('2d');
+        if (!pCtx) return false;
+        pCtx.clearRect(0, 0, 48, 48);
+        pCtx.drawImage(drawable, 0, 0, 48, 48);
+        const data = pCtx.getImageData(0, 0, 48, 48).data;
+        for (let i = 3; i < data.length; i += 4) {
+          if (data[i] < 248) return true;
+        }
+        return false;
+      } catch (_) {
+        return false;
+      }
+    }
+
     _encodeSourceDrawableUnderLimit(drawable, srcW, srcH, fillWhiteBg = false, preferMultiViewerEco = false) {
       if (!drawable || srcW < 2 || srcH < 2 || typeof document === 'undefined') return '';
       if (!this._hostAssetCompressCanvas) {
@@ -2483,20 +2667,33 @@
       const ctx = cv.getContext('2d');
       if (!ctx) return '';
 
-      const useMultiViewerEco = Boolean(preferMultiViewerEco && (Number(this._liveViewerCount) || 0) >= 4);
+      const vc = Math.max(0, Number(this._liveViewerCount) || 0);
+      const useMultiViewerEco = Boolean(preferMultiViewerEco && vc >= 4);
+      const maxChunks = this._getHostLiveAssetMaxChunks(preferMultiViewerEco);
+      const maxAllowedChars = maxChunks * LIVE_ASSET_MAX_CHARS;
+      const canWebP = (typeof this._canEncodeCanvasWebP === 'function')
+        ? Boolean(this._canEncodeCanvasWebP())
+        : false;
+      const preserveTransparentAlpha = (!fillWhiteBg && !canWebP)
+        ? this._drawableHasTransparentPixels(drawable)
+        : false;
+      const effFillWhite = Boolean(fillWhiteBg || (!canWebP && !preserveTransparentAlpha));
+
       const steps = useMultiViewerEco
         ? [
-          { maxSide: 1360, q: 0.74 },
-          { maxSide: 1160, q: 0.64 },
-          { maxSide: 960, q: 0.56 },
-          { maxSide: 760, q: 0.48 }
+          { maxSide: 1760, q: 0.78 },
+          { maxSide: 1520, q: 0.72 },
+          { maxSide: 1280, q: 0.66 },
+          { maxSide: 1040, q: 0.58 },
+          { maxSide: 840, q: 0.50 }
         ]
         : [
-          { maxSide: 1560, q: 0.80 },
-          { maxSide: 1360, q: 0.72 },
-          { maxSide: 1160, q: 0.64 },
-          { maxSide: 960, q: 0.56 },
-          { maxSide: 760, q: 0.48 }
+          { maxSide: 2200, q: 0.82 },
+          { maxSide: 1880, q: 0.78 },
+          { maxSide: 1560, q: 0.72 },
+          { maxSide: 1280, q: 0.66 },
+          { maxSide: 960, q: 0.58 },
+          { maxSide: 760, q: 0.50 }
         ];
 
       let outUrl = '';
@@ -2509,7 +2706,9 @@
         cv.width = tw;
         cv.height = th;
         ctx.save();
-        if (fillWhiteBg) {
+        ctx.imageSmoothingEnabled = true;
+        try { ctx.imageSmoothingQuality = 'high'; } catch (_) { }
+        if (effFillWhite) {
           ctx.fillStyle = '#ffffff';
           ctx.fillRect(0, 0, tw, th);
         } else {
@@ -2518,15 +2717,34 @@
         ctx.drawImage(drawable, 0, 0, tw, th);
         ctx.restore();
 
-        outUrl = cv.toDataURL('image/webp', q);
-        if (!outUrl || !outUrl.startsWith('data:image/webp')) {
+        if (canWebP) {
+          outUrl = cv.toDataURL('image/webp', q);
+          if (!outUrl || !outUrl.startsWith('data:image/webp')) {
+            if (preserveTransparentAlpha) {
+              outUrl = cv.toDataURL('image/png');
+            } else {
+              outUrl = cv.toDataURL('image/jpeg', q);
+            }
+          }
+        } else if (preserveTransparentAlpha) {
+          outUrl = cv.toDataURL('image/png');
+        } else {
           outUrl = cv.toDataURL('image/jpeg', q);
         }
-        if (outUrl && outUrl.length <= LIVE_ASSET_MAX_CHARS) {
+
+        if (outUrl && outUrl.length <= maxAllowedChars) {
           return outUrl;
         }
       }
-      return (outUrl && outUrl.length <= 318000) ? outUrl : '';
+      if (preserveTransparentAlpha && outUrl && outUrl.length > maxAllowedChars) {
+        ctx.save();
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, cv.width, cv.height);
+        ctx.drawImage(drawable, 0, 0, cv.width, cv.height);
+        ctx.restore();
+        outUrl = cv.toDataURL('image/jpeg', 0.62);
+      }
+      return (outUrl && outUrl.length <= maxAllowedChars) ? outUrl : '';
     }
 
     _tryResolveKnownUploadedAssetHash(source) {
@@ -2562,6 +2780,7 @@
       const roomRef = this._liveRoomRef;
       const fillWhiteBg = Boolean(source.fillWhiteBg);
       const preferMultiViewerEco = Boolean(source.preferMultiViewerEco);
+      const maxAllowedChars = this._getHostLiveAssetMaxChunks(preferMultiViewerEco) * LIVE_ASSET_MAX_CHARS;
       const rawUrl = String(source.dataUrl || '').trim();
       const validRawUrl = (rawUrl && rawUrl !== LIVE_TRANSPARENT_1PX_GIF) ? rawUrl : '';
       const rawUrlFingerprint = validRawUrl ? computeLiveAssetHash(`${validRawUrl}|${fillWhiteBg ? 1 : 0}`) : '';
@@ -2582,13 +2801,12 @@
         const cvMetaSig = `${source.canvas.width}x${source.canvas.height}|${fillWhiteBg ? 1 : 0}`;
         if (this._hostPdfCanvasWeakCache && this._hostPdfCanvasWeakCache.has(source.canvas)) {
           const cached = this._hostPdfCanvasWeakCache.get(source.canvas);
-          if (cached && cached.hash && cached.metaSig === cvMetaSig) {
-            if (!this._hostUploadedAssetHashes.has(cached.hash) && cached.url) {
-              await roomRef.child('assets').child(cached.hash).set(cached.url);
-              this._hostUploadedAssetHashes.add(cached.hash);
+          if (cached && cached.hash && cached.metaSig === cvMetaSig && cached.url && cached.url.length <= maxAllowedChars) {
+            const ok = await this._uploadHostLiveAssetString(roomRef, cached.hash, cached.url);
+            if (ok) {
+              registerUrlFingerprint(cached.hash);
+              return cached.hash;
             }
-            registerUrlFingerprint(cached.hash);
-            return cached.hash;
           }
         }
         compressedUrl = this._encodeSourceDrawableUnderLimit(
@@ -2603,12 +2821,11 @@
           if (this._hostPdfCanvasWeakCache) {
             this._hostPdfCanvasWeakCache.set(source.canvas, { hash, url: compressedUrl, metaSig: cvMetaSig });
           }
-          if (!this._hostUploadedAssetHashes.has(hash)) {
-            await roomRef.child('assets').child(hash).set(compressedUrl);
-            this._hostUploadedAssetHashes.add(hash);
+          const ok = await this._uploadHostLiveAssetString(roomRef, hash, compressedUrl);
+          if (ok) {
+            registerUrlFingerprint(hash);
+            return hash;
           }
-          registerUrlFingerprint(hash);
-          return hash;
         }
       }
 
@@ -2622,7 +2839,7 @@
         }
       }
 
-      if (validRawUrl && validRawUrl.startsWith('data:image/') && validRawUrl.length <= LIVE_ASSET_MAX_CHARS && !fillWhiteBg) {
+      if (validRawUrl && validRawUrl.startsWith('data:image/') && validRawUrl.length <= maxAllowedChars && !fillWhiteBg) {
         compressedUrl = validRawUrl;
       } else {
         const readyImgEl = (
@@ -2651,21 +2868,14 @@
         }
       }
 
-      if (!compressedUrl || compressedUrl.length > 318000) return '';
+      if (!compressedUrl || compressedUrl.length > maxAllowedChars) return '';
       const assetHash = computeLiveAssetHash(compressedUrl);
       if (!assetHash) return '';
 
-      if (rawUrlFingerprint) {
-        if (this._hostRawUrlToAssetHash.size >= LIVE_HOST_ASSET_HASH_CACHE_MAX) {
-          const oldestKey = this._hostRawUrlToAssetHash.keys().next().value;
-          if (oldestKey !== undefined) this._hostRawUrlToAssetHash.delete(oldestKey);
-        }
-        this._hostRawUrlToAssetHash.set(rawUrlFingerprint, assetHash);
-      }
-      if (!this._hostUploadedAssetHashes.has(assetHash)) {
-        await roomRef.child('assets').child(assetHash).set(compressedUrl);
-        this._hostUploadedAssetHashes.add(assetHash);
-      }
+      const uploaded = await this._uploadHostLiveAssetString(roomRef, assetHash, compressedUrl);
+      if (!uploaded) return '';
+
+      registerUrlFingerprint(assetHash);
       return assetHash;
     }
 
@@ -2727,29 +2937,43 @@
         pdfBoard: null
       };
 
-      // 1) 통페이지 PDF 칠판 에셋
+      // 1) 통페이지 PDF 칠판 에셋 (디지털 PDF는 1페이지 원본 벡터 우선 직송 -> 스캔본/이미지 보드만 고화질 래스터 청크 폴백)
       const activePdfBoard = this.pdfPageBoardData || (this._suspendedPdfBoardState && this._suspendedPdfBoardState.pdfPageBoardData) || null;
       if (activePdfBoard) {
-        if (!activePdfBoard.canvas && activePdfBoard.dataUrl && typeof this._ensurePdfBoardCanvasFromDataUrl === 'function') {
-          try { await this._ensurePdfBoardCanvasFromDataUrl(activePdfBoard); } catch (_) { }
-        }
-        const pdfHash = await this._prepareAndUploadHostLiveAsset({
-          canvas: (activePdfBoard.canvas && !activePdfBoard.canvas._evicted && activePdfBoard.canvas.width > 2) ? activePdfBoard.canvas : null,
-          dataUrl: activePdfBoard.dataUrl || '',
-          fillWhiteBg: true,
-          preferMultiViewerEco: true
-        });
-        if (pdfHash) {
+        const srcPageNum = Number(activePdfBoard.pdfSourcePageNum || activePdfBoard.pageNum) || 1;
+        const pdfVecHash = activePdfBoard.pdfDocUid
+          ? await this._prepareAndUploadHostLivePdfPageVector(activePdfBoard.pdfDocUid, srcPageNum)
+          : '';
+        if (pdfVecHash) {
           refs.pdfBoard = {
             pageNum: Number(activePdfBoard.pageNum) || 1,
-            assetHash: pdfHash,
-            pixelW: Number(activePdfBoard.pixelW || (activePdfBoard.canvas && activePdfBoard.canvas.width) || 1200),
-            pixelH: Number(activePdfBoard.pixelH || (activePdfBoard.canvas && activePdfBoard.canvas.height) || 1680)
+            assetHash: pdfVecHash,
+            isVectorPdf: true,
+            pixelW: Number(activePdfBoard.pixelW || (activePdfBoard.canvas && activePdfBoard.canvas.width) || 1980),
+            pixelH: Number(activePdfBoard.pixelH || (activePdfBoard.canvas && activePdfBoard.canvas.height) || 2800)
           };
+        } else {
+          if (!activePdfBoard.canvas && activePdfBoard.dataUrl && typeof this._ensurePdfBoardCanvasFromDataUrl === 'function') {
+            try { await this._ensurePdfBoardCanvasFromDataUrl(activePdfBoard); } catch (_) { }
+          }
+          const pdfHash = await this._prepareAndUploadHostLiveAsset({
+            canvas: (activePdfBoard.canvas && !activePdfBoard.canvas._evicted && activePdfBoard.canvas.width > 2) ? activePdfBoard.canvas : null,
+            dataUrl: activePdfBoard.dataUrl || '',
+            fillWhiteBg: true,
+            preferMultiViewerEco: true
+          });
+          if (pdfHash) {
+            refs.pdfBoard = {
+              pageNum: Number(activePdfBoard.pageNum) || 1,
+              assetHash: pdfHash,
+              pixelW: Number(activePdfBoard.pixelW || (activePdfBoard.canvas && activePdfBoard.canvas.width) || 1200),
+              pixelH: Number(activePdfBoard.pixelH || (activePdfBoard.canvas && activePdfBoard.canvas.height) || 1680)
+            };
+          }
         }
       }
 
-      // 2) 기본 문제 카드 (#problemCardWidget — PDF 크롭 blob: & problemCardImage 캔버스 완벽 지원)
+      // 2) 기본 문제 카드 (#problemCardWidget — PDF 벡터 크롭 직송 & blob:/캔버스 고화질 청크 폴백 완벽 지원)
       const pWidget = (typeof document !== 'undefined') ? document.getElementById('problemCardWidget') : null;
       const pImgEl = (typeof document !== 'undefined') ? document.getElementById('problemCardImg') : null;
       const pTitleEl = (typeof document !== 'undefined') ? document.getElementById('problemCardTitle') : null;
@@ -2767,30 +2991,51 @@
       ) ? this.problemCardImage : pImgEl;
 
       if (pWidget && (this.problemCardData || liveProbCanvas || (pImgEl && pImgEl.complete && pImgEl.naturalWidth > 4)) && pWidget.style.display !== 'none') {
-        const pUrl = (this.problemCardData && this.problemCardData.imgUrl)
-          || (pImgEl && pImgEl.getAttribute('src') ? pImgEl.src : '')
-          || '';
-        const pHash = await this._prepareAndUploadHostLiveAsset({
-          canvas: liveProbCanvas,
-          dataUrl: pUrl,
-          imgEl: liveProbImg,
-          fillWhiteBg: false
-        });
-        if (pHash) {
-          const calcAspect = (liveProbCanvas && liveProbCanvas.width > 0)
-            ? (liveProbCanvas.height / liveProbCanvas.width)
-            : ((pImgEl && pImgEl.naturalWidth > 0) ? (pImgEl.naturalHeight / pImgEl.naturalWidth) : (this.problemCardAspect || 0.65));
+        const calcAspect = (liveProbCanvas && liveProbCanvas.width > 0)
+          ? (liveProbCanvas.height / liveProbCanvas.width)
+          : ((pImgEl && pImgEl.naturalWidth > 0) ? (pImgEl.naturalHeight / pImgEl.naturalWidth) : (this.problemCardAspect || 0.65));
+        const normProbCrop = (
+          this.problemCardData &&
+          this.problemCardData.pdfCropRef &&
+          typeof this._normalizePdfCropRef === 'function'
+        ) ? this._normalizePdfCropRef(this.problemCardData.pdfCropRef) : null;
+        const pVecHash = normProbCrop
+          ? await this._prepareAndUploadHostLivePdfPageVector(normProbCrop.pdfDocUid, normProbCrop.pageNum)
+          : '';
+
+        if (pVecHash && normProbCrop) {
           refs.prob = {
             uid: String(this.problemCardUid || pWidget._cardUid || 'prob_primary'),
-            assetHash: pHash,
+            assetHash: pVecHash,
+            isVectorPdf: true,
+            normCrop: normProbCrop.normCrop,
             aspect: r3(calcAspect),
             titleText: String((pTitleEl && pTitleEl.textContent) || '문제').slice(0, 80),
-            pageNum: Number((this.problemCardData && this.problemCardData.pageNum) || 1)
+            pageNum: Number((this.problemCardData && this.problemCardData.pageNum) || normProbCrop.pageNum || 1)
           };
+        } else {
+          const pUrl = (this.problemCardData && this.problemCardData.imgUrl)
+            || (pImgEl && pImgEl.getAttribute('src') ? pImgEl.src : '')
+            || '';
+          const pHash = await this._prepareAndUploadHostLiveAsset({
+            canvas: liveProbCanvas,
+            dataUrl: pUrl,
+            imgEl: liveProbImg,
+            fillWhiteBg: false
+          });
+          if (pHash) {
+            refs.prob = {
+              uid: String(this.problemCardUid || pWidget._cardUid || 'prob_primary'),
+              assetHash: pHash,
+              aspect: r3(calcAspect),
+              titleText: String((pTitleEl && pTitleEl.textContent) || '문제').slice(0, 80),
+              pageNum: Number((this.problemCardData && this.problemCardData.pageNum) || 1)
+            };
+          }
         }
       }
 
-      // 3) 추가 문제 카드 (extraProblemCards — sourceCanvas & blob: 완벽 지원)
+      // 3) 추가 문제 카드 (extraProblemCards — PDF 벡터 크롭 직송 & sourceCanvas/blob: 고화질 청크 폴백 지원)
       if (Array.isArray(this.extraProblemCards)) {
         for (let i = 0; i < this.extraProblemCards.length; i++) {
           const c = this.extraProblemCards[i];
@@ -2804,26 +3049,48 @@
             !c.sourceCanvas._evicted &&
             c.sourceCanvas.width > 4
           ) ? c.sourceCanvas : null;
-          const eUrl = c.dataUrl || ((imgEl && imgEl.getAttribute('src')) ? imgEl.src : '') || '';
-          const eHash = await this._prepareAndUploadHostLiveAsset({
-            canvas: liveExtraCanvas,
-            dataUrl: eUrl,
-            imgEl,
-            fillWhiteBg: false
-          });
-          if (eHash) {
-            const epAspect = (liveExtraCanvas && liveExtraCanvas.width > 0)
-              ? (liveExtraCanvas.height / liveExtraCanvas.width)
-              : ((imgEl && imgEl.naturalWidth > 0) ? (imgEl.naturalHeight / imgEl.naturalWidth) : 0.65);
+          const epAspect = (liveExtraCanvas && liveExtraCanvas.width > 0)
+            ? (liveExtraCanvas.height / liveExtraCanvas.width)
+            : ((imgEl && imgEl.naturalWidth > 0) ? (imgEl.naturalHeight / imgEl.naturalWidth) : 0.65);
+          const rawExtraCrop = c.pdfCropRef || (c.el && c.el._pdfCropRef) || null;
+          const normExtraCrop = (rawExtraCrop && typeof this._normalizePdfCropRef === 'function')
+            ? this._normalizePdfCropRef(rawExtraCrop)
+            : null;
+          const eVecHash = normExtraCrop
+            ? await this._prepareAndUploadHostLivePdfPageVector(normExtraCrop.pdfDocUid, normExtraCrop.pageNum)
+            : '';
+
+          if (eVecHash && normExtraCrop) {
             refs.extraProbs.push({
               uid,
-              assetHash: eHash,
+              assetHash: eVecHash,
+              isVectorPdf: true,
+              normCrop: normExtraCrop.normCrop,
               aspect: r3(epAspect),
               titleText: String((tEl && tEl.textContent) || '문제').slice(0, 80),
               cardW: r1(parseFloat(c.el.style.width) || c.el.offsetWidth || 480),
               isPdfPageCard: Boolean(c.isPdfPageCard),
-              pageNum: Number(c.pdfPageNum) || 1
+              pageNum: Number(c.pdfPageNum || normExtraCrop.pageNum) || 1
             });
+          } else {
+            const eUrl = c.dataUrl || ((imgEl && imgEl.getAttribute('src')) ? imgEl.src : '') || '';
+            const eHash = await this._prepareAndUploadHostLiveAsset({
+              canvas: liveExtraCanvas,
+              dataUrl: eUrl,
+              imgEl,
+              fillWhiteBg: false
+            });
+            if (eHash) {
+              refs.extraProbs.push({
+                uid,
+                assetHash: eHash,
+                aspect: r3(epAspect),
+                titleText: String((tEl && tEl.textContent) || '문제').slice(0, 80),
+                cardW: r1(parseFloat(c.el.style.width) || c.el.offsetWidth || 480),
+                isPdfPageCard: Boolean(c.isPdfPageCard),
+                pageNum: Number(c.pdfPageNum) || 1
+              });
+            }
           }
         }
       }
@@ -2884,21 +3151,37 @@
       }
       refs.extraGraphsCount = refs.extraGraphs.length;
 
-      // 6) 메인 칠판 도장 스탬프(isProblemStamp / isGraphStamp) 이미지 분리 업로드 (blob: 및 _stampCache.liveDrawable 캔버스 완벽 추출)
+      // 6) 메인 칠판 도장 스탬프(isProblemStamp / isGraphStamp) 분리 업로드 (PDF 벡터 크롭 우선 & blob:/캔버스 청크 폴백)
       if (Array.isArray(this.inkStrokes)) {
         for (let i = 0; i < this.inkStrokes.length; i++) {
           const st = this.inkStrokes[i];
           if (!st || (!st.isProblemStamp && !st.isGraphStamp) || !st.graphStamp) continue;
           const gs = st.graphStamp;
-          if (gs._liveAssetSourceUrl && gs.dataUrl && gs.dataUrl !== gs._liveAssetSourceUrl) {
+          const normStampCrop = (
+            st.isProblemStamp &&
+            gs.pdfCropRef &&
+            typeof this._normalizePdfCropRef === 'function'
+          ) ? this._normalizePdfCropRef(gs.pdfCropRef) : null;
+          if (!normStampCrop && gs._liveAssetSourceUrl && gs.dataUrl && gs.dataUrl !== gs._liveAssetSourceUrl) {
             defineNonEnumProp(gs, '_liveAssetHash', '');
+            defineNonEnumProp(gs, '_liveAssetIsVecPdf', false);
             defineNonEnumProp(gs, '_liveUploadFailed', false);
           }
-          if (!gs._liveAssetHash && this._doesStampNeedUploadedAsset(gs)) {
-            const stampSrc = this._extractHostStampAssetSource(st);
-            const stHash = this._tryResolveKnownUploadedAssetHash(stampSrc) || await this._prepareAndUploadHostLiveAsset(stampSrc);
+          if ((!gs._liveAssetHash || !this._hostUploadedAssetHashes.has(gs._liveAssetHash)) && this._doesStampNeedUploadedAsset(gs)) {
+            let stHash = '';
+            let isVec = false;
+            if (normStampCrop) {
+              stHash = this._tryResolveKnownUploadedPdfPageVecHash(normStampCrop.pdfDocUid, normStampCrop.pageNum)
+                || await this._prepareAndUploadHostLivePdfPageVector(normStampCrop.pdfDocUid, normStampCrop.pageNum);
+              if (stHash) isVec = true;
+            }
+            if (!stHash) {
+              const stampSrc = this._extractHostStampAssetSource(st);
+              stHash = this._tryResolveKnownUploadedAssetHash(stampSrc) || await this._prepareAndUploadHostLiveAsset(stampSrc);
+            }
             if (stHash) {
               defineNonEnumProp(gs, '_liveAssetHash', stHash);
+              defineNonEnumProp(gs, '_liveAssetIsVecPdf', isVec);
               defineNonEnumProp(gs, '_liveAssetSourceUrl', String(gs.dataUrl || ''));
             }
           }
@@ -3336,7 +3619,10 @@
         payload.isProblemStamp = Boolean(stroke.isProblemStamp);
         payload.isGraphStamp = Boolean(stroke.isGraphStamp);
         const gs = stroke.graphStamp;
-        const assetHash = gs._liveAssetHash || '';
+        const assetHash = (gs._liveAssetHash && this._hostUploadedAssetHashes.has(gs._liveAssetHash))
+          ? gs._liveAssetHash
+          : '';
+        const isVecPdf = Boolean(assetHash && gs._liveAssetIsVecPdf && gs.pdfCropRef && gs.pdfCropRef.normCrop);
         const inlineSafeDataUrl = (
           !assetHash &&
           typeof gs.dataUrl === 'string' &&
@@ -3349,6 +3635,12 @@
         });
         if (cleanStamp) {
           if (assetHash) cleanStamp.assetHash = assetHash;
+          if (isVecPdf) {
+            cleanStamp.isVectorPdf = true;
+          } else {
+            delete cleanStamp.isVectorPdf;
+            delete cleanStamp.pdfCropRef;
+          }
           payload.graphStamp = cleanStamp;
         }
       }
@@ -3670,16 +3962,26 @@
 
             if (!isCard && (st.isProblemStamp || st.isGraphStamp) && st.graphStamp && this._doesStampNeedUploadedAsset(st.graphStamp)) {
               const gs = st.graphStamp;
-              if (gs._liveAssetSourceUrl && gs.dataUrl && gs.dataUrl !== gs._liveAssetSourceUrl) {
+              const normStampCrop = (
+                st.isProblemStamp &&
+                gs.pdfCropRef &&
+                typeof this._normalizePdfCropRef === 'function'
+              ) ? this._normalizePdfCropRef(gs.pdfCropRef) : null;
+              if (!normStampCrop && gs._liveAssetSourceUrl && gs.dataUrl && gs.dataUrl !== gs._liveAssetSourceUrl) {
                 defineNonEnumProp(gs, '_liveAssetHash', '');
+                defineNonEnumProp(gs, '_liveAssetIsVecPdf', false);
                 defineNonEnumProp(gs, '_liveUploadFailed', false);
               }
-              if (!gs._liveAssetHash) {
-                const stampSrc = this._extractHostStampAssetSource(st);
-                const syncKnownHash = this._tryResolveKnownUploadedAssetHash(stampSrc);
+              if (!gs._liveAssetHash || !this._hostUploadedAssetHashes.has(gs._liveAssetHash)) {
+                const syncVecHash = normStampCrop
+                  ? this._tryResolveKnownUploadedPdfPageVecHash(normStampCrop.pdfDocUid, normStampCrop.pageNum)
+                  : '';
+                const stampSrc = syncVecHash ? null : this._extractHostStampAssetSource(st);
+                const syncKnownHash = syncVecHash || this._tryResolveKnownUploadedAssetHash(stampSrc);
                 if (syncKnownHash) {
-                  // 이미 문제 카드로 업로드된 에셋 해시 0ms 동기 매칭 -> 카드 닫힘과 스탬프 생성이 동일 프레임 무깜빡임 전환!
+                  // 이미 문제 카드로 업로드된 벡터 페이지/래스터 해시 0ms 동기 매칭 -> 카드 닫힘과 스탬프 생성이 동일 프레임 무깜빡임 전환!
                   defineNonEnumProp(gs, '_liveAssetHash', syncKnownHash);
+                  defineNonEnumProp(gs, '_liveAssetIsVecPdf', Boolean(syncVecHash));
                   defineNonEnumProp(gs, '_liveAssetSourceUrl', String(gs.dataUrl || ''));
                 } else {
                   const inlineReady = (
@@ -3690,11 +3992,23 @@
                   if (!gs._liveUploadInFlight && !gs._liveUploadFailed) {
                     const targetSrcUrl = String(gs.dataUrl || '');
                     defineNonEnumProp(gs, '_liveUploadInFlight', true);
-                    this._prepareAndUploadHostLiveAsset(stampSrc).then((h) => {
+                    (async () => {
+                      let uploadedHash = '';
+                      let uploadedIsVec = false;
+                      if (normStampCrop) {
+                        uploadedHash = await this._prepareAndUploadHostLivePdfPageVector(normStampCrop.pdfDocUid, normStampCrop.pageNum);
+                        if (uploadedHash) uploadedIsVec = true;
+                      }
+                      if (!uploadedHash) {
+                        uploadedHash = await this._prepareAndUploadHostLiveAsset(stampSrc);
+                      }
+                      return { uploadedHash, uploadedIsVec };
+                    })().then(({ uploadedHash, uploadedIsVec }) => {
                       if (!st.graphStamp) return;
                       defineNonEnumProp(st.graphStamp, '_liveUploadInFlight', false);
-                      if (h) {
-                        defineNonEnumProp(st.graphStamp, '_liveAssetHash', h);
+                      if (uploadedHash) {
+                        defineNonEnumProp(st.graphStamp, '_liveAssetHash', uploadedHash);
+                        defineNonEnumProp(st.graphStamp, '_liveAssetIsVecPdf', uploadedIsVec);
                         defineNonEnumProp(st.graphStamp, '_liveAssetSourceUrl', targetSrcUrl);
                         if (
                           this.isLiveBroadcasting &&
@@ -5045,6 +5359,149 @@
       }
     }
 
+    _pinStudentLivePdfDocUid(liveDocUid) {
+      if (!liveDocUid) return;
+      if (!this._tempPinnedPdfDocUids) {
+        this._tempPinnedPdfDocUids = new Set();
+      }
+      this._tempPinnedPdfDocUids.add(liveDocUid);
+      if (!this._studentMountedLivePdfUids) {
+        this._studentMountedLivePdfUids = new Set();
+      }
+      this._studentMountedLivePdfUids.delete(liveDocUid);
+      this._studentMountedLivePdfUids.add(liveDocUid);
+    }
+
+    _pruneStudentMountedLivePdfDocs() {
+      if (!this._studentMountedLivePdfUids || this._studentMountedLivePdfUids.size <= LIVE_STUDENT_INACTIVE_VEC_PDF_KEEP) {
+        return;
+      }
+      const activeUids = new Set();
+      if (this.pdfPageBoardData && this.pdfPageBoardData.pdfDocUid) {
+        activeUids.add(this.pdfPageBoardData.pdfDocUid);
+      }
+      if (this._suspendedPdfBoardState && this._suspendedPdfBoardState.pdfPageBoardData && this._suspendedPdfBoardState.pdfPageBoardData.pdfDocUid) {
+        activeUids.add(this._suspendedPdfBoardState.pdfPageBoardData.pdfDocUid);
+      }
+      if (this.problemCardData && this.problemCardData.pdfCropRef && this.problemCardData.pdfCropRef.pdfDocUid) {
+        activeUids.add(this.problemCardData.pdfCropRef.pdfDocUid);
+      }
+      if (Array.isArray(this.extraProblemCards)) {
+        for (let i = 0; i < this.extraProblemCards.length; i++) {
+          const c = this.extraProblemCards[i];
+          const ref = c && (c.pdfCropRef || (c.el && c.el._pdfCropRef));
+          if (ref && ref.pdfDocUid) activeUids.add(ref.pdfDocUid);
+        }
+      }
+      const collectStrokeUids = (arr) => {
+        if (!Array.isArray(arr)) return;
+        for (let i = 0; i < arr.length; i++) {
+          const st = arr[i];
+          const ref = st && st.graphStamp && st.graphStamp.pdfCropRef;
+          if (ref && ref.pdfDocUid) activeUids.add(ref.pdfDocUid);
+        }
+      };
+      collectStrokeUids(this.inkStrokes);
+      if (this.audioSyncData && Array.isArray(this.audioSyncData.erasedStrokes)) {
+        collectStrokeUids(this.audioSyncData.erasedStrokes);
+      }
+
+      const inactiveList = [];
+      for (const uid of this._studentMountedLivePdfUids) {
+        if (!activeUids.has(uid)) inactiveList.push(uid);
+      }
+      const excess = inactiveList.length - LIVE_STUDENT_INACTIVE_VEC_PDF_KEEP;
+      for (let i = 0; i < excess; i++) {
+        const oldUid = inactiveList[i];
+        this._studentMountedLivePdfUids.delete(oldUid);
+        if (this._tempPinnedPdfDocUids) this._tempPinnedPdfDocUids.delete(oldUid);
+        if (this._pdfBytesByDocUid) this._pdfBytesByDocUid.delete(oldUid);
+        if (this._embeddedPdfDocs) {
+          const doc = this._embeddedPdfDocs.get(oldUid);
+          this._embeddedPdfDocs.delete(oldUid);
+          if (doc && doc !== this.pdfDoc && typeof doc.destroy === 'function') {
+            try { doc.destroy(); } catch (_) { }
+          }
+        }
+      }
+    }
+
+    _cleanupAllStudentMountedLivePdfDocs() {
+      if (!this._studentMountedLivePdfUids || this._studentMountedLivePdfUids.size === 0) return;
+      for (const uid of Array.from(this._studentMountedLivePdfUids)) {
+        if (this._tempPinnedPdfDocUids) this._tempPinnedPdfDocUids.delete(uid);
+        if (this._pdfBytesByDocUid) this._pdfBytesByDocUid.delete(uid);
+        if (this._embeddedPdfDocs) {
+          const doc = this._embeddedPdfDocs.get(uid);
+          this._embeddedPdfDocs.delete(uid);
+          if (doc && doc !== this.pdfDoc && typeof doc.destroy === 'function') {
+            try { doc.destroy(); } catch (_) { }
+          }
+        }
+      }
+      this._studentMountedLivePdfUids.clear();
+    }
+
+    async _ensureStudentMountedVectorPdfByHash(assetHash) {
+      const cleanHash = String(assetHash || '').trim();
+      if (!cleanHash || !this._isStudentLiveViewerActive || this._studentLiveEnded) return '';
+      const liveDocUid = `livepdf_${cleanHash}`;
+      this._pinStudentLivePdfDocUid(liveDocUid);
+      if (typeof this._getLivePdfDocForUid === 'function' && this._getLivePdfDocForUid(liveDocUid)) {
+        return liveDocUid;
+      }
+      const pdfDataUrl = await this._fetchStudentAssetByHash(cleanHash);
+      if (
+        !pdfDataUrl ||
+        !pdfDataUrl.startsWith('data:application/pdf') ||
+        typeof this._base64ToUint8ArrayFast !== 'function' ||
+        typeof this._mountEmbeddedPdfBytes !== 'function'
+      ) {
+        return '';
+      }
+      const u8 = this._base64ToUint8ArrayFast(pdfDataUrl);
+      if (!u8 || u8.byteLength < 64) return '';
+      const mounted = await this._mountEmbeddedPdfBytes(liveDocUid, u8);
+      if (mounted && mounted.numPages >= 1) {
+        // 마운트 완료 후 중복 Base64 문자열 캐시는 즉시 비워 JS 힙 점유 절감
+        this._studentLiveAssetCache.delete(cleanHash);
+        return liveDocUid;
+      }
+      return '';
+    }
+
+    async _renderStudentVectorCropUrl(assetHash, normCrop, aspectHint = 0.65, displayCssW = 520) {
+      if (!normCrop || typeof normCrop !== 'object') return null;
+      const liveDocUid = await this._ensureStudentMountedVectorPdfByHash(assetHash);
+      if (
+        !liveDocUid ||
+        typeof this._normalizePdfCropRef !== 'function' ||
+        typeof this._ensureProblemCropBlobUrlFromRef !== 'function'
+      ) {
+        return null;
+      }
+      const cropRef = this._normalizePdfCropRef({
+        pdfDocUid: liveDocUid,
+        pageNum: 1,
+        normCrop,
+        aspect: Number(aspectHint) > 0 ? Number(aspectHint) : undefined
+      });
+      if (!cropRef) return null;
+      const isIOS = (typeof this.isIOSOrIPad === 'function') && this.isIOSOrIPad();
+      const targetMinW = Math.max(
+        isIOS ? 1560 : 1960,
+        Math.round((Number(displayCssW) || 520) * (isIOS ? 2.6 : 3.2))
+      );
+      const res = await this._ensureProblemCropBlobUrlFromRef(cropRef, { targetMinWidthPx: targetMinW });
+      if (!res || !res.blobUrl) return null;
+      return {
+        blobUrl: res.blobUrl,
+        cropRef,
+        aspect: (res.aspect > 0) ? res.aspect : (Number(aspectHint) || 0.65),
+        img: res.img || null
+      };
+    }
+
     async _fetchStudentAssetByHash(assetHash) {
       const cleanHash = String(assetHash || '').trim();
       if (!cleanHash || !this._studentLiveRoomRef) return '';
@@ -5059,8 +5516,27 @@
       }
       const p = (async () => {
         try {
-          const snap = await this._studentLiveRoomRef.child('assets').child(cleanHash).once('value');
-          const url = (snap && snap.exists() && typeof snap.val() === 'string') ? snap.val() : '';
+          const roomRef = this._studentLiveRoomRef;
+          if (!roomRef) return '';
+          const snap = await roomRef.child('assets').child(cleanHash).once('value');
+          const rawVal = (snap && snap.exists() && typeof snap.val() === 'string') ? snap.val() : '';
+          if (!rawVal) return '';
+          let url = rawVal;
+          if (rawVal.startsWith(LIVE_ASSET_CHUNK_PREFIX)) {
+            const chunkCount = parseInt(rawVal.slice(LIVE_ASSET_CHUNK_PREFIX.length), 10);
+            if (!(chunkCount >= 2 && chunkCount <= 6)) return '';
+            const partSnaps = await Promise.all(
+              Array.from({ length: chunkCount }, (_, idx) => roomRef.child('assets').child(`${cleanHash}_${idx}`).once('value'))
+            );
+            const parts = new Array(chunkCount);
+            for (let i = 0; i < chunkCount; i++) {
+              const ps = partSnaps[i];
+              const pv = (ps && ps.exists() && typeof ps.val() === 'string') ? ps.val() : '';
+              if (!pv) return '';
+              parts[i] = pv;
+            }
+            url = parts.join('');
+          }
           if (url) {
             if (this._studentLiveAssetCache.size >= LIVE_STUDENT_ASSET_CACHE_MAX) {
               const oldestKey = this._studentLiveAssetCache.keys().next().value;
@@ -5102,14 +5578,25 @@
 
       if (cardAssetRefs.pdfBoard && cardAssetRefs.pdfBoard.assetHash) {
         const pbRef = cardAssetRefs.pdfBoard;
-        const pdfUrl = await this._fetchStudentAssetByHash(pbRef.assetHash);
-        if (pdfUrl && this._isStudentLiveViewerActive) {
-          const curPbd = this.pdfPageBoardData || (this._suspendedPdfBoardState && this._suspendedPdfBoardState.pdfPageBoardData) || null;
-          if (!curPbd || curPbd._liveAssetHash !== pbRef.assetHash) {
+        const curPbd = this.pdfPageBoardData || (this._suspendedPdfBoardState && this._suspendedPdfBoardState.pdfPageBoardData) || null;
+        if (curPbd && curPbd._liveAssetHash === pbRef.assetHash) {
+          if (curPbd.pdfDocUid) this._pinStudentLivePdfDocUid(curPbd.pdfDocUid);
+        } else {
+          let liveVecDocUid = '';
+          let pdfUrl = '';
+          if (pbRef.isVectorPdf) {
+            liveVecDocUid = await this._ensureStudentMountedVectorPdfByHash(pbRef.assetHash);
+          }
+          if (!liveVecDocUid) {
+            pdfUrl = await this._fetchStudentAssetByHash(pbRef.assetHash);
+          }
+          if ((liveVecDocUid || pdfUrl) && this._isStudentLiveViewerActive) {
             const layout = (kf && kf.pdfBoardLayout) || {};
             const nextPbd = {
               pageNum: Number(pbRef.pageNum) || 1,
-              dataUrl: pdfUrl,
+              pdfDocUid: liveVecDocUid || '',
+              pdfSourcePageNum: liveVecDocUid ? 1 : (Number(pbRef.pageNum) || 1),
+              dataUrl: pdfUrl || '',
               pixelW: Number(pbRef.pixelW) || 1200,
               pixelH: Number(pbRef.pixelH) || 1680,
               centerX: typeof layout.cx === 'number' ? layout.cx : 0,
@@ -5145,15 +5632,34 @@
       const pTitleEl = (typeof document !== 'undefined') ? document.getElementById('problemCardTitle') : null;
       if (cardAssetRefs.prob && cardAssetRefs.prob.assetHash && pWidget) {
         const pRef = cardAssetRefs.prob;
-        const pUrl = await this._fetchStudentAssetByHash(pRef.assetHash);
+        let pUrl = '';
+        let pCropRef = null;
+        let pAspect = Number(pRef.aspect) || 0.65;
+        if (pRef.isVectorPdf && pRef.normCrop) {
+          const vecRes = await this._renderStudentVectorCropUrl(
+            pRef.assetHash,
+            pRef.normCrop,
+            pAspect,
+            parseFloat(pWidget.style.width) || 520
+          );
+          if (vecRes) {
+            pUrl = vecRes.blobUrl;
+            pCropRef = vecRes.cropRef;
+            if (vecRes.aspect > 0) pAspect = vecRes.aspect;
+          }
+        }
+        if (!pUrl && !pRef.isVectorPdf) {
+          pUrl = await this._fetchStudentAssetByHash(pRef.assetHash);
+        }
         if (pUrl && this._isStudentLiveViewerActive) {
           this.problemCardUid = pRef.uid || 'prob_primary';
           pWidget._cardUid = this.problemCardUid;
           this.problemCardData = {
             imgUrl: pUrl,
-            pageNum: Number(pRef.pageNum) || 1
+            pageNum: Number(pRef.pageNum) || 1,
+            pdfCropRef: pCropRef
           };
-          this.problemCardAspect = Number(pRef.aspect) || 0.65;
+          this.problemCardAspect = pAspect;
           if (pTitleEl && pRef.titleText) pTitleEl.textContent = pRef.titleText;
           if (pImgEl) {
             if (pImgEl.getAttribute('src') !== pUrl) {
@@ -5202,12 +5708,31 @@
         for (let i = 0; i < extraProbRefs.length; i++) {
           const ep = extraProbRefs[i];
           if (!ep || !ep.uid) continue;
+          let epUrl = '';
+          let epCropRef = null;
+          if (ep.assetHash) {
+            if (ep.isVectorPdf && ep.normCrop) {
+              const epVecRes = await this._renderStudentVectorCropUrl(
+                ep.assetHash,
+                ep.normCrop,
+                ep.aspect,
+                Number(ep.cardW) || 480
+              );
+              if (epVecRes) {
+                epUrl = epVecRes.blobUrl;
+                epCropRef = epVecRes.cropRef;
+              }
+            } else {
+              epUrl = await this._fetchStudentAssetByHash(ep.assetHash);
+            }
+          }
           if (existingMap.has(ep.uid)) {
             const ex = existingMap.get(ep.uid);
-            if (ep.assetHash) {
-              const epUrl = await this._fetchStudentAssetByHash(ep.assetHash);
+            ex.pdfCropRef = epCropRef;
+            if (ex.el) ex.el._pdfCropRef = epCropRef;
+            if (epUrl) {
               const imgEl = ex.el && ex.el.querySelector('.problem-card-img');
-              if (epUrl && imgEl && imgEl.getAttribute('src') !== epUrl) {
+              if (imgEl && imgEl.getAttribute('src') !== epUrl) {
                 imgEl.onload = () => {
                   this._whiteCardRectsCacheSig = null;
                   if (typeof this.requestRender === 'function') this.requestRender();
@@ -5217,7 +5742,6 @@
             }
             nextArr.push(ex);
           } else {
-            const epUrl = ep.assetHash ? await this._fetchStudentAssetByHash(ep.assetHash) : '';
             if (!epUrl) continue;
             this.extraProblemCards = nextArr;
             const spawned = this.spawnExtraProblemCard(
@@ -5229,6 +5753,7 @@
                 customTitle: ep.titleText || '문제',
                 isPdfPageCard: Boolean(ep.isPdfPageCard),
                 pdfPageNum: Number(ep.pageNum) || 1,
+                pdfCropRef: epCropRef,
                 cardUid: ep.uid,
                 silentToast: true
               }
@@ -5251,6 +5776,8 @@
         this.extraProblemCards = nextArr;
         this._whiteCardRectsCacheSig = null;
       }
+
+      this._pruneStudentMountedLivePdfDocs();
 
       const gWidget = (typeof document !== 'undefined') ? document.getElementById('graphCardWidget') : null;
       const gImgEl = (typeof document !== 'undefined') ? document.getElementById('graphCardImg') : null;
@@ -5584,27 +6111,112 @@
         }
         gs.cardStrokes = this._normalizeCardStrokesFromRtdb(gs.cardStrokes);
 
-        if (gs.assetHash) {
-          const cachedUrl = this._studentLiveAssetCache.get(gs.assetHash);
-          if (cachedUrl) {
-            gs.dataUrl = cachedUrl;
-          } else {
-            this._fetchStudentAssetByHash(gs.assetHash).then((url) => {
-              if (url && st.graphStamp && this._isStudentLiveViewerActive && !this._studentLiveEnded) {
-                st.graphStamp.dataUrl = url;
-                if (st._stampCache) {
+        const invalidateStudentStampReplayBake = () => {
+          if (this._replayInkBakeMap && typeof this._replayInkBakeMap === 'object') {
+            Object.keys(this._replayInkBakeMap).forEach((slot) => {
+              const entry = this._replayInkBakeMap[slot];
+              if (entry && typeof entry === 'object') {
+                entry.count = 0;
+                entry.rollHash = 0;
+              }
+            });
+          }
+          if (typeof this._invalidateInkOverview === 'function') {
+            this._invalidateInkOverview();
+          }
+          this._inkBakeDirty = true;
+          this._studentNeedsImmediateRender = true;
+          this._ensureStudentLiveViewerRaf();
+        };
+
+        if (gs.isVectorPdf && gs.assetHash && gs.pdfCropRef && gs.pdfCropRef.normCrop) {
+          const liveDocUid = `livepdf_${gs.assetHash}`;
+          this._pinStudentLivePdfDocUid(liveDocUid);
+          const normStampRef = (typeof this._normalizePdfCropRef === 'function')
+            ? this._normalizePdfCropRef({
+              pdfDocUid: liveDocUid,
+              pageNum: 1,
+              normCrop: gs.pdfCropRef.normCrop,
+              aspect: gs.pdfCropRef.aspect
+            })
+            : null;
+          gs.pdfCropRef = normStampRef;
+          const baseCropKey = (normStampRef && typeof this._getCropRefCacheKey === 'function')
+            ? this._getCropRefCacheKey(normStampRef)
+            : '';
+          const syncCropHit = (baseCropKey && this._cropBlobUrlCache)
+            ? this._cropBlobUrlCache.get(baseCropKey)
+            : null;
+          if (syncCropHit && syncCropHit.blobUrl && (typeof this._isLiveCropBlobUrl !== 'function' || this._isLiveCropBlobUrl(syncCropHit.blobUrl))) {
+            // 직전 문제 카드에서 이미 렌더링된 벡터 크롭 캐시 0ms 동기 승계 -> 도장 전환 깜빡임 0%
+            gs.dataUrl = syncCropHit.blobUrl;
+          }
+          if (normStampRef) {
+            this._renderStudentVectorCropUrl(
+              gs.assetHash,
+              normStampRef.normCrop,
+              normStampRef.aspect,
+              Number(gs.logicalW) || 520
+            ).then((vecRes) => {
+              if (vecRes && vecRes.blobUrl && st.graphStamp && this._isStudentLiveViewerActive && !this._studentLiveEnded) {
+                const urlChanged = (st.graphStamp.dataUrl !== vecRes.blobUrl);
+                st.graphStamp.dataUrl = vecRes.blobUrl;
+                if (!st._stampCache && vecRes.img && typeof document !== 'undefined') {
+                  defineNonEnumProp(st, '_stampCache', {
+                    canvas: document.createElement('canvas'),
+                    key: '',
+                    img: vecRes.img,
+                    imgUrl: vecRes.blobUrl
+                  });
+                } else if (st._stampCache && (urlChanged || !st._stampCache.img)) {
                   st._stampCache.key = '';
-                  st._stampCache.img = null;
-                  st._stampCache.imgUrl = '';
+                  st._stampCache.img = vecRes.img || null;
+                  st._stampCache.imgUrl = vecRes.img ? vecRes.blobUrl : '';
                 }
-                if (typeof this._invalidateInkOverview === 'function') {
-                  this._invalidateInkOverview();
-                }
-                this._inkBakeDirty = true;
-                this._studentNeedsImmediateRender = true;
-                this._ensureStudentLiveViewerRaf();
+                invalidateStudentStampReplayBake();
               }
             }).catch(() => { });
+          }
+        } else {
+          delete gs.isVectorPdf;
+          delete gs.pdfCropRef;
+          if (gs.assetHash) {
+            const cachedUrl = this._studentLiveAssetCache.get(gs.assetHash);
+            if (cachedUrl) {
+              gs.dataUrl = cachedUrl;
+            } else {
+              this._fetchStudentAssetByHash(gs.assetHash).then((url) => {
+                if (url && st.graphStamp && this._isStudentLiveViewerActive && !this._studentLiveEnded) {
+                  st.graphStamp.dataUrl = url;
+                  if (typeof Image !== 'undefined') {
+                    const decImg = new Image();
+                    decImg.onload = () => {
+                      if (!this._isStudentLiveViewerActive || this._studentLiveEnded || !st.graphStamp) return;
+                      if (!st._stampCache && typeof document !== 'undefined') {
+                        defineNonEnumProp(st, '_stampCache', {
+                          canvas: document.createElement('canvas'),
+                          key: '',
+                          img: decImg,
+                          imgUrl: url
+                        });
+                      } else if (st._stampCache) {
+                        st._stampCache.key = '';
+                        st._stampCache.img = decImg;
+                        st._stampCache.imgUrl = url;
+                      }
+                      invalidateStudentStampReplayBake();
+                    };
+                    decImg.src = url;
+                  }
+                  if (st._stampCache) {
+                    st._stampCache.key = '';
+                    st._stampCache.img = null;
+                    st._stampCache.imgUrl = '';
+                  }
+                  invalidateStudentStampReplayBake();
+                }
+              }).catch(() => { });
+            }
           }
         }
         st.graphStamp = gs;
@@ -7412,6 +8024,7 @@
         this._studentPendingDeltasDuringSnap = [];
         this._studentLiveAssetCache.clear();
         this._studentLiveAssetInflight.clear();
+        this._cleanupAllStudentMountedLivePdfDocs();
         this._studentLiveInksMaps.main.clear();
         this._studentLiveInksMaps.prob.clear();
         this._studentLiveInksMaps.graph.clear();
