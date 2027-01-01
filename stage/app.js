@@ -5221,7 +5221,11 @@
             const gs = matchedPrimaryStamp.graphStamp;
             const stampTag = matchedPrimaryStamp.id || `${matchedPrimaryStamp.tStart || 0}_${gs.logicalW || 0}`;
             if (!this.problemCardData || this.problemCardData._tempFromProblemStamp !== stampTag) {
-              this.problemCardData = { imgUrl: gs.dataUrl, _tempFromProblemStamp: stampTag };
+              this.problemCardData = {
+                imgUrl: gs.dataUrl,
+                pdfCropRef: gs.pdfCropRef ? { ...gs.pdfCropRef } : null,
+                _tempFromProblemStamp: stampTag
+              };
               this.problemCardAspect = (gs.logicalW > 0 && gs.logicalH > 0) ? (gs.logicalH / gs.logicalW) : 0.65;
               this.problemCardImage = (matchedPrimaryStamp._stampCache && matchedPrimaryStamp._stampCache.img) || null;
               this.problemInkStrokes = Array.isArray(gs.cardStrokes) ? JSON.parse(JSON.stringify(gs.cardStrokes)) : [];
@@ -8313,10 +8317,29 @@
     _refreshReplayStageVectorSurfacesNow() {
       if (!this._isFixedReplayStageActive()) return;
       this._replayStageSettledScale = Math.max(0.35, Number(this._replayStageTotalScale) || 1.0);
+      this._replayStageSettledTx = Number(this._replayStageTranslateX) || 0;
+      this._replayStageSettledTy = Number(this._replayStageTranslateY) || 0;
       this.resizeCanvas();
       if (typeof this.updateProblemCardPosition === 'function') this.updateProblemCardPosition();
       if (typeof this.syncProblemCardRectFromWidget === 'function') this.syncProblemCardRectFromWidget();
       if (typeof this.syncGraphCardRectFromWidget === 'function') this.syncGraphCardRectFromWidget();
+      if (Array.isArray(this.extraGraphCards)) {
+        this.extraGraphCards.forEach((c) => {
+          if (!c || !c.el || c.el.style.display === 'none' || c.el.classList.contains('minimized')) return;
+          if (typeof this.renderPipGraphCard === 'function') this.renderPipGraphCard(c);
+          const extraCvs = c.el.querySelector('.problem-card-canvas');
+          if (extraCvs) extraCvs._needsSizeSync = true;
+          if (typeof c.el._renderCardInkCanvas === 'function') c.el._renderCardInkCanvas();
+        });
+      }
+      if (Array.isArray(this.extraProblemCards)) {
+        this.extraProblemCards.forEach((c) => {
+          if (!c || !c.el || c.el.style.display === 'none' || c.el.classList.contains('minimized')) return;
+          const extraCvs = c.el.querySelector('.problem-card-canvas');
+          if (extraCvs) extraCvs._needsSizeSync = true;
+          if (typeof c.el._renderCardInkCanvas === 'function') c.el._renderCardInkCanvas();
+        });
+      }
       if (typeof this._ensureStudentAllCardCanvasesHiDpi === 'function') {
         this._ensureStudentAllCardCanvasesHiDpi();
       }
@@ -8325,6 +8348,9 @@
       }
       if (typeof this.renderProblemCardCanvas === 'function') this.renderProblemCardCanvas();
       if (typeof this.renderGraphCardCanvas === 'function') this.renderGraphCardCanvas();
+      if (typeof this._scheduleSettledCardHiDpiRefresh === 'function') {
+        this._scheduleSettledCardHiDpiRefresh();
+      }
       if (typeof this.render === 'function') this.render();
     }
 
@@ -8339,6 +8365,13 @@
         if (this._replayStageZoomDprTimer) {
           clearTimeout(this._replayStageZoomDprTimer);
           this._replayStageZoomDprTimer = null;
+        }
+        if (this._replayStagePanSettledTimer) {
+          clearTimeout(this._replayStagePanSettledTimer);
+          this._replayStagePanSettledTimer = null;
+        }
+        if (typeof this._invalidatePdfReplayUnderlay === 'function') {
+          this._invalidatePdfReplayUnderlay(true);
         }
         const wasActive = document.body.classList.contains('replay-fixed-stage');
         if (wasActive) {
@@ -8355,6 +8388,15 @@
           this._replayViewerPanY = 0;
           this._replayStageTotalScale = 1.0;
           this._replayStageSettledScale = 1.0;
+          this._replayStageSettledTx = 0;
+          this._replayStageSettledTy = 0;
+          const resetCardBoost = (el) => {
+            if (el) el._settledZoomBoost = 1.0;
+          };
+          resetCardBoost(document.getElementById('problemCardWidget'));
+          resetCardBoost(document.getElementById('graphCardWidget'));
+          if (Array.isArray(this.extraProblemCards)) this.extraProblemCards.forEach((c) => resetCardBoost(c && c.el));
+          if (Array.isArray(this.extraGraphCards)) this.extraGraphCards.forEach((c) => resetCardBoost(c && c.el));
           if (btnZoom) {
             btnZoom.textContent = '100%';
             btnZoom.classList.remove('is-zoomed');
@@ -8443,6 +8485,33 @@
       const ty = (userZoom <= 1.005) ? (Math.round(rawTy * hwDpr) / hwDpr) : rawTy;
       this._replayStageTranslateX = tx;
       this._replayStageTranslateY = ty;
+      const prevSettledTx = Number(this._replayStageSettledTx) || 0;
+      const prevSettledTy = Number(this._replayStageSettledTy) || 0;
+      const panChangedMeaningfully = (userZoom > 1.02) && (Math.hypot(tx - prevSettledTx, ty - prevSettledTy) >= 6);
+      if (!wasFixedStage || stageResized || userZoom <= 1.005) {
+        this._replayStageSettledTx = tx;
+        this._replayStageSettledTy = ty;
+        if (this._replayStagePanSettledTimer) {
+          clearTimeout(this._replayStagePanSettledTimer);
+          this._replayStagePanSettledTimer = null;
+        }
+      } else if (!scaleChangedMeaningfully && panChangedMeaningfully) {
+        if (this._replayStagePanSettledTimer) {
+          clearTimeout(this._replayStagePanSettledTimer);
+        }
+        this._replayStagePanSettledTimer = setTimeout(() => {
+          this._replayStagePanSettledTimer = null;
+          if (!this._isFixedReplayStageActive()) return;
+          this._replayStageSettledTx = Number(this._replayStageTranslateX) || 0;
+          this._replayStageSettledTy = Number(this._replayStageTranslateY) || 0;
+          if (typeof this._scheduleSettledCardHiDpiRefresh === 'function') {
+            this._scheduleSettledCardHiDpiRefresh();
+          }
+          if (typeof this.requestRender === 'function') {
+            this.requestRender();
+          }
+        }, 150);
+      }
 
       if (wsEl) {
         if (userZoom > 1.005) {
@@ -8463,6 +8532,9 @@
         }
         if (typeof this._refreshProblemCardImagesForReplayStage === 'function') {
           this._refreshProblemCardImagesForReplayStage();
+        }
+        if (typeof this._scheduleSettledCardHiDpiRefresh === 'function') {
+          this._scheduleSettledCardHiDpiRefresh();
         }
         if (wasFixedStage && (stageResized || (scaleChangedMeaningfully && userZoom <= 1.005))) {
           if (typeof this.renderProblemCardCanvas === 'function') this.renderProblemCardCanvas();

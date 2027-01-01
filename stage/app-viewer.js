@@ -5776,6 +5776,9 @@
         if (typeof this._refreshProblemCardImagesForReplayStage === 'function') {
           this._refreshProblemCardImagesForReplayStage();
         }
+        if (typeof this._scheduleSettledCardHiDpiRefresh === 'function') {
+          this._scheduleSettledCardHiDpiRefresh();
+        }
         if (autoPlay) {
           this.playAudioSync(safeStartMs, effMode);
         } else {

@@ -2540,9 +2540,7 @@
       const safePage = Math.max(1, Math.floor(Number(srcPageNum) || 1));
       const pageKey = `${uid}:${safePage}`;
       const roomRef = this._liveRoomRef;
-      const maxVecChars = ((Number(this._liveViewerCount) || 0) >= 4)
-        ? LIVE_ASSET_MAX_CHARS
-        : (LIVE_ASSET_MAX_CHARS * 2);
+      const maxVecChars = LIVE_ASSET_MAX_CHARS * 2;
 
       if (!this._hostPdfPageVecCache) this._hostPdfPageVecCache = new Map();
       if (this._hostPdfPageVecCache.has(pageKey)) {
@@ -5488,9 +5486,13 @@
       });
       if (!cropRef) return null;
       const isIOS = (typeof this.isIOSOrIPad === 'function') && this.isIOSOrIPad();
+      const stageSpec = (typeof this._calcCardTargetDisplayPxW === 'function')
+        ? this._calcCardTargetDisplayPxW(null, Number(displayCssW) || 520)
+        : null;
       const targetMinW = Math.max(
         isIOS ? 1560 : 1960,
-        Math.round((Number(displayCssW) || 520) * (isIOS ? 2.6 : 3.2))
+        Math.round((Number(displayCssW) || 520) * (isIOS ? 2.6 : 3.2)),
+        (stageSpec && stageSpec.pxW > 0) ? stageSpec.pxW : 0
       );
       const res = await this._ensureProblemCropBlobUrlFromRef(cropRef, { targetMinWidthPx: targetMinW });
       if (!res || !res.blobUrl) return null;
@@ -6290,7 +6292,12 @@
     //   - _isAudioReplayActive = true를 유지한 채 카드 버퍼 크기만 getCanvasDpr()로 정밀 동기화하여 미래 필기 깜빡임 0% 보장!
     _ensureStudentAllCardCanvasesHiDpi() {
       if (!this._isStudentLiveViewerActive || this._studentLiveEnded || typeof document === 'undefined') return;
-      const targetCardDpr = (typeof this.getCanvasDpr === 'function') ? this.getCanvasDpr() : 2.0;
+      const baseCardDpr = (typeof this.getCanvasDpr === 'function') ? this.getCanvasDpr() : 2.0;
+      const resolveCardTargetDpr = (el, w, h) => (
+        (typeof this._getEffectiveCardRenderDpr === 'function')
+          ? this._getEffectiveCardRenderDpr(el, w, h)
+          : baseCardDpr
+      );
 
       const pWidget = document.getElementById('problemCardWidget');
       const pCanvas = document.getElementById('problemCardCanvas');
@@ -6298,14 +6305,17 @@
         const effW = parseFloat(pWidget.style.width) || 520;
         const aspect = this.problemCardAspect || 0.72;
         const expectedH = Math.max(6, Math.round(Math.max(1, effW - 2) * aspect)) + 2;
+        const targetProbDpr = resolveCardTargetDpr(pWidget, effW, expectedH);
         const needProbSync = Boolean(
           !(pCanvas._logicalW > 10) ||
           Math.abs((pCanvas._logicalW || 0) - effW) >= 0.5 ||
           Math.abs((pCanvas._logicalH || 0) - expectedH) >= 0.5 ||
-          Math.abs((pCanvas._renderDpr || 0) - targetCardDpr) >= 0.03
+          Math.abs((pCanvas._renderDpr || 0) - targetProbDpr) >= 0.03
         );
         if (needProbSync && typeof this.syncProblemCardRectFromWidget === 'function') {
-          pWidget._settledZoomBoost = 1.0;
+          if (!(typeof pWidget._settledZoomBoost === 'number' && pWidget._settledZoomBoost > 0.2)) {
+            pWidget._settledZoomBoost = 1.0;
+          }
           this.syncProblemCardRectFromWidget();
         }
       }
@@ -6315,14 +6325,17 @@
       if (gWidget && gCanvas && this.graphCardData && gWidget.style.display !== 'none' && !gWidget.classList.contains('minimized')) {
         const effGW = parseFloat(gWidget.style.width) || 400;
         const expectedGH = Math.round(effGW * (this.graphCardAspect || 0.85));
+        const targetGraphDpr = resolveCardTargetDpr(gWidget, effGW, expectedGH);
         const needGraphSync = Boolean(
           !(gCanvas._logicalW > 10) ||
           Math.abs((gCanvas._logicalW || 0) - effGW) >= 0.5 ||
           Math.abs((gCanvas._logicalH || 0) - expectedGH) >= 0.5 ||
-          Math.abs((gCanvas._renderDpr || 0) - targetCardDpr) >= 0.03
+          Math.abs((gCanvas._renderDpr || 0) - targetGraphDpr) >= 0.03
         );
         if (needGraphSync && typeof this.syncGraphCardRectFromWidget === 'function') {
-          gWidget._settledZoomBoost = 1.0;
+          if (!(typeof gWidget._settledZoomBoost === 'number' && gWidget._settledZoomBoost > 0.2)) {
+            gWidget._settledZoomBoost = 1.0;
+          }
           this.syncGraphCardRectFromWidget();
         }
       }
@@ -6336,16 +6349,19 @@
           const cvs = el.querySelector('.problem-card-canvas');
           const bodyEl = el.querySelector('.problem-card-body');
           if (!cvs || !bodyEl) continue;
-          const cw = parseFloat(el.style.width) || 0;
-          const ch = parseFloat(bodyEl.style.height) || 0;
+          const cw = parseFloat(el.style.width) || 400;
+          const ch = parseFloat(bodyEl.style.height) || 300;
+          const targetExtraDpr = resolveCardTargetDpr(el, cw, ch);
           const needExtraSync = Boolean(
             !(cvs._logicalW > 10) ||
             (cw >= 10 && Math.abs((cvs._logicalW || 0) - cw) >= 0.5) ||
             (ch >= 10 && Math.abs((cvs._logicalH || 0) - ch) >= 0.5) ||
-            Math.abs((cvs._renderDpr || 0) - targetCardDpr) >= 0.03
+            Math.abs((cvs._renderDpr || 0) - targetExtraDpr) >= 0.03
           );
           if (needExtraSync) {
-            el._settledZoomBoost = 1.0;
+            if (!(typeof el._settledZoomBoost === 'number' && el._settledZoomBoost > 0.2)) {
+              el._settledZoomBoost = 1.0;
+            }
             cvs._needsSizeSync = true;
             if (typeof el._renderCardInkCanvas === 'function') {
               el._renderCardInkCanvas();

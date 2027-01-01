@@ -8290,6 +8290,9 @@
     const isViewerGraphTouch = Boolean(typeof document !== 'undefined' && document.body && document.body.classList.contains('viewer-graph-touch-mode'));
 
     // 0.6. [📄 PDF 페이지 통째 칠판 레이어 (0.5층): 개념서/교재 페이지 위 자유 확대·축소·판서 및 실시간 그래프/스샷 카드 완벽 호환!]
+    if (!isExport && targetCtx === this.ctx && this._pdfReplayUnderlayActive && (!this.isGraphCovered || !this.pdfPageBoardData || this._isRenderingGraphSnapshot || isViewerGraphTouch)) {
+      if (typeof this._hidePdfReplayUnderlay === 'function') this._hidePdfReplayUnderlay();
+    }
     if (this.pdfPageBoardData && !this._isRenderingGraphSnapshot && !isViewerGraphTouch) {
       if (expFilter.includeProblem !== false) {
         this.drawPdfPageBoardLayer(ctx, isExport);

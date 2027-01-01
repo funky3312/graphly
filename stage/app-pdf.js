@@ -1396,6 +1396,7 @@
       const isIOS = (typeof this.isIOSOrIPad === 'function') && this.isIOSOrIPad();
       const hwDpr = Math.min(3.0, Math.max(1.0, (typeof window !== 'undefined' && window.devicePixelRatio) || 1.0));
       const maxCap = isIOS ? 2880 : 3584;
+      const isFixedReplayStage = (typeof this._isFixedReplayStageActive === 'function') && this._isFixedReplayStageActive();
       let innerCssW = 0;
       if (
         widgetEl &&
@@ -1429,7 +1430,28 @@
         const rawW = (widgetEl && widgetEl.style && parseFloat(widgetEl.style.width)) || fallbackCssW || 520;
         innerCssW = Math.max(24, rawW - 2) * stageScale;
       }
-      const pxW = Math.max(96, Math.min(maxCap, Math.round(innerCssW * hwDpr)));
+      let targetRawPxW = Math.round(innerCssW * hwDpr);
+      if (isFixedReplayStage) {
+        const rawLogicalW = (widgetEl && widgetEl.style && parseFloat(widgetEl.style.width)) || fallbackCssW || 520;
+        const logicalInnerW = Math.max(120, rawLogicalW - 2);
+        let innerCardScale = 1.0;
+        if (this.isGraphCovered) {
+          if (this.pdfPageBoardData) {
+            const anc = (widgetEl && widgetEl._pdfAnchor) || ((widgetEl && widgetEl.id === 'problemCardWidget') ? this.problemCardPdfAnchor : null);
+            const curUS = (typeof this.getCurrentMathUnitScale === 'function') ? this.getCurrentMathUnitScale() : 0;
+            if (anc && anc.unitScale > 0 && curUS > 0) {
+              innerCardScale = Math.max(0.5, Math.min(3.5, curUS / anc.unitScale));
+            }
+          } else {
+            innerCardScale = Math.max(0.5, Math.min(3.5, this.boardZoom || 1.0));
+          }
+        }
+        const userZoom = Math.max(1.0, Number(this._replayViewerZoom) || 1.0);
+        const minReplayFloorPxW = isIOS ? 1360 : 1600;
+        const logicalTargetPxW = Math.round(logicalInnerW * (isIOS ? 2.6 : 3.0) * Math.max(innerCardScale, innerCardScale * Math.min(2.2, userZoom * 0.75)));
+        targetRawPxW = Math.max(targetRawPxW, minReplayFloorPxW, logicalTargetPxW);
+      }
+      const pxW = Math.max(96, Math.min(maxCap, targetRawPxW));
       return {
         pxW,
         supersampleLowDpr: hwDpr < 1.75,
@@ -1443,7 +1465,12 @@
       const canvasDpr = (typeof this.getCanvasDpr === 'function')
         ? this.getCanvasDpr()
         : Math.min(2.5, Math.max(2.0, (typeof window !== 'undefined' && window.devicePixelRatio) || 2.0));
-      const effScale = Math.min(4.0, Math.max(2.0, canvasDpr));
+      const isFixedReplayStage = (typeof this._isFixedReplayStageActive === 'function') && this._isFixedReplayStageActive();
+      const hwDpr = Math.max(1.0, (typeof window !== 'undefined' && Number(window.devicePixelRatio)) || 1.0);
+      const replayPhysScale = isFixedReplayStage
+        ? (Math.max(1.0, Number(this._replayStageTotalScale) || 1.0) * hwDpr)
+        : 0;
+      const effScale = Math.min(4.0, Math.max(2.0, canvasDpr, replayPhysScale));
       const maxCap = isIOS ? 2880 : 3584;
       const maxArea = isIOS ? 6800000 : 10000000;
       let sw = 0;
@@ -4249,15 +4276,18 @@
       // 🚀 [구형 내장그래픽(Intel HD/UHD) 60fps 무손실 가속 & 정지 시 캡처모드급 초고화질 렌더링]:
       // 카메라가 이동·줌인 중일 때만 경량 Mipmap 텍스처 + 하드웨어 이중선형 보간('medium')으로 랙을 0%로 방어하며,
       // 이동이 멈추는 즉시(정지·판서·내보내기 시) 0.00초 만에 원본 초고해상도(3.4x~4.2x) 캔버스 + 최고 화질('high')로 복원합니다!
+      const isReplayCamMoving = !isExport && (typeof this._isReplayOrStageCameraActivelyMoving === 'function') && this._isReplayOrStageCameraActivelyMoving();
       const isActivelyMovingCamera = !isExport && Boolean(
         this.isPanning ||
         this.isBoardPanning ||
         this._isZoomAnimating ||
         this._pinchState ||
-        this._isWheelZooming
+        this._isWheelZooming ||
+        isReplayCamMoving
       );
       const isActivelyInkingAny = !isExport && Boolean(this.isDrawingInk || this.isStylusDrawing || this._isDrawingCardInk);
-      const snapToCssPixel = !isExport && !isActivelyMovingCamera;
+      const isSmoothReplayFrame = !isExport && Boolean(this._isAudioReplayActive || this.isStudentAudioVideoOnlyMode);
+      const snapToCssPixel = !isExport && !isActivelyMovingCamera && !(isSmoothReplayFrame && isReplayCamMoving);
       const drawX = snapToCssPixel ? Math.round(x) : x;
       const drawY = snapToCssPixel ? Math.round(y) : y;
       const drawW = snapToCssPixel ? Math.round(w) : w;
@@ -4276,6 +4306,9 @@
 
       if (isActivelyMovingCamera || isActivelyInkingAny) {
         this._cancelPdfBoardHiResTilePending();
+        if (this._pdfReplayUnderlayTimer || this._pdfReplayUnderlayRenderTask) {
+          this._cancelPdfReplayUnderlayPending();
+        }
       }
 
       const isLiveMainCanvas = Boolean(!isExport && ctx === this.ctx && !this._isRenderingGraphSnapshot);
@@ -4286,12 +4319,18 @@
       const visR = isLiveMainCanvas ? Math.min(sw, drawX + drawW) : (drawX + drawW);
       const visB = isLiveMainCanvas ? Math.min(sh, drawY + drawH) : (drawY + drawH);
       if (isLiveMainCanvas && (visR <= visL || visB <= visT)) {
+        if (this._pdfReplayUnderlayActive) this._hidePdfReplayUnderlay();
         return;
       }
 
       let hasMatchingDocTile = false;
       let readyTile = null;
       let needsHiResZoom = false;
+      let wantsReplayStaticUnderlay = false;
+      let isFixedReplayStage = false;
+      let replayUserZoom = 1.0;
+      let stageTotalScale = 1.0;
+      let physPerStageCss = effDpr;
       let docUid = '';
       let pageNum = 1;
       let srcPageNum = 1;
@@ -4305,9 +4344,27 @@
         const hasLiveVectorDoc = Boolean(liveVecDoc && typeof liveVecDoc.getPage === 'function');
         const baseTexW = (pageCanvas && (pageCanvas.width || pageCanvas.naturalWidth)) || 2400;
         const targetMainTexW = drawW * effDpr;
+        isFixedReplayStage = (typeof this._isFixedReplayStageActive === 'function') && this._isFixedReplayStageActive();
+        replayUserZoom = isFixedReplayStage ? Math.max(1.0, Number(this._replayViewerZoom) || 1.0) : 1.0;
+        stageTotalScale = isFixedReplayStage ? Math.max(0.35, Number(this._replayStageTotalScale) || 1.0) : 1.0;
+        const hwDpr = Math.max(1.0, (typeof window !== 'undefined' && Number(window.devicePixelRatio)) || 1.0);
+        physPerStageCss = isFixedReplayStage ? (stageTotalScale * hwDpr) : effDpr;
+        const physDisplayPaperW = drawW * physPerStageCss;
+        wantsReplayStaticUnderlay = Boolean(
+          isFixedReplayStage &&
+          hasLiveVectorDoc &&
+          replayUserZoom > 1.05 &&
+          physPerStageCss > effDpr * 1.12 &&
+          physDisplayPaperW > targetMainTexW * 1.12
+        );
+        if (!wantsReplayStaticUnderlay && (this._pdfReplayUnderlayState || this._pdfReplayUnderlayActive || this._pdfReplayUnderlayTimer || this._pdfReplayUnderlayRenderTask)) {
+          this._invalidatePdfReplayUnderlay(true);
+        }
+        const allowDownsampleTile = !isFixedReplayStage || (replayUserZoom <= 1.02 && physDisplayPaperW < baseTexW * 0.90);
         needsHiResZoom = Boolean(
           hasLiveVectorDoc &&
-          (targetMainTexW > baseTexW * 1.03 || targetMainTexW < baseTexW * 0.97)
+          !wantsReplayStaticUnderlay &&
+          (targetMainTexW > baseTexW * 1.03 || (allowDownsampleTile && targetMainTexW < baseTexW * 0.97))
         );
         if (!needsHiResZoom) {
           if (this._pdfBoardHiResTile || this._pdfBoardHiResTileTimer || this._pdfBoardHiResTileRenderTask) {
@@ -4484,7 +4541,7 @@
               const localW = localR - localL;
               const localH = localB - localT;
               if (localW > 8 && localH > 8) {
-                const tileKey = `${docUid}|${srcPageNum}|${Math.round(drawW)}|${localL},${localT},${localW},${localH}|${Math.round(effDpr * 100)}`;
+                const tileKey = `${docUid}|${srcPageNum}|${Math.round(drawW)}|${localL},${localT},${localW},${localH}|${Math.round(Math.max(effDpr, physPerStageCss) * 100)}`;
                 this._schedulePdfBoardHiResTile({
                   key: tileKey,
                   docUid,
@@ -4496,7 +4553,117 @@
                   localT,
                   localW,
                   localH,
-                  effDpr
+                  effDpr: Math.max(effDpr, physPerStageCss)
+                });
+              }
+            }
+          }
+        }
+      }
+
+      // 🌟 [학생 단독 고배율 확대(2.0~4.5x) 정지 시 #graphCanvas 상한과 독립된 정적 PDF 언더레이 1장 투과 렌더링]:
+      if (isLiveMainCanvas && wantsReplayStaticUnderlay) {
+        const uState = this._pdfReplayUnderlayState;
+        const uEl = (uState && this._pdfReplayUnderlayEl && this._pdfReplayUnderlayEl.isConnected)
+          ? this._pdfReplayUnderlayEl
+          : null;
+        const uFullEquivPxW = (uState && uEl && uState.uW > 0.001)
+          ? (uEl.width / uState.uW)
+          : 0;
+        const hasValidUnderlay = Boolean(
+          uState &&
+          uEl &&
+          uState.docUid === docUid &&
+          uState.srcPageNum === srcPageNum &&
+          uEl.width > 4 &&
+          uEl.height > 4 &&
+          uFullEquivPxW > (drawW * effDpr * 1.02)
+        );
+        if (hasValidUnderlay) {
+          const tileCssL = drawX + uState.uL * drawW;
+          const tileCssT = drawY + uState.uT * drawH;
+          const tileCssW = uState.uW * drawW;
+          const tileCssH = uState.uH * drawH;
+          const lStr = `${tileCssL.toFixed(2)}px`;
+          const tStr = `${tileCssT.toFixed(2)}px`;
+          const wStr = `${tileCssW.toFixed(2)}px`;
+          const hStr = `${tileCssH.toFixed(2)}px`;
+          if (uEl.style.left !== lStr) uEl.style.left = lStr;
+          if (uEl.style.top !== tStr) uEl.style.top = tStr;
+          if (uEl.style.width !== wStr) uEl.style.width = wStr;
+          if (uEl.style.height !== hStr) uEl.style.height = hStr;
+          if (uEl.style.display !== 'block') uEl.style.display = 'block';
+          this._pdfReplayUnderlayActive = true;
+
+          // 1px 인셋 투명 창문으로 .canvas-container 배경 틈새 비침 0% & 바깥쪽은 기본 2,800px sourceTex 무봉제 연결
+          const holeL = Math.max(visL, tileCssL + 1);
+          const holeT = Math.max(visT, tileCssT + 1);
+          const holeR = Math.min(visR, tileCssL + tileCssW - 1);
+          const holeB = Math.min(visB, tileCssT + tileCssH - 1);
+          if ((holeR - holeL) > 2 && (holeB - holeT) > 2) {
+            ctx.clearRect(holeL, holeT, holeR - holeL, holeB - holeT);
+          }
+        } else if (this._pdfReplayUnderlayActive) {
+          this._hidePdfReplayUnderlay();
+        }
+
+        if (!isActivelyMovingCamera && !isActivelyInkingAny) {
+          const vw = Math.max(240, (typeof window !== 'undefined' && window.innerWidth) || sw);
+          const vh = Math.max(200, (typeof window !== 'undefined' && window.innerHeight) || sh);
+          const cRect = (this.canvas && typeof this.canvas.getBoundingClientRect === 'function')
+            ? this.canvas.getBoundingClientRect()
+            : null;
+          const safeScaleX = (cRect && cRect.width > 16) ? (cRect.width / sw) : Math.max(0.25, stageTotalScale);
+          const safeScaleY = (cRect && cRect.height > 16) ? (cRect.height / sh) : safeScaleX;
+          const cLeft = cRect ? cRect.left : (Number(this._replayStageTranslateX) || 0);
+          const cTop = cRect ? cRect.top : (Number(this._replayStageTranslateY) || 0);
+          const stageViewL = Math.max(0, -cLeft / safeScaleX);
+          const stageViewT = Math.max(0, -cTop / safeScaleY);
+          const stageViewR = Math.min(sw, (vw - cLeft) / safeScaleX);
+          const stageViewB = Math.min(sh, (vh - cTop) / safeScaleY);
+
+          const strictL = Math.max(0, Math.floor(stageViewL - drawX));
+          const strictT = Math.max(0, Math.floor(stageViewT - drawY));
+          const strictR = Math.min(Math.ceil(drawW), Math.ceil(stageViewR - drawX));
+          const strictB = Math.min(Math.ceil(drawH), Math.ceil(stageViewB - drawY));
+          if ((strictR - strictL) > 8 && (strictB - strictT) > 8) {
+            const scaleCloseEnough = Boolean(
+              hasValidUnderlay &&
+              uState.renderedPhysScale > 0 &&
+              Math.abs(physPerStageCss - uState.renderedPhysScale) <= Math.max(0.06, physPerStageCss * 0.045) &&
+              uState.renderedDrawW > 0 &&
+              Math.abs(drawW - uState.renderedDrawW) <= Math.max(2, drawW * 0.035)
+            );
+            const coversStrictView = Boolean(
+              scaleCloseEnough &&
+              (uState.uL * drawW) <= (strictL + 1.5) &&
+              (uState.uT * drawH) <= (strictT + 1.5) &&
+              ((uState.uL + uState.uW) * drawW) >= (strictR - 1.5) &&
+              ((uState.uT + uState.uH) * drawH) >= (strictB - 1.5)
+            );
+            if (!coversStrictView) {
+              const isIOS = (typeof this.isIOSOrIPad === 'function') && this.isIOSOrIPad();
+              const padStage = Math.max(20, Math.round((isIOS ? 76 : 128) / Math.max(1.0, safeScaleX)));
+              const localL = Math.max(0, Math.floor(stageViewL - padStage - drawX));
+              const localT = Math.max(0, Math.floor(stageViewT - padStage - drawY));
+              const localR = Math.min(Math.ceil(drawW), Math.ceil(stageViewR + padStage - drawX));
+              const localB = Math.min(Math.ceil(drawH), Math.ceil(stageViewB + padStage - drawY));
+              const localW = localR - localL;
+              const localH = localB - localT;
+              if (localW > 8 && localH > 8) {
+                const uKey = `${docUid}|${srcPageNum}|${Math.round(drawW)}|${localL},${localT},${localW},${localH}|${Math.round(physPerStageCss * 100)}`;
+                this._schedulePdfReplayUnderlayTile({
+                  key: uKey,
+                  docUid,
+                  pageNum,
+                  srcPageNum,
+                  drawW,
+                  drawH,
+                  localL,
+                  localT,
+                  localW,
+                  localH,
+                  physPerStageCss
                 });
               }
             }
@@ -5430,6 +5597,248 @@
       await this.openPdfPageOnBoard(nextP);
     }
 
+    _getActiveCameraMotionSignature() {
+      const isFixed = (typeof this._isFixedReplayStageActive === 'function') && this._isFixedReplayStageActive();
+      return [
+        Math.round((this.panX || 0) * 10),
+        Math.round((this.panY || 0) * 10),
+        Math.round((this.zoomLevel || 1) * 1000),
+        Math.round((this.boardPanX || 0) * 10),
+        Math.round((this.boardPanY || 0) * 10),
+        Math.round((this.boardZoom || 1) * 1000),
+        isFixed ? Math.round((Number(this._replayStageTotalScale) || 1) * 2000) : 1000,
+        isFixed ? Math.round((Number(this._replayViewerPanX) || 0) * 2) : 0,
+        isFixed ? Math.round((Number(this._replayViewerPanY) || 0) * 2) : 0
+      ].join(':');
+    }
+
+    _isReplayOrStageCameraActivelyMoving() {
+      const isFixed = (typeof this._isFixedReplayStageActive === 'function') && this._isFixedReplayStageActive();
+      if (!this._isAudioReplayActive && !this.isStudentAudioVideoOnlyMode && !isFixed) {
+        return false;
+      }
+      const now = (typeof performance !== 'undefined' && typeof performance.now === 'function') ? performance.now() : Date.now();
+      const sig = this._getActiveCameraMotionSignature();
+      if (this._lastObsReplayCamSig !== sig) {
+        const hadPrev = Boolean(this._lastObsReplayCamSig);
+        this._lastObsReplayCamSig = sig;
+        if (hadPrev) {
+          this._lastObsReplayCamMoveAt = now;
+          return true;
+        }
+      }
+      return Boolean(this._lastObsReplayCamMoveAt && (now - this._lastObsReplayCamMoveAt) < 115);
+    }
+
+    _ensurePdfReplayUnderlayEl() {
+      if (this._pdfReplayUnderlayEl && this._pdfReplayUnderlayEl.isConnected) {
+        return this._pdfReplayUnderlayEl;
+      }
+      if (typeof document === 'undefined' || !this.canvas || !this.canvas.parentElement) return null;
+      let el = document.getElementById('pdfReplayUnderlayCanvas');
+      if (!el) {
+        el = document.createElement('canvas');
+        el.id = 'pdfReplayUnderlayCanvas';
+        el.setAttribute('aria-hidden', 'true');
+        el.style.position = 'absolute';
+        el.style.left = '0px';
+        el.style.top = '0px';
+        el.style.width = '0px';
+        el.style.height = '0px';
+        el.style.pointerEvents = 'none';
+        el.style.display = 'none';
+        el.style.userSelect = 'none';
+        el.style.webkitUserSelect = 'none';
+        this.canvas.parentElement.insertBefore(el, this.canvas);
+      }
+      this._pdfReplayUnderlayEl = el;
+      return el;
+    }
+
+    _hidePdfReplayUnderlay() {
+      this._pdfReplayUnderlayActive = false;
+      if (this._pdfReplayUnderlayEl && this._pdfReplayUnderlayEl.style.display !== 'none') {
+        this._pdfReplayUnderlayEl.style.display = 'none';
+      }
+    }
+
+    _cancelPdfReplayUnderlayPending() {
+      if (this._pdfReplayUnderlayTimer) {
+        clearTimeout(this._pdfReplayUnderlayTimer);
+        this._pdfReplayUnderlayTimer = null;
+      }
+      if (this._pdfReplayUnderlayRenderTask && typeof this._pdfReplayUnderlayRenderTask.cancel === 'function') {
+        try { this._pdfReplayUnderlayRenderTask.cancel(); } catch (_) { }
+      }
+      this._pdfReplayUnderlayRenderTask = null;
+      this._pdfReplayUnderlayInFlightKey = null;
+      this._pdfReplayUnderlayToken = (this._pdfReplayUnderlayToken || 0) + 1;
+    }
+
+    _invalidatePdfReplayUnderlay(releaseBuffers = false) {
+      this._cancelPdfReplayUnderlayPending();
+      this._hidePdfReplayUnderlay();
+      this._pdfReplayUnderlayState = null;
+      if (releaseBuffers && this._pdfReplayUnderlayEl) {
+        try {
+          this._pdfReplayUnderlayEl.width = 0;
+          this._pdfReplayUnderlayEl.height = 0;
+        } catch (_) { }
+      }
+    }
+
+    _schedulePdfReplayUnderlayTile(req) {
+      if (!req || !req.key) return;
+      if (this._pdfReplayUnderlayState && this._pdfReplayUnderlayState.key === req.key) return;
+      if (this._pdfReplayUnderlayInFlightKey === req.key) return;
+
+      this._cancelPdfReplayUnderlayPending();
+      this._pdfReplayUnderlayInFlightKey = req.key;
+      const token = (this._pdfReplayUnderlayToken || 0) + 1;
+      this._pdfReplayUnderlayToken = token;
+
+      const runUnderlayWhenSettled = () => {
+        this._pdfReplayUnderlayTimer = null;
+        if (this._pdfReplayUnderlayToken !== token) return;
+        if (this._isReplayOrStageCameraActivelyMoving()) {
+          this._pdfReplayUnderlayTimer = setTimeout(runUnderlayWhenSettled, 120);
+          return;
+        }
+        (async () => {
+          const isMatchingBoard = () => {
+            if (!this.isGraphCovered || !this.pdfPageBoardData) return false;
+            if (!(typeof this._isFixedReplayStageActive === 'function' && this._isFixedReplayStageActive())) return false;
+            const curPbd = this.pdfPageBoardData;
+            const curDocUid = curPbd.pdfDocUid || '';
+            const curPageNum = curPbd.pageNum || 1;
+            const curSrcPageNum = curPbd.pdfSourcePageNum || curPageNum;
+            return (
+              curDocUid === (req.docUid || '') &&
+              curPageNum === (req.pageNum || 1) &&
+              curSrcPageNum === (req.srcPageNum || req.pageNum || 1)
+            );
+          };
+          const liveVecDoc = req.docUid ? this._getLivePdfDocForUid(req.docUid) : null;
+          if (
+            this._pdfReplayUnderlayToken !== token ||
+            this.isPdfModalOpen ||
+            !isMatchingBoard() ||
+            !liveVecDoc
+          ) {
+            if (this._pdfReplayUnderlayInFlightKey === req.key) {
+              this._pdfReplayUnderlayInFlightKey = null;
+            }
+            return;
+          }
+
+          let stagingCv = null;
+          try {
+            const page = await liveVecDoc.getPage(req.srcPageNum || req.pageNum || 1);
+            if (this._pdfReplayUnderlayToken !== token || !isMatchingBoard()) {
+              if (this._pdfReplayUnderlayInFlightKey === req.key) {
+                this._pdfReplayUnderlayInFlightKey = null;
+              }
+              return;
+            }
+
+            const baseVp = page.getViewport({ scale: 1.0 });
+            const safeDrawW = Math.max(1, req.drawW);
+            const safeDrawH = Math.max(1, req.drawH);
+            const uL = req.localL / safeDrawW;
+            const uT = req.localT / safeDrawH;
+            const uW = req.localW / safeDrawW;
+            const rawUH = req.localH / safeDrawH;
+            const vecAspect = baseVp.height / Math.max(1, baseVp.width);
+            const drawAspect = safeDrawH / safeDrawW;
+            const estLocalVecH = Math.max(1, req.localH * (vecAspect / Math.max(0.05, drawAspect)));
+
+            const isIOS = (typeof this.isIOSOrIPad === 'function') && this.isIOSOrIPad();
+            let tileDpr = Math.min(4.8, Math.max(1.5, req.physPerStageCss || 2.0));
+            const maxSideScale = (isIOS ? 2560 : 3400) / Math.max(1, req.localW, estLocalVecH);
+            const maxAreaScale = Math.sqrt((isIOS ? 4500000 : 7200000) / Math.max(1, req.localW * estLocalVecH));
+            tileDpr = Math.max(1.0, Math.min(tileDpr, maxSideScale, maxAreaScale));
+
+            const tilePxW = Math.max(2, Math.round(req.localW * tileDpr));
+            const effTileDpr = tilePxW / Math.max(1, req.localW);
+            const vecScale = (safeDrawW / Math.max(1, baseVp.width)) * effTileDpr;
+            const vecFullPxW = Math.max(2, baseVp.width * vecScale);
+            const vecFullPxH = Math.max(2, baseVp.height * vecScale);
+            const tilePxH = Math.max(2, Math.round(rawUH * vecFullPxH));
+            const tileVp = page.getViewport({
+              scale: vecScale,
+              offsetX: -uL * vecFullPxW,
+              offsetY: -uT * vecFullPxH
+            });
+
+            stagingCv = document.createElement('canvas');
+            stagingCv.width = tilePxW;
+            stagingCv.height = tilePxH;
+            const tCtx = stagingCv.getContext('2d', { alpha: false }) || stagingCv.getContext('2d');
+            if (!tCtx) {
+              try { stagingCv.width = 0; stagingCv.height = 0; } catch (_) { }
+              stagingCv = null;
+              this._pdfReplayUnderlayInFlightKey = null;
+              return;
+            }
+            tCtx.fillStyle = '#ffffff';
+            tCtx.fillRect(0, 0, tilePxW, tilePxH);
+
+            const renderTask = page.render({ canvasContext: tCtx, viewport: tileVp });
+            this._pdfReplayUnderlayRenderTask = renderTask;
+            await renderTask.promise;
+
+            if (this._pdfReplayUnderlayToken !== token || !isMatchingBoard()) {
+              try { stagingCv.width = 0; stagingCv.height = 0; } catch (_) { }
+              stagingCv = null;
+              return;
+            }
+            this._pdfReplayUnderlayRenderTask = null;
+            this._pdfReplayUnderlayInFlightKey = null;
+
+            const uEl = this._ensurePdfReplayUnderlayEl();
+            if (!uEl) {
+              try { stagingCv.width = 0; stagingCv.height = 0; } catch (_) { }
+              stagingCv = null;
+              return;
+            }
+            if (uEl.width !== tilePxW) uEl.width = tilePxW;
+            if (uEl.height !== tilePxH) uEl.height = tilePxH;
+            const uCtx = uEl.getContext('2d', { alpha: false }) || uEl.getContext('2d');
+            if (uCtx) {
+              uCtx.drawImage(stagingCv, 0, 0);
+            }
+            try { stagingCv.width = 0; stagingCv.height = 0; } catch (_) { }
+            stagingCv = null;
+
+            this._pdfReplayUnderlayState = {
+              key: req.key,
+              docUid: req.docUid,
+              srcPageNum: req.srcPageNum,
+              renderedDrawW: req.drawW,
+              renderedPhysScale: req.physPerStageCss,
+              uL,
+              uT,
+              uW,
+              uH: tilePxH / vecFullPxH
+            };
+            this._hasSceneFreeze = false;
+            this.requestRender();
+          } catch (_) {
+            if (stagingCv) {
+              try { stagingCv.width = 0; stagingCv.height = 0; } catch (_) { }
+              stagingCv = null;
+            }
+            if (this._pdfReplayUnderlayToken === token) {
+              this._pdfReplayUnderlayRenderTask = null;
+              this._pdfReplayUnderlayInFlightKey = null;
+            }
+          }
+        })();
+      };
+
+      this._pdfReplayUnderlayTimer = setTimeout(runUnderlayWhenSettled, 150);
+    }
+
     _cancelPdfBoardHiResTilePending() {
       if (this._pdfBoardHiResTileTimer) {
         clearTimeout(this._pdfBoardHiResTileTimer);
@@ -5445,6 +5854,7 @@
 
     _invalidatePdfBoardHiResTile(releaseBuffers = false) {
       this._cancelPdfBoardHiResTilePending();
+      this._invalidatePdfReplayUnderlay(releaseBuffers);
       const prevTile = this._pdfBoardHiResTile;
       this._pdfBoardHiResTile = null;
       if (prevTile && prevTile.canvas) {
@@ -5507,6 +5917,7 @@
             this._pinchState ||
             this._isZoomAnimating ||
             this._isWheelZooming ||
+            this._isReplayOrStageCameraActivelyMoving() ||
             this.isDrawingInk ||
             !liveVecDoc
           ) {
@@ -5538,7 +5949,9 @@
             const estLocalVecH = Math.max(1, req.localH * (vecAspect / Math.max(0.05, drawAspect)));
 
             const isIOS = (typeof this.isIOSOrIPad === 'function') && this.isIOSOrIPad();
-            let tileDpr = Math.min(isIOS ? 2.1 : 2.5, Math.max(1.5, req.effDpr || 2.0));
+            const isFixedReplay = (typeof this._isFixedReplayStageActive === 'function') && this._isFixedReplayStageActive();
+            const maxAllowedTileDpr = isFixedReplay ? (isIOS ? 3.2 : 3.8) : (isIOS ? 2.1 : 2.5);
+            let tileDpr = Math.min(maxAllowedTileDpr, Math.max(1.5, req.effDpr || 2.0));
             const maxSideScale = (isIOS ? 2880 : 3584) / Math.max(1, req.localW, estLocalVecH);
             const maxAreaScale = Math.sqrt((isIOS ? 6800000 : 10500000) / Math.max(1, req.localW * estLocalVecH));
             tileDpr = Math.max(1.0, Math.min(tileDpr, maxSideScale, maxAreaScale));
@@ -9050,8 +9463,11 @@
           const screenRight = screenLeft + cssCardW * effScale;
           const viewW = this.screenWidth || (typeof window !== 'undefined' ? window.innerWidth : 1440);
           const viewH = this.screenHeight || (typeof window !== 'undefined' ? window.innerHeight : 900);
+          const targetScaleForBoost = ((this._isAudioReplayActive || this.isStudentAudioVideoOnlyMode) && typeof this._getCardCurrentStageScale === 'function')
+            ? this._getCardCurrentStageScale(el)
+            : effScale;
           const desiredBoost = (this.isGraphCovered && screenRight >= -40 && screenLeft <= viewW + 40 && screenTop <= viewH + 40)
-            ? Math.max(0.2, Math.min(4.0, Math.round(effScale * 20) / 20))
+            ? Math.max(0.2, Math.min(4.0, Math.round(targetScaleForBoost * 20) / 20))
             : 1.0;
           if (Math.abs((el._settledZoomBoost || 1.0) - desiredBoost) > 0.04) {
             needCardHiDpiSchedule = true;
@@ -9154,7 +9570,7 @@
     }
 
     _scheduleSettledCardHiDpiRefresh() {
-      if (this._isAudioReplayActive || this.isStudentAudioVideoOnlyMode || this._isDeserializingSlide) return;
+      if (this._isDeserializingSlide) return;
       const hasRefStamp = Array.isArray(this.inkStrokes) && this.inkStrokes.some(
         (st) => st && st.isProblemStamp && st.graphStamp && st.graphStamp.pdfCropRef
       );
@@ -9168,20 +9584,29 @@
         return;
       }
       if (typeof this._isSmartNoteViewerOverlayOpen === 'function' && this._isSmartNoteViewerOverlayOpen()) return;
+      const isReplayLike = Boolean(this._isAudioReplayActive || this.isStudentAudioVideoOnlyMode);
+      const curCamSig = isReplayLike ? this._getActiveCameraMotionSignature() : '';
       if (
         this._settledCardHiDpiTimer &&
         (this.isPanning || this.isBoardPanning || this._pinchState || this._isZoomAnimating || this._isWheelZooming || this.isDraggingLassoSelection || this.isResizingLassoSelection || this.isRotatingLassoSelection || this.isLassoSelecting)
       ) {
         return;
       }
+      // 60fps 리플레이 필기 루프 중 카메라가 멈춰 있을 때 타이머가 매 16ms마다 리셋되는 기아(Starvation) 원천 방지
+      if (isReplayLike && this._settledCardHiDpiTimer && this._settledCardHiDpiScheduledCamSig === curCamSig) {
+        return;
+      }
       if (this._settledCardHiDpiTimer) {
         clearTimeout(this._settledCardHiDpiTimer);
         this._settledCardHiDpiTimer = null;
       }
+      this._settledCardHiDpiScheduledCamSig = curCamSig;
+      const settleDelayMs = isReplayLike ? 160 : 80;
       this._settledCardHiDpiTimer = setTimeout(() => {
         this._settledCardHiDpiTimer = null;
-        if (this._isAudioReplayActive || this.isStudentAudioVideoOnlyMode || this._isDeserializingSlide) return;
+        if (this._isDeserializingSlide) return;
         if (typeof this._isSmartNoteViewerOverlayOpen === 'function' && this._isSmartNoteViewerOverlayOpen()) return;
+        const isReplayNow = Boolean(this._isAudioReplayActive || this.isStudentAudioVideoOnlyMode);
         const isBusy = Boolean(
           this.isPanning ||
           this.isBoardPanning ||
@@ -9194,18 +9619,25 @@
           this.isResizingLassoSelection ||
           this.isRotatingLassoSelection ||
           this.isLassoSelecting ||
-          this._lassoFlipAnim
+          this._lassoFlipAnim ||
+          (isReplayNow && this._isReplayOrStageCameraActivelyMoving())
         );
         if (isBusy) {
+          this._settledCardHiDpiScheduledCamSig = '';
           this._scheduleSettledCardHiDpiRefresh();
           return;
         }
-        const viewW = this.screenWidth || (typeof window !== 'undefined' ? window.innerWidth : 1440);
-        const viewH = this.screenHeight || (typeof window !== 'undefined' ? window.innerHeight : 900);
+        const isFixedStageView = (typeof this._isFixedReplayStageActive === 'function') && this._isFixedReplayStageActive();
+        const clientViewW = isFixedStageView
+          ? ((typeof window !== 'undefined' && window.innerWidth) || this.screenWidth || 1440)
+          : (this.screenWidth || (typeof window !== 'undefined' ? window.innerWidth : 1440));
+        const clientViewH = isFixedStageView
+          ? ((typeof window !== 'undefined' && window.innerHeight) || this.screenHeight || 900)
+          : (this.screenHeight || (typeof window !== 'undefined' ? window.innerHeight : 900));
         const updateOne = (el, onChanged) => {
           if (!el || el.style.display === 'none' || el.classList.contains('minimized')) return;
           const r = el.getBoundingClientRect();
-          const inView = r.width > 4 && r.height > 4 && r.right >= -40 && r.left <= viewW + 40 && r.bottom >= -40 && r.top <= viewH + 40;
+          const inView = r.width > 4 && r.height > 4 && r.right >= -40 && r.left <= clientViewW + 40 && r.bottom >= -40 && r.top <= clientViewH + 40;
           const rawScale = (typeof this._getCardCurrentStageScale === 'function')
             ? this._getCardCurrentStageScale(el)
             : 1.0;
@@ -9239,7 +9671,7 @@
         const pWidget = document.getElementById('problemCardWidget');
         if (pWidget && this.problemCardData) {
           updateOne(pWidget, () => {
-            if (this.problemInkStrokes && this.problemInkStrokes.length > 0) {
+            if ((this.problemInkStrokes && this.problemInkStrokes.length > 0) || isReplayNow) {
               this.syncProblemCardRectFromWidget();
             }
           });
@@ -9256,13 +9688,14 @@
             });
           });
         }
-        this._refreshVisibleBoardPdfCropsWhenSettled(viewW, viewH);
-      }, 80);
+        this._refreshVisibleBoardPdfCropsWhenSettled(clientViewW, clientViewH);
+      }, settleDelayMs);
     }
 
     _refreshVisibleBoardPdfCropsWhenSettled(viewW, viewH) {
-      if (this.isPdfModalOpen || this._isAudioReplayActive || this.isStudentAudioVideoOnlyMode || this._isDeserializingSlide) return;
+      if (this.isPdfModalOpen || this._isDeserializingSlide) return;
       if (typeof this._isSmartNoteViewerOverlayOpen === 'function' && this._isSmartNoteViewerOverlayOpen()) return;
+      const isReplayNow = Boolean(this._isAudioReplayActive || this.isStudentAudioVideoOnlyMode);
       if (
         this.isPanning ||
         this.isBoardPanning ||
@@ -9277,7 +9710,8 @@
         this.isResizingLassoSelection ||
         this.isRotatingLassoSelection ||
         this.isLassoSelecting ||
-        this._lassoFlipAnim
+        this._lassoFlipAnim ||
+        (isReplayNow && this._isReplayOrStageCameraActivelyMoving())
       ) {
         return;
       }
@@ -9350,6 +9784,22 @@
       }
 
       if (Array.isArray(this.inkStrokes)) {
+        const isFixedStageStamp = (typeof this._isFixedReplayStageActive === 'function') && this._isFixedReplayStageActive();
+        const cRectSt = (isFixedStageStamp && this.canvas && typeof this.canvas.getBoundingClientRect === 'function')
+          ? this.canvas.getBoundingClientRect()
+          : null;
+        const stSw = Math.max(1, this.screenWidth || 1440);
+        const stSh = Math.max(1, this.screenHeight || 900);
+        const stScaleX = (cRectSt && cRectSt.width > 16)
+          ? (cRectSt.width / stSw)
+          : (isFixedStageStamp ? Math.max(0.25, Number(this._replayStageTotalScale) || 1.0) : 1.0);
+        const stScaleY = (cRectSt && cRectSt.height > 16) ? (cRectSt.height / stSh) : stScaleX;
+        const stLeft = cRectSt ? cRectSt.left : (isFixedStageStamp ? (Number(this._replayStageTranslateX) || 0) : 0);
+        const stTop = cRectSt ? cRectSt.top : (isFixedStageStamp ? (Number(this._replayStageTranslateY) || 0) : 0);
+        const stageVisMinX = isFixedStageStamp ? (-stLeft / stScaleX) : 0;
+        const stageVisMaxX = isFixedStageStamp ? ((viewW - stLeft) / stScaleX) : (this.screenWidth || viewW);
+        const stageVisMinY = isFixedStageStamp ? (-stTop / stScaleY) : 0;
+        const stageVisMaxY = isFixedStageStamp ? ((viewH - stTop) / stScaleY) : (this.screenHeight || viewH);
         for (let i = 0; i < this.inkStrokes.length; i++) {
           const st = this.inkStrokes[i];
           if (!st || !st.isProblemStamp || !st.graphStamp || !st.graphStamp.pdfCropRef || !Array.isArray(st.points) || st.points.length < 2) continue;
@@ -9367,7 +9817,7 @@
           const maxY = Math.max(p0.y, p1.y);
           const sw = maxX - minX;
           const sh = maxY - minY;
-          if (!(sw > 8 && sh > 8 && maxX >= -40 && minX <= viewW + 40 && maxY >= -40 && minY <= viewH + 40)) continue;
+          if (!(sw > 8 && sh > 8 && maxX >= stageVisMinX - 40 && minX <= stageVisMaxX + 40 && maxY >= stageVisMinY - 40 && minY <= stageVisMaxY + 40)) continue;
           const curNatW = (st._stampCache && st._stampCache.img && st._stampCache.img.complete && st._stampCache.img.naturalWidth) || 0;
           const curNatH = (st._stampCache && st._stampCache.img && st._stampCache.img.complete && st._stampCache.img.naturalHeight) || 0;
           const spec = this._calcStampTargetDisplayPxW(st);
@@ -9460,6 +9910,12 @@
           }
           if (stampUpdated) {
             this._inkBakeDirty = true;
+            if (this._replayInkBakeMap && typeof this._replayInkBakeMap === 'object') {
+              Object.keys(this._replayInkBakeMap).forEach((slot) => {
+                const entry = this._replayInkBakeMap[slot];
+                if (entry) entry.metaKey = '';
+              });
+            }
           }
           this.requestRender();
         }

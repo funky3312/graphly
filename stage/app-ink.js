@@ -14832,6 +14832,107 @@
       const gs = stroke.graphStamp;
       const omitStampCardInk = Boolean(isExportPass && this._activeExportFilter && this._activeExportFilter.includeInk === false);
       const hasTempStampOverride = Boolean(isExportPass && stroke._exportHiResStampCanvas && stroke._exportHiResStampCanvas.width > 4 && stroke._exportHiResStampCanvas.height > 4);
+      const ghostMul = (typeof stroke._ghostAlpha === 'number') ? stroke._ghostAlpha : 1.0;
+
+      // 🌟 [뷰어/내보내기 고해상도 문제 도장 직결 전사]:
+      // 3400/2688px 상한이 걸린 중간 workCanvas로 축소 복사한 뒤 다시 확대 전사하던 병목을 우회하여,
+      // 준비된 서브영역 원본 벡터 타일(ovCv)을 targetCtx에 직접 drawImage하고 도장 위 필기(cardStrokes)는 풀-벡터로 오버레이!
+      if (hasTempStampOverride && gs && gs.isProblemCard && ghostMul >= 0.999) {
+        const ovCv = stroke._exportHiResStampCanvas;
+        const sr = ovCv._subRect || null;
+        let fallbackSrc = null;
+        if (sr) {
+          if ((!cache.img || cache.imgUrl !== gs.dataUrl) && gs.dataUrl && typeof Image !== 'undefined') {
+            const imgObj = new Image();
+            cache.img = imgObj;
+            cache.imgUrl = gs.dataUrl;
+            const safeUrl = (typeof this._sanitizeCardImageUrl === 'function')
+              ? this._sanitizeCardImageUrl(gs.dataUrl)
+              : gs.dataUrl;
+            if (safeUrl) imgObj.src = safeUrl;
+          }
+          const decodedOk = Boolean(cache.img && cache.img.complete && cache.img.naturalWidth > 0);
+          const liveOk = Boolean(
+            !decodedOk &&
+            cache.liveDrawable &&
+            ((cache.liveDrawable.tagName === 'CANVAS' && !cache.liveDrawable._evicted && cache.liveDrawable.width > 4) ||
+              (cache.liveDrawable.complete && cache.liveDrawable.naturalWidth > 0))
+          );
+          fallbackSrc = decodedOk ? cache.img : (liveOk ? cache.liveDrawable : null);
+        }
+
+        targetCtx.save();
+        try {
+          targetCtx.beginPath();
+          targetCtx.rect(bx, by, bw, bh);
+          targetCtx.clip();
+          targetCtx.fillStyle = '#ffffff';
+          targetCtx.fillRect(bx, by, bw, bh);
+
+          targetCtx.save();
+          if (this.isMonochromeMode) {
+            targetCtx.filter = 'grayscale(100%) contrast(108%)';
+          }
+          targetCtx.imageSmoothingEnabled = true;
+          try { targetCtx.imageSmoothingQuality = 'high'; } catch (_) { }
+          if (sr) {
+            if (fallbackSrc) {
+              targetCtx.drawImage(fallbackSrc, bx, by, bw, bh);
+            }
+            targetCtx.drawImage(ovCv, bx + sr.uL * bw, by + sr.uT * bh, sr.uW * bw, sr.uH * bh);
+          } else {
+            targetCtx.drawImage(ovCv, bx, by, bw, bh);
+          }
+          targetCtx.restore();
+
+          if (!omitStampCardInk && Array.isArray(gs.cardStrokes) && gs.cardStrokes.length > 0 && typeof this._renderSingleCardInkStroke === 'function') {
+            const logicalW = Math.max(80, Number(gs.logicalW) || 360);
+            const logicalH = Math.max(50, Number(gs.logicalH) || 295);
+            const sizeScale = Math.max(0.6, logicalW / (Number(gs.refCardW) || 520));
+            const cardDrawOpts = {
+              isProbCard: true,
+              applyStreamline: true,
+              minPenWidth: 0,
+              minHlWidth: 4,
+              defaultHlMin: 10
+            };
+            const prevThemeKey = this.currentThemeKey;
+            try {
+              this.currentThemeKey = effThemeKey;
+              targetCtx.translate(bx, by);
+              targetCtx.scale(bw / logicalW, bh / logicalH);
+              for (let pass = 0; pass < 2; pass++) {
+                const wantHl = (pass === 0);
+                for (let i = 0; i < gs.cardStrokes.length; i++) {
+                  const cs = gs.cardStrokes[i];
+                  if (!cs || Boolean(cs.isHighlighter) !== wantHl) continue;
+                  let resolvedCs = cs;
+                  if (!wantHl && !this.isMonochromeMode) {
+                    const cLow = (cs.color || '').toLowerCase();
+                    if (cLow === '#ffffff' || cLow === '#fff') {
+                      resolvedCs = { ...cs, color: '#1e293b' };
+                    }
+                  }
+                  if (wantHl && !this.isMonochromeMode) {
+                    targetCtx.save();
+                    targetCtx.globalCompositeOperation = 'multiply';
+                    this._renderSingleCardInkStroke(targetCtx, resolvedCs, logicalW, logicalH, sizeScale, cardDrawOpts);
+                    targetCtx.restore();
+                  } else {
+                    this._renderSingleCardInkStroke(targetCtx, resolvedCs, logicalW, logicalH, sizeScale, cardDrawOpts);
+                  }
+                }
+              }
+            } finally {
+              this.currentThemeKey = prevThemeKey;
+            }
+          }
+        } finally {
+          targetCtx.restore();
+        }
+        return;
+      }
+
       const useTempExportCanvas = Boolean((hasTempStampOverride || (isExportPass && (pxW * pxH > liveMaxArea))) && typeof document !== 'undefined');
       const workCanvas = useTempExportCanvas ? document.createElement('canvas') : cache.canvas;
       const cacheKey = `${pxW}x${pxH}|${effThemeKey}|${this.isMonochromeMode ? 1 : 0}|${forceLightSurface ? 1 : 0}|${omitStampCardInk ? 0 : (Array.isArray(gs.cardStrokes) ? gs.cardStrokes.length : 0)}`;
@@ -15074,7 +15175,6 @@
         }
       }
 
-      const ghostMul = (typeof stroke._ghostAlpha === 'number') ? stroke._ghostAlpha : 1.0;
       targetCtx.save();
       try {
         if (ghostMul < 0.999) {

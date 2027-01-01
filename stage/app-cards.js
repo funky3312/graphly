@@ -7421,23 +7421,32 @@
     }
 
     _getCardCurrentStageScale(widget) {
-      if (!widget || !this.isGraphCovered || this._isAudioReplayActive || this.isStudentAudioVideoOnlyMode) {
+      if (!widget || !this.isGraphCovered) {
         return 1.0;
       }
+      let innerScale = 1.0;
       if (this.pdfPageBoardData) {
         const anchor = widget._pdfAnchor;
         const curUS = (typeof this.getCurrentMathUnitScale === 'function') ? this.getCurrentMathUnitScale() : 0;
         if (anchor && anchor.unitScale > 0 && curUS > 0) {
-          return Math.max(0.2, Math.min(4.0, curUS / anchor.unitScale));
+          innerScale = Math.max(0.2, Math.min(4.0, curUS / anchor.unitScale));
         }
-        return 1.0;
+      } else {
+        innerScale = Math.max(0.2, Math.min(4.0, this.boardZoom || 1.0));
       }
-      return Math.max(0.2, Math.min(4.0, this.boardZoom || 1.0));
+      if (this._isAudioReplayActive || this.isStudentAudioVideoOnlyMode) {
+        const isFixed = (typeof this._isFixedReplayStageActive === 'function') && this._isFixedReplayStageActive();
+        const userZoom = isFixed ? Math.max(1.0, Number(this._replayViewerZoom) || 1.0) : 1.0;
+        const totalScale = isFixed ? Math.max(0.35, Number(this._replayStageTotalScale) || 1.0) : 1.0;
+        const stageBoost = Math.max(1.0, totalScale, userZoom * 0.85);
+        return Math.max(0.5, Math.min(4.0, innerScale * stageBoost));
+      }
+      return innerScale;
     }
 
     _getEffectiveCardRenderDpr(widget, logicalW = 400, logicalH = 320) {
       const baseDpr = this.getCanvasDpr();
-      if (!widget || this._isAudioReplayActive || this.isStudentAudioVideoOnlyMode) {
+      if (!widget) {
         return baseDpr;
       }
       const boost = (typeof widget._settledZoomBoost === 'number' && widget._settledZoomBoost > 1.02)
