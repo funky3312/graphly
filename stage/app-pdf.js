@@ -1392,10 +1392,33 @@
       this._retiredCropBlobUrls = survivors;
     }
 
-    _calcCardTargetDisplayPxW(widgetEl = null, fallbackCssW = 520) {
+    _calcCardTargetDisplayPxW(widgetEl = null, fallbackCssW = 520, explicitCardUid = '') {
       const isIOS = (typeof this.isIOSOrIPad === 'function') && this.isIOSOrIPad();
       const hwDpr = Math.min(3.0, Math.max(1.0, (typeof window !== 'undefined' && window.devicePixelRatio) || 1.0));
       const maxCap = isIOS ? 2880 : 3584;
+      if (this._isOfflineMp4Encoding) {
+        const outFitScale = Math.max(0.5, Number(this._offlineMp4OutFitScale) || 1.0);
+        const cardUid = String(
+          explicitCardUid ||
+          (widgetEl && (widgetEl._cardUid || (widgetEl.id === 'problemCardWidget' ? (this.problemCardUid || '') : ''))) ||
+          ''
+        );
+        const effMap = (this._offlineMp4CardMaxEffWMap instanceof Map) ? this._offlineMp4CardMaxEffWMap : null;
+        const rawStyleW = (widgetEl && widgetEl.style && parseFloat(widgetEl.style.width)) || fallbackCssW || 520;
+        const baseInnerW = Math.max(120, rawStyleW - 2);
+        const maxCardZoom = Math.max(1.0, Math.min(4.0, Number(this._offlineMp4MaxCardZoom) || 1.0));
+        const mappedEffW = (cardUid && effMap && effMap.has(cardUid))
+          ? Math.max(baseInnerW, Number(effMap.get(cardUid)) || 0)
+          : (baseInnerW * maxCardZoom);
+        const desiredPxW = Math.round(mappedEffW * outFitScale * 1.35);
+        const pxW = Math.max(96, Math.min(maxCap, desiredPxW));
+        return {
+          pxW,
+          supersampleLowDpr: false,
+          maxSideCap: maxCap,
+          maxAreaCap: isIOS ? 6200000 : 8800000
+        };
+      }
       const isFixedReplayStage = (typeof this._isFixedReplayStageActive === 'function') && this._isFixedReplayStageActive();
       let innerCssW = 0;
       if (
@@ -1473,6 +1496,51 @@
       const effScale = Math.min(4.0, Math.max(2.0, canvasDpr, replayPhysScale));
       const maxCap = isIOS ? 2880 : 3584;
       const maxArea = isIOS ? 6800000 : 10000000;
+      if (this._isOfflineMp4Encoding) {
+        const outFitScale = Math.max(0.5, Number(this._offlineMp4OutFitScale) || 1.0);
+        const isPdfSt = Boolean(stroke && stroke.onPdfBoard);
+        const refAspect = (stroke && stroke.graphStamp && stroke.graphStamp.pdfCropRef && stroke.graphStamp.pdfCropRef.aspect)
+          || ((stroke && stroke.graphStamp && stroke.graphStamp.logicalW > 0 && stroke.graphStamp.logicalH > 0)
+            ? (stroke.graphStamp.logicalH / stroke.graphStamp.logicalW)
+            : 0.72);
+        let maxStageW = 0;
+        if (stroke && Array.isArray(stroke.points) && stroke.points.length >= 2) {
+          const spanX = Math.abs((Number(stroke.points[1].x) || 0) - (Number(stroke.points[0].x) || 0));
+          if (spanX > 1e-4) {
+            if (isPdfSt) {
+              const curUS = (typeof this.getCurrentMathUnitScale === 'function') ? this.getCurrentMathUnitScale() : 60;
+              const maxUnitScale = Math.max(1, Number(this._offlineMp4MaxPdfUnitScale) || 0, curUS);
+              maxStageW = spanX * maxUnitScale;
+            } else {
+              const maxBoardZ = Math.max(1.0, Math.min(4.0, Number(this._offlineMp4MaxBoardZoom) || Number(this.boardZoom) || 1.0));
+              maxStageW = spanX * maxBoardZ;
+            }
+          }
+        }
+        if (!(maxStageW > 8)) {
+          const baseLogicalW = (stroke && stroke.graphStamp && Number(stroke.graphStamp.logicalW)) || 520;
+          const maxZ = isPdfSt
+            ? Math.max(1.0, Number(this._offlineMp4MaxPdfZoomRatio) || 1.0)
+            : Math.max(1.0, Math.min(4.0, Number(this._offlineMp4MaxBoardZoom) || 1.0));
+          maxStageW = baseLogicalW * maxZ;
+        }
+        const rawPxW = Math.max(96, maxStageW * outFitScale * 1.35);
+        const rawPxH = Math.max(48, rawPxW * refAspect);
+        let clampRatio = 1.0;
+        if (rawPxW > maxCap || rawPxH > maxCap) {
+          clampRatio = Math.min(clampRatio, maxCap / Math.max(rawPxW, rawPxH));
+        }
+        if (rawPxW * rawPxH > maxArea) {
+          clampRatio = Math.min(clampRatio, Math.sqrt(maxArea / (rawPxW * rawPxH)));
+        }
+        const pxW = Math.max(96, Math.min(maxCap, Math.round((rawPxW * clampRatio) / 2) * 2));
+        return {
+          pxW,
+          supersampleLowDpr: false,
+          maxSideCap: maxCap,
+          maxAreaCap: maxArea
+        };
+      }
       let sw = 0;
       let sh = 0;
       if (stroke && Array.isArray(stroke.points) && stroke.points.length >= 2) {
@@ -2011,7 +2079,7 @@
           Object.entries(pool).forEach(([poolUid, item]) => {
             if (item && item.pdfCropRef && (!item.dataUrl || !this._isLiveCropBlobUrl(item.dataUrl))) {
               const effUid = item.uid || poolUid;
-              const poolSpec = this._calcCardTargetDisplayPxW(null, item.cardW || 520);
+              const poolSpec = this._calcCardTargetDisplayPxW(null, item.cardW || 520, effUid);
               tasks.push(this._ensureProblemCropBlobUrlFromRef(item.pdfCropRef, {
                 exactDisplayPxW: poolSpec.pxW,
                 supersampleLowDpr: poolSpec.supersampleLowDpr,
@@ -2040,7 +2108,26 @@
                   maxSideCap: audStampSpec.maxSideCap,
                   maxAreaCap: audStampSpec.maxAreaCap
                 }).then((res) => {
-                  if (res && res.blobUrl) st.graphStamp.dataUrl = res.blobUrl;
+                  if (!res || !res.blobUrl || !st.graphStamp) return;
+                  st.graphStamp.dataUrl = res.blobUrl;
+                  if (!st._stampCache && typeof document !== 'undefined') {
+                    try {
+                      Object.defineProperty(st, '_stampCache', {
+                        value: { canvas: document.createElement('canvas'), key: '', img: null, imgUrl: '' },
+                        writable: true,
+                        configurable: true,
+                        enumerable: false
+                      });
+                    } catch (_) { }
+                  }
+                  if (st._stampCache) {
+                    st._stampCache.key = '';
+                    if (res.img) {
+                      st._stampCache.img = res.img;
+                      st._stampCache.imgUrl = res.blobUrl;
+                      st._stampCache.liveDrawable = null;
+                    }
+                  }
                 }));
               }
             });
@@ -4360,7 +4447,7 @@
         if (!wantsReplayStaticUnderlay && (this._pdfReplayUnderlayState || this._pdfReplayUnderlayActive || this._pdfReplayUnderlayTimer || this._pdfReplayUnderlayRenderTask)) {
           this._invalidatePdfReplayUnderlay(true);
         }
-        const allowDownsampleTile = !isFixedReplayStage || (replayUserZoom <= 1.02 && physDisplayPaperW < baseTexW * 0.90);
+        const allowDownsampleTile = !this._isOfflineMp4Encoding && (!isFixedReplayStage || (replayUserZoom <= 1.02 && physDisplayPaperW < baseTexW * 0.90));
         needsHiResZoom = Boolean(
           hasLiveVectorDoc &&
           !wantsReplayStaticUnderlay &&
@@ -5613,6 +5700,9 @@
     }
 
     _isReplayOrStageCameraActivelyMoving() {
+      if (this._isOfflineMp4Encoding) {
+        return Boolean(this._offlineMp4CameraMoving);
+      }
       const isFixed = (typeof this._isFixedReplayStageActive === 'function') && this._isFixedReplayStageActive();
       if (!this._isAudioReplayActive && !this.isStudentAudioVideoOnlyMode && !isFixed) {
         return false;
@@ -5849,6 +5939,7 @@
       }
       this._pdfBoardHiResTileRenderTask = null;
       this._pdfBoardHiResTileInFlightKey = null;
+      this._offlinePdfBoardTilePromise = null;
       this._pdfBoardHiResTileToken = (this._pdfBoardHiResTileToken || 0) + 1;
     }
 
@@ -5875,11 +5966,155 @@
       if (!req || !req.key) return;
       if (this._pdfBoardHiResTile && this._pdfBoardHiResTile.key === req.key) return;
       if (this._pdfBoardHiResTileInFlightKey === req.key) return;
+      if (this._isOfflineMp4Encoding && this._offlineMp4CameraMoving) return;
 
       this._cancelPdfBoardHiResTilePending();
       this._pdfBoardHiResTileInFlightKey = req.key;
       const token = (this._pdfBoardHiResTileToken || 0) + 1;
       this._pdfBoardHiResTileToken = token;
+
+      const executeTileRenderAsync = async () => {
+        const isMatchingActivePdfBoard = () => {
+          const curPbd = this.pdfPageBoardData;
+          if (!curPbd) return false;
+          const curDocUid = curPbd.pdfDocUid || '';
+          const curPageNum = curPbd.pageNum || 1;
+          const curSrcPageNum = curPbd.pdfSourcePageNum || curPageNum;
+          return (
+            curDocUid === (req.docUid || '') &&
+            curPageNum === (req.pageNum || 1) &&
+            curSrcPageNum === (req.srcPageNum || req.pageNum || 1)
+          );
+        };
+        const liveVecDoc = req.docUid ? this._getLivePdfDocForUid(req.docUid) : null;
+        if (
+          this._pdfBoardHiResTileToken !== token ||
+          this.isPdfModalOpen ||
+          !isMatchingActivePdfBoard() ||
+          this.isPanning ||
+          this.isBoardPanning ||
+          this._pinchState ||
+          this._isZoomAnimating ||
+          this._isWheelZooming ||
+          this._isReplayOrStageCameraActivelyMoving() ||
+          this.isDrawingInk ||
+          !liveVecDoc
+        ) {
+          if (this._pdfBoardHiResTileInFlightKey === req.key) {
+            this._pdfBoardHiResTileInFlightKey = null;
+          }
+          return;
+        }
+
+        let stagingCv = null;
+        try {
+          const page = await liveVecDoc.getPage(req.srcPageNum || req.pageNum || 1);
+          if (this._pdfBoardHiResTileToken !== token || !isMatchingActivePdfBoard() || this.isDrawingInk) {
+            if (this._pdfBoardHiResTileInFlightKey === req.key) {
+              this._pdfBoardHiResTileInFlightKey = null;
+            }
+            return;
+          }
+
+          const baseVp = page.getViewport({ scale: 1.0 });
+          const safeDrawW = Math.max(1, req.drawW);
+          const safeDrawH = Math.max(1, req.drawH);
+          const uL = req.localL / safeDrawW;
+          const uT = req.localT / safeDrawH;
+          const uW = req.localW / safeDrawW;
+          const rawUH = req.localH / safeDrawH;
+          const vecAspect = baseVp.height / Math.max(1, baseVp.width);
+          const drawAspect = safeDrawH / safeDrawW;
+          const estLocalVecH = Math.max(1, req.localH * (vecAspect / Math.max(0.05, drawAspect)));
+
+          const isIOS = (typeof this.isIOSOrIPad === 'function') && this.isIOSOrIPad();
+          const isFixedReplay = (typeof this._isFixedReplayStageActive === 'function') && this._isFixedReplayStageActive();
+          const maxAllowedTileDpr = (isFixedReplay || this._isOfflineMp4Encoding) ? (isIOS ? 3.2 : 3.8) : (isIOS ? 2.1 : 2.5);
+          let tileDpr = Math.min(maxAllowedTileDpr, Math.max(1.5, req.effDpr || 2.0));
+          const maxSideScale = (isIOS ? 2880 : 3584) / Math.max(1, req.localW, estLocalVecH);
+          const maxAreaScale = Math.sqrt((isIOS ? 6800000 : 10500000) / Math.max(1, req.localW * estLocalVecH));
+          tileDpr = Math.max(1.0, Math.min(tileDpr, maxSideScale, maxAreaScale));
+
+          const tilePxW = Math.max(2, Math.round(req.localW * tileDpr));
+          const effTileDpr = tilePxW / Math.max(1, req.localW);
+          const vecScale = (safeDrawW / Math.max(1, baseVp.width)) * effTileDpr;
+          const vecFullPxW = Math.max(2, baseVp.width * vecScale);
+          const vecFullPxH = Math.max(2, baseVp.height * vecScale);
+          const tilePxH = Math.max(2, Math.round(rawUH * vecFullPxH));
+          const tileVp = page.getViewport({
+            scale: vecScale,
+            offsetX: -uL * vecFullPxW,
+            offsetY: -uT * vecFullPxH
+          });
+
+          stagingCv = document.createElement('canvas');
+          stagingCv.width = tilePxW;
+          stagingCv.height = tilePxH;
+          const tCtx = stagingCv.getContext('2d', { alpha: false }) || stagingCv.getContext('2d');
+          if (!tCtx) {
+            try { stagingCv.width = 0; stagingCv.height = 0; } catch (_) { }
+            stagingCv = null;
+            this._pdfBoardHiResTileInFlightKey = null;
+            return;
+          }
+          tCtx.fillStyle = '#ffffff';
+          tCtx.fillRect(0, 0, tilePxW, tilePxH);
+
+          const renderTask = page.render({ canvasContext: tCtx, viewport: tileVp });
+          this._pdfBoardHiResTileRenderTask = renderTask;
+          await renderTask.promise;
+
+          if (this._pdfBoardHiResTileToken !== token || !isMatchingActivePdfBoard()) {
+            try { stagingCv.width = 0; stagingCv.height = 0; } catch (_) { }
+            stagingCv = null;
+            return;
+          }
+          this._pdfBoardHiResTileRenderTask = null;
+          this._pdfBoardHiResTileInFlightKey = null;
+
+          const oldTile = this._pdfBoardHiResTile;
+          const promotedCv = stagingCv;
+          stagingCv = null;
+          this._pdfBoardHiResTile = {
+            key: req.key,
+            docUid: req.docUid,
+            srcPageNum: req.srcPageNum,
+            renderedDrawW: req.drawW,
+            uL,
+            uT,
+            uW,
+            uH: tilePxH / vecFullPxH,
+            canvas: promotedCv
+          };
+          if (oldTile && oldTile.canvas && oldTile.canvas !== promotedCv) {
+            try { oldTile.canvas.width = 0; oldTile.canvas.height = 0; } catch (_) { }
+          }
+          this._hasSceneFreeze = false;
+          if (!this._isOfflineMp4Encoding && !this.isDrawingInk && !this.isStylusDrawing && !this._isDrawingCardInk) {
+            this.requestRender();
+          }
+        } catch (err) {
+          if (stagingCv) {
+            try { stagingCv.width = 0; stagingCv.height = 0; } catch (_) { }
+            stagingCv = null;
+          }
+          if (this._pdfBoardHiResTileToken === token) {
+            this._pdfBoardHiResTileRenderTask = null;
+            this._pdfBoardHiResTileInFlightKey = null;
+          }
+        }
+      };
+
+      if (this._isOfflineMp4Encoding) {
+        const p = executeTileRenderAsync();
+        this._offlinePdfBoardTilePromise = p;
+        p.finally(() => {
+          if (this._offlinePdfBoardTilePromise === p) {
+            this._offlinePdfBoardTilePromise = null;
+          }
+        });
+        return;
+      }
 
       const runTileWhenQuiet = () => {
         this._pdfBoardHiResTileTimer = null;
@@ -5894,137 +6129,7 @@
           this._pdfBoardHiResTileTimer = setTimeout(runTileWhenQuiet, 110);
           return;
         }
-        (async () => {
-          const isMatchingActivePdfBoard = () => {
-            const curPbd = this.pdfPageBoardData;
-            if (!curPbd) return false;
-            const curDocUid = curPbd.pdfDocUid || '';
-            const curPageNum = curPbd.pageNum || 1;
-            const curSrcPageNum = curPbd.pdfSourcePageNum || curPageNum;
-            return (
-              curDocUid === (req.docUid || '') &&
-              curPageNum === (req.pageNum || 1) &&
-              curSrcPageNum === (req.srcPageNum || req.pageNum || 1)
-            );
-          };
-          const liveVecDoc = req.docUid ? this._getLivePdfDocForUid(req.docUid) : null;
-          if (
-            this._pdfBoardHiResTileToken !== token ||
-            this.isPdfModalOpen ||
-            !isMatchingActivePdfBoard() ||
-            this.isPanning ||
-            this.isBoardPanning ||
-            this._pinchState ||
-            this._isZoomAnimating ||
-            this._isWheelZooming ||
-            this._isReplayOrStageCameraActivelyMoving() ||
-            this.isDrawingInk ||
-            !liveVecDoc
-          ) {
-            if (this._pdfBoardHiResTileInFlightKey === req.key) {
-              this._pdfBoardHiResTileInFlightKey = null;
-            }
-            return;
-          }
-
-          let stagingCv = null;
-          try {
-            const page = await liveVecDoc.getPage(req.srcPageNum || req.pageNum || 1);
-            if (this._pdfBoardHiResTileToken !== token || !isMatchingActivePdfBoard() || this.isDrawingInk) {
-              if (this._pdfBoardHiResTileInFlightKey === req.key) {
-                this._pdfBoardHiResTileInFlightKey = null;
-              }
-              return;
-            }
-
-            const baseVp = page.getViewport({ scale: 1.0 });
-            const safeDrawW = Math.max(1, req.drawW);
-            const safeDrawH = Math.max(1, req.drawH);
-            const uL = req.localL / safeDrawW;
-            const uT = req.localT / safeDrawH;
-            const uW = req.localW / safeDrawW;
-            const rawUH = req.localH / safeDrawH;
-            const vecAspect = baseVp.height / Math.max(1, baseVp.width);
-            const drawAspect = safeDrawH / safeDrawW;
-            const estLocalVecH = Math.max(1, req.localH * (vecAspect / Math.max(0.05, drawAspect)));
-
-            const isIOS = (typeof this.isIOSOrIPad === 'function') && this.isIOSOrIPad();
-            const isFixedReplay = (typeof this._isFixedReplayStageActive === 'function') && this._isFixedReplayStageActive();
-            const maxAllowedTileDpr = isFixedReplay ? (isIOS ? 3.2 : 3.8) : (isIOS ? 2.1 : 2.5);
-            let tileDpr = Math.min(maxAllowedTileDpr, Math.max(1.5, req.effDpr || 2.0));
-            const maxSideScale = (isIOS ? 2880 : 3584) / Math.max(1, req.localW, estLocalVecH);
-            const maxAreaScale = Math.sqrt((isIOS ? 6800000 : 10500000) / Math.max(1, req.localW * estLocalVecH));
-            tileDpr = Math.max(1.0, Math.min(tileDpr, maxSideScale, maxAreaScale));
-
-            const tilePxW = Math.max(2, Math.round(req.localW * tileDpr));
-            const effTileDpr = tilePxW / Math.max(1, req.localW);
-            const vecScale = (safeDrawW / Math.max(1, baseVp.width)) * effTileDpr;
-            const vecFullPxW = Math.max(2, baseVp.width * vecScale);
-            const vecFullPxH = Math.max(2, baseVp.height * vecScale);
-            const tilePxH = Math.max(2, Math.round(rawUH * vecFullPxH));
-            const tileVp = page.getViewport({
-              scale: vecScale,
-              offsetX: -uL * vecFullPxW,
-              offsetY: -uT * vecFullPxH
-            });
-
-            stagingCv = document.createElement('canvas');
-            stagingCv.width = tilePxW;
-            stagingCv.height = tilePxH;
-            const tCtx = stagingCv.getContext('2d', { alpha: false }) || stagingCv.getContext('2d');
-            if (!tCtx) {
-              try { stagingCv.width = 0; stagingCv.height = 0; } catch (_) { }
-              stagingCv = null;
-              this._pdfBoardHiResTileInFlightKey = null;
-              return;
-            }
-            tCtx.fillStyle = '#ffffff';
-            tCtx.fillRect(0, 0, tilePxW, tilePxH);
-
-            const renderTask = page.render({ canvasContext: tCtx, viewport: tileVp });
-            this._pdfBoardHiResTileRenderTask = renderTask;
-            await renderTask.promise;
-
-            if (this._pdfBoardHiResTileToken !== token || !isMatchingActivePdfBoard()) {
-              try { stagingCv.width = 0; stagingCv.height = 0; } catch (_) { }
-              stagingCv = null;
-              return;
-            }
-            this._pdfBoardHiResTileRenderTask = null;
-            this._pdfBoardHiResTileInFlightKey = null;
-
-            const oldTile = this._pdfBoardHiResTile;
-            const promotedCv = stagingCv;
-            stagingCv = null;
-            this._pdfBoardHiResTile = {
-              key: req.key,
-              docUid: req.docUid,
-              srcPageNum: req.srcPageNum,
-              renderedDrawW: req.drawW,
-              uL,
-              uT,
-              uW,
-              uH: tilePxH / vecFullPxH,
-              canvas: promotedCv
-            };
-            if (oldTile && oldTile.canvas && oldTile.canvas !== promotedCv) {
-              try { oldTile.canvas.width = 0; oldTile.canvas.height = 0; } catch (_) { }
-            }
-            this._hasSceneFreeze = false;
-            if (!this.isDrawingInk && !this.isStylusDrawing && !this._isDrawingCardInk) {
-              this.requestRender();
-            }
-          } catch (err) {
-            if (stagingCv) {
-              try { stagingCv.width = 0; stagingCv.height = 0; } catch (_) { }
-              stagingCv = null;
-            }
-            if (this._pdfBoardHiResTileToken === token) {
-              this._pdfBoardHiResTileRenderTask = null;
-              this._pdfBoardHiResTileInFlightKey = null;
-            }
-          }
-        })();
+        executeTileRenderAsync();
       };
 
       this._pdfBoardHiResTileTimer = setTimeout(runTileWhenQuiet, 75);

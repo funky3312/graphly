@@ -55,7 +55,8 @@
     selectedIndices: new Set(),
     scopeMode: 'recorded', // 'recorded' | 'all' | 'range'
     aspectMode: '16:9',    // '16:9' | '9:16' | 'original'
-    qualityMode: '1080p',  // '1080p' | '720p'
+    qualityMode: '1080p',  // '1440p' | '1080p' | '720p'
+    qhdSupported: false,
     isConverting: false,
     cancelRequested: false,
     lastResultBlob: null,
@@ -90,6 +91,7 @@
     inputSlideRange: document.getElementById('inputSlideRange'),
     aspectRatioGroup: document.getElementById('aspectRatioGroup'),
     qualityGroup: document.getElementById('qualityGroup'),
+    btnQuality1440p: document.getElementById('btnQuality1440p'),
     durationLimitNotice: document.getElementById('durationLimitNotice'),
     btnStartConvert: document.getElementById('btnStartConvert'),
     lblProgressStep: document.getElementById('lblProgressStep'),
@@ -156,9 +158,21 @@
 
   function getSingleRunDurationPolicy() {
     const mobile = isMobileOrPadDevice();
+    if (mobile) {
+      return {
+        maxDisplayMin: 35,
+        graceLimitMs: 40 * 60 * 1000
+      };
+    }
+    if (state.qualityMode === '1440p') {
+      return {
+        maxDisplayMin: 45,
+        graceLimitMs: 50 * 60 * 1000
+      };
+    }
     return {
-      maxDisplayMin: mobile ? 35 : 60,
-      graceLimitMs: (mobile ? 40 : 65) * 60 * 1000
+      maxDisplayMin: 60,
+      graceLimitMs: 65 * 60 * 1000
     };
   }
 
@@ -344,6 +358,7 @@
         if (typeof app.closeIntroWelcomeModal === 'function') {
           try { app.closeIntroWelcomeModal(true); } catch (_) { }
         }
+        installSandboxQualityHooks(app);
 
         state.iframe = iframe;
         state.graphApp = app;
@@ -748,8 +763,9 @@
   }
 
   function resolveOutputResolution(firstSlideStageW, firstSlideStageH) {
-    const longSide = (state.qualityMode === '720p') ? 1280 : 1920;
-    const shortSide = (state.qualityMode === '720p') ? 720 : 1080;
+    const use1440p = (state.qualityMode === '1440p' && !isMobileOrPadDevice());
+    const longSide = use1440p ? 2560 : ((state.qualityMode === '720p') ? 1280 : 1920);
+    const shortSide = use1440p ? 1440 : ((state.qualityMode === '720p') ? 720 : 1080);
     const sw = Math.max(200, Number(firstSlideStageW) || 1440);
     const sh = Math.max(200, Number(firstSlideStageH) || 900);
 
@@ -771,8 +787,8 @@
         outH = longSide;
         outW = Math.round(longSide * aspect);
       }
-      outW = toEvenInt(Math.min(1920, Math.max(320, outW)));
-      outH = toEvenInt(Math.min(1920, Math.max(320, outH)));
+      outW = toEvenInt(Math.min(longSide, Math.max(320, outW)));
+      outH = toEvenInt(Math.min(longSide, Math.max(320, outH)));
       return { outW, outH };
     }
     // Default '16:9'
@@ -2662,10 +2678,413 @@
     outCtx.restore();
   }
 
-  async function mountSlideOnSandboxStage(slide, outW, outH) {
+  function installSandboxQualityHooks(app) {
+    if (!app || app._offlineMp4HooksInstalled) return;
+    app._offlineMp4HooksInstalled = true;
+    app._isOfflineMp4Encoding = true;
+    app._offlineMp4OutFitScale = 1.0;
+    app._offlineMp4StageW = 1440;
+    app._offlineMp4StageH = 900;
+    app._offlineMp4CameraMoving = false;
+
+    const origGetCanvasDpr = (typeof app.getCanvasDpr === 'function')
+      ? app.getCanvasDpr.bind(app)
+      : null;
+
+    app.getCanvasDpr = function () {
+      if (!this._isOfflineMp4Encoding) {
+        return origGetCanvasDpr ? origGetCanvasDpr() : 2.0;
+      }
+      const sw = Math.max(320, Number(this._offlineMp4StageW || this.screenWidth) || 1440);
+      const sh = Math.max(240, Number(this._offlineMp4StageH || this.screenHeight) || 900);
+      const mobile = isMobileOrPadDevice() || (typeof this.isIOSOrIPad === 'function' && this.isIOSOrIPad());
+      const maxSide = mobile ? 3200 : 4096;
+      const maxArea = mobile ? 6400000 : 11500000;
+      const capBySide = maxSide / Math.max(sw, sh);
+      const capByArea = Math.sqrt(maxArea / (sw * sh));
+      const outFitScale = Math.max(0.5, Number(this._offlineMp4OutFitScale) || 1.0);
+      const desired = Math.max(2.0, outFitScale * 1.5);
+      return Math.max(1.35, Math.min(4.0, desired, capBySide, capByArea));
+    };
+  }
+
+  function getSlideReplayStateEvents(app, expandedSync) {
+    if (!expandedSync || typeof expandedSync !== 'object') return { cache: null, states: [] };
+    let cache = null;
+    if (app && typeof app._ensurePlanBReplayData === 'function') {
+      try { cache = app._ensurePlanBReplayData(expandedSync); } catch (_) { }
+    }
+    if (cache && Array.isArray(cache.stateEvents) && cache.stateEvents.length > 0) {
+      return { cache, states: cache.stateEvents };
+    }
+    const fallback = [];
+    if (expandedSync.initialState && typeof expandedSync.initialState === 'object') {
+      const initT = Number.isFinite(expandedSync.initialStateTime) ? expandedSync.initialStateTime : 0;
+      fallback.push({ t: initT, state: expandedSync.initialState });
+    }
+    if (Array.isArray(expandedSync.workspaceStates)) {
+      expandedSync.workspaceStates.forEach(item => {
+        if (!item) return;
+        const st = item.state || item;
+        const t = Number.isFinite(item.t) ? item.t : (Number.isFinite(item.timeMs) ? item.timeMs : 0);
+        if (st && typeof st === 'object') fallback.push({ t, state: st });
+      });
+    }
+    return { cache, states: fallback };
+  }
+
+  function resolveInterpolatedReplayKeyframeAt(app, replayMeta, playMs) {
+    if (!replayMeta || !Array.isArray(replayMeta.states) || replayMeta.states.length === 0) return null;
+    const states = replayMeta.states;
+    let lo = 0;
+    let hi = states.length - 1;
+    let prevIdx = 0;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      const ev = states[mid];
+      if (ev && typeof ev.t === 'number' && ev.t <= playMs) {
+        prevIdx = mid;
+        lo = mid + 1;
+      } else {
+        hi = mid - 1;
+      }
+    }
+    const prevEv = states[prevIdx] || states[0];
+    const nextEv = (prevIdx + 1 < states.length) ? states[prevIdx + 1] : null;
+    if (!prevEv || !prevEv.state) return null;
+    if (nextEv && nextEv.state && (nextEv.t - prevEv.t) > 0) {
+      const cache = replayMeta.cache;
+      const inCardMotion = Boolean(
+        cache &&
+        Array.isArray(cache.cardMotionSpans) &&
+        cache.cardMotionSpans.some(sp => playMs >= sp.tStart - 16 && playMs <= sp.tEnd + 16)
+      );
+      const maxInterpGap = inCardMotion ? 900 : 450;
+      if ((nextEv.t - prevEv.t) <= maxInterpGap && app && typeof app._interpolateAudioWorkspaceKeyframes === 'function') {
+        const alpha = Math.max(0, Math.min(1, (playMs - prevEv.t) / (nextEv.t - prevEv.t)));
+        try {
+          return app._interpolateAudioWorkspaceKeyframes(prevEv.state, nextEv.state, alpha);
+        } catch (_) { }
+      }
+    }
+    return prevEv.state;
+  }
+
+  function analyzeSlideTimelineScaleMetrics(app, clonedSlide, expandedSync, stageW, stageH) {
+    const cardMaxEffWMap = new Map();
+    const cardBaseWMap = new Map();
+    const cardAnchorMap = new Map();
+
+    const bumpCardEffW = (uid, cssW, scale) => {
+      const safeW = Math.max(120, (Number(cssW) || 520) - 2);
+      const safeS = Math.max(0.5, Math.min(4.0, Number(scale) || 1.0));
+      if (!uid) return;
+      const key = String(uid);
+      const prev = cardMaxEffWMap.get(key) || 0;
+      const next = safeW * safeS;
+      if (next > prev) cardMaxEffWMap.set(key, next);
+    };
+
+    const basePbd = (clonedSlide && clonedSlide.pdfPageBoardData) ||
+      (expandedSync && expandedSync.pdfPageBoardData) ||
+      null;
+    const hasInitialPdfBoard = Boolean(basePbd);
+    const baseYSpan = Math.max(0.05, Number((clonedSlide && clonedSlide.ySpan) || (basePbd && basePbd.baseYSpan)) || 6.0);
+    const baseZoom = Math.max(0.2, Number(clonedSlide && clonedSlide.zoomLevel) || 1.0);
+    const basePdfUnitScale = (stageH / 2) / Math.max(0.05, baseYSpan / baseZoom);
+    const baseMathW = Math.max(0.05, Number(basePbd && basePbd.mathW) || 8.0);
+    const baseCenterX = Number(basePbd && basePbd.centerX) || 0;
+    const baseCenterY = Number(basePbd && basePbd.centerY) || 0;
+    const basePageNum = Number(basePbd && basePbd.pageNum) || 1;
+    const basePaperDrawW = baseMathW * basePdfUnitScale;
+    let everHasPdfBoard = Boolean(
+      hasInitialPdfBoard ||
+      (expandedSync && expandedSync.archivedPdfBoards && Object.keys(expandedSync.archivedPdfBoards).length > 0)
+    );
+
+    let maxBoardZoom = Math.max(1.0, Math.min(4.0, Number(clonedSlide && clonedSlide.boardZoom) || 1.0));
+    let maxCardZoom = hasInitialPdfBoard ? 1.0 : maxBoardZoom;
+    let maxPdfUnitScale = hasInitialPdfBoard ? basePdfUnitScale : 0;
+    let maxPdfZoomRatio = 1.0;
+
+    const initPrimaryCard = (clonedSlide && clonedSlide.primaryProblemCard) || null;
+    const initPrimaryUid = String(
+      (initPrimaryCard && initPrimaryCard.cardUid) ||
+      (clonedSlide && clonedSlide.problemCardUid) ||
+      ''
+    );
+    const initPrimaryW = Number(
+      (initPrimaryCard && (initPrimaryCard.width || initPrimaryCard.cardW)) ||
+      (clonedSlide && clonedSlide.problemCardWidth) ||
+      520
+    ) || 520;
+    const initPrimaryAnc = (initPrimaryCard && initPrimaryCard.pdfAnchor) ||
+      (clonedSlide && clonedSlide.problemCardPdfAnchor) ||
+      null;
+    if (initPrimaryUid) {
+      cardBaseWMap.set(initPrimaryUid, initPrimaryW);
+      if (initPrimaryAnc) cardAnchorMap.set(initPrimaryUid, initPrimaryAnc);
+      const initScale = hasInitialPdfBoard
+        ? ((initPrimaryAnc && initPrimaryAnc.unitScale > 0)
+          ? Math.max(0.5, Math.min(4.0, basePdfUnitScale / initPrimaryAnc.unitScale))
+          : 1.0)
+        : maxBoardZoom;
+      maxCardZoom = Math.max(maxCardZoom, initScale);
+      bumpCardEffW(initPrimaryUid, initPrimaryW, initScale);
+    }
+
+    if (clonedSlide && Array.isArray(clonedSlide.extraProblems)) {
+      clonedSlide.extraProblems.forEach(ep => {
+        if (!ep) return;
+        const uid = String(ep.cardUid || ep.uid || '');
+        const w = Number(ep.width || ep.cardW) || 480;
+        if (uid) {
+          cardBaseWMap.set(uid, w);
+          if (ep.pdfAnchor) cardAnchorMap.set(uid, ep.pdfAnchor);
+          const sc = hasInitialPdfBoard
+            ? ((ep.pdfAnchor && ep.pdfAnchor.unitScale > 0)
+              ? Math.max(0.5, Math.min(4.0, basePdfUnitScale / ep.pdfAnchor.unitScale))
+              : 1.0)
+            : maxBoardZoom;
+          maxCardZoom = Math.max(maxCardZoom, sc);
+          bumpCardEffW(uid, w, sc);
+        }
+      });
+    }
+
+    if (expandedSync && expandedSync.cardAssetPool && typeof expandedSync.cardAssetPool === 'object') {
+      Object.entries(expandedSync.cardAssetPool).forEach(([poolKey, asset]) => {
+        if (!asset) return;
+        const uid = String(asset.uid || poolKey || '');
+        if (!uid) return;
+        const w = Number(asset.cardW || asset.width) || 520;
+        if (!cardBaseWMap.has(uid)) cardBaseWMap.set(uid, w);
+        if (asset.pdfAnchor && !cardAnchorMap.has(uid)) cardAnchorMap.set(uid, asset.pdfAnchor);
+      });
+    }
+
+    const replayMeta = getSlideReplayStateEvents(app, expandedSync);
+    const keyframes = replayMeta.states.map(ev => ev && ev.state).filter(Boolean);
+    if (expandedSync && expandedSync.finalState && typeof expandedSync.finalState === 'object') {
+      keyframes.push(expandedSync.finalState);
+    }
+
+    let activePdfAlive = hasInitialPdfBoard;
+    for (let i = 0; i < keyframes.length; i++) {
+      const kf = keyframes[i];
+      if (!kf) continue;
+      if (kf.pdfBoardLayout !== undefined) {
+        activePdfAlive = (kf.pdfBoardLayout !== null);
+        if (activePdfAlive) everHasPdfBoard = true;
+      }
+      const kfBz = Math.max(1.0, Math.min(4.0, Number(kf.boardZoom) || 1.0));
+      if (kfBz > maxBoardZoom) maxBoardZoom = kfBz;
+
+      const isPdfModeAtKf = Boolean(kf.isGraphCovered && activePdfAlive);
+      const kfYSpan = Math.max(0.05, Number(kf.ySpan) || baseYSpan);
+      const kfZoom = Math.max(0.2, Number(kf.zoomLevel) || 1.0);
+      const kfUS = (stageH / 2) / Math.max(0.05, kfYSpan / kfZoom);
+      if (isPdfModeAtKf) {
+        if (kfUS > maxPdfUnitScale) maxPdfUnitScale = kfUS;
+        const kfMathW = (kf.pdfBoardLayout && Number(kf.pdfBoardLayout.mw) > 0)
+          ? Number(kf.pdfBoardLayout.mw)
+          : baseMathW;
+        if (basePaperDrawW > 1) {
+          const ratio = Math.max(1.0, Math.min(4.5, (kfMathW * kfUS) / basePaperDrawW));
+          if (ratio > maxPdfZoomRatio) maxPdfZoomRatio = ratio;
+        }
+      } else if (kf.isGraphCovered && kfBz > maxCardZoom) {
+        maxCardZoom = kfBz;
+      }
+
+      if (kf.probCardVisible) {
+        const pUid = String(kf.probCardUid || initPrimaryUid || '');
+        const pW = (typeof kf.probCardW === 'number' && kf.probCardW >= 180)
+          ? kf.probCardW
+          : (cardBaseWMap.get(pUid) || initPrimaryW || 520);
+        const anc = kf.probCardPdfAnchor || (pUid ? cardAnchorMap.get(pUid) : null) || initPrimaryAnc;
+        const sc = !kf.isGraphCovered
+          ? 1.0
+          : (isPdfModeAtKf
+            ? ((anc && anc.unitScale > 0) ? Math.max(0.5, Math.min(4.0, kfUS / anc.unitScale)) : 1.0)
+            : kfBz);
+        if (sc > maxCardZoom) maxCardZoom = sc;
+        bumpCardEffW(pUid, pW, sc);
+      }
+
+      if (Array.isArray(kf.extraProbStates)) {
+        for (let eIdx = 0; eIdx < kf.extraProbStates.length; eIdx++) {
+          const st = kf.extraProbStates[eIdx];
+          if (!st) continue;
+          const eUid = String(st.uid || '');
+          const eW = (typeof st.w === 'number' && st.w >= 160)
+            ? st.w
+            : (cardBaseWMap.get(eUid) || 480);
+          const anc = st.pdfAnchor || (eUid ? cardAnchorMap.get(eUid) : null);
+          const sc = !kf.isGraphCovered
+            ? 1.0
+            : (isPdfModeAtKf
+              ? ((anc && anc.unitScale > 0) ? Math.max(0.5, Math.min(4.0, kfUS / anc.unitScale)) : 1.0)
+              : kfBz);
+          if (sc > maxCardZoom) maxCardZoom = sc;
+          bumpCardEffW(eUid, eW, sc);
+        }
+      }
+    }
+
+    for (const [uid, baseW] of cardBaseWMap.entries()) {
+      if (!cardMaxEffWMap.has(uid)) {
+        bumpCardEffW(uid, baseW, maxCardZoom);
+      }
+    }
+
+    return {
+      replayMeta,
+      everHasPdfBoard,
+      baseYSpan,
+      baseMathW,
+      baseCenterX,
+      baseCenterY,
+      basePageNum,
+      maxBoardZoom: Math.max(1.0, Math.min(4.0, maxBoardZoom)),
+      maxCardZoom: Math.max(1.0, Math.min(4.0, maxCardZoom)),
+      maxPdfUnitScale: Math.max(0, maxPdfUnitScale),
+      maxPdfZoomRatio: Math.max(1.0, Math.min(4.5, maxPdfZoomRatio)),
+      cardMaxEffWMap
+    };
+  }
+
+  function projectPdfPaperAtKeyframe(kf, stageInfo) {
+    if (!kf || !kf.isGraphCovered || kf.pdfBoardLayout === null) return null;
+    const pl = (kf.pdfBoardLayout && typeof kf.pdfBoardLayout === 'object') ? kf.pdfBoardLayout : null;
+    const pageNum = (pl && pl.pageNum) ? pl.pageNum : (stageInfo.basePageNum || 1);
+    const mathW = (pl && typeof pl.mw === 'number' && pl.mw > 0) ? pl.mw : stageInfo.baseMathW;
+    const cx = (pl && typeof pl.cx === 'number') ? pl.cx : (stageInfo.baseCenterX || 0);
+    const cy = (pl && typeof pl.cy === 'number') ? pl.cy : (stageInfo.baseCenterY || 0);
+    const ySpan = Math.max(0.05, Number(kf.ySpan) || stageInfo.baseYSpan || 6.0);
+    const zoom = Math.max(0.2, Number(kf.zoomLevel) || 1.0);
+    const unitScale = (stageInfo.stageH / 2) / Math.max(0.05, ySpan / zoom);
+    const screenCx = (stageInfo.stageW / 2) + (Number(kf.panX) || 0) + cx * unitScale;
+    const screenCy = (stageInfo.stageH / 2) + (Number(kf.panY) || 0) - cy * unitScale;
+    const drawW = mathW * unitScale;
+    return { pageNum, screenCx, screenCy, drawW };
+  }
+
+  function isPdfPaperProjectionClose(a, b) {
+    if (!a || !b) return a === b;
+    if (a.pageNum !== b.pageNum) return false;
+    if (Math.abs(a.screenCx - b.screenCx) > 2.5 || Math.abs(a.screenCy - b.screenCy) > 2.5) {
+      return false;
+    }
+    const maxW = Math.max(1, a.drawW, b.drawW);
+    return (Math.abs(a.drawW - b.drawW) / maxW) <= 0.015;
+  }
+
+  function isOfflinePdfCameraMovingAt(app, stageInfo, localMs, slideDurMs) {
+    if (!stageInfo || !stageInfo.hasAudio || !stageInfo.everHasPdfBoard || !stageInfo.replayMeta) return false;
+    const states = stageInfo.replayMeta.states;
+    if (!Array.isArray(states) || states.length < 2) return false;
+
+    const kfNow = resolveInterpolatedReplayKeyframeAt(app, stageInfo.replayMeta, localMs);
+    const projNow = projectPdfPaperAtKeyframe(kfNow, stageInfo);
+    if (!projNow) return false;
+
+    const safeDur = Math.max(localMs, Number(slideDurMs) || localMs);
+    const tMid = Math.min(safeDur, localMs + 70);
+    const tFar = Math.min(safeDur, localMs + 150);
+    if (tFar <= localMs + 1) return false;
+
+    const kfMid = resolveInterpolatedReplayKeyframeAt(app, stageInfo.replayMeta, tMid);
+    const projMid = projectPdfPaperAtKeyframe(kfMid, stageInfo);
+    if (!isPdfPaperProjectionClose(projNow, projMid)) return true;
+
+    if (tFar > tMid + 4) {
+      const kfFar = resolveInterpolatedReplayKeyframeAt(app, stageInfo.replayMeta, tFar);
+      const projFar = projectPdfPaperAtKeyframe(kfFar, stageInfo);
+      if (!isPdfPaperProjectionClose(projNow, projFar)) return true;
+    }
+    return false;
+  }
+
+  function syncOfflineFloatingCardZoomBoosts(app, doc, fitScale, forceApply = false) {
+    if (!app || !doc) return;
+    if (!forceApply && app._offlineMp4CameraMoving) return;
+
+    const baseDpr = (typeof app.getCanvasDpr === 'function') ? Math.max(1.0, app.getCanvasDpr()) : 2.0;
+    const safeFit = Math.max(0.5, Number(fitScale) || 1.0);
+
+    const calcBoostForWidget = (el) => {
+      if (!el || el.style.display === 'none' || el.classList.contains('minimized') || !app.isGraphCovered) {
+        return 1.0;
+      }
+      const cardStageScale = (typeof app._getCardCurrentStageScale === 'function')
+        ? Math.max(0.5, Math.min(4.0, app._getCardCurrentStageScale(el)))
+        : Math.max(0.5, Math.min(4.0, Number(app.boardZoom) || 1.0));
+      const rawBoost = (cardStageScale * safeFit * 1.25) / baseDpr;
+      return Math.max(1.0, Math.min(3.5, Math.round(rawBoost * 10) / 10));
+    };
+
+    const gWidget = doc.getElementById('graphCardWidget');
+    if (gWidget && app.graphCardData && gWidget.style.display !== 'none' && !gWidget.classList.contains('minimized')) {
+      const desired = calcBoostForWidget(gWidget);
+      if (forceApply || Math.abs((gWidget._settledZoomBoost || 1.0) - desired) > 0.08) {
+        gWidget._settledZoomBoost = desired;
+        if (typeof app.syncGraphCardRectFromWidget === 'function') {
+          app.syncGraphCardRectFromWidget();
+        }
+      }
+    }
+
+    if (Array.isArray(app.extraGraphCards)) {
+      for (let i = 0; i < app.extraGraphCards.length; i++) {
+        const c = app.extraGraphCards[i];
+        if (!c || !c.el || c.el.style.display === 'none' || c.el.classList.contains('minimized')) continue;
+        const desired = calcBoostForWidget(c.el);
+        if (forceApply || Math.abs((c.el._settledZoomBoost || 1.0) - desired) > 0.08) {
+          c.el._settledZoomBoost = desired;
+          if (typeof app.renderPipGraphCard === 'function') app.renderPipGraphCard(c);
+          const extraCvs = c.el.querySelector('.problem-card-canvas');
+          if (extraCvs) extraCvs._needsSizeSync = true;
+          if (typeof c.el._renderCardInkCanvas === 'function') c.el._renderCardInkCanvas();
+        }
+      }
+    }
+
+    const pWidget = doc.getElementById('problemCardWidget');
+    if (pWidget && app.problemCardData && pWidget.style.display !== 'none' && !pWidget.classList.contains('minimized')) {
+      const desired = calcBoostForWidget(pWidget);
+      if (forceApply || Math.abs((pWidget._settledZoomBoost || 1.0) - desired) > 0.08) {
+        pWidget._settledZoomBoost = desired;
+        if (typeof app.syncProblemCardRectFromWidget === 'function') {
+          app.syncProblemCardRectFromWidget();
+        }
+      }
+    }
+
+    if (Array.isArray(app.extraProblemCards)) {
+      for (let i = 0; i < app.extraProblemCards.length; i++) {
+        const c = app.extraProblemCards[i];
+        if (!c || !c.el || c.el.style.display === 'none' || c.el.classList.contains('minimized')) continue;
+        const desired = calcBoostForWidget(c.el);
+        if (forceApply || Math.abs((c.el._settledZoomBoost || 1.0) - desired) > 0.08) {
+          c.el._settledZoomBoost = desired;
+          const extraCvs = c.el.querySelector('.problem-card-canvas');
+          if (extraCvs) extraCvs._needsSizeSync = true;
+          if (typeof c.el._renderCardInkCanvas === 'function') c.el._renderCardInkCanvas();
+        }
+      }
+    }
+  }
+
+  async function mountSlideOnSandboxStage(slide, outW, outH, slideDurMs = DEFAULT_STATIC_SLIDE_MS) {
     const app = state.graphApp;
     const iframe = state.iframe;
     const doc = iframe.contentDocument;
+
+    installSandboxQualityHooks(app);
+    if (typeof app._invalidatePdfBoardHiResTile === 'function') {
+      try { app._invalidatePdfBoardHiResTile(true); } catch (_) { }
+    }
 
     const clonedSlide = app._fastCloneSlideValue(slide);
     const hasAudio = slideHasValidAudio(clonedSlide);
@@ -2684,6 +3103,19 @@
     const drawH = stageH * fitScale;
     const offsetX = (outW - drawW) * 0.5;
     const offsetY = (outH - drawH) * 0.5;
+
+    const scaleMetrics = analyzeSlideTimelineScaleMetrics(app, clonedSlide, expandedSync, stageW, stageH);
+    app._isOfflineMp4Encoding = true;
+    app._offlineMp4StageW = stageW;
+    app._offlineMp4StageH = stageH;
+    app._offlineMp4OutFitScale = fitScale;
+    app._offlineMp4MaxBoardZoom = scaleMetrics.maxBoardZoom;
+    app._offlineMp4MaxCardZoom = scaleMetrics.maxCardZoom;
+    app._offlineMp4MaxPdfUnitScale = scaleMetrics.maxPdfUnitScale;
+    app._offlineMp4MaxPdfZoomRatio = scaleMetrics.maxPdfZoomRatio;
+    app._offlineMp4CardMaxEffWMap = scaleMetrics.cardMaxEffWMap;
+    app._offlineMp4CameraMoving = false;
+    app._replayLiveCardsBackup = null;
 
     els.hiddenStageHost.style.width = `${stageW + 40}px`;
     els.hiddenStageHost.style.height = `${stageH + 40}px`;
@@ -2734,11 +3166,38 @@
       app.resizeCanvas();
     }
 
+    if (typeof app._hydrateCurrentWorkspacePdfCropRefs === 'function') {
+      try { await app._hydrateCurrentWorkspacePdfCropRefs(); } catch (_) { }
+    }
+    app._replayLiveCardsBackup = null;
+
     if (typeof app._waitForSlideImagesReady === 'function') {
       await app._waitForSlideImagesReady();
     }
 
     if (app.virtualStylusEl) app.virtualStylusEl.style.display = 'none';
+
+    const stageInfo = {
+      hasAudio,
+      expandedSync,
+      replayMeta: scaleMetrics.replayMeta,
+      everHasPdfBoard: scaleMetrics.everHasPdfBoard,
+      baseYSpan: scaleMetrics.baseYSpan,
+      baseMathW: scaleMetrics.baseMathW,
+      baseCenterX: scaleMetrics.baseCenterX,
+      baseCenterY: scaleMetrics.baseCenterY,
+      basePageNum: scaleMetrics.basePageNum,
+      slideDurMs: Math.max(200, Number(slideDurMs) || getSlideDurationMs(clonedSlide)),
+      stageW,
+      stageH,
+      fitScale,
+      drawW,
+      drawH,
+      offsetX,
+      offsetY
+    };
+
+    app._offlineMp4CameraMoving = isOfflinePdfCameraMovingAt(app, stageInfo, 0, stageInfo.slideDurMs);
 
     if (hasAudio) {
       if (expandedSync && expandedSync.archivedPdfBoards && typeof app._ensurePdfBoardCanvasFromDataUrl === 'function') {
@@ -2754,6 +3213,9 @@
       app.updateProblemCardPosition();
       if (typeof app.syncProblemCardRectFromWidget === 'function') app.syncProblemCardRectFromWidget();
       if (typeof app.syncGraphCardRectFromWidget === 'function') app.syncGraphCardRectFromWidget();
+      if (typeof app._hydrateCurrentWorkspacePdfCropRefs === 'function') {
+        try { await app._hydrateCurrentWorkspacePdfCropRefs(); } catch (_) { }
+      }
       if (typeof app._refreshProblemCardImagesForReplayStage === 'function') {
         app._refreshProblemCardImagesForReplayStage();
       }
@@ -2770,21 +3232,22 @@
       app.render();
     }
 
+    syncOfflineFloatingCardZoomBoosts(app, doc, fitScale, true);
+    if (await ensureAsyncReplayAssetsReady(app, doc)) {
+      if (hasAudio) {
+        if (app.virtualStylusEl) app.virtualStylusEl.style.display = 'none';
+        app._renderAudioReplayAtCurrentTime();
+      } else {
+        app.render();
+      }
+    }
+
     flushPendingPipCardRenders(app, doc);
     await new Promise(r => setTimeout(r, 35));
     flushPendingPipCardRenders(app, doc);
+    await ensureVisibleCardImagesDecoded(doc);
 
-    return {
-      hasAudio,
-      expandedSync,
-      stageW,
-      stageH,
-      fitScale,
-      drawW,
-      drawH,
-      offsetX,
-      offsetY
-    };
+    return stageInfo;
   }
 
   async function ensureVisibleCardImagesDecoded(doc) {
@@ -2821,26 +3284,50 @@
       }
     }
 
+    if (app._offlinePdfBoardTilePromise) {
+      try {
+        await app._offlinePdfBoardTilePromise;
+        needsReRender = true;
+      } catch (_) { }
+    }
+
     const pWidget = doc.getElementById('problemCardWidget');
     const pImgEl = doc.getElementById('problemCardImg');
-    if (
+    const needsPrimaryCropHydrate = Boolean(
       pWidget &&
       pWidget.style.display !== 'none' &&
       pImgEl &&
       !pImgEl.getAttribute('src') &&
       app.problemCardData &&
-      app.problemCardData.pdfCropRef &&
-      typeof app._hydrateCurrentWorkspacePdfCropRefs === 'function'
-    ) {
+      app.problemCardData.pdfCropRef
+    );
+    const needsExtraCropHydrate = Boolean(
+      Array.isArray(app.extraProblemCards) &&
+      app.extraProblemCards.some(c => {
+        if (!c || !c.el || c.el.style.display === 'none') return false;
+        const ref = c.pdfCropRef || c.el._pdfCropRef;
+        if (!ref) return false;
+        const img = c.el.querySelector('.problem-card-img');
+        return Boolean(img && !img.getAttribute('src'));
+      })
+    );
+    if ((needsPrimaryCropHydrate || needsExtraCropHydrate) && typeof app._hydrateCurrentWorkspacePdfCropRefs === 'function') {
       try {
         await app._hydrateCurrentWorkspacePdfCropRefs();
         needsReRender = true;
       } catch (_) { }
     }
 
-    if (Array.isArray(app.inkStrokes)) {
-      for (let i = 0; i < app.inkStrokes.length; i++) {
-        const st = app.inkStrokes[i];
+    const stampLists = [
+      app.inkStrokes,
+      app.audioSyncData && app.audioSyncData.strokes,
+      app.audioSyncData && app.audioSyncData.erasedStrokes
+    ];
+    for (let lIdx = 0; lIdx < stampLists.length; lIdx++) {
+      const list = stampLists[lIdx];
+      if (!Array.isArray(list)) continue;
+      for (let i = 0; i < list.length; i++) {
+        const st = list[i];
         const stImg = st && st._stampCache && st._stampCache.img;
         if (stImg && stImg.src && !stImg.complete && typeof stImg.decode === 'function') {
           try {
@@ -2859,6 +3346,8 @@
     const doc = state.iframe.contentDocument;
     const { hasAudio, fitScale, drawW, drawH, offsetX, offsetY } = stageInfo;
 
+    app._offlineMp4CameraMoving = isOfflinePdfCameraMovingAt(app, stageInfo, localMs, stageInfo.slideDurMs);
+
     if (hasAudio) {
       if (app.virtualStylusEl) app.virtualStylusEl.style.display = 'none';
       app.audioPlayCurrentMs = localMs;
@@ -2873,6 +3362,7 @@
         app.render();
       }
     }
+    syncOfflineFloatingCardZoomBoosts(app, doc, fitScale, false);
     flushPendingPipCardRenders(app, doc);
     if (hasAudio && typeof app._syncPlanBReplayContextPopoversAt === 'function') {
       try { app._syncPlanBReplayContextPopoversAt(localMs); } catch (_) { }
@@ -2919,9 +3409,11 @@
     }
     const macroblocks = Math.ceil(width / 16) * Math.ceil(height / 16);
     const level5Candidates = [
-      'avc1.640032',
       'avc1.640033',
+      'avc1.640032',
+      'avc1.4d0033',
       'avc1.4d0032',
+      'avc1.420033',
       'avc1.420032'
     ];
     const level4Candidates = [
@@ -2935,24 +3427,76 @@
       ? [...level5Candidates, ...level4Candidates]
       : [...level4Candidates, ...level5Candidates];
     const hwPrefs = ['prefer-hardware', 'no-preference', 'prefer-software'];
+    const latencyPrefs = ['quality', null];
     for (const hw of hwPrefs) {
       for (const codec of codecCandidates) {
-        const cfg = {
-          codec,
-          width,
-          height,
-          bitrate,
-          framerate: FPS,
-          avc: { format: 'avc' },
-          hardwareAcceleration: hw
-        };
-        try {
-          const sup = await VideoEncoder.isConfigSupported(cfg);
-          if (sup && sup.supported) return sup.config || cfg;
-        } catch (_) { }
+        for (const latMode of latencyPrefs) {
+          const cfg = {
+            codec,
+            width,
+            height,
+            bitrate,
+            framerate: FPS,
+            avc: { format: 'avc' },
+            hardwareAcceleration: hw
+          };
+          if (latMode) cfg.latencyMode = latMode;
+          try {
+            const sup = await VideoEncoder.isConfigSupported(cfg);
+            if (sup && sup.supported) return sup.config || cfg;
+          } catch (_) { }
+        }
       }
     }
     throw new Error(`${width}×${height} H.264 인코더를 초기화할 수 없습니다.`);
+  }
+
+  async function syncQualityOptionsAvailability() {
+    if (!els.btnQuality1440p || !els.qualityGroup) return;
+    let canUse1440p = false;
+    if (!isMobileOrPadDevice() && typeof VideoEncoder !== 'undefined' && typeof VideoEncoder.isConfigSupported === 'function') {
+      const qhdCodecs = ['avc1.640033', 'avc1.640032', 'avc1.4d0033', 'avc1.4d0032'];
+      for (let i = 0; i < qhdCodecs.length && !canUse1440p; i++) {
+        try {
+          const sup = await VideoEncoder.isConfigSupported({
+            codec: qhdCodecs[i],
+            width: 2560,
+            height: 1440,
+            bitrate: 9_500_000,
+            framerate: FPS,
+            avc: { format: 'avc' },
+            hardwareAcceleration: 'prefer-hardware'
+          });
+          if (sup && sup.supported) canUse1440p = true;
+        } catch (_) { }
+      }
+      if (!canUse1440p) {
+        for (let i = 0; i < qhdCodecs.length && !canUse1440p; i++) {
+          try {
+            const sup = await VideoEncoder.isConfigSupported({
+              codec: qhdCodecs[i],
+              width: 2560,
+              height: 1440,
+              bitrate: 9_500_000,
+              framerate: FPS,
+              avc: { format: 'avc' }
+            });
+            if (sup && sup.supported) canUse1440p = true;
+          } catch (_) { }
+        }
+      }
+    }
+    state.qhdSupported = canUse1440p;
+    els.btnQuality1440p.classList.toggle('hidden', !canUse1440p);
+    els.qualityGroup.classList.toggle('cols-3', canUse1440p);
+    els.qualityGroup.classList.toggle('cols-2', !canUse1440p);
+    if (!canUse1440p && state.qualityMode === '1440p') {
+      state.qualityMode = '1080p';
+      els.qualityGroup.querySelectorAll('.ca-seg-btn').forEach(b => {
+        b.classList.toggle('active', b.dataset.quality === '1080p');
+      });
+      updateDeckAndOutputSummary();
+    }
   }
 
   async function negotiateAudioConfig() {
@@ -3096,7 +3640,10 @@
       const firstSlide = state.slides[orderedSelected[0]];
       const firstSz = getSlideRecordedStageSize(firstSlide);
       const { outW, outH } = resolveOutputResolution(firstSz.w, firstSz.h);
-      const videoBitrate = (state.qualityMode === '720p') ? 2_600_000 : 4_800_000;
+      const use1440pBitrate = (state.qualityMode === '1440p' && !isMobileOrPadDevice());
+      const videoBitrate = use1440pBitrate
+        ? 9_500_000
+        : ((state.qualityMode === '720p') ? 3_200_000 : 6_800_000);
 
       const selectionHasAudio = orderedSelected.some(idx => slideHasValidAudio(state.slides[idx]));
       const videoCfg = await negotiateVideoConfig(outW, outH, videoBitrate);
@@ -3140,7 +3687,17 @@
         output: (chunk, meta) => muxer.addVideoChunk(chunk, meta),
         error: (e) => { encoderFatalErr = e; }
       });
-      videoEncoder.configure(videoCfg);
+      try {
+        videoEncoder.configure(videoCfg);
+      } catch (cfgErr) {
+        if (videoCfg && videoCfg.latencyMode) {
+          const fallbackCfg = { ...videoCfg };
+          delete fallbackCfg.latencyMode;
+          videoEncoder.configure(fallbackCfg);
+        } else {
+          throw cfgErr;
+        }
+      }
 
       if (audioNegotiated) {
         audioEncoder = new AudioEncoder({
@@ -3180,7 +3737,7 @@
         els.lblProgressStep.textContent = `변환 중 · ${pIdx + 1} / ${slidePlans.length}장`;
         await new Promise(r => setTimeout(r, 0));
 
-        const stageInfo = await mountSlideOnSandboxStage(plan.slide, outW, outH);
+        const stageInfo = await mountSlideOnSandboxStage(plan.slide, outW, outH, plan.durMs);
 
         if (audioEncoder && audioNegotiated && decodeAudioCtx) {
           const exactSlideSamples = Math.round((plan.frameCount / FPS) * audioNegotiated.sampleRate);
@@ -3325,8 +3882,14 @@
       }
     } finally {
       clearSvgRasterCache();
-      if (state.graphApp && typeof state.graphApp._cleanupReplayToolkitModals === 'function') {
-        try { state.graphApp._cleanupReplayToolkitModals(); } catch (_) { }
+      if (state.graphApp) {
+        state.graphApp._offlineMp4CameraMoving = false;
+        if (typeof state.graphApp._invalidatePdfBoardHiResTile === 'function') {
+          try { state.graphApp._invalidatePdfBoardHiResTile(true); } catch (_) { }
+        }
+        if (typeof state.graphApp._cleanupReplayToolkitModals === 'function') {
+          try { state.graphApp._cleanupReplayToolkitModals(); } catch (_) { }
+        }
       }
       if (videoEncoder && videoEncoder.state !== 'closed') {
         try { videoEncoder.close(); } catch (_) { }
@@ -3348,6 +3911,7 @@
   // ============================================================================
   function bindEvents() {
     syncMobileFilePickerAccept();
+    syncQualityOptionsAvailability().catch(() => { });
 
     els.fileDropzone.addEventListener('click', () => {
       if (state.isConverting) return;
